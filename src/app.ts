@@ -1,6 +1,8 @@
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
 import pinoHttp from "pino-http";
+import { env } from "./config/env";
 import { configureViews } from "./config/views";
 import { sessionMiddleware } from "./config/session";
 import { logger } from "./config/logger";
@@ -33,8 +35,23 @@ import { serveEkycFile } from "./modules/ekyc/controllers/ekyc-file.controller";
 const appRoot = path.resolve(__dirname, "..");
 const legacyRoot = path.resolve(appRoot, "../code2");
 
+function ensureRuntimeDirectories() {
+  for (const rel of ["uploads/phong", "uploads/ekyc", "uploads/dichvu", "uploads/phanhoi", "storage/backups"]) {
+    try {
+      fs.mkdirSync(path.resolve(appRoot, rel), { recursive: true });
+    } catch {
+      // Ignore read-only filesystems or restricted directories during tests.
+    }
+  }
+}
+
 export function createApp() {
+  ensureRuntimeDirectories();
   const app = express();
+
+  if (env.TRUST_PROXY) {
+    app.set("trust proxy", 1);
+  }
 
   configureViews(app);
 
@@ -62,7 +79,8 @@ export function createApp() {
         return next();
       }
 
-      const currentHost = req.get("host");
+      const forwardedHost = req.get("x-forwarded-host")?.split(",")[0]?.trim();
+      const currentHost = forwardedHost || req.get("host");
       let originHost = "";
 
       try {

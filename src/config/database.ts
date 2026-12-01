@@ -12,8 +12,19 @@ export const pool = new Pool({
   user: env.PGUSER,
   password: env.PGPASSWORD,
   database: env.PGDATABASE,
-  options: `-c search_path=${env.PGSCHEMA},public`
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+  // Supabase Transaction Pooler (port 6543) rejects startup `options` parameter; Session mode (5432) & Direct PG accept it.
+  ...(env.PGPORT !== 6543 ? { options: `-c search_path=${env.PGSCHEMA},public` } : {}),
+  ...(env.PGSSL ? { ssl: { rejectUnauthorized: false } } : {})
 });
+
+if (env.PGPORT === 6543) {
+  pool.on("connect", (client: { query: (sql: string) => Promise<unknown> }) => {
+    void client.query(`SET search_path TO ${env.PGSCHEMA},public`).catch(() => undefined);
+  });
+}
 
 export async function query<T = any>(
   text: string,

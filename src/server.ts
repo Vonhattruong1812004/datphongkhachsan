@@ -6,6 +6,6 @@ import { startSepayExpiryJob } from "./modules/webhook/jobs/sepay-expiry.job";
 const app = createApp();
 startSepayExpiryJob();
 
-app.listen(env.PORT, "127.0.0.1", () => {
-  logger.info(`Bento Booking listening on http://127.0.0.1:${env.PORT}`);
+app.listen(env.PORT, env.HOST, () => {
+  logger.info(`Bento Booking listening on http://${env.HOST}:${env.PORT}`);
 });

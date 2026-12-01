@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: bento-booking
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/system/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: APP_NAME
+        value: Bento Booking
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSL
+        value: "true"
+      - key: PGSCHEMA
+        value: abc_resort1
+      - key: TRUST_PROXY
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: AI_INTENT_MODEL
+        value: on
+      - key: AI_SEMANTIC_MODEL
+        value: off
+      - key: AI_NEARBY_DISCOVERY
+        value: "false"

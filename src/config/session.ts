@@ -12,12 +12,13 @@ export const sessionMiddleware = session({
     createTableIfMissing: true
   }),
   secret: env.SESSION_SECRET,
+  proxy: env.TRUST_PROXY,
   resave: false,
   saveUninitialized: false,
   cookie: {
     httpOnly: true,
     sameSite: "lax",
-    secure: env.NODE_ENV === "production",
+    secure: env.COOKIE_SECURE,
     maxAge: 1000 * 60 * 60 * 24 * 7
   }
 });
