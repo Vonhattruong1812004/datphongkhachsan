@@ -306,19 +306,116 @@ tbody tr:hover > td {
 ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.6); }
 
-/* ─── 13. Mobile ─── */
+/* ─── 13. Mobile & App Bottom Bar ─── */
+.app-bottom-nav {
+  display: none;
+}
+
 @media (max-width: 640px) {
-  /* The bottom-docked floating clock collides with the Zalo / "Hỏi Bento" buttons
-     on pages without a header clock (login, register). The device already shows the time. */
+  /* The bottom-docked floating clock collides with mobile controls; the device shows time. */
   .global-floating-clock {
     display: none !important;
   }
 }
 
 @media (max-width: 760px) {
+  body {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .header-clock {
+    display: none !important;
+  }
+
+  .app-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 95;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    gap: 2px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.96);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid #d8e1ec;
+    box-shadow: 0 -10px 30px rgba(15, 36, 66, 0.10);
+  }
+
+  .app-bottom-nav__item {
+    border: 0;
+    background: transparent;
+    color: #475569;
+    text-decoration: none;
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    padding: 6px 2px;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .app-bottom-nav__item svg {
+    width: 21px;
+    height: 21px;
+    flex-shrink: 0;
+  }
+
+  .app-bottom-nav__item span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .app-bottom-nav__item.is-active {
+    color: #0057b8;
+    font-weight: 900;
+    background: #eff6ff;
+  }
+
+  .app-bottom-nav__item--ai {
+    color: #ffffff;
+    background: linear-gradient(135deg, #003b95, #006ce4);
+    box-shadow: 0 8px 18px rgba(0, 108, 228, 0.28);
+    padding: 7px 4px;
+    font-weight: 850;
+  }
+
+  .floating-assist {
+    right: 12px !important;
+    bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .floating-assist__toggle {
+    display: none !important;
+  }
+
+  .floating-assist__drawer:not([hidden]) {
+    position: fixed !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(78px + env(safe-area-inset-bottom)) !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 148px) !important;
+  }
+
   .ux-scroll-top {
-    right: 16px;
-    bottom: 18px;
+    left: 14px;
+    right: auto;
+    bottom: calc(82px + env(safe-area-inset-bottom));
     width: 40px;
     height: 40px;
   }
@@ -331,8 +428,10 @@ tbody tr:hover > td {
   }
 }
 
-@supports (padding-bottom: env(safe-area-inset-bottom)) {
-  .ux-scroll-top { margin-bottom: env(safe-area-inset-bottom); }
+@media (max-width: 520px) {
+  .brand span {
+    display: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

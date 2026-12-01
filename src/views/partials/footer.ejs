@@ -83,6 +83,67 @@
 
 </aside>
 
+<%
+  const navUser = typeof currentUser !== "undefined" && currentUser ? currentUser : (typeof locals !== "undefined" && locals.currentUser ? locals.currentUser : null);
+  const navRoleId = navUser ? Number(navUser.maVaiTro) : 0;
+  const navPath = typeof currentPath === "string" ? currentPath : "";
+  const staffDashboardMap = {
+    1: "/dashboard/admin",
+    2: "/dashboard/letan",
+    3: "/accounting",
+    4: "/dashboard/dichvu",
+    5: "/dashboard/cskh",
+    6: "/dashboard/quanly"
+  };
+  const staffTaskMap = {
+    1: "/admin/users",
+    2: "/frontdesk",
+    3: "/accounting/reports",
+    4: "/service/room-inspection",
+    5: "/feedback/manage",
+    6: "/manager/rooms"
+  };
+  const isStaffUser = Boolean(navUser && navRoleId !== 7);
+  const bottomNavItems = isStaffUser
+    ? [
+        { href: staffDashboardMap[navRoleId] || "/", label: "Tổng quan", icon: "home", active: navPath === (staffDashboardMap[navRoleId] || "/") },
+        { href: staffTaskMap[navRoleId] || "/frontdesk", label: "Nghiệp vụ", icon: "calendar", active: navPath.startsWith(staffTaskMap[navRoleId] || "/frontdesk") },
+        { action: "ai", label: "Trợ lý AI", icon: "ai", active: false },
+        { href: "/booking/search", label: "Tìm phòng", icon: "search", active: navPath.startsWith("/booking") },
+        { href: "/app-download", label: "Tải app", icon: "app", active: navPath === "/app-download" }
+      ]
+    : [
+        { href: "/", label: "Trang chủ", icon: "home", active: navPath === "/" },
+        { href: "/booking/search", label: "Tìm phòng", icon: "search", active: navPath.startsWith("/booking/search") },
+        { action: "ai", label: "Trợ lý AI", icon: "ai", active: false },
+        { href: navRoleId === 7 ? "/customer/bookings" : "/auth/login", label: "Đặt phòng", icon: "calendar", active: navPath.startsWith("/customer/bookings") || navPath.startsWith("/auth/login") },
+        { href: navRoleId === 7 ? "/customer/mobile-hub" : "/app-download", label: navRoleId === 7 ? "App Hub" : "Tải app", icon: "app", active: navPath === "/customer/mobile-hub" || navPath === "/app-download" }
+      ];
+%>
+<nav class="app-bottom-nav" aria-label="Điều hướng ứng dụng">
+  <% bottomNavItems.forEach((item) => { %>
+    <% if (item.action === "ai") { %>
+      <button type="button" class="app-bottom-nav__item app-bottom-nav__item--ai" data-open-ai-assistant aria-label="Mở trợ lý AI Bento">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.4-4.1-1L4 20.5l1.2-3.9A8.4 8.4 0 0 1 4 12a8.5 8.5 0 1 1 17 0Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span><%= item.label %></span>
+      </button>
+    <% } else { %>
+      <a class="app-bottom-nav__item <%= item.active ? "is-active" : "" %>" href="<%= item.href %>">
+        <% if (item.icon === "home") { %>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1v-9.5Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+        <% } else if (item.icon === "search") { %>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        <% } else if (item.icon === "calendar") { %>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" stroke="currentColor" stroke-width="1.9"/><path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        <% } else { %>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2.5" stroke="currentColor" stroke-width="1.9"/><path d="M10.5 17.5h3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        <% } %>
+        <span><%= item.label %></span>
+      </a>
+    <% } %>
+  <% }) %>
+</nav>
+
 <script>
   (function registerFloatingAiConcierge() {
     const HISTORY_KEY = "abc_booking_assistant_history_v4";
@@ -761,6 +822,14 @@
     }
 
     toggle.addEventListener("click", () => {
+      if (drawer.hidden) openWidget();
+      else closeWidget();
+    });
+
+    document.addEventListener("click", (event) => {
+      const trigger = event.target.closest("[data-open-ai-assistant]");
+      if (!trigger) return;
+      event.preventDefault();
       if (drawer.hidden) openWidget();
       else closeWidget();
     });
