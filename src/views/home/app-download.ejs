@@ -82,9 +82,18 @@
     color: #0f2442;
     padding: 14px;
     text-decoration: none;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
     display: grid;
     gap: 4px;
     box-shadow: 0 14px 34px rgba(15, 36, 66, .08);
+    transition: transform .16s ease, box-shadow .16s ease;
+  }
+
+  .download-store:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 18px 40px rgba(15, 36, 66, .14);
   }
 
   .download-store.is-primary {
@@ -95,6 +104,30 @@
 
   .download-store.is-disabled {
     opacity: .76;
+    background: #f8fafc;
+  }
+
+  .download-install-status {
+    margin-top: 14px;
+    border-radius: 16px;
+    border: 1px solid rgba(0, 108, 228, .18);
+    background: #eff6ff;
+    color: #0f2442;
+    padding: 13px 16px;
+    font-size: 14px;
+    line-height: 1.6;
+    display: none;
+  }
+
+  .download-install-status.is-visible {
+    display: block;
+  }
+
+  .download-install-status a {
+    color: #0057b8;
+    font-weight: 800;
+    text-decoration: underline;
+    margin-left: 6px;
   }
 
   .download-store span {
@@ -198,24 +231,42 @@
       </p>
 
       <div class="download-actions">
-        <a class="download-store <%= links.iosUrl ? "is-primary" : "is-disabled" %>" href="<%= links.iosUrl || links.webAppUrl %>">
-          <span><%= links.iosUrl ? "Tải trên" : "Đang chờ duyệt" %></span>
-          <strong>App Store</strong>
-        </a>
-        <a class="download-store <%= links.androidUrl ? "is-primary" : "is-disabled" %>" href="<%= links.androidUrl || links.webAppUrl %>">
-          <span><%= links.androidUrl ? "Tải trên" : "Đang chờ duyệt" %></span>
-          <strong>Google Play</strong>
-        </a>
-        <a class="download-store is-primary" href="<%= links.webAppUrl %>">
-          <span>Cài ngay</span>
-          <strong>Web App</strong>
-        </a>
+        <% if (links.iosUrl) { %>
+          <a class="download-store is-primary" href="<%= links.iosUrl %>" target="_blank" rel="noopener">
+            <span>Tải trên</span>
+            <strong>App Store</strong>
+          </a>
+        <% } else { %>
+          <button type="button" class="download-store is-disabled" data-pending-store="ios">
+            <span>Đang chờ duyệt</span>
+            <strong>App Store</strong>
+          </button>
+        <% } %>
+
+        <% if (links.androidUrl) { %>
+          <a class="download-store is-primary" href="<%= links.androidUrl %>" target="_blank" rel="noopener">
+            <span>Tải trên</span>
+            <strong>Google Play</strong>
+          </a>
+        <% } else { %>
+          <button type="button" class="download-store is-disabled" data-pending-store="android">
+            <span>Đang chờ duyệt</span>
+            <strong>Google Play</strong>
+          </button>
+        <% } %>
+
+        <button type="button" class="download-store is-primary" id="download-pwa-btn">
+          <span id="download-pwa-kicker">Cài ngay</span>
+          <strong id="download-pwa-label">Web App</strong>
+        </button>
       </div>
+
+      <div id="download-install-status" class="download-install-status" role="status" aria-live="polite"></div>
 
       <% if (!links.isStoreReady) { %>
         <div class="download-note">
-          App Store và Google Play cần tài khoản developer, ký build và duyệt store. Hiện QR sẽ đưa khách về web app/PWA;
-          sau khi có link store thật, chỉ cần cấu hình `IOS_APP_STORE_URL` và `ANDROID_PLAY_STORE_URL`.
+          App Store và Google Play cần tài khoản developer, ký build và duyệt store. Hiện khách có thể cài trực tiếp bản Web App (PWA) ra màn hình chính;
+          sau khi có link store thật, chỉ cần cấu hình <code>IOS_APP_STORE_URL</code> và <code>ANDROID_PLAY_STORE_URL</code>.
         </div>
       <% } %>
     </div>
@@ -248,17 +299,78 @@
 
 <script>
   (() => {
-    const iosUrl = "<%= links.iosUrl %>";
-    const androidUrl = "<%= links.androidUrl %>";
     const webUrl = "<%= links.webAppUrl %>";
+    const pwaBtn = document.getElementById("download-pwa-btn");
+    const pwaKicker = document.getElementById("download-pwa-kicker");
+    const pwaLabel = document.getElementById("download-pwa-label");
+    const statusBox = document.getElementById("download-install-status");
     const ua = navigator.userAgent || "";
-    const isAndroid = /Android/i.test(ua);
     const isIos = /iPhone|iPad|iPod/i.test(ua);
-    const preferred = isAndroid && androidUrl ? androidUrl : (isIos && iosUrl ? iosUrl : webUrl);
 
-    document.querySelectorAll("[data-device-download]").forEach((link) => {
-      link.setAttribute("href", preferred);
+    const showStatus = (message, showOpenLink = false) => {
+      if (!statusBox) return;
+      statusBox.textContent = message;
+      if (showOpenLink) {
+        const link = document.createElement("a");
+        link.href = webUrl || "/";
+        link.textContent = "Mở ngay Web App →";
+        statusBox.appendChild(link);
+      }
+      statusBox.classList.add("is-visible");
+    };
+
+    const syncPwaButton = () => {
+      const state = window.__abcPwaState || {};
+      if (!pwaKicker || !pwaLabel) return;
+      if (state.installed) {
+        pwaKicker.textContent = "Đã cài đặt";
+        pwaLabel.textContent = "Mở Web App";
+      } else if (state.installAvailable) {
+        pwaKicker.textContent = "Sẵn sàng cài";
+        pwaLabel.textContent = "Cài Web App";
+      } else {
+        pwaKicker.textContent = "Cài ngay";
+        pwaLabel.textContent = "Web App (PWA)";
+      }
+    };
+
+    pwaBtn?.addEventListener("click", async () => {
+      const state = window.__abcPwaState || {};
+      if (state.installed) {
+        window.location.href = webUrl || "/";
+        return;
+      }
+      if (state.installAvailable && typeof window.__abcPwaInstall === "function") {
+        const accepted = await window.__abcPwaInstall();
+        syncPwaButton();
+        if (accepted) {
+          showStatus("Đã cài Bento Booking ra màn hình chính thành công!", true);
+        } else {
+          showStatus("Bạn đã hủy cài đặt. Bạn vẫn có thể bấm lại nút này hoặc dùng bản Web.", true);
+        }
+        return;
+      }
+      if (isIos) {
+        showStatus("Trên iPhone/iPad: mở trang này bằng Safari, bấm nút Chia sẻ (hộp mũi tên lên) rồi chọn \"Thêm vào Màn hình chính\".", true);
+        return;
+      }
+      showStatus("Trình duyệt đang dùng chưa bật hộp thoại cài tự động. Hãy bấm biểu tượng Cài đặt trên thanh địa chỉ trình duyệt hoặc mở trực tiếp bản Web:", true);
     });
+
+    document.querySelectorAll("[data-pending-store]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const store = btn.getAttribute("data-pending-store");
+        if (store === "ios") {
+          showStatus("Bản App Store iOS đang chờ duyệt. Trên iPhone/iPad bạn hãy cài bản Web App (PWA) qua Safari → Chia sẻ → Thêm vào Màn hình chính.", true);
+        } else {
+          showStatus("Bản Google Play Android đang chờ duyệt. Trên Android Chrome bạn hãy bấm nút \"Cài ngay Web App (PWA)\" bên cạnh để cài trực tiếp ra màn hình chính.", true);
+        }
+      });
+    });
+
+    window.addEventListener("abc:pwa-state", syncPwaButton);
+    window.addEventListener("abc:pwa-install-available", syncPwaButton);
+    syncPwaButton();
   })();
 </script>
 
