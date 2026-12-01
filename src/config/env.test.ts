@@ -39,3 +39,21 @@ test("parseAppEnv parses Supabase DATABASE_URL and production defaults", () => {
   assert.equal(parsed.TRUST_PROXY, true);
   assert.equal(parsed.COOKIE_SECURE, true);
 });
+
+test("parseAppEnv prefers DATABASE_URL over leftover local PG* variables", () => {
+  const parsed = parseAppEnv({
+    NODE_ENV: "production",
+    SESSION_SECRET: "prod_session_secret_123",
+    PGHOST: "127.0.0.1",
+    PGUSER: "postgres",
+    PGPASSWORD: "old_local_password",
+    PGDATABASE: "abc_resort1",
+    DATABASE_URL: "postgresql://postgres.projref:cloud_pass@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
+  });
+
+  assert.equal(parsed.PGHOST, "aws-0-ap-southeast-1.pooler.supabase.com");
+  assert.equal(parsed.PGUSER, "postgres.projref");
+  assert.equal(parsed.PGPASSWORD, "cloud_pass");
+  assert.equal(parsed.PGDATABASE, "postgres");
+  assert.equal(parsed.PGSSL, true);
+});

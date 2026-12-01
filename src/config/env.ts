@@ -19,13 +19,14 @@ export function resolveEnvInput(raw: NodeJS.ProcessEnv) {
 
   if (raw.DATABASE_URL) {
     const parsedUrl = new URL(raw.DATABASE_URL);
-    resolved.PGHOST = resolved.PGHOST || parsedUrl.hostname;
-    resolved.PGPORT = resolved.PGPORT || parsedUrl.port || "5432";
-    resolved.PGUSER = resolved.PGUSER || decodeURIComponent(parsedUrl.username);
-    resolved.PGPASSWORD = resolved.PGPASSWORD || decodeURIComponent(parsedUrl.password);
+    // DATABASE_URL must override fallback PG* values loaded from a local .env file.
+    resolved.PGHOST = parsedUrl.hostname;
+    resolved.PGPORT = parsedUrl.port || "5432";
+    resolved.PGUSER = decodeURIComponent(parsedUrl.username);
+    resolved.PGPASSWORD = decodeURIComponent(parsedUrl.password);
     const dbName = parsedUrl.pathname.replace(/^\/+/, "");
     if (dbName) {
-      resolved.PGDATABASE = resolved.PGDATABASE || dbName;
+      resolved.PGDATABASE = dbName;
     }
 
     const sslMode = parsedUrl.searchParams.get("sslmode")?.toLowerCase();
