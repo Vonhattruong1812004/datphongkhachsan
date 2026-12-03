@@ -260,6 +260,27 @@
     position: sticky;
     top: 118px;
     padding: 18px;
+    max-height: calc(100dvh - 132px);
+    overflow-y: auto;
+  }
+
+  .guest-extra-filters {
+    margin-top: 12px;
+    border-top: 1px solid #e1e7ec;
+    padding-top: 10px;
+  }
+
+  .guest-extra-filters summary {
+    cursor: pointer;
+    width: fit-content;
+    color: #0057c2;
+    font-size: 13px;
+    font-weight: 800;
+    padding: 4px 0;
+  }
+
+  .guest-extra-filters[open] .guest-form-grid {
+    margin-top: 10px;
   }
 
   .guest-panel h2 {
@@ -570,31 +591,18 @@
     <% if (typeof errorMessage !== "undefined" && errorMessage) { %>
       <div class="guest-search-alert"><%= errorMessage %></div>
     <% } %>
+    <%
+      const hasAdvancedSearchFilters = Boolean(
+        filters.loai_luu_tru || filters.hotel_city || filters.hotel_district || filters.hotel_name ||
+        filters.loai_phong || filters.loai_giuong || filters.view_phong || (filters.sort_by && filters.sort_by !== "ai")
+      );
+    %>
     <form method="get" action="/booking/search" id="bookingSearchForm" novalidate>
       <% if (staffMode) { %><input type="hidden" name="staff_mode" value="<%= staffMode %>" /><% } %>
       <input type="hidden" name="user_lat" id="searchUserLat" value="<%= filters.user_lat || "" %>" />
       <input type="hidden" name="user_lng" id="searchUserLng" value="<%= filters.user_lng || "" %>" />
       <div class="guest-form-grid">
         <div class="guest-field"><label>Gần địa điểm</label><input name="dia_diem" value="<%= filters.dia_diem %>" placeholder="VD: Vũng Tàu, Bà Nà..." /></div>
-        <div class="guest-field"><label>Loại lưu trú</label>
-          <select name="loai_luu_tru">
-            <option value="">Tất cả</option>
-            <% accommodationTypeItems.forEach((type) => { %>
-              <option value="<%= type.code %>" <%= filters.loai_luu_tru === type.code ? "selected" : "" %>><%= type.name %></option>
-            <% }) %>
-          </select>
-        </div>
-        <div class="guest-field"><label>Tỉnh/thành</label><input name="hotel_city" value="<%= filters.hotel_city %>" placeholder="VD: Bà Rịa - Vũng Tàu" /></div>
-        <div class="guest-field"><label>Quận/huyện</label><input name="hotel_district" value="<%= filters.hotel_district %>" placeholder="VD: Vũng Tàu, Xuyên Mộc" /></div>
-        <div class="guest-field"><label>Cơ sở lưu trú</label><input name="hotel_name" value="<%= filters.hotel_name %>" placeholder="Tên hotel, resort, homestay..." /></div>
-        <div class="guest-field"><label>Loại phòng</label><input name="loai_phong" value="<%= filters.loai_phong %>" placeholder="VD: Deluxe, Suite..." /></div>
-        <div class="guest-field"><label>Loại giường</label><input name="loai_giuong" value="<%= filters.loai_giuong %>" placeholder="VD: King, Twin..." /></div>
-        <div class="guest-field"><label>View phòng</label><input name="view_phong" value="<%= filters.view_phong %>" placeholder="Biển, Vườn..." /></div>
-        <div class="guest-field">
-          <label for="search_so_khach">Số khách</label>
-          <input id="search_so_khach" name="so_khach" type="number" min="1" value="<%= numberFilterValue(filters.so_khach) %>" />
-          <div class="guest-error-msg" id="err_search_so_khach"></div>
-        </div>
         <div class="guest-field">
           <label for="search_ngay_nhan">Ngày nhận</label>
           <input id="search_ngay_nhan" name="ngay_nhan" type="date" value="<%= filters.ngay_nhan %>" />
@@ -606,20 +614,45 @@
           <div class="guest-error-msg" id="err_search_ngay_tra"></div>
         </div>
         <div class="guest-field">
+          <label for="search_so_khach">Số khách</label>
+          <input id="search_so_khach" name="so_khach" type="number" min="1" value="<%= numberFilterValue(filters.so_khach) %>" />
+          <div class="guest-error-msg" id="err_search_so_khach"></div>
+        </div>
+        <div class="guest-field">
           <label for="search_gia_goi_y">Ngân sách / đêm</label>
           <input id="search_gia_goi_y" name="gia_goi_y" type="number" min="0" step="50000" value="<%= numberFilterValue(filters.gia_goi_y) %>" />
           <div class="guest-error-msg" id="err_search_gia_goi_y"></div>
         </div>
-        <div class="guest-field"><label>Sắp xếp</label>
-          <select name="sort_by">
-            <option value="ai" <%= filters.sort_by === "ai" ? "selected" : "" %>>Gợi ý thông minh</option>
-            <option value="distance" <%= filters.sort_by === "distance" ? "selected" : "" %>>Gần tôi nhất</option>
-            <option value="price_asc" <%= filters.sort_by === "price_asc" ? "selected" : "" %>>Giá thấp trước</option>
-            <option value="price_desc" <%= filters.sort_by === "price_desc" ? "selected" : "" %>>Giá cao trước</option>
-            <option value="capacity_fit" <%= filters.sort_by === "capacity_fit" ? "selected" : "" %>>Vừa số khách</option>
-          </select>
-        </div>
       </div>
+
+      <details class="guest-extra-filters" <%= hasAdvancedSearchFilters ? "open" : "" %>>
+        <summary>Bộ lọc nâng cao (Tỉnh/thành, loại phòng, view...)</summary>
+        <div class="guest-form-grid">
+          <div class="guest-field"><label>Loại lưu trú</label>
+            <select name="loai_luu_tru">
+              <option value="">Tất cả</option>
+              <% accommodationTypeItems.forEach((type) => { %>
+                <option value="<%= type.code %>" <%= filters.loai_luu_tru === type.code ? "selected" : "" %>><%= type.name %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="guest-field"><label>Tỉnh/thành</label><input name="hotel_city" value="<%= filters.hotel_city %>" placeholder="VD: Bà Rịa - Vũng Tàu" /></div>
+          <div class="guest-field"><label>Quận/huyện</label><input name="hotel_district" value="<%= filters.hotel_district %>" placeholder="VD: Vũng Tàu, Xuyên Mộc" /></div>
+          <div class="guest-field"><label>Cơ sở lưu trú</label><input name="hotel_name" value="<%= filters.hotel_name %>" placeholder="Tên hotel, resort, homestay..." /></div>
+          <div class="guest-field"><label>Loại phòng</label><input name="loai_phong" value="<%= filters.loai_phong %>" placeholder="VD: Deluxe, Suite..." /></div>
+          <div class="guest-field"><label>Loại giường</label><input name="loai_giuong" value="<%= filters.loai_giuong %>" placeholder="VD: King, Twin..." /></div>
+          <div class="guest-field"><label>View phòng</label><input name="view_phong" value="<%= filters.view_phong %>" placeholder="Biển, Vườn..." /></div>
+          <div class="guest-field"><label>Sắp xếp</label>
+            <select name="sort_by">
+              <option value="ai" <%= filters.sort_by === "ai" ? "selected" : "" %>>Gợi ý thông minh</option>
+              <option value="distance" <%= filters.sort_by === "distance" ? "selected" : "" %>>Gần tôi nhất</option>
+              <option value="price_asc" <%= filters.sort_by === "price_asc" ? "selected" : "" %>>Giá thấp trước</option>
+              <option value="price_desc" <%= filters.sort_by === "price_desc" ? "selected" : "" %>>Giá cao trước</option>
+              <option value="capacity_fit" <%= filters.sort_by === "capacity_fit" ? "selected" : "" %>>Vừa số khách</option>
+            </select>
+          </div>
+        </div>
+      </details>
       <div class="guest-actions">
         <button class="guest-button guest-button--primary" type="submit">Tìm phòng phù hợp</button>
         <button class="guest-button" type="button" id="useCurrentLocation">Dùng vị trí của tôi</button>

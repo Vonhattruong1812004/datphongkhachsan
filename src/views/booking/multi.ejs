@@ -604,6 +604,9 @@
   .online-booking-info{
     order:2;
   }
+  .online-services-panel{
+    order:3;
+  }
   .sticky-total{
     top:92px;
     display:grid;
@@ -797,6 +800,9 @@
   <section class="online-panel">
     <h2>Lọc phòng</h2>
     <div class="online-muted">Lọc theo điểm đến, cơ sở lưu trú, số khách, loại phòng, view và giá. Ngày nhận/trả chỉ nhập ở bước tạo đặt phòng để hệ thống kiểm tra trùng lịch trước khi sinh QR cọc.</div>
+    <%
+      const hasAdvancedMultiFilter = Boolean(filters.loai_luu_tru || filters.hotel_name || (filters.sort_by && filters.sort_by !== "ai") || filters.loai_phong || filters.view_phong || filters.gia_tu || filters.gia_den || filters.loai_giuong);
+    %>
     <form method="get" action="/booking/multi" id="multiRoomFilterForm" novalidate>
       <% if (staff) { %><input type="hidden" name="staff_mode" value="<%= staff %>" /><% } %>
       <input type="hidden" name="user_lat" id="multiUserLat" value="<%= filters.user_lat || "" %>" />
@@ -819,23 +825,30 @@
           </select>
         </div>
         <div class="online-field"><label>Gần địa điểm</label><input name="dia_diem" value="<%= filters.dia_diem %>" placeholder="VD: Chợ nổi Cái Răng, Bà Nà..." /></div>
-        <div class="online-field"><label>Loại lưu trú</label>
-          <select name="loai_luu_tru">
-            <option value="">Tất cả loại lưu trú</option>
-            <% accommodationTypeItems.forEach((type) => { %>
-              <option value="<%= type.code %>" <%= filters.loai_luu_tru === type.code ? "selected" : "" %>><%= type.name %></option>
-            <% }) %>
-          </select>
-        </div>
-        <div class="online-field"><label>Cơ sở lưu trú</label><input name="hotel_name" value="<%= filters.hotel_name %>" placeholder="Tên hotel, resort, homestay..." /></div>
         <div class="online-field"><label>Số khách</label><input name="so_khach" type="number" min="1" value="<%= filters.so_khach || formValues.so_nguoi || 1 %>" /></div>
-        <div class="online-field"><label>Sắp xếp</label><select name="sort_by"><option value="ai" <%= filters.sort_by === "ai" || filters.sort_by === "distance" ? "selected" : "" %>>Gợi ý phù hợp</option><option value="price_asc" <%= filters.sort_by === "price_asc" ? "selected" : "" %>>Giá thấp trước</option><option value="price_desc" <%= filters.sort_by === "price_desc" ? "selected" : "" %>>Giá cao trước</option></select></div>
-        <div class="online-field"><label>Loại phòng</label><input name="loai_phong" value="<%= filters.loai_phong %>" placeholder="VD: Deluxe, Suite..." /></div>
-        <div class="online-field"><label>View</label><input name="view_phong" value="<%= filters.view_phong %>" placeholder="Biển, vườn..." /></div>
-        <div class="online-field"><label>Giá từ</label><input name="gia_tu" type="number" min="0" value="<%= filters.gia_tu || "" %>" placeholder="VD: 500000" /></div>
-        <div class="online-field"><label>Giá đến</label><input name="gia_den" type="number" min="0" value="<%= filters.gia_den || "" %>" placeholder="VD: 2000000" /></div>
-        <div class="online-field"><label>Loại giường</label><input name="loai_giuong" value="<%= filters.loai_giuong %>" placeholder="VD: King, Twin..." /></div>
       </div>
+
+      <details class="multi-extra-filters" <%= hasAdvancedMultiFilter ? "open" : "" %>>
+        <summary>Bộ lọc nâng cao (loại lưu trú, loại phòng, view, giá, giường)</summary>
+        <div class="online-form-grid">
+          <div class="online-field"><label>Loại lưu trú</label>
+            <select name="loai_luu_tru">
+              <option value="">Tất cả loại lưu trú</option>
+              <% accommodationTypeItems.forEach((type) => { %>
+                <option value="<%= type.code %>" <%= filters.loai_luu_tru === type.code ? "selected" : "" %>><%= type.name %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="online-field"><label>Cơ sở lưu trú</label><input name="hotel_name" value="<%= filters.hotel_name %>" placeholder="Tên hotel, resort, homestay..." /></div>
+          <div class="online-field"><label>Sắp xếp</label><select name="sort_by"><option value="ai" <%= filters.sort_by === "ai" || filters.sort_by === "distance" ? "selected" : "" %>>Gợi ý phù hợp</option><option value="price_asc" <%= filters.sort_by === "price_asc" ? "selected" : "" %>>Giá thấp trước</option><option value="price_desc" <%= filters.sort_by === "price_desc" ? "selected" : "" %>>Giá cao trước</option></select></div>
+          <div class="online-field"><label>Loại phòng</label><input name="loai_phong" value="<%= filters.loai_phong %>" placeholder="VD: Deluxe, Suite..." /></div>
+          <div class="online-field"><label>View</label><input name="view_phong" value="<%= filters.view_phong %>" placeholder="Biển, vườn..." /></div>
+          <div class="online-field"><label>Giá từ</label><input name="gia_tu" type="number" min="0" value="<%= filters.gia_tu || "" %>" placeholder="VD: 500000" /></div>
+          <div class="online-field"><label>Giá đến</label><input name="gia_den" type="number" min="0" value="<%= filters.gia_den || "" %>" placeholder="VD: 2000000" /></div>
+          <div class="online-field"><label>Loại giường</label><input name="loai_giuong" value="<%= filters.loai_giuong %>" placeholder="VD: King, Twin..." /></div>
+        </div>
+      </details>
+
       <div class="online-actions"><button class="online-button online-button--primary" type="submit">Cập nhật phòng trống</button><a class="online-button" href="/booking/multi<%= staff ? `?staff_mode=${staff}` : "" %>">Đặt lại</a></div>
     </form>
     <% if (errorMessage) { %><div class="online-alert"><%= errorMessage %></div><% } %>
@@ -882,7 +895,14 @@
         <section class="online-panel online-room-select">
           <h2>Cơ sở lưu trú phù hợp</h2>
           <% if (!hasRoomScope) { %>
-            <div class="empty">Vui lòng chọn tỉnh/thành rồi chọn quận/huyện hoặc nhập địa điểm cần đến để xem hotel, resort, homestay, penthouse phù hợp.</div>
+            <div class="empty">
+              Vui lòng chọn tỉnh/thành hoặc nhập địa điểm ở trên, hoặc chọn nhanh điểm đến phổ biến:
+              <div class="quick-city-row">
+                <% ["Đà Nẵng", "Hà Nội", "Kiên Giang", "Bà Rịa - Vũng Tàu", "Cần Thơ", "Khánh Hòa"].forEach((cityLabel) => { %>
+                  <a class="quick-city-chip" href="/booking/multi?hotel_city=<%= encodeURIComponent(cityLabel) %><%= staff ? `&staff_mode=${encodeURIComponent(staff)}` : "" %>"><%= cityLabel %></a>
+                <% }) %>
+              </div>
+            </div>
           <% } else if (!rooms.length) { %>
             <div class="empty">Chưa có phòng phù hợp với bộ lọc hiện tại. Hãy nới tiêu chí tìm kiếm rồi cập nhật lại.</div>
           <% } else { %>
@@ -923,26 +943,28 @@
             <% } %>
           <% } %>
         </section>
-      </div>
 
-      <aside class="sticky-total">
-        <section class="online-panel">
+        <section class="online-panel online-services-panel">
           <h2>Dịch vụ theo phòng</h2>
           <div class="online-muted">Nhập số lượng rồi chọn phòng nhận dịch vụ. Danh sách phòng trong ô chọn chỉ lấy từ những phòng đang được tick.</div>
           <% if (!services.length) { %>
             <div class="empty">Chưa có dịch vụ đang hoạt động.</div>
           <% } else { %>
-            <% services.forEach((service) => { %>
-              <div class="service-row" data-service-row data-service-id="<%= service.id %>" data-service-name="<%= service.tenDichVu %>" data-service-price="<%= service.giaDichVu %>">
-                <div class="service-name"><strong><%= service.tenDichVu %></strong><span><%= service.giaDichVuFormatted %></span></div>
-                <div class="online-field"><label>SL</label><input class="js-service-qty" type="number" min="0" value="0" /></div>
-                <div class="online-field"><label>Phòng</label><select class="js-service-room"><option value="">Chọn phòng</option></select></div>
-              </div>
-            <% }) %>
+            <div class="service-list-grid">
+              <% services.forEach((service) => { %>
+                <div class="service-row" data-service-row data-service-id="<%= service.id %>" data-service-name="<%= service.tenDichVu %>" data-service-price="<%= service.giaDichVu %>">
+                  <div class="service-name"><strong><%= service.tenDichVu %></strong><span><%= service.giaDichVuFormatted %></span></div>
+                  <div class="online-field"><label>SL</label><input class="js-service-qty" type="number" min="0" value="0" /></div>
+                  <div class="online-field"><label>Phòng</label><select class="js-service-room"><option value="">Chọn phòng</option></select></div>
+                </div>
+              <% }) %>
+            </div>
           <% } %>
           <div class="service-help">Dịch vụ có số lượng lớn hơn 0 nhưng chưa chọn phòng sẽ không được gửi, hệ thống sẽ yêu cầu chọn lại trước khi tạo QR.</div>
         </section>
+      </div>
 
+      <aside class="sticky-total">
         <section class="online-panel">
           <h2>Tạm tính</h2>
           <div class="total-lines">
@@ -954,15 +976,14 @@
             <div class="total-line total-line--grand"><span>Cọc 50%</span><strong id="depositAmount">0 đ</strong></div>
           </div>
           <div class="capacity-alert" id="capacityAlert" hidden></div>
+          <div class="booking-payment-action booking-payment-action--inline">
+            <button id="submitBookingButton" type="submit" form="multiBookingForm">Tạo QR cọc SePay</button>
+          </div>
         </section>
       </aside>
     </section>
   </form>
 </main>
-
-<div class="booking-payment-action">
-  <button id="submitBookingButton" type="submit" form="multiBookingForm">Tạo QR cọc SePay</button>
-</div>
 
 <script type="application/json" id="onlineDistrictData"><%- hotelDistrictJson %></script>
 <script>
