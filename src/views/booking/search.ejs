@@ -31,6 +31,21 @@
     }
     return `https://www.google.com/maps/dir/?${params.toString()}`;
   };
+  const hasSearchScope = Boolean(
+    (filters.dia_diem && filters.dia_diem.trim()) ||
+    filters.hotel_city ||
+    filters.hotel_district ||
+    (filters.hotel_name && filters.hotel_name.trim()) ||
+    (filters.user_lat && filters.user_lng)
+  );
+  const featuredDestinationCards = [
+    { name: "Đà Nẵng", subtitle: "Biển Mỹ Khê, Bà Nà Hills & resort cao cấp", image: "/uploads/destinations/da-nang-ba-na.jpg", query: "Đà Nẵng" },
+    { name: "Phú Quốc", subtitle: "Đảo ngọc nghỉ dưỡng biển, homestay & villa", image: "/uploads/destinations/phu-quoc.jpg", query: "Phú Quốc" },
+    { name: "Nha Trang", subtitle: "Trung tâm biển, vịnh đẹp & khách sạn gia đình", image: "/uploads/destinations/nha-trang.jpg", query: "Nha Trang" },
+    { name: "Hội An", subtitle: "Phố cổ yên bình & villa sân vườn", image: "/uploads/destinations/hoi-an.jpg", query: "Hội An" },
+    { name: "Hạ Long", subtitle: "Vịnh di sản & lưu trú hướng biển", image: "/uploads/destinations/ha-long.jpg", query: "Hạ Long" },
+    { name: "Cần Thơ", subtitle: "Chợ nổi Cái Răng & miền Tây sông nước", image: "/uploads/destinations/can-tho-cai-rang.jpg", query: "Cần Thơ" }
+  ];
   const roomMapItems = [];
   const seenMapKeys = new Set();
   (rooms || []).forEach((room) => {
@@ -309,9 +324,74 @@
   }
 
   .guest-form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     margin-top: 0;
+  }
+
+  .guest-field--full {
+    grid-column: 1 / -1;
+  }
+
+  .guest-dest-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+  }
+
+  .guest-dest-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid #d5e6fa;
+    background: #ffffff;
+    text-decoration: none;
+    color: #0f2442;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  }
+
+  .guest-dest-card:hover {
+    transform: translateY(-2px);
+    border-color: #006ce4;
+    box-shadow: 0 12px 26px rgba(0, 108, 228, 0.14);
+  }
+
+  .guest-dest-card img {
+    width: 100%;
+    height: 136px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .guest-dest-card__body {
+    padding: 12px;
+    display: grid;
+    gap: 4px;
+  }
+
+  .guest-dest-card__body strong {
+    font-size: 16px;
+    color: #0f2442;
+  }
+
+  .guest-dest-card__body span {
+    font-size: 12.5px;
+    color: #52657b;
+    line-height: 1.45;
+  }
+
+  @media (max-width: 900px) {
+    .guest-dest-cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 560px) {
+    .guest-dest-cards {
+      grid-template-columns: 1fr;
+    }
   }
 
   .guest-field {
@@ -602,7 +682,7 @@
       <input type="hidden" name="user_lat" id="searchUserLat" value="<%= filters.user_lat || "" %>" />
       <input type="hidden" name="user_lng" id="searchUserLng" value="<%= filters.user_lng || "" %>" />
       <div class="guest-form-grid">
-        <div class="guest-field"><label>Gần địa điểm</label><input name="dia_diem" value="<%= filters.dia_diem %>" placeholder="VD: Vũng Tàu, Bà Nà..." /></div>
+        <div class="guest-field guest-field--full"><label>Gần địa điểm</label><input name="dia_diem" value="<%= filters.dia_diem %>" placeholder="VD: Vũng Tàu, Bà Nà..." /></div>
         <div class="guest-field">
           <label for="search_ngay_nhan">Ngày nhận</label>
           <input id="search_ngay_nhan" name="ngay_nhan" type="date" value="<%= filters.ngay_nhan %>" />
@@ -692,7 +772,7 @@
   <% } %>
 
   <section class="guest-panel guest-results-panel">
-    <h2><%= rooms.length %> phòng phù hợp</h2>
+    <h2><%= !hasSearchScope && !rooms.length ? "Khám phá điểm đến nổi bật" : `${rooms.length} phòng phù hợp` %></h2>
     <div class="guest-muted">
       Sắp xếp: <%= pageSummary.sortLabel || "Gợi ý thông minh" %>.
       <% if (Number(pageSummary.heldRoomCount || 0) > 0) { %>
@@ -700,7 +780,20 @@
       <% } %>
       Chọn một phòng để nhập thông tin, xem tóm tắt giá rồi mới xác nhận tạo QR cọc.
     </div>
-    <% if (!rooms.length) { %>
+    <% if (!hasSearchScope && !rooms.length) { %>
+      <p style="margin:0;color:#52657b;font-size:14px">Chọn nhanh một điểm đến bên dưới hoặc nhập địa điểm ở bộ lọc bên trái để xem danh sách phòng trống và giá chi tiết:</p>
+      <div class="guest-dest-cards">
+        <% featuredDestinationCards.forEach((dest) => { %>
+          <a class="guest-dest-card" href="/booking/search?dia_diem=<%= encodeURIComponent(dest.query) %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">
+            <img src="<%= dest.image %>" alt="<%= dest.name %>" loading="lazy" />
+            <div class="guest-dest-card__body">
+              <strong><%= dest.name %></strong>
+              <span><%= dest.subtitle %></span>
+            </div>
+          </a>
+        <% }) %>
+      </div>
+    <% } else if (!rooms.length) { %>
       <div class="guest-empty" style="margin-top:16px">Không tìm thấy phòng phù hợp. Bạn thử đổi ngày ở, giảm tiêu chí lọc hoặc mở AI chat để được gợi ý nhanh hơn.</div>
     <% } else { %>
       <% if (false && roomMapItems.length) { %>

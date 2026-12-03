@@ -945,22 +945,27 @@
         </section>
 
         <section class="online-panel online-services-panel">
-          <h2>Dịch vụ theo phòng</h2>
-          <div class="online-muted">Nhập số lượng rồi chọn phòng nhận dịch vụ. Danh sách phòng trong ô chọn chỉ lấy từ những phòng đang được tick.</div>
-          <% if (!services.length) { %>
-            <div class="empty">Chưa có dịch vụ đang hoạt động.</div>
-          <% } else { %>
-            <div class="service-list-grid">
-              <% services.forEach((service) => { %>
-                <div class="service-row" data-service-row data-service-id="<%= service.id %>" data-service-name="<%= service.tenDichVu %>" data-service-price="<%= service.giaDichVu %>">
-                  <div class="service-name"><strong><%= service.tenDichVu %></strong><span><%= service.giaDichVuFormatted %></span></div>
-                  <div class="online-field"><label>SL</label><input class="js-service-qty" type="number" min="0" value="0" /></div>
-                  <div class="online-field"><label>Phòng</label><select class="js-service-room"><option value="">Chọn phòng</option></select></div>
-                </div>
-              <% }) %>
-            </div>
-          <% } %>
-          <div class="service-help">Dịch vụ có số lượng lớn hơn 0 nhưng chưa chọn phòng sẽ không được gửi, hệ thống sẽ yêu cầu chọn lại trước khi tạo QR.</div>
+          <details class="multi-services-collapse">
+            <summary>
+              <span>Dịch vụ bổ sung theo phòng (<%= services.length %> dịch vụ)</span>
+              <span class="multi-services-badge" id="selectedServicesBadge">Bấm để chọn thêm ▾</span>
+            </summary>
+            <div class="online-muted" style="margin-top:8px">Nhập số lượng rồi chọn phòng nhận dịch vụ. Danh sách phòng trong ô chọn chỉ lấy từ những phòng đang được tick.</div>
+            <% if (!services.length) { %>
+              <div class="empty">Chưa có dịch vụ đang hoạt động.</div>
+            <% } else { %>
+              <div class="service-list-grid">
+                <% services.forEach((service) => { %>
+                  <div class="service-row" data-service-row data-service-id="<%= service.id %>" data-service-name="<%= service.tenDichVu %>" data-service-price="<%= service.giaDichVu %>">
+                    <div class="service-name"><strong><%= service.tenDichVu %></strong><span><%= service.giaDichVuFormatted %></span></div>
+                    <div class="online-field"><label>SL</label><input class="js-service-qty" type="number" min="0" value="0" /></div>
+                    <div class="online-field"><label>Phòng</label><select class="js-service-room"><option value="">Chọn phòng</option></select></div>
+                  </div>
+                <% }) %>
+              </div>
+            <% } %>
+            <div class="service-help">Dịch vụ có số lượng lớn hơn 0 nhưng chưa chọn phòng sẽ không được gửi, hệ thống sẽ yêu cầu chọn lại trước khi tạo QR.</div>
+          </details>
         </section>
       </div>
 
@@ -1142,6 +1147,10 @@ document.addEventListener("DOMContentLoaded", function () {
     renderMoney("discountAmount", Math.min(subtotal, discount || 0));
     renderMoney("grandTotal", total);
     renderMoney("depositAmount", Math.ceil(total * .5));
+    const serviceBadge = document.getElementById("selectedServicesBadge");
+    if (serviceBadge) {
+      serviceBadge.textContent = services.length ? `Đã chọn ${services.length} dịch vụ ▾` : "Bấm để chọn thêm ▾";
+    }
     syncCapacityLimit();
   }
 
