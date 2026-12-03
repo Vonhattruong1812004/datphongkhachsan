@@ -38,6 +38,14 @@ function emptyToUndefinedFirstFormValue(value: unknown) {
 }
 
 const textField = z.preprocess(firstFormValue, z.string().optional().default(""));
+
+function stripVietnameseAccents(value: string) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, (ch) => (ch === "đ" ? "d" : "D"))
+    .trim();
+}
 const numberField = z.preprocess(firstFormValue, z.coerce.number().optional().default(0));
 const requiredTextField = z.preprocess(firstFormValue, z.string());
 const bookingServicesFieldSchema = z.preprocess((value) => {
@@ -728,13 +736,27 @@ export class BookingService {
     }
 
     if (filters.hotel_city) {
-      params.push(filters.hotel_city);
-      where.push(`ks.tinhthanh = $${params.length}`);
+      const rawCity = filters.hotel_city.trim();
+      const asciiCity = stripVietnameseAccents(rawCity);
+      if (asciiCity.toLowerCase() !== rawCity.toLowerCase()) {
+        params.push(rawCity, asciiCity);
+        where.push(`(lower(ks.tinhthanh) = lower($${params.length - 1}) OR lower(ks.tinhthanh) = lower($${params.length}))`);
+      } else {
+        params.push(rawCity);
+        where.push(`lower(ks.tinhthanh) = lower($${params.length})`);
+      }
     }
 
     if (filters.hotel_district) {
-      params.push(filters.hotel_district);
-      where.push(`ks.quanhuyen = $${params.length}`);
+      const rawDistrict = filters.hotel_district.trim();
+      const asciiDistrict = stripVietnameseAccents(rawDistrict);
+      if (asciiDistrict.toLowerCase() !== rawDistrict.toLowerCase()) {
+        params.push(rawDistrict, asciiDistrict);
+        where.push(`(lower(ks.quanhuyen) = lower($${params.length - 1}) OR lower(ks.quanhuyen) = lower($${params.length}))`);
+      } else {
+        params.push(rawDistrict);
+        where.push(`lower(ks.quanhuyen) = lower($${params.length})`);
+      }
     }
 
     if (filters.hotel_name) {
