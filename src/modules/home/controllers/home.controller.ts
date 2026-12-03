@@ -57,6 +57,15 @@ export async function renderAppDownload(req: Request, res: Response) {
   });
 }
 
+export async function renderPromotions(_req: Request, res: Response) {
+  const { activePromotions, upcomingPromotions } = await service.getPublicPromotions();
+  return res.render("home/promotions", {
+    title: "Ưu đãi & Khuyến mãi - Bento Booking",
+    activePromotions,
+    upcomingPromotions
+  });
+}
+
 export async function renderAppDownloadQr(req: Request, res: Response) {
   const fallbackUrl = getStoreLinks(req).downloadUrl;
   const rawUrl = String(req.query.url || fallbackUrl).trim();

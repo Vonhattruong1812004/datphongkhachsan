@@ -1,7 +1,27 @@
 import { query } from "../../../config/database";
 import { resolveRoomImage } from "../../../shared/media/room-images";
+import { expireOutdatedPromotions, formatPromotionAudienceLabel, parsePromotionMeta } from "../../../shared/promotions/promotion-maintenance";
+import { formatDate, formatMoney } from "../../../shared/utils/format";
 import { NewsService, type DestinationNewsArticle } from "../../news/services/news.service";
 import { TourService, type TourPackage } from "../../tours/services/tour.service";
+
+export interface PublicPromotionItem {
+  id: number;
+  maGiamGia: string | null;
+  tenChuongTrinh: string;
+  ngayBatDau: string | null;
+  ngayKetThuc: string | null;
+  mucUuDai: number;
+  loaiUuDai: string;
+  trangThai: string;
+  discountLabel: string;
+  typeLabel: string;
+  dateRangeLabel: string;
+  audienceLabel: string;
+  conditionLabels: string[];
+  campaignGoal: string;
+  isUpcoming: boolean;
+}
 
 export interface FeaturedRoom {
   id: number;
@@ -35,6 +55,7 @@ export interface HomePageData {
   accommodationTypes: Array<{ code: string; name: string }>;
   news: DestinationNewsArticle[];
   tours: TourPackage[];
+  promotions: PublicPromotionItem[];
 }
 
 export class HomeService {
@@ -73,7 +94,7 @@ export class HomeService {
   }
 
   async getHomePageData(): Promise<HomePageData> {
-    const [rooms, hotelCities, hotels, bedTypes, roomTypes, viewTypes, accommodationTypes, news, tours] = await Promise.all([
+    const [rooms, hotelCities, hotels, bedTypes, roomTypes, viewTypes, accommodationTypes, news, tours, promoSummary] = await Promise.all([
       this.getFeaturedRooms(9),
       this.getHotelCities(),
       this.getHotels(),
@@ -82,7 +103,8 @@ export class HomeService {
       this.getDistinctValues("viewphong"),
       this.getAccommodationTypes(),
       this.newsService.getFeaturedArticles(3),
-      this.tourService.getFeaturedPackages(3)
+      this.tourService.getFeaturedPackages(3),
+      this.getPublicPromotions()
     ]);
 
     return {
@@ -95,7 +117,82 @@ export class HomeService {
       viewTypes,
       accommodationTypes,
       news,
-      tours
+      tours,
+      promotions: promoSummary.activePromotions
+    };
+  }
+
+  async getPublicPromotions() {
+    await expireOutdatedPromotions();
+    const result = await query<{
+      id: number;
+      maGiamGia: string | null;
+      tenChuongTrinh: string;
+      ngayBatDau: string | null;
+      ngayKetThuc: string | null;
+      mucUuDai: number;
+      trangThai: string;
+      loaiUuDai: string;
+      doiTuong: string | null;
+      isUpcoming: boolean;
+    }>(
+      `
+        SELECT
+          makhuyenmai AS id,
+          magiamgia AS "maGiamGia",
+          tenchuongtrinh AS "tenChuongTrinh",
+          ngaybatdau AS "ngayBatDau",
+          ngayketthuc AS "ngayKetThuc",
+          mucuudai AS "mucUuDai",
+          trangthai AS "trangThai",
+          loaiuudai AS "loaiUuDai",
+          doituong AS "doiTuong",
+          (ngaybatdau IS NOT NULL AND ngaybatdau > CURRENT_DATE) AS "isUpcoming"
+        FROM khuyenmai
+        WHERE trangthai = 'DangApDung'
+          AND (ngayketthuc IS NULL OR ngayketthuc >= CURRENT_DATE)
+        ORDER BY
+          CASE WHEN ngaybatdau IS NOT NULL AND ngaybatdau > CURRENT_DATE THEN 1 ELSE 0 END ASC,
+          makhuyenmai DESC
+      `
+    );
+
+    const mapped: PublicPromotionItem[] = result.rows.map((row) => {
+      const meta = parsePromotionMeta(row.doiTuong);
+      const isPercent = String(row.loaiUuDai || "").toUpperCase() === "PERCENT";
+      const amountNum = Number(row.mucUuDai || 0);
+      const conditionLabels: string[] = [];
+      if (meta.minNights > 0) conditionLabels.push(`Tối thiểu ${meta.minNights} đêm`);
+      if (meta.minAmount > 0) conditionLabels.push(`Đơn từ ${formatMoney(meta.minAmount)}`);
+      if (meta.channel === "Website") conditionLabels.push("Đặt trực tuyến trên Website/App");
+      else if (meta.channel === "Frontdesk") conditionLabels.push("Đặt trực tiếp tại quầy");
+      if (meta.usageLimit > 0) conditionLabels.push(`Giới hạn ${meta.usageLimit} lượt`);
+
+      const startLabel = formatDate(row.ngayBatDau) || "Từ hôm nay";
+      const endLabel = formatDate(row.ngayKetThuc) || "Không giới hạn";
+
+      return {
+        id: row.id,
+        maGiamGia: row.maGiamGia,
+        tenChuongTrinh: row.tenChuongTrinh,
+        ngayBatDau: row.ngayBatDau,
+        ngayKetThuc: row.ngayKetThuc,
+        mucUuDai: amountNum,
+        loaiUuDai: String(row.loaiUuDai || "PERCENT").toUpperCase(),
+        trangThai: row.trangThai,
+        discountLabel: isPercent ? `-${amountNum}%` : `-${formatMoney(amountNum)}`,
+        typeLabel: isPercent ? "Giảm theo %" : "Giảm tiền mặt",
+        dateRangeLabel: `${startLabel} → ${endLabel}`,
+        audienceLabel: formatPromotionAudienceLabel(meta.audience),
+        conditionLabels,
+        campaignGoal: meta.campaignGoal,
+        isUpcoming: Boolean(row.isUpcoming)
+      };
+    });
+
+    return {
+      activePromotions: mapped.filter((item) => !item.isUpcoming),
+      upcomingPromotions: mapped.filter((item) => item.isUpcoming)
     };
   }
 

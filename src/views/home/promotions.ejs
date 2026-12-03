@@ -1,0 +1,549 @@
+<%- include("../partials/head") %>
+<%- include("../partials/header") %>
+
+<style>
+  body {
+    background: linear-gradient(180deg, #f4f9ff 0%, #eef5fc 46%, #ffffff 100%) !important;
+    color: #102033;
+  }
+
+  .promo-hub-shell {
+    width: min(1220px, calc(100% - 148px));
+    margin: 0 auto;
+    padding: 24px 0 80px;
+    display: grid;
+    gap: 20px;
+  }
+
+  .promo-hub-hero {
+    border-radius: 14px;
+    padding: 28px;
+    background: linear-gradient(135deg, #075946 0%, #0f766e 60%, #005bb7 100%);
+    color: #ffffff;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    box-shadow: 0 18px 42px rgba(7, 89, 70, 0.18);
+  }
+
+  .promo-hub-hero__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #ecfdf5;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .promo-hub-hero h1 {
+    margin: 10px 0 8px;
+    font-size: clamp(26px, 3vw, 36px);
+    line-height: 1.2;
+    color: #ffffff !important;
+  }
+
+  .promo-hub-hero p {
+    margin: 0;
+    max-width: 660px;
+    color: #e6fff7;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .promo-hub-hero__stats {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .promo-stat-box {
+    min-width: 140px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    display: grid;
+    gap: 4px;
+  }
+
+  .promo-stat-box span {
+    font-size: 12px;
+    color: #d1fae5;
+    font-weight: 600;
+  }
+
+  .promo-stat-box strong {
+    font-size: 24px;
+    line-height: 1.2;
+    color: #ffffff;
+  }
+
+  .promo-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #d5e6fa;
+  }
+
+  .promo-filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .promo-filter-chip {
+    min-height: 36px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid #cbdcf0;
+    background: #f8fbff;
+    color: #1e3a5f;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .promo-filter-chip.is-active {
+    background: #0065d1;
+    border-color: #0065d1;
+    color: #ffffff;
+  }
+
+  .promo-hub-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+    gap: 16px;
+  }
+
+  .promo-deal-card {
+    background: #ffffff;
+    border: 1px solid #d5e6fa;
+    border-radius: 14px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 12px 28px rgba(15, 36, 66, 0.06);
+  }
+
+  .promo-deal-card[hidden] {
+    display: none;
+  }
+
+  .promo-deal-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .promo-type-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #0057b8;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .promo-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: #047857;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .promo-status-badge::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+  }
+
+  .promo-status-badge--upcoming {
+    background: #fffbeb;
+    color: #b45309;
+  }
+
+  .promo-status-badge--upcoming::before {
+    background: #f59e0b;
+  }
+
+  .promo-deal-discount {
+    font-size: 32px;
+    font-weight: 900;
+    line-height: 1.1;
+    color: #087756;
+  }
+
+  .promo-deal-card h2 {
+    margin: 0;
+    font-size: 19px;
+    line-height: 1.35;
+    color: #0f2442;
+  }
+
+  .promo-deal-goal {
+    margin: 0;
+    color: #475569;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .promo-code-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f8fbff;
+    border: 1px dashed #93c5fd;
+  }
+
+  .promo-code-row strong {
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    color: #0047a8;
+  }
+
+  .promo-copy-btn {
+    border: 1px solid #93c5fd;
+    background: #ffffff;
+    color: #0057b8;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .promo-copy-btn:hover {
+    background: #eff6ff;
+  }
+
+  .promo-meta-list {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    color: #475569;
+  }
+
+  .promo-condition-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .promo-condition-chip {
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .promo-deal-actions {
+    margin-top: auto;
+    padding-top: 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .promo-apply-btn,
+  .promo-search-btn {
+    min-height: 42px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  .promo-apply-btn {
+    background: #0065d1;
+    color: #ffffff;
+    box-shadow: 0 8px 18px rgba(0, 101, 209, 0.18);
+  }
+
+  .promo-apply-btn:hover {
+    background: #0052cc;
+  }
+
+  .promo-search-btn {
+    border: 1px solid #cbdcf0;
+    background: #ffffff;
+    color: #0f2442;
+  }
+
+  .promo-search-btn:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+  }
+
+  .promo-benefits-panel {
+    background: #ffffff;
+    border: 1px solid #d5e6fa;
+    border-radius: 14px;
+    padding: 22px;
+    display: grid;
+    gap: 14px;
+  }
+
+  .promo-benefits-panel h2 {
+    margin: 0;
+    font-size: 20px;
+    color: #0f2442;
+  }
+
+  .promo-benefits-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 14px;
+  }
+
+  .promo-benefit-item {
+    padding: 16px;
+    border-radius: 10px;
+    background: #f8fbff;
+    border: 1px solid #dceafc;
+    display: grid;
+    gap: 8px;
+  }
+
+  .promo-benefit-item strong {
+    color: #0f2442;
+    font-size: 15px;
+  }
+
+  .promo-benefit-item p {
+    margin: 0;
+    color: #475569;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  .promo-benefit-item a {
+    color: #005bb7;
+    font-size: 13px;
+    font-weight: 800;
+    text-decoration: none;
+    width: fit-content;
+  }
+
+  .promo-empty-state {
+    padding: 24px;
+    border-radius: 12px;
+    border: 1px dashed #bfdbfe;
+    background: #ffffff;
+    display: grid;
+    gap: 10px;
+    color: #475569;
+  }
+
+  @media (max-width: 700px) {
+    .promo-hub-shell {
+      width: calc(100% - 24px);
+      padding: 16px 0 96px;
+    }
+
+    .promo-hub-hero {
+      padding: 20px;
+    }
+
+    .promo-deal-actions {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<main class="promo-hub-shell">
+  <%- include("../partials/booking-navigation", { backHref: "/", backLabel: "Trang chủ" }) %>
+
+  <section class="promo-hub-hero">
+    <div>
+      <span class="promo-hub-hero__badge">Ưu đãi thành viên · Đặt phòng trực tiếp</span>
+      <h1>Ưu đãi &amp; Khuyến mãi đang áp dụng</h1>
+      <p>Chọn ưu đãi phù hợp và áp dụng trực tiếp ngay trong bước đặt phòng để tự động giảm trừ tiền phòng và tính đúng khoản cọc 50% qua SePay.</p>
+    </div>
+    <div class="promo-hub-hero__stats">
+      <div class="promo-stat-box">
+        <span>Đang áp dụng</span>
+        <strong><%= activePromotions.length %> chương trình</strong>
+      </div>
+      <% const maxPercentPromo = activePromotions.filter((p) => p.loaiUuDai === "PERCENT").reduce((max, p) => Math.max(max, p.mucUuDai), 0); %>
+      <div class="promo-stat-box">
+        <span>Mức giảm cao nhất</span>
+        <strong><%= maxPercentPromo > 0 ? `Đến ${maxPercentPromo}%` : (activePromotions[0]?.discountLabel || "Theo mùa") %></strong>
+      </div>
+    </div>
+  </section>
+
+  <section class="promo-filter-bar" aria-label="Bộ lọc loại ưu đãi">
+    <div class="promo-filter-chips">
+      <button type="button" class="promo-filter-chip is-active" data-promo-filter="all">Tất cả (<%= activePromotions.length %>)</button>
+      <button type="button" class="promo-filter-chip" data-promo-filter="PERCENT">Giảm theo %</button>
+      <button type="button" class="promo-filter-chip" data-promo-filter="FIXED">Giảm tiền mặt</button>
+    </div>
+    <a class="promo-search-btn" href="/booking/multi" style="min-height:36px;padding:7px 14px;font-size:13px;">Đặt phòng nhiều phòng ngay →</a>
+  </section>
+
+  <% if (!activePromotions.length) { %>
+    <section class="promo-empty-state">
+      <strong>Hiện chưa có mã khuyến mãi mở công khai trong ngày hôm nay.</strong>
+      <span>Bạn vẫn có thể xem các phòng giá tốt trực tiếp hoặc gói Combo Stay &amp; Dine / Tour du lịch với giá trọn gói.</span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;">
+        <a class="promo-apply-btn" href="/booking/search">Tìm phòng giá tốt</a>
+        <a class="promo-search-btn" href="/tours">Xem combo Tour &amp; Lưu trú</a>
+      </div>
+    </section>
+  <% } else { %>
+    <section class="promo-hub-grid" id="promoDealsGrid" aria-label="Danh sách ưu đãi đang áp dụng">
+      <% activePromotions.forEach((promo) => { %>
+        <article class="promo-deal-card" data-promo-card data-promo-type="<%= promo.loaiUuDai %>">
+          <div class="promo-deal-card__top">
+            <span class="promo-type-badge"><%= promo.typeLabel %></span>
+            <span class="promo-status-badge">Đang áp dụng</span>
+          </div>
+
+          <div class="promo-deal-discount"><%= promo.discountLabel %></div>
+          <h2><%= promo.tenChuongTrinh %></h2>
+          <% if (promo.campaignGoal) { %>
+            <p class="promo-deal-goal"><%= promo.campaignGoal %></p>
+          <% } %>
+
+          <div class="promo-code-row">
+            <% if (promo.maGiamGia) { %>
+              <span>Mã ưu đãi: <strong><%= promo.maGiamGia %></strong></span>
+              <button type="button" class="promo-copy-btn" data-copy-code="<%= promo.maGiamGia %>">Sao chép mã</button>
+            <% } else { %>
+              <span>Áp dụng trực tiếp: <strong>Không cần nhập mã</strong></span>
+              <span style="font-size:12px;color:#047857;font-weight:800;">Chọn 1 chạm</span>
+            <% } %>
+          </div>
+
+          <div class="promo-meta-list">
+            <div><strong>Đối tượng:</strong> <%= promo.audienceLabel %></div>
+            <div><strong>Thời gian:</strong> <%= promo.dateRangeLabel %></div>
+          </div>
+
+          <% if (promo.conditionLabels.length) { %>
+            <div class="promo-condition-chips">
+              <% promo.conditionLabels.forEach((label) => { %>
+                <span class="promo-condition-chip"><%= label %></span>
+              <% }) %>
+            </div>
+          <% } %>
+
+          <div class="promo-deal-actions">
+            <a class="promo-apply-btn" href="/booking/multi?ma_km=<%= promo.id %>">Áp dụng &amp; Đặt phòng</a>
+            <a class="promo-search-btn" href="/booking/search?ma_km=<%= promo.id %>">Tìm phòng</a>
+          </div>
+        </article>
+      <% }) %>
+    </section>
+  <% } %>
+
+  <% if (upcomingPromotions && upcomingPromotions.length) { %>
+    <section class="promo-benefits-panel">
+      <h2>Ưu đãi sắp mở</h2>
+      <div class="promo-hub-grid">
+        <% upcomingPromotions.forEach((promo) => { %>
+          <article class="promo-deal-card">
+            <div class="promo-deal-card__top">
+              <span class="promo-type-badge"><%= promo.typeLabel %></span>
+              <span class="promo-status-badge promo-status-badge--upcoming">Sắp diễn ra</span>
+            </div>
+            <div class="promo-deal-discount"><%= promo.discountLabel %></div>
+            <h2><%= promo.tenChuongTrinh %></h2>
+            <div class="promo-meta-list">
+              <div><strong>Thời gian mở:</strong> <%= promo.dateRangeLabel %></div>
+              <div><strong>Đối tượng:</strong> <%= promo.audienceLabel %></div>
+            </div>
+          </article>
+        <% }) %>
+      </div>
+    </section>
+  <% } %>
+
+  <section class="promo-benefits-panel" aria-label="Quyền lợi đặt trực tiếp">
+    <h2>Đặc quyền khi đặt trực tiếp trên Bento Booking</h2>
+    <div class="promo-benefits-grid">
+      <article class="promo-benefit-item">
+        <strong>Ưu đãi theo mùa &amp; Thành viên</strong>
+        <p>Áp dụng trực tiếp vào tổng tiền phòng và dịch vụ đi kèm trước khi tính cọc 50%.</p>
+        <a href="/booking/multi">Đặt phòng ngay →</a>
+      </article>
+      <article class="promo-benefit-item">
+        <strong>Combo Stay &amp; Dine / Tour</strong>
+        <p>Kết hợp đặt phòng nghỉ dưỡng cùng gói tour, ăn uống và đưa đón trên toàn quốc.</p>
+        <a href="/tours">Khám phá gói Tour →</a>
+      </article>
+      <article class="promo-benefit-item">
+        <strong>Hỗ trợ giữ phòng 10 phút qua SePay</strong>
+        <p>Tạo mã QR cọc minh bạch, tự động đối soát giao dịch và cập nhật trạng thái đặt phòng.</p>
+        <a href="/booking/search">Tìm phòng trống →</a>
+      </article>
+    </div>
+  </section>
+</main>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const filterButtons = Array.from(document.querySelectorAll("[data-promo-filter]"));
+    const cards = Array.from(document.querySelectorAll("[data-promo-card]"));
+    filterButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const mode = button.getAttribute("data-promo-filter") || "all";
+        filterButtons.forEach((item) => item.classList.toggle("is-active", item === button));
+        cards.forEach((card) => {
+          const cardType = String(card.getAttribute("data-promo-type") || "").toUpperCase();
+          card.hidden = mode !== "all" && cardType !== mode;
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-copy-code]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const code = button.getAttribute("data-copy-code") || "";
+        if (!code) return;
+        try {
+          await navigator.clipboard?.writeText(code);
+          const original = button.textContent;
+          button.textContent = "Đã sao chép ✓";
+          setTimeout(() => { button.textContent = original; }, 1600);
+        } catch (_err) {
+          button.textContent = code;
+        }
+      });
+    });
+  });
+</script>
+
+<%- include("../partials/footer") %>

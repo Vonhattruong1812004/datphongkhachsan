@@ -1,4 +1,5 @@
 import dayjs, { type Dayjs } from "dayjs";
+import { parsePromotionMeta } from "../../../shared/promotions/promotion-maintenance";
 
 export interface PromotionLike {
   id?: number;
@@ -40,21 +41,6 @@ export function calculatePromotionDiscount(
   }
 
   return Math.max(0, Math.min(subtotal, Number(promotion.mucUuDai)));
-}
-
-function parsePromotionMeta(rawValue: string | null | undefined) {
-  try {
-    const parsed = JSON.parse(String(rawValue || ""));
-    return {
-      minAmount: Math.max(0, Number(parsed.minAmount || 0)),
-      blackoutDates: Array.isArray(parsed.blackoutDates) ? parsed.blackoutDates.map((item: unknown) => String(item)) : []
-    };
-  } catch (_error) {
-    return {
-      minAmount: 0,
-      blackoutDates: []
-    };
-  }
 }
 
 export function isCustomerCancelableBooking(status: string) {

@@ -6,18 +6,22 @@
   const destinationSuggestions = typeof popularDestinations !== "undefined" && Array.isArray(popularDestinations) ? popularDestinations : [];
   const accommodationTypeItems = typeof accommodationTypes !== "undefined" && Array.isArray(accommodationTypes) ? accommodationTypes : [];
   const staffMode = String((typeof query !== "undefined" && query && query.staff_mode) || "");
+  const selectedPromoId = String((typeof query !== "undefined" && query && query.ma_km) || "");
   const isCskhAssist = staffMode === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
   const searchQueryParams = new URLSearchParams(filters || {});
   if (staffMode) searchQueryParams.set("staff_mode", staffMode);
+  if (selectedPromoId) searchQueryParams.set("ma_km", selectedPromoId);
   const searchQuery = searchQueryParams.toString();
   const roomHref = (room) => {
     const params = new URLSearchParams(filters || {});
     if (staffMode) params.set("staff_mode", staffMode);
+    if (selectedPromoId) params.set("ma_km", selectedPromoId);
     return `/booking/rooms/${room.id}${params.toString() ? `?${params.toString()}` : ""}`;
   };
   const roomDetailHref = (room) => {
     const params = new URLSearchParams(filters || {});
     if (staffMode) params.set("staff_mode", staffMode);
+    if (selectedPromoId) params.set("ma_km", selectedPromoId);
     return `/booking/rooms/${room.id}/detail${params.toString() ? `?${params.toString()}` : ""}`;
   };
   const directionsHref = (room) => {
@@ -569,26 +573,52 @@
   }
 
   .promo-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 14px;
   }
 
   .promo-card {
-    border-radius: 10px;
-    padding: 14px;
+    border-radius: 12px;
+    padding: 16px;
     background: #ffffff;
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07);
+    border: 1px solid #d5e6fa;
+    box-shadow: 0 12px 28px rgba(15, 36, 66, .06);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .promo-card h3 {
-    margin: 8px 0;
-    font-size: 16px;
-    line-height: 1.25;
+    margin: 6px 0 4px;
+    font-size: 17px;
+    line-height: 1.3;
   }
 
   .promo-card .room-price {
     text-align: left;
-    font-size: 20px;
+    font-size: 22px;
+    color: #087756;
+  }
+
+  .promo-apply-link {
+    margin-top: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    color: #0057b8;
+    font-size: 13px;
+    font-weight: 800;
+    text-decoration: none;
+    width: fit-content;
+  }
+
+  .promo-apply-link:hover {
+    background: #dbeafe;
   }
 
   @media(max-width:1100px) {
@@ -680,6 +710,7 @@
     %>
     <form method="get" action="/booking/search" id="bookingSearchForm" novalidate>
       <% if (staffMode) { %><input type="hidden" name="staff_mode" value="<%= staffMode %>" /><% } %>
+      <% if (selectedPromoId) { %><input type="hidden" name="ma_km" value="<%= selectedPromoId %>" /><% } %>
       <input type="hidden" name="user_lat" id="searchUserLat" value="<%= filters.user_lat || "" %>" />
       <input type="hidden" name="user_lng" id="searchUserLng" value="<%= filters.user_lng || "" %>" />
       <div class="guest-form-grid">
@@ -785,7 +816,7 @@
       <p style="margin:0;color:#52657b;font-size:14px">Chọn nhanh một điểm đến bên dưới hoặc nhập địa điểm ở bộ lọc bên trái để xem danh sách phòng trống và giá chi tiết:</p>
       <div class="guest-dest-cards">
         <% featuredDestinationCards.forEach((dest) => { %>
-          <a class="guest-dest-card" href="/booking/search?dia_diem=<%= encodeURIComponent(dest.query) %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">
+          <a class="guest-dest-card" href="/booking/search?dia_diem=<%= encodeURIComponent(dest.query) %><%= selectedPromoId ? `&ma_km=${encodeURIComponent(selectedPromoId)}` : "" %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">
             <img src="<%= dest.image %>" alt="<%= dest.name %>" loading="lazy" />
             <div class="guest-dest-card__body">
               <strong><%= dest.name %></strong>
@@ -869,8 +900,11 @@
   </div>
   </div>
 
-  <section class="guest-panel guest-promo-panel">
-    <h2>Ưu đãi đang áp dụng</h2>
+  <section class="guest-panel guest-promo-panel" id="uu-dai">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <h2 style="margin:0;">Ưu đãi đang áp dụng</h2>
+      <a href="/promotions" style="color:#005bb7;font-size:13.5px;font-weight:800;text-decoration:none;">Xem trang ưu đãi chi tiết →</a>
+    </div>
     <% if (!promotions.length) { %>
       <div class="guest-empty">Chưa có chương trình khuyến mãi đang áp dụng.</div>
     <% } else { %>
@@ -879,9 +913,10 @@
           <article class="promo-card">
             <span class="room-badge"><%= promoTypeLabel(promotion.loaiUuDai) %></span>
             <h3><%= promotion.tenChuongTrinh %></h3>
-            <% if (promotion.maGiamGia) { %><p class="guest-muted">Mã: <strong><%= promotion.maGiamGia %></strong></p><% } %>
-            <strong class="room-price"><%= Number(promotion.mucUuDai).toLocaleString("vi-VN") %><%= promotion.loaiUuDai === "PERCENT" ? "%" : " đ" %></strong>
-            <p class="guest-muted"><%= formatPromoDate(promotion.ngayBatDau) || "Chưa đặt ngày" %> → <%= formatPromoDate(promotion.ngayKetThuc) || "Không giới hạn" %></p>
+            <% if (promotion.maGiamGia) { %><p class="guest-muted" style="margin:0;">Mã: <strong><%= promotion.maGiamGia %></strong></p><% } %>
+            <strong class="room-price">-<%= Number(promotion.mucUuDai).toLocaleString("vi-VN") %><%= String(promotion.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></strong>
+            <p class="guest-muted" style="margin:0;"><%= formatPromoDate(promotion.ngayBatDau) || "Từ hôm nay" %> → <%= formatPromoDate(promotion.ngayKetThuc) || "Không giới hạn" %></p>
+            <a class="promo-apply-link" href="/booking/multi?ma_km=<%= promotion.id %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">Áp dụng &amp; Đặt phòng →</a>
           </article>
         <% }) %>
       </div>

@@ -805,6 +805,7 @@
     %>
     <form method="get" action="/booking/multi" id="multiRoomFilterForm" novalidate>
       <% if (staff) { %><input type="hidden" name="staff_mode" value="<%= staff %>" /><% } %>
+      <% if (formValues.ma_km) { %><input type="hidden" name="ma_km" value="<%= formValues.ma_km %>" /><% } %>
       <input type="hidden" name="user_lat" id="multiUserLat" value="<%= filters.user_lat || "" %>" />
       <input type="hidden" name="user_lng" id="multiUserLng" value="<%= filters.user_lng || "" %>" />
       <div class="online-form-grid">
@@ -890,6 +891,26 @@
             <div class="online-field"><label>Ngày trả</label><input name="ngay_tra" id="checkoutDate" type="date" required value="<%= formValues.ngay_tra || filters.ngay_tra %>" /></div>
             <div class="online-field"><label>Khuyến mãi</label><select name="ma_km" id="promotionSelect"><option value="" data-type="" data-value="0">Không áp dụng</option><% promotions.forEach((promo) => { %><option value="<%= promo.id %>" data-type="<%= promo.loaiUuDai %>" data-value="<%= promo.mucUuDai %>" <%= String(formValues.ma_km || "") === String(promo.id) ? "selected" : "" %>><%= promo.maGiamGia ? `${promo.maGiamGia} · ` : "" %><%= promo.tenChuongTrinh %> · <%= promo.mucUuDai %><%= String(promo.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></option><% }) %></select></div>
           </div>
+          <% if (promotions && promotions.length) { %>
+            <div class="multi-promo-strip" aria-label="Ưu đãi đang áp dụng">
+              <div class="multi-promo-strip__head">
+                <span>Ưu đãi đang áp dụng:</span>
+                <a href="/promotions">Xem tất cả ưu đãi →</a>
+              </div>
+              <div class="multi-promo-strip__chips">
+                <% promotions.forEach((promo) => { %>
+                  <button
+                    type="button"
+                    class="multi-promo-chip <%= String(formValues.ma_km || "") === String(promo.id) ? "is-selected" : "" %>"
+                    data-apply-promo="<%= promo.id %>"
+                  >
+                    <strong><%= String(promo.loaiUuDai).toUpperCase() === "PERCENT" ? `-${Number(promo.mucUuDai)}%` : `-${Number(promo.mucUuDai).toLocaleString("vi-VN")} đ` %></strong>
+                    <span><%= promo.tenChuongTrinh %><%= promo.maGiamGia ? ` (${promo.maGiamGia})` : "" %></span>
+                  </button>
+                <% }) %>
+              </div>
+            </div>
+          <% } %>
         </section>
 
         <section class="online-panel online-room-select">
@@ -906,7 +927,7 @@
                   { value: "Can Tho", label: "Cần Thơ" },
                   { value: "Khanh Hoa", label: "Khánh Hòa" }
                 ].forEach((cityItem) => { %>
-                  <a class="quick-city-chip" href="/booking/multi?hotel_city=<%= encodeURIComponent(cityItem.value) %><%= staff ? `&staff_mode=${encodeURIComponent(staff)}` : "" %>"><%= cityItem.label %></a>
+                  <a class="quick-city-chip" href="/booking/multi?hotel_city=<%= encodeURIComponent(cityItem.value) %><%= formValues.ma_km ? `&ma_km=${encodeURIComponent(formValues.ma_km)}` : "" %><%= staff ? `&staff_mode=${encodeURIComponent(staff)}` : "" %>"><%= cityItem.label %></a>
                 <% }) %>
               </div>
             </div>
@@ -937,7 +958,7 @@
                     <div class="room-price"><%= room.priceFormatted %> / đêm</div>
                     <div class="room-card__actions">
                       <label class="room-check"><input type="checkbox" name="room_ids" value="<%= room.id %>" data-room-id="<%= room.id %>" data-room-name="P<%= room.soPhong %> · <%= room.loaiPhong %>" data-room-price="<%= room.gia %>" data-room-capacity="<%= room.soKhachToiDa %>" <%= selectedIds.has(String(room.id)) ? "checked" : "" %> /> Chọn phòng này</label>
-                      <a class="room-detail-link" href="/booking/rooms/<%= room.id %>/detail?dia_diem=<%= encodeURIComponent(filters.dia_diem || "") %>&loai_luu_tru=<%= encodeURIComponent(filters.loai_luu_tru || "") %>&user_lat=<%= encodeURIComponent(filters.user_lat || "") %>&user_lng=<%= encodeURIComponent(filters.user_lng || "") %>&hotel_city=<%= encodeURIComponent(filters.hotel_city || "") %>&hotel_district=<%= encodeURIComponent(filters.hotel_district || "") %>&hotel_name=<%= encodeURIComponent(filters.hotel_name || "") %>&loai_phong=<%= encodeURIComponent(filters.loai_phong || "") %>&view_phong=<%= encodeURIComponent(filters.view_phong || "") %>&gia_tu=<%= encodeURIComponent(filters.gia_tu || "") %>&gia_den=<%= encodeURIComponent(filters.gia_den || "") %>&so_khach=<%= encodeURIComponent(filters.so_khach || formValues.so_nguoi || 1) %>&sort_by=<%= encodeURIComponent(filters.sort_by || "ai") %><%= staff ? `&staff_mode=${encodeURIComponent(staff)}` : "" %>">Chi tiết</a>
+                      <a class="room-detail-link" href="/booking/rooms/<%= room.id %>/detail?dia_diem=<%= encodeURIComponent(filters.dia_diem || "") %>&loai_luu_tru=<%= encodeURIComponent(filters.loai_luu_tru || "") %>&user_lat=<%= encodeURIComponent(filters.user_lat || "") %>&user_lng=<%= encodeURIComponent(filters.user_lng || "") %>&hotel_city=<%= encodeURIComponent(filters.hotel_city || "") %>&hotel_district=<%= encodeURIComponent(filters.hotel_district || "") %>&hotel_name=<%= encodeURIComponent(filters.hotel_name || "") %>&loai_phong=<%= encodeURIComponent(filters.loai_phong || "") %>&view_phong=<%= encodeURIComponent(filters.view_phong || "") %>&gia_tu=<%= encodeURIComponent(filters.gia_tu || "") %>&gia_den=<%= encodeURIComponent(filters.gia_den || "") %>&so_khach=<%= encodeURIComponent(filters.so_khach || formValues.so_nguoi || 1) %>&sort_by=<%= encodeURIComponent(filters.sort_by || "ai") %><%= formValues.ma_km ? `&ma_km=${encodeURIComponent(formValues.ma_km)}` : "" %><%= staff ? `&staff_mode=${encodeURIComponent(staff)}` : "" %>">Chi tiết</a>
                     </div>
                   </div>
                 </article>
@@ -1175,7 +1196,28 @@ document.addEventListener("DOMContentLoaded", function () {
     row.querySelector(".js-service-qty")?.addEventListener("input", () => { syncServiceRooms(); recalc(); });
     row.querySelector(".js-service-room")?.addEventListener("change", recalc);
   });
-  ["checkinDate", "checkoutDate", "promotionSelect", "guestCount"].forEach((id) => document.getElementById(id)?.addEventListener("change", recalc));
+  const promotionSelect = document.getElementById("promotionSelect");
+  const promoChips = Array.from(document.querySelectorAll("[data-apply-promo]"));
+  function syncPromoChipState() {
+    const activeId = String(promotionSelect?.value || "");
+    promoChips.forEach((chip) => {
+      chip.classList.toggle("is-selected", String(chip.dataset.applyPromo || "") === activeId);
+    });
+  }
+  promoChips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (!promotionSelect) return;
+      const targetId = String(chip.dataset.applyPromo || "");
+      promotionSelect.value = promotionSelect.value === targetId ? "" : targetId;
+      syncPromoChipState();
+      recalc();
+    });
+  });
+  ["checkinDate", "checkoutDate", "guestCount"].forEach((id) => document.getElementById(id)?.addEventListener("change", recalc));
+  promotionSelect?.addEventListener("change", () => {
+    syncPromoChipState();
+    recalc();
+  });
   guestCountInput?.addEventListener("input", recalc);
 
   form?.addEventListener("submit", function (event) {
