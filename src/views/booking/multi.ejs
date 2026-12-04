@@ -889,8 +889,9 @@
             <div class="online-field"><label>Số khách</label><input name="so_nguoi" id="guestCount" type="number" min="1" required value="<%= formValues.so_nguoi || filters.so_khach || 1 %>" /></div>
             <div class="online-field"><label>Ngày nhận</label><input name="ngay_nhan" id="checkinDate" type="date" required value="<%= formValues.ngay_nhan || filters.ngay_nhan %>" /></div>
             <div class="online-field"><label>Ngày trả</label><input name="ngay_tra" id="checkoutDate" type="date" required value="<%= formValues.ngay_tra || filters.ngay_tra %>" /></div>
-            <div class="online-field"><label>Khuyến mãi</label><select name="ma_km" id="promotionSelect"><option value="" data-type="" data-value="0">Không áp dụng</option><% promotions.forEach((promo) => { %><option value="<%= promo.id %>" data-type="<%= promo.loaiUuDai %>" data-value="<%= promo.mucUuDai %>" <%= String(formValues.ma_km || "") === String(promo.id) ? "selected" : "" %>><%= promo.maGiamGia ? `${promo.maGiamGia} · ` : "" %><%= promo.tenChuongTrinh %> · <%= promo.mucUuDai %><%= String(promo.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></option><% }) %></select></div>
+            <div class="online-field"><label>Khuyến mãi</label><select name="ma_km" id="promotionSelect"><option value="" data-type="" data-value="0">Không áp dụng</option><% promotions.forEach((promo) => { %><% const promoMetaInfo = (() => { try { const parsed = JSON.parse(promo.doiTuong || ""); return { min: Math.max(0, Number(parsed.minAmount || 0)), blackout: Array.isArray(parsed.blackoutDates) ? parsed.blackoutDates.map(String).join(",") : "" }; } catch (error) { return { min: 0, blackout: "" }; } })(); %><option value="<%= promo.id %>" data-type="<%= promo.loaiUuDai %>" data-value="<%= promo.mucUuDai %>" data-min-amount="<%= promoMetaInfo.min %>" data-blackout="<%= promoMetaInfo.blackout %>" data-label="<%= promo.maGiamGia || promo.tenChuongTrinh %>" <%= String(formValues.ma_km || "") === String(promo.id) ? "selected" : "" %>><%= promo.maGiamGia ? `${promo.maGiamGia} · ` : "" %><%= promo.tenChuongTrinh %> · <%= promo.mucUuDai %><%= String(promo.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></option><% }) %></select></div>
           </div>
+          <div class="multi-promo-hint" id="promoAutoHint" role="status" aria-live="polite" hidden></div>
           <% if (promotions && promotions.length) { %>
             <div class="multi-promo-strip" aria-label="Ưu đãi đang áp dụng">
               <div class="multi-promo-strip__head">
@@ -1156,6 +1157,79 @@ document.addEventListener("DOMContentLoaded", function () {
     }).filter((item) => item.quantity > 0);
   }
 
+  const todayPromoKey = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  })();
+  let promoTouched = Boolean(document.getElementById("promotionSelect")?.value);
+  let promoAutoPicked = false;
+
+  function isPromoEligible(option, subtotal) {
+    if (!option || !option.value) return false;
+    const minAmount = Number(option.dataset.minAmount || 0);
+    if (minAmount > 0 && subtotal < minAmount) return false;
+    return !String(option.dataset.blackout || "").split(",").filter(Boolean).includes(todayPromoKey);
+  }
+
+  function promoDiscountFor(option, subtotal) {
+    if (!isPromoEligible(option, subtotal)) return 0;
+    const value = Number(option.dataset.value || 0);
+    const raw = String(option.dataset.type || "").toUpperCase() === "PERCENT" ? subtotal * value / 100 : value;
+    return Math.max(0, Math.min(subtotal, raw));
+  }
+
+  function renderPromoHint(text, tone) {
+    const hint = document.getElementById("promoAutoHint");
+    if (!hint) return;
+    hint.hidden = !text;
+    hint.textContent = text || "";
+    hint.dataset.tone = tone || "info";
+  }
+
+  function markPromoChips(value) {
+    document.querySelectorAll("[data-apply-promo]").forEach((chip) => {
+      chip.classList.toggle("is-selected", String(chip.dataset.applyPromo || "") === String(value || ""));
+    });
+  }
+
+  function autoPickPromotion(subtotal) {
+    const select = document.getElementById("promotionSelect");
+    if (!select) return;
+    if (promoTouched) {
+      const chosen = select.selectedOptions?.[0];
+      if (chosen && chosen.value && subtotal > 0 && !isPromoEligible(chosen, subtotal)) {
+        const minAmount = Number(chosen.dataset.minAmount || 0);
+        renderPromoHint(minAmount > 0 ? `Ưu đãi đã chọn cần đơn từ ${money.format(minAmount)}.` : "Ưu đãi đã chọn không áp dụng hôm nay.", "warn");
+      } else if (chosen && chosen.value && subtotal > 0) {
+        renderPromoHint(`✓ Đang áp ưu đãi: ${chosen.dataset.label || chosen.textContent.trim()} — tiết kiệm ${money.format(Math.round(promoDiscountFor(chosen, subtotal)))}.`, "success");
+      } else {
+        renderPromoHint("", "");
+      }
+      return;
+    }
+    let best = null;
+    let bestDiscount = 0;
+    if (subtotal > 0) {
+      Array.from(select.options).forEach((option) => {
+        const discount = promoDiscountFor(option, subtotal);
+        if (discount > bestDiscount) {
+          best = option;
+          bestDiscount = discount;
+        }
+      });
+    }
+    if (best) {
+      select.value = best.value;
+      promoAutoPicked = true;
+      renderPromoHint(`✓ Đã tự áp ưu đãi tốt nhất: ${best.dataset.label || best.textContent.trim()} — tiết kiệm ${money.format(Math.round(bestDiscount))}.`, "success");
+    } else {
+      if (promoAutoPicked) select.value = "";
+      promoAutoPicked = false;
+      renderPromoHint("", "");
+    }
+    markPromoChips(select.value);
+  }
+
   function recalc() {
     const stayNights = nights();
     const roomAmount = selectedRooms().reduce((sum, room) => sum + room.price * stayNights, 0);
@@ -1164,15 +1238,14 @@ document.addEventListener("DOMContentLoaded", function () {
       const row = serviceRows.find((node) => Number(node.dataset.serviceId || 0) === item.service_id);
       return sum + Number(row?.dataset.servicePrice || 0) * item.quantity;
     }, 0);
-    const option = document.getElementById("promotionSelect")?.selectedOptions?.[0];
-    const promoType = String(option?.dataset.type || "").toUpperCase();
-    const promoValue = Number(option?.dataset.value || 0);
     const subtotal = roomAmount + serviceAmount;
-    const discount = promoType === "PERCENT" ? subtotal * promoValue / 100 : promoValue;
-    const total = Math.max(0, subtotal - Math.min(subtotal, discount || 0));
+    autoPickPromotion(subtotal);
+    const option = document.getElementById("promotionSelect")?.selectedOptions?.[0];
+    const discount = promoDiscountFor(option, subtotal);
+    const total = Math.max(0, subtotal - discount);
     renderMoney("roomAmount", roomAmount);
     renderMoney("serviceAmount", serviceAmount);
-    renderMoney("discountAmount", Math.min(subtotal, discount || 0));
+    renderMoney("discountAmount", discount);
     renderMoney("grandTotal", total);
     renderMoney("depositAmount", Math.ceil(total * .5));
     const serviceBadge = document.getElementById("selectedServicesBadge");
@@ -1208,6 +1281,8 @@ document.addEventListener("DOMContentLoaded", function () {
     chip.addEventListener("click", () => {
       if (!promotionSelect) return;
       const targetId = String(chip.dataset.applyPromo || "");
+      promoTouched = true;
+      promoAutoPicked = false;
       promotionSelect.value = promotionSelect.value === targetId ? "" : targetId;
       syncPromoChipState();
       recalc();
@@ -1215,6 +1290,8 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   ["checkinDate", "checkoutDate", "guestCount"].forEach((id) => document.getElementById(id)?.addEventListener("change", recalc));
   promotionSelect?.addEventListener("change", () => {
+    promoTouched = true;
+    promoAutoPicked = false;
     syncPromoChipState();
     recalc();
   });

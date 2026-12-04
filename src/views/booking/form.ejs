@@ -29,6 +29,8 @@
   .book-field input:focus,.book-field select:focus{border-color:rgba(14,165,233,.36);box-shadow:0 0 0 4px rgba(14,165,233,.10)}
   .book-field input.is-invalid,.book-field select.is-invalid{border-color:rgba(239,71,111,.72);background:rgba(255,241,242,.94);box-shadow:0 0 0 4px rgba(239,71,111,.10)}
   .book-error-msg{min-height:16px;color:#be123c;font-size:12px;font-weight:800;line-height:1.35}
+  .book-promo-hint{border-radius:12px;padding:8px 11px;font-size:12.5px;font-weight:800;line-height:1.4;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857}
+  .book-promo-hint[data-tone="warn"]{background:#fffbeb;border-color:#fde68a;color:#b45309}
   .book-service-box{margin-top:18px;border-radius:22px;border:1px solid rgba(14,165,233,.14);background:rgba(255,255,255,.66);padding:16px;display:grid;gap:12px}
   .book-service-row{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:10px;align-items:end;border-bottom:1px dashed rgba(19,48,74,.12);padding-bottom:12px}
   .book-service-row:last-child{border-bottom:0;padding-bottom:0}
@@ -110,14 +112,16 @@
             <div class="book-error-msg" id="err_so_nguoi"></div>
           </div>
           <div class="book-field"><label>Khuyến mãi</label>
-            <select name="ma_km">
+            <select name="ma_km" id="promotionSelect">
               <option value="">Không áp dụng</option>
               <% promotions.forEach((promotion) => { %>
-                <option value="<%= promotion.id %>" <%= String(formValues.ma_km) === String(promotion.id) ? "selected" : "" %>>
+                <% const promoMetaInfo = (() => { try { const parsed = JSON.parse(promotion.doiTuong || ""); return { min: Math.max(0, Number(parsed.minAmount || 0)), blackout: Array.isArray(parsed.blackoutDates) ? parsed.blackoutDates.map(String).join(",") : "" }; } catch (error) { return { min: 0, blackout: "" }; } })(); %>
+                <option value="<%= promotion.id %>" data-type="<%= promotion.loaiUuDai %>" data-value="<%= promotion.mucUuDai %>" data-min-amount="<%= promoMetaInfo.min %>" data-blackout="<%= promoMetaInfo.blackout %>" data-label="<%= promotion.maGiamGia || promotion.tenChuongTrinh %>" <%= String(formValues.ma_km) === String(promotion.id) ? "selected" : "" %>>
                   <%= promotion.maGiamGia ? `${promotion.maGiamGia} · ` : "" %><%= promotion.tenChuongTrinh %> · <%= promotion.loaiUuDai === "PERCENT" ? `${promotion.mucUuDai}%` : `${Number(promotion.mucUuDai).toLocaleString("vi-VN")} đ` %>
                 </option>
               <% }) %>
             </select>
+            <div class="book-promo-hint" id="promoAutoHint" role="status" aria-live="polite" hidden></div>
           </div>
           <div class="book-field">
             <label for="ngay_nhan">Ngày nhận *</label>
@@ -248,6 +252,88 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   syncSelectedServices();
 
+  const promotionSelect = document.getElementById("promotionSelect");
+  const promoHint = document.getElementById("promoAutoHint");
+  const roomNightlyPrice = Number("<%= Number(room.gia) || 0 %>");
+  const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
+  let promoTouched = Boolean(promotionSelect?.value);
+  let promoAutoPicked = false;
+
+  function estimateSubtotal() {
+    const checkin = parseDate(fields.ngay_nhan?.value);
+    const checkout = parseDate(fields.ngay_tra?.value);
+    const stayNights = checkin && checkout ? Math.round((checkout - checkin) / 86400000) : 0;
+    if (stayNights <= 0) return 0;
+    const serviceAmount = serviceRows.reduce((sum, row) => sum + Number(row.dataset.servicePrice || 0) * Math.max(0, Number(row.querySelector("[data-service-qty]")?.value || 0)), 0);
+    return roomNightlyPrice * stayNights + serviceAmount;
+  }
+
+  function isPromoEligible(option, subtotal) {
+    if (!option || !option.value) return false;
+    const minAmount = Number(option.dataset.minAmount || 0);
+    if (minAmount > 0 && subtotal < minAmount) return false;
+    return !String(option.dataset.blackout || "").split(",").filter(Boolean).includes(todayValue);
+  }
+
+  function promoDiscountFor(option, subtotal) {
+    if (!isPromoEligible(option, subtotal)) return 0;
+    const amount = Number(option.dataset.value || 0);
+    const raw = String(option.dataset.type || "").toUpperCase() === "PERCENT" ? subtotal * amount / 100 : amount;
+    return Math.max(0, Math.min(subtotal, raw));
+  }
+
+  function showPromoHint(text, tone) {
+    if (!promoHint) return;
+    promoHint.hidden = !text;
+    promoHint.textContent = text || "";
+    promoHint.dataset.tone = tone || "success";
+  }
+
+  function autoPickPromotion() {
+    if (!promotionSelect) return;
+    const subtotal = estimateSubtotal();
+    if (promoTouched) {
+      const chosen = promotionSelect.selectedOptions?.[0];
+      if (chosen && chosen.value && subtotal > 0 && !isPromoEligible(chosen, subtotal)) {
+        const minAmount = Number(chosen.dataset.minAmount || 0);
+        showPromoHint(minAmount > 0 ? `Ưu đãi đã chọn cần đơn từ ${money.format(minAmount)}.` : "Ưu đãi đã chọn không áp dụng hôm nay.", "warn");
+      } else if (chosen && chosen.value && subtotal > 0) {
+        showPromoHint(`✓ Đang áp ưu đãi: ${chosen.dataset.label || chosen.textContent.trim()} — tiết kiệm khoảng ${money.format(Math.round(promoDiscountFor(chosen, subtotal)))}.`, "success");
+      } else {
+        showPromoHint("", "");
+      }
+      return;
+    }
+    let best = null;
+    let bestDiscount = 0;
+    if (subtotal > 0) {
+      Array.from(promotionSelect.options).forEach((option) => {
+        const discount = promoDiscountFor(option, subtotal);
+        if (discount > bestDiscount) {
+          best = option;
+          bestDiscount = discount;
+        }
+      });
+    }
+    if (best) {
+      promotionSelect.value = best.value;
+      promoAutoPicked = true;
+      showPromoHint(`✓ Đã tự áp ưu đãi tốt nhất: ${best.dataset.label || best.textContent.trim()} — tiết kiệm khoảng ${money.format(Math.round(bestDiscount))}.`, "success");
+    } else {
+      if (promoAutoPicked) promotionSelect.value = "";
+      promoAutoPicked = false;
+      showPromoHint("", "");
+    }
+  }
+
+  promotionSelect?.addEventListener("change", () => {
+    promoTouched = true;
+    promoAutoPicked = false;
+    autoPickPromotion();
+  });
+  [fields.ngay_nhan, fields.ngay_tra].forEach((input) => input?.addEventListener("change", autoPickPromotion));
+  serviceRows.forEach((row) => row.querySelector("[data-service-qty]")?.addEventListener("input", autoPickPromotion));
+
   function parseDate(value) {
     if (!value) return null;
     const date = new Date(`${value}T00:00:00`);
@@ -332,6 +418,7 @@ document.addEventListener("DOMContentLoaded", function () {
     fields[name]?.addEventListener("change", () => validateField(name, false));
     fields[name]?.addEventListener("blur", () => validateField(name, true));
   });
+  autoPickPromotion();
 
   form.addEventListener("submit", (event) => {
     syncSelectedServices();

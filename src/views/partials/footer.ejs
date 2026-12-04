@@ -1,6 +1,6 @@
 <link rel="stylesheet" href="/runtime-ui.css?v=20261010-layout1" />
 
-<link rel="stylesheet" href="/booking-experience.css?v=20261204-layout9" />
+<link rel="stylesheet" href="/booking-experience.css?v=20261204-smart1" />
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
     <a
@@ -509,12 +509,43 @@
       `;
     }
 
+    const TRIP_LINK_KEYS = ["ngay_nhan", "ngay_tra", "so_khach", "dia_diem", "hotel_city", "gia_goi_y"];
+
+    function tripLink(href, filters, promoId) {
+      if (!href || typeof href !== "string" || !href.startsWith("/booking/")) return href || "#";
+      try {
+        const url = new URL(href, window.location.origin);
+        const source = filters && typeof filters === "object" ? filters : {};
+        TRIP_LINK_KEYS.forEach((key) => {
+          if (url.searchParams.has(key)) return;
+          let value = source[key];
+          if (value === undefined || value === null || value === "") return;
+          if (key === "ngay_nhan" || key === "ngay_tra") {
+            value = String(value).slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+          }
+          if ((key === "so_khach" || key === "gia_goi_y") && !(Number(value) > 0)) return;
+          url.searchParams.set(key, String(value));
+        });
+        if (Number(promoId) > 0 && !url.searchParams.has("ma_km")) url.searchParams.set("ma_km", String(Number(promoId)));
+        return url.pathname + url.search;
+      } catch {
+        return href;
+      }
+    }
+
+    function roomLink(roomId, filters, promoId, direct) {
+      return tripLink(`/booking/rooms/${Number(roomId)}${direct ? "" : "/detail"}`, filters, promoId);
+    }
+
     function renderAssistantPayload(payload) {
       if (!payload) {
         return `<div class="floating-assist__message floating-assist__message--assistant"><p class="floating-assist__empty">Không có dữ liệu từ trợ lý đặt phòng.</p></div>`;
       }
 
       const top = payload.recommendations?.top_pick || null;
+      const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+      const topPromoId = Number(top?.recommendation?.deal?.promotionId || 0) || null;
       const alternatives = Array.isArray(payload.recommendations?.alternatives) ? payload.recommendations.alternatives : [];
       const answer = payload.answer || null;
       const contextCards = Array.isArray(payload.context_cards) ? payload.context_cards : [];
@@ -556,7 +587,7 @@
           ${payload.reply_intro ? `<p>${escapeHtml(payload.reply_intro)}</p>` : ""}
           <h4>${escapeHtml(answer?.title || "Chưa có phòng phù hợp")}</h4>
           <p>${escapeHtml(answer?.body || "Bạn muốn tìm phòng ở khu vực nào?")}</p>
-          ${contextCards.length ? `<details class="floating-assist__response-details"><summary>Xem lựa chọn khác</summary>${contextCards.slice(0, 2).map(card => `<p><a href="${escapeHtml(card.href || '/booking/search')}">${escapeHtml(card.title)}</a></p>`).join("")}</details>` : ""}
+          ${contextCards.length ? `<details class="floating-assist__response-details"><summary>Xem lựa chọn khác</summary>${contextCards.slice(0, 2).map(card => `<p><a href="${escapeHtml(tripLink(card.href || '/booking/search', tripFilters))}">${escapeHtml(card.title)}</a></p>`).join("")}</details>` : ""}
         </div>`;
       }
       if (top && (payload.intent === "booking" || payload.intent === "general")) {
@@ -578,11 +609,12 @@
           <p><strong>${Number(top.gia || 0).toLocaleString("vi-VN")} đ / đêm</strong></p>
           ${hasDates && decision?.moneySummary?.finalTotal ? `<p>Dự kiến ${escapeHtml(decision.moneySummary.finalTotal)} cho kỳ ở đã chọn.</p>` : ""}
           ${question ? `<p>${escapeHtml(question)}</p>` : ""}
-          <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="/booking/rooms/${Number(top.id)}/detail">Xem phòng</a></div>
+          <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, true))}">Đặt ngay</a><a class="floating-assist__action" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, false))}">Xem chi tiết</a></div>
+          ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? "ngày ở" : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
           <details class="floating-assist__response-details"><summary>Lý do gợi ý & lựa chọn khác</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
             ${risks.length ? `<p>${escapeHtml(risks.join(" "))}</p>` : ""}
-            ${alternatives.slice(0, 2).map(room => `<p><a href="/booking/rooms/${Number(room.id)}/detail">${escapeHtml(room.khachSan)} · ${escapeHtml(room.soPhong)}</a><br>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</p>`).join("")}
+            ${alternatives.slice(0, 2).map(room => `<p><a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}">${escapeHtml(room.khachSan)} · ${escapeHtml(room.soPhong)}</a><br>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</p>`).join("")}
           </details>
         </div>`;
       }
@@ -610,7 +642,7 @@
         guide: "i"
       }[type] || "B");
       const renderContextCard = (card) => `
-        <a class="floating-assist__smart-card" href="${escapeHtml(card.href || "#")}" ${card.href && card.href.startsWith("http") ? 'target="_blank" rel="noreferrer"' : ""}>
+        <a class="floating-assist__smart-card" href="${escapeHtml(tripLink(card.href || "#", tripFilters))}" ${card.href && card.href.startsWith("http") ? 'target="_blank" rel="noreferrer"' : ""}>
           ${card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy" onerror="this.remove();" />` : `<span class="floating-assist__smart-icon">${escapeHtml(cardIcon(card.type))}</span>`}
           <span class="floating-assist__smart-body">
             <span class="floating-assist__smart-top">
@@ -661,12 +693,12 @@
             ${
               quickActions.length
                 ? quickActions.slice(0, 2).map((action) => action.href
-                    ? `<a class="floating-assist__action ${action.primary ? "floating-assist__action--primary" : ""}" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`
+                    ? `<a class="floating-assist__action ${action.primary ? "floating-assist__action--primary" : ""}" href="${escapeHtml(tripLink(action.href, tripFilters))}">${escapeHtml(action.label)}</a>`
                     : `<button type="button" class="floating-assist__action ${action.primary ? "floating-assist__action--primary" : ""}" data-ai-starter="${escapeHtml(action.prompt || action.label)}">${escapeHtml(action.label)}</button>`
                   ).join("")
                 : `
-                  <a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(top ? `/booking/rooms/${top.id}/detail` : (payload.cta?.href || "/booking/search"))}">${top ? "Xem phòng này" : "Mở tìm phòng"}</a>
-                  <a class="floating-assist__action" href="${escapeHtml(payload.cta?.href || "/booking/search")}">${escapeHtml(payload.cta?.label || "Xem danh sách phòng")}</a>
+                  <a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(top ? roomLink(top.id, tripFilters, topPromoId, true) : tripLink(payload.cta?.href || "/booking/search", tripFilters))}">${top ? "Đặt ngay" : "Mở tìm phòng"}</a>
+                  <a class="floating-assist__action" href="${escapeHtml(tripLink(payload.cta?.href || "/booking/search", tripFilters))}">${escapeHtml(payload.cta?.label || "Xem danh sách phòng")}</a>
                 `
             }
           </div>
@@ -801,6 +833,7 @@
         const items = readHistory();
         items.pop();
         writeHistory(items);
+        window.bentoTrip?.save(json.data?.extracted_filters);
         pushHistory({ role: "assistant", payload: { ...json.data, location_issue: locationIssue } });
       } catch (error) {
         const items = readHistory();
@@ -871,6 +904,13 @@
     });
 
     messages.addEventListener("click", (event) => {
+      const bookingLink = event.target.closest('a[href^="/booking/"]');
+      if (bookingLink) {
+        // Leave the chat history intact but keep the drawer closed on the booking page,
+        // so the pre-filled form is visible immediately.
+        sessionStorage.removeItem(OPEN_KEY);
+        return;
+      }
       const retryButton = event.target.closest("[data-ai-retry]");
       if (retryButton) { submitMessage(retryButton.getAttribute("data-ai-retry")); return; }
       const starter = event.target.closest("[data-ai-starter]");
@@ -945,6 +985,146 @@
       }
     }, duration);
   };
+
+  // Smart trip memory: remember dates/guests once, prefill them on every booking form,
+  // and auto-set the checkout date one night after check-in.
+  (() => {
+    const STORAGE_KEY = "bento:last-trip";
+    const SMART_FORM_IDS = ["homeTravelSearchForm", "bookingSearchForm", "multiRoomFilterForm", "multiBookingForm", "bookingForm"];
+    const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+    const pad = (value) => String(value).padStart(2, "0");
+    const toIso = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const parseIso = (value) => {
+      const text = String(value || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+      const date = new Date(`${text}T00:00:00`);
+      return Number.isNaN(date.getTime()) ? null : date;
+    };
+    const todayIso = () => toIso(new Date());
+    const addDays = (iso, days) => {
+      const date = parseIso(iso);
+      if (!date) return "";
+      date.setDate(date.getDate() + days);
+      return toIso(date);
+    };
+
+    function read() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (!saved || typeof saved !== "object") return null;
+        if (Date.now() - Number(saved.savedAt || 0) > MAX_AGE_MS) return null;
+        if (!saved.ngay_nhan || saved.ngay_nhan < todayIso()) {
+          saved.ngay_nhan = "";
+          saved.ngay_tra = "";
+        }
+        return saved;
+      } catch {
+        return null;
+      }
+    }
+
+    function save(source) {
+      if (!source || typeof source !== "object") return;
+      const next = { ...(read() || {}), savedAt: Date.now() };
+      const checkin = String(source.ngay_nhan || "").slice(0, 10);
+      const checkout = String(source.ngay_tra || "").slice(0, 10);
+      const guests = Number(source.so_khach || source.so_nguoi || 0);
+      let changed = false;
+      if (parseIso(checkin) && checkin >= todayIso()) {
+        next.ngay_nhan = checkin;
+        next.ngay_tra = parseIso(checkout) && checkout > checkin ? checkout : addDays(checkin, 1);
+        changed = true;
+      }
+      if (Number.isInteger(guests) && guests >= 1 && guests <= 30) {
+        next.so_khach = guests;
+        changed = true;
+      }
+      if (!changed) return;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch {}
+    }
+
+    window.bentoTrip = { read, save };
+
+    const fire = (input) => {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    function snapshot(form) {
+      const pick = (name) => form.querySelector(`[name="${name}"]`)?.value || "";
+      return { ngay_nhan: pick("ngay_nhan"), ngay_tra: pick("ngay_tra"), so_khach: pick("so_khach") || pick("so_nguoi") };
+    }
+
+    function pairDates(form) {
+      const checkin = form.querySelector('input[name="ngay_nhan"][type="date"]');
+      const checkout = form.querySelector('input[name="ngay_tra"][type="date"]');
+      if (!checkin || !checkout) return;
+      const sync = () => {
+        if (!checkin.value) return;
+        const minCheckout = addDays(checkin.value, 1);
+        checkout.min = minCheckout;
+        if (!checkout.value || checkout.value <= checkin.value) {
+          checkout.value = minCheckout;
+          fire(checkout);
+        }
+      };
+      checkin.addEventListener("change", sync);
+      if (checkin.value) checkout.min = addDays(checkin.value, 1);
+    }
+
+    function prefill(form, trip, params) {
+      let filled = false;
+      const checkin = form.querySelector('input[name="ngay_nhan"]');
+      const checkout = form.querySelector('input[name="ngay_tra"]');
+      if (trip.ngay_nhan && checkin && checkout && !checkin.value && !checkout.value && !params.has("ngay_nhan")) {
+        checkin.value = trip.ngay_nhan;
+        checkout.value = trip.ngay_tra && trip.ngay_tra > trip.ngay_nhan ? trip.ngay_tra : addDays(trip.ngay_nhan, 1);
+        fire(checkin);
+        fire(checkout);
+        filled = true;
+      }
+      const guest = form.querySelector('input[name="so_khach"], input[name="so_nguoi"]');
+      const savedGuests = Number(trip.so_khach || 0);
+      if (guest && savedGuests > 0 && !params.has("so_khach") && !params.has("so_nguoi")
+        && (!guest.value || (guest.value === "1" && savedGuests > 1))) {
+        const max = Number(guest.getAttribute("max") || 0);
+        const value = String(max > 0 ? Math.min(max, savedGuests) : savedGuests);
+        if (value !== guest.value) {
+          guest.value = value;
+          fire(guest);
+          filled = true;
+        }
+      }
+      return filled;
+    }
+
+    function init() {
+      const forms = SMART_FORM_IDS.map((id) => document.getElementById(id)).filter(Boolean);
+      if (!forms.length) return;
+      const trip = read();
+      const params = new URLSearchParams(window.location.search);
+      let filledAny = false;
+      forms.forEach((form) => {
+        pairDates(form);
+        if (trip && prefill(form, trip, params)) filledAny = true;
+        form.addEventListener("change", (event) => {
+          if (event.isTrusted && event.target instanceof HTMLInputElement && ["ngay_nhan", "ngay_tra", "so_khach", "so_nguoi"].includes(event.target.name)) {
+            save(snapshot(form));
+          }
+        });
+        form.addEventListener("submit", () => save(snapshot(form)));
+      });
+      if (filledAny) {
+        window.bentoToast?.("Đã điền sẵn ngày ở và số khách theo lần tìm gần nhất. Bạn có thể đổi bất cứ lúc nào.", "info", 4500);
+      }
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
+    } else {
+      init();
+    }
+  })();
 
   // Skip link target: use the page's <main> when it has no explicit id
   if (!document.getElementById("main-content")) {

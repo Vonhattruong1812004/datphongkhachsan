@@ -1,4 +1,4 @@
-const CACHE_NAME = "abc-resort-shell-v13";
+const CACHE_NAME = "abc-resort-shell-v14";
 const APP_SHELL = [
   "/app.css",
   "/manifest.webmanifest",

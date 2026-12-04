@@ -44,6 +44,7 @@ type ScoredRoom = SearchRoomRow & {
     decisionNotes: string[];
     deal: {
       hasPromotion: boolean;
+      promotionId: number | null;
       code: string | null;
       label: string | null;
       discount: number;
@@ -99,6 +100,7 @@ type PromotionCandidate = Awaited<ReturnType<BookingService["getActivePromotions
 
 interface PromotionDeal {
   hasPromotion: boolean;
+  promotionId: number | null;
   code: string | null;
   label: string | null;
   discount: number;
@@ -2697,6 +2699,7 @@ export class AIService {
     const referenceDate = filters.ngay_nhan ? dayjs(filters.ngay_nhan) : dayjs();
     const emptyDeal: PromotionDeal = {
       hasPromotion: false,
+      promotionId: null,
       code: null,
       label: null,
       discount: 0,
@@ -2713,6 +2716,7 @@ export class AIService {
       const code = promotion.maGiamGia || null;
       return {
         hasPromotion: true,
+        promotionId: Number(promotion.id) > 0 ? Number(promotion.id) : null,
         code,
         label: code ? `Mã ${code}` : promotion.tenChuongTrinh,
         discount,
