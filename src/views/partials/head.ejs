@@ -179,8 +179,11 @@
           emitState();
         });
 
+        // The very first install claims an uncontrolled page; reloading then would
+        // throw away whatever the visitor just typed. Only reload for real updates.
+        const hadControllerAtLoad = Boolean(navigator.serviceWorker.controller);
         navigator.serviceWorker.addEventListener("controllerchange", () => {
-          if (window.__abcPwaRefreshing) return;
+          if (!hadControllerAtLoad || window.__abcPwaRefreshing) return;
           window.__abcPwaRefreshing = true;
           window.location.reload();
         });
