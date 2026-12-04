@@ -1,0 +1,167 @@
+export type ServiceCatalogItem = { id: number; tenDichVu: string; giaDichVu?: number };
+export type ServiceRequestItem = { service_id: number; quantity: number };
+export type ResolvedServiceRequest = ServiceRequestItem & { name: string; price: number };
+
+export type ServiceRequestMatch = {
+  matches: ServiceRequestItem[];
+  removedIds: number[];
+  clearAll: boolean;
+};
+
+export function normalizeServiceText(value: string): string {
+  return ` ${String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()} `;
+}
+
+/**
+ * Everyday phrases a guest types → a keyword that must appear in the service name.
+ * Lets "ăn sáng" match "Bữa sáng nổi trên hồ bơi" and "xe đón sân bay" match "Đưa đón sân bay".
+ */
+const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
+  { phrases: ["dua don", "don san bay", "ra san bay", "xe san bay", "xe don", "airport", "dua ra san bay"], anchors: ["dua don"] },
+  { phrases: ["spa"], anchors: ["spa"] },
+  { phrases: ["massage", "mat xa", "xoa bop"], anchors: ["massage"] },
+  { phrases: ["giat ui", "giat la", "giat do", "ui do", "laundry"], anchors: ["giat"] },
+  { phrases: ["don phong", "ve sinh phong", "lau phong", "don dep phong"], anchors: ["don phong"] },
+  { phrases: ["khan tam", "them khan", "khan moi", "doi khan"], anchors: ["khan"] },
+  { phrases: ["nuoc uong", "nuoc suoi", "nuoc dong chai", "nuoc loc", "chai nuoc"], anchors: ["nuoc uong"] },
+  { phrases: ["hanh ly", "gui do", "giu do", "ky gui", "luggage"], anchors: ["hanh ly"] },
+  { phrases: ["thuc an nhanh", "do an nhanh", "an vat", "mi ly", "fast food"], anchors: ["thuc an nhanh"] },
+  { phrases: ["thay chan", "chan moi", "doi chan", "them chan"], anchors: ["chan"] },
+  { phrases: ["tra chieu", "afternoon tea"], anchors: ["tra chieu"] },
+  { phrases: ["trang tri phong", "trang tri"], anchors: ["trang tri"] },
+  { phrases: ["thue xe may", "xe may", "xe tay ga", "motorbike"], anchors: ["xe may"] },
+  { phrases: ["bua sang", "an sang", "breakfast", "floating breakfast"], anchors: ["bua sang", "an sang"] }
+];
+
+const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khoi|bo|huy|ko can|ko|khong)\s+(?:them\s+|dich vu\s+|dat\s+)?$/;
+const QUESTION = /(?: co | bao nhieu | gia ).*(?: khong| ko| chua| bao nhieu| nhu the nao| the nao)\s*$/;
+const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin) /;
+const CLEAR_ALL = / (?:bo|huy|khong can|khong lay|khoi|xoa) (?:het |tat ca |cac )?(?:dich vu|dv)(?: di kem| them)? /;
+const NUMBER_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+const UNIT = String.raw`(?:suat|xuat|lan|phan|chai|cai|bo|goi|nguoi|chiec|chuyen|luot|ve|buoi|ly|coc|tui)`;
+const QTY_BEFORE = new RegExp(String.raw`(\d{1,2}|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s+(?:${UNIT}\s+)?(?:dich vu\s+)?$`);
+const QTY_AFTER = new RegExp(String.raw`^\s*(?:x\s*)?(\d{1,2})\s+${UNIT}\b|^\s*x\s*(\d{1,2})\b`);
+
+function readQuantity(before: string, after: string): number {
+  const prefix = before.slice(-24);
+  const pre = prefix.match(QTY_BEFORE);
+  const raw = pre?.[1] ?? after.slice(0, 16).match(QTY_AFTER)?.slice(1).find(Boolean);
+  if (!raw) return 1;
+  const value = /^\d+$/.test(raw) ? Number(raw) : NUMBER_WORDS[raw] ?? 1;
+  return Math.max(1, Math.min(20, value));
+}
+
+/** Counts shared word pairs, so "7 chỗ" must be written together to pick the 7-seat transfer. */
+function tokenOverlap(text: string, name: string): number {
+  const tokens = name.trim().split(" ");
+  let score = 0;
+  for (let index = 0; index < tokens.length - 1; index += 1) {
+    if (text.includes(` ${tokens[index]} ${tokens[index + 1]} `)) score += 1;
+  }
+  return score;
+}
+
+/** Finds which catalog services a chat message asks for (or cancels), with quantities. */
+export function matchServiceRequests(message: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
+  const text = normalizeServiceText(message);
+  const result: ServiceRequestMatch = { matches: [], removedIds: [], clearAll: CLEAR_ALL.test(text) };
+  if (!catalog.length) return result;
+  // "Khách sạn có spa không?" is a question, not an order.
+  const asksOnly = (QUESTION.test(text) || String(message).trim().endsWith("?")) && !REQUEST_VERB.test(text);
+  if (asksOnly) return result;
+
+  const named = catalog.map((item) => ({ item, name: normalizeServiceText(item.tenDichVu) }));
+  const found = new Map<number, { quantity: number; negated: boolean }>();
+
+  const record = (candidates: typeof named, index: number, phraseLength: number) => {
+    if (!candidates.length) return;
+    // Prefer the most specific service the guest described ("đưa đón sân bay 7 chỗ"), else the simplest one.
+    const best = [...candidates].sort((a, b) => tokenOverlap(text, b.name) - tokenOverlap(text, a.name) || a.name.length - b.name.length)[0];
+    const before = text.slice(0, index);
+    const after = text.slice(index + phraseLength);
+    const negated = NEGATION.test(before.slice(-28));
+    const current = found.get(best.item.id);
+    if (!current || (current.negated && !negated)) {
+      found.set(best.item.id, { quantity: readQuantity(before, after), negated });
+    }
+  };
+
+  // 1) The guest typed the service name itself (works for any future service in the catalog).
+  //    Longest names first, so "Đưa đón sân bay 7 chỗ" is not also counted as "Đưa đón sân bay".
+  const acceptedNames: string[] = [];
+  for (const entry of [...named].sort((a, b) => b.name.length - a.name.length)) {
+    const index = text.indexOf(entry.name);
+    if (entry.name.trim().length < 3 || index < 0 || acceptedNames.some((name) => name.includes(entry.name))) continue;
+    acceptedNames.push(entry.name);
+    record([entry], index + 1, entry.name.length - 2);
+  }
+
+  // 2) Everyday phrasing mapped to the catalog by keyword.
+  for (const concept of CONCEPTS) {
+    const phrase = concept.phrases.find((item) => text.includes(` ${item} `));
+    if (!phrase) continue;
+    const candidates = named.filter((entry) => concept.anchors.some((anchor) => entry.name.includes(` ${anchor} `) || entry.name.includes(` ${anchor}`)));
+    const alreadyMatched = candidates.some((entry) => found.has(entry.item.id));
+    if (!alreadyMatched) record(candidates, text.indexOf(` ${phrase} `) + 1, phrase.length);
+  }
+
+  for (const [serviceId, value] of found) {
+    if (value.negated) result.removedIds.push(serviceId);
+    else result.matches.push({ service_id: serviceId, quantity: value.quantity });
+  }
+  return result;
+}
+
+/** Combines what the guest asked earlier in the chat with the newest message. */
+export function mergeServiceRequests(previous: ServiceRequestItem[], match: ServiceRequestMatch, catalog: ServiceCatalogItem[]) {
+  const activeIds = new Set(catalog.map((item) => Number(item.id)));
+  const merged = new Map<number, number>();
+  if (!match.clearAll) {
+    for (const item of previous) {
+      if (activeIds.has(Number(item.service_id))) merged.set(Number(item.service_id), Math.max(1, Math.min(20, Number(item.quantity) || 1)));
+    }
+  }
+  for (const id of match.removedIds) merged.delete(id);
+  const added: number[] = [];
+  for (const item of match.matches) {
+    if (!merged.has(item.service_id) || merged.get(item.service_id) !== item.quantity) added.push(item.service_id);
+    merged.set(item.service_id, item.quantity);
+  }
+  const byId = new Map(catalog.map((item) => [Number(item.id), item]));
+  const toResolved = (id: number): ResolvedServiceRequest => ({
+    service_id: id,
+    quantity: merged.get(id) ?? 1,
+    name: byId.get(id)?.tenDichVu ?? "",
+    price: Number(byId.get(id)?.giaDichVu || 0)
+  });
+  return {
+    items: [...merged.keys()].map(toResolved),
+    added: added.map(toResolved),
+    changed: added.length > 0 || match.removedIds.length > 0 || (match.clearAll && previous.length > 0)
+  };
+}
+
+/** "3:1,50:2" — compact form carried in booking links. */
+export function serializeServiceParam(items: ServiceRequestItem[]): string {
+  return items.map((item) => `${Number(item.service_id)}:${Math.max(1, Math.min(20, Number(item.quantity) || 1))}`).join(",");
+}
+
+export function parseServiceParam(raw: unknown): ServiceRequestItem[] {
+  const value = String(Array.isArray(raw) ? raw[0] ?? "" : raw ?? "").slice(0, 200);
+  const items = new Map<number, number>();
+  for (const part of value.split(",")) {
+    const match = part.trim().match(/^(\d{1,9})(?::(\d{1,2}))?$/);
+    if (!match) continue;
+    const id = Number(match[1]);
+    if (id > 0) items.set(id, Math.max(1, Math.min(20, Number(match[2] || 1))));
+  }
+  return [...items].map(([service_id, quantity]) => ({ service_id, quantity })).slice(0, 20);
+}

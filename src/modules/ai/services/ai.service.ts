@@ -17,11 +17,17 @@ import { alternativeRequest, dialogueContextSchema, excludedRoomIds } from "./al
 import { matchBookingRegion } from "../../../shared/location/booking-regions";
 import { intentClassifier, intentModelMode, predictIntent, type IntentPrediction } from "./intent-model";
 import { semanticShadow } from "./semantic-intent";
+import { parseVietnameseDateRange } from "./date-range";
+import { matchServiceRequests, mergeServiceRequests } from "./service-request";
 
 const aiConciergeSchema = z.object({
   message: z.string().trim().min(1).max(2000),
   filters: searchBookingSchema.partial().optional(),
   dialogue_context: dialogueContextSchema.optional(),
+  services: z.array(z.object({
+    service_id: z.coerce.number().int().positive(),
+    quantity: z.coerce.number().int().min(1).max(20).default(1)
+  })).max(20).optional(),
   location: z.object({
     latitude: z.number().finite().min(-90).max(90),
     longitude: z.number().finite().min(-180).max(180),
@@ -472,11 +478,15 @@ export class AIService {
   async buildConciergeResponse(rawInput: unknown, user?: SessionUser | null) {
     const input = aiConciergeSchema.parse(rawInput);
     const routing = { prediction: predictIntent(input.message), used: false };
-    const [response, semantic] = await Promise.all([
-      this.buildConciergeAnswer(input, user, routing), semanticShadow.predict(input.message)
+    const [response, semantic, serviceRequests] = await Promise.all([
+      this.buildConciergeAnswer(input, user, routing), semanticShadow.predict(input.message),
+      this.resolveServiceRequests(input.message, input.services ?? [])
     ]);
     return {
       ...response,
+      service_requests: serviceRequests.items,
+      service_requests_added: serviceRequests.added,
+      service_requests_changed: serviceRequests.changed,
       nlu: {
         mode: intentModelMode(),
         source: routing.used ? "trained-model" : "rules-or-context",
@@ -649,11 +659,18 @@ export class AIService {
 
     let intent = nearbyRequest || alternative === "room" ? "booking" : this.detectIntent(input.message, extractedFilters);
     // Keep explicit policy/context routes; learned NLU handles general or broad room matches.
-    if (!nearbyRequest && alternative !== "room" && learned
+    const tripBooking = intent === "booking" && Boolean(extractedFilters.ngay_nhan || extractedFilters.hotel_city || extractedFilters.dia_diem);
+    if (!nearbyRequest && alternative !== "room" && learned && !(tripBooking && learned !== "booking")
       && ["booking", "checkin", "checkout", "payment", "refund", "service", "account"].includes(learned)
       && (intent === "general" || intent === "booking" || intent === learned)) {
       intent = learned as AIIntent;
       routing.used = true;
+    }
+    // "thêm thuê xe máy" / "bỏ đưa đón" while booking: keep the room card so "Đặt ngay" carries the new services.
+    const bookingContext = input.dialogue_context?.topic === "booking" && Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
+    const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
+    if (intent === "service" && bookingContext && / (them|can|dat|lay|muon|kem|bo|huy|khong can|khoi) /.test(normalizedMessage) && !input.message.trim().endsWith("?")) {
+      intent = "booking";
     }
     if (intent === "general") {
       const hasNewCriteria = Object.values(extractedFilters).some(value => Boolean(value));
@@ -1085,12 +1102,14 @@ export class AIService {
     }
 
     const isoDates = [...message.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map((item) => item[1]);
-    const localDates = [...message.matchAll(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g)]
-      .map((item) => `${item[3]}-${item[2]}-${item[1]}`);
-
-    const parsedDates = [...isoDates, ...localDates].filter(Boolean);
-    if (parsedDates[0]) filters.ngay_nhan = parsedDates[0];
-    if (parsedDates[1]) filters.ngay_tra = parsedDates[1];
+    if (isoDates[0]) filters.ngay_nhan = isoDates[0];
+    if (isoDates[1]) filters.ngay_tra = isoDates[1];
+    // "từ ngày 10 tháng 12 đến ngày 20 tháng 12", "10/12 - 20/12", "từ 10 đến 20 tháng 12"...
+    const spokenRange = filters.ngay_nhan ? null : parseVietnameseDateRange(message);
+    if (spokenRange) {
+      filters.ngay_nhan = spokenRange.checkin;
+      if (spokenRange.checkout) filters.ngay_tra = spokenRange.checkout;
+    }
 
     const nightMatch = normalizedText.match(/(\d+)\s*(dem|night|nights)/);
     const requestedNights = nightMatch ? Math.max(1, Number(nightMatch[1])) : 0;
@@ -1167,6 +1186,8 @@ export class AIService {
 
     if (filters.ngay_nhan && !filters.ngay_tra && requestedNights) {
       filters.ngay_tra = dayjs(filters.ngay_nhan).add(requestedNights, "day").format("YYYY-MM-DD");
+    } else if (spokenRange && !filters.ngay_tra && holidayMatch) {
+      filters.ngay_tra = dayjs(filters.ngay_nhan).add(3, "day").format("YYYY-MM-DD");
     }
 
     const parsedNights = filters.ngay_nhan && filters.ngay_tra
@@ -1410,17 +1431,20 @@ export class AIService {
 
   private detectIntent(message: string, filters?: Partial<SearchBookingInput>): AIIntent {
     const text = this.normalizeForAi(message);
+    // A trip with a place or dates is a booking request even if it also mentions services or "nhận/trả phòng".
+    const hasTripCriteria = Boolean(filters && (filters.dia_diem || filters.hotel_city || filters.ngay_nhan));
     const bookingDecisionSignal = /((tim|can|muon|goi y|tu van).*(phong|hotel|khach san|resort|homestay|penthouse|villa|view|giuong|gan bien|gan trung tam)|(\d+)\s*(nguoi|khach|pax).*(phong|hotel|khach san|resort|homestay|villa)|ngan sach|duoi\s*\d+|tren\s*\d+)/;
 
     if (this.isTravelInspirationRequest(text)) return "inspiration";
     if (/(tour|lich trinh|hanh trinh|tham quan|ve tham quan|goi du lich|combo du lich)/.test(text)) return "tour";
     if (/(tin tuc|viral|dia diem hot|diem den hot|blog|bai viet|binh luan|cam xuc|review diem den)/.test(text)) return "news";
-    if (/(check[- ]?in|nhan phong|gio nhan phong)/.test(text)) return "checkin";
-    if (/(check[- ]?out|tra phong|gio tra phong)/.test(text)) return "checkout";
+    if (!hasTripCriteria && /(check[- ]?in|nhan phong|gio nhan phong)/.test(text)) return "checkin";
+    if (!hasTripCriteria && /(check[- ]?out|tra phong|gio tra phong)/.test(text)) return "checkout";
     if (/(ekyc|cccd|cmnd|xac thuc|dinh danh|selfie)/.test(text)) return "ekyc";
     if (/(thanh toan|payment|sepay|vietqr|qr|coc|tra tien|chuyen khoan)/.test(text)) return "payment";
     if (/(hoan tien|refund|huy phong|huy dat|doi lich|doi ngay)/.test(text)) return "refund";
-    if (/(dich vu|spa|dua don|an sang|nha hang|massage|thue xe|san bay)/.test(text)) return "service";
+    if (!hasTripCriteria && /(dich vu|spa|dua don|an sang|nha hang|massage|thue xe|san bay)/.test(text)) return "service";
+    if (hasTripCriteria && /(dich vu|spa|dua don|an sang|massage|thue xe|san bay|nhan phong|tra phong)/.test(text)) return "booking";
     if (/(tai khoan|dang nhap|dang ky|mat khau|ho so|lich su|dat phong cua toi)/.test(text)) return "account";
     if (bookingDecisionSignal.test(text)) return "booking";
     if (/(ma giam|giam gia|khuyen mai|uu dai|voucher|coupon|code)/.test(text)) return "promotion";
@@ -3531,6 +3555,16 @@ export class AIService {
       return "excited";
     }
     return "neutral";
+  }
+
+  /** Matches services the guest typed in chat against the live `dichvu` catalog and keeps earlier picks. */
+  private async resolveServiceRequests(message: string, previous: Array<{ service_id: number; quantity: number }>) {
+    try {
+      const catalog = await this.bookingService.getActiveServices();
+      return mergeServiceRequests(previous, matchServiceRequests(message, catalog), catalog);
+    } catch {
+      return { items: [], added: [], changed: false };
+    }
   }
 
   private normalizeForAi(value: string) {

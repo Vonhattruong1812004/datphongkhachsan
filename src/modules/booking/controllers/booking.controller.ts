@@ -5,6 +5,7 @@ import { AIService } from "../../ai/services/ai.service";
 import { AuthService } from "../../auth/services/auth.service";
 import { FeedbackService } from "../../feedback/services/feedback.service";
 import { BookingService, type SearchBookingInput, type SearchRoomRow } from "../services/booking.service";
+import { parseServiceParam, serializeServiceParam } from "../../ai/services/service-request";
 
 const bookingService = new BookingService();
 const aiService = new AIService();
@@ -281,6 +282,11 @@ export async function renderBookingFormPage(req: Request, res: Response) {
   const filters = searchParamsFromRequest(req.query);
   const profile = await bookingService.getCustomerBookingProfile(req.session.user?.maKhachHang);
   rememberRecentRoom(req, payload.room, filters);
+  // Services the guest asked the AI for ("dich_vu=3:1,50:2") arrive pre-selected; unknown or inactive ids are dropped.
+  const activeServiceIds = new Set(payload.services.map((service) => Number(service.id)));
+  const requestedServices = parseServiceParam(req.query.dich_vu)
+    .filter((item) => activeServiceIds.has(item.service_id))
+    .map((item) => ({ service_id: item.service_id, room_id: roomId, quantity: item.quantity, note: "" }));
 
   return res.render("booking/form", {
     title: `Dat phong P${payload.room.soPhong}`,
@@ -299,7 +305,7 @@ export async function renderBookingFormPage(req: Request, res: Response) {
       ngay_tra: readText(req.query.ngay_tra),
       ma_km: readText(req.query.ma_km),
       use_existing_customer: readText(req.query.use_existing_customer),
-      services_json: "[]"
+      services_json: JSON.stringify(requestedServices)
     },
     errorMessage: ""
   });
@@ -498,11 +504,15 @@ function searchParamsFromRequest(source: Record<string, unknown>) {
     "staff_mode"
   ];
 
-  return keys.reduce<Record<string, string>>((acc, key) => {
+  const params = keys.reduce<Record<string, string>>((acc, key) => {
     const value = source[key];
     acc[key] = key === "sort_by" ? normalizeSearchSortBy(readText(value)) : readText(value);
     return acc;
   }, {});
+  // Carry AI-requested services from the room detail page to the booking form.
+  const serviceParam = serializeServiceParam(parseServiceParam(source.dich_vu));
+  if (serviceParam) params.dich_vu = serviceParam;
+  return params;
 }
 
 function normalizeSearchSortBy(value: string): SearchBookingInput["sort_by"] {

@@ -78,7 +78,7 @@
       <% } %>
       <form method="post" action="/booking/rooms/<%= room.id %>" id="bookingForm" novalidate>
         <% Object.entries(filters || {}).forEach(([key, value]) => { %>
-          <% if (!["ngay_nhan", "ngay_tra"].includes(key)) { %>
+          <% if (!["ngay_nhan", "ngay_tra", "dich_vu"].includes(key)) { %>
             <input type="hidden" name="<%= key %>" value="<%= value %>" />
           <% } %>
         <% }) %>
@@ -138,7 +138,12 @@
             <div class="book-error-msg" id="err_ngay_tra"></div>
           </div>
         </div>
-        <details class="book-service-box">
+        <%
+          const prefilledServices = (() => { try { return JSON.parse(formValues.services_json || "[]"); } catch (error) { return []; } })()
+            .map((item) => ({ quantity: Number(item.quantity || 0), service: services.find((service) => Number(service.id) === Number(item.service_id)) }))
+            .filter((item) => item.service && item.quantity > 0);
+        %>
+        <details class="book-service-box" <%= prefilledServices.length ? "open" : "" %>>
           <summary class="book-service-summary">
             <span>Dịch vụ đi kèm <small>(tuỳ chọn)</small></span>
             <span class="book-service-badge" id="bookServiceBadge"><%= services.length ? `${services.length} dịch vụ · Bấm để chọn` : "Chưa có dịch vụ" %></span>
@@ -146,6 +151,9 @@
           <% if (!services.length) { %>
             <div class="book-service-help">Hiện chưa có dịch vụ hoạt động để đặt kèm. Bạn vẫn có thể đặt phòng bình thường.</div>
           <% } else { %>
+            <% if (prefilledServices.length) { %>
+              <div class="book-promo-hint" data-tone="success" role="status" style="margin:10px 0">✓ Đã chọn sẵn theo yêu cầu bạn nhắn trợ lý Bento: <%= prefilledServices.map((item) => `${item.service.tenDichVu} ×${item.quantity}`).join(", ") %>. Bạn có thể chỉnh lại số lượng bên dưới.</div>
+            <% } %>
             <div class="book-service-help">Nếu cần, chọn số lượng dịch vụ để hệ thống cộng vào tổng tiền và gán cho phòng này ngay khi thanh toán cọc thành công.</div>
             <% services.forEach((service) => { %>
               <div class="book-service-row" data-service-row data-service-id="<%= service.id %>" data-service-name="<%= service.tenDichVu %>" data-service-price="<%= service.giaDichVu %>">

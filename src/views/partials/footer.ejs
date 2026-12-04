@@ -227,6 +227,21 @@
       return null;
     }
 
+    // Latest services the guest asked for in chat (an empty array means they cleared them).
+    function getLatestServiceRequests() {
+      const items = readHistory();
+      for (let index = items.length - 1; index >= 0; index -= 1) {
+        const list = items[index]?.payload?.service_requests;
+        if (Array.isArray(list)) {
+          return list
+            .map((item) => ({ service_id: Number(item.service_id), quantity: Number(item.quantity) || 1 }))
+            .filter((item) => item.service_id > 0)
+            .slice(0, 20);
+        }
+      }
+      return [];
+    }
+
     function getDialogueContext() {
       const items = readHistory();
       for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -511,6 +526,24 @@
     }
 
     const TRIP_LINK_KEYS = ["ngay_nhan", "ngay_tra", "so_khach", "dia_diem", "hotel_city", "gia_goi_y"];
+    // Services of the payload being rendered; booking-room links carry them as dich_vu=ID:QTY,...
+    let renderServices = [];
+
+    function serviceParam(list) {
+      return (Array.isArray(list) ? list : [])
+        .filter((item) => Number(item.service_id) > 0)
+        .map((item) => `${Number(item.service_id)}:${Math.max(1, Math.min(20, Number(item.quantity) || 1))}`)
+        .join(",");
+    }
+
+    function serviceNote(payload, cta) {
+      const list = Array.isArray(payload?.service_requests) ? payload.service_requests : [];
+      if (!list.length) {
+        return payload?.service_requests_changed ? `<p><small>✓ Đã bỏ các dịch vụ đi kèm khỏi yêu cầu đặt phòng.</small></p>` : "";
+      }
+      const names = list.map((item) => `${item.name}${Number(item.quantity) > 1 ? ` ×${Number(item.quantity)}` : ""}`).join(", ");
+      return `<p class="floating-assist__service-note"><small>🛎️ Dịch vụ đi kèm: <strong>${escapeHtml(names)}</strong>${cta ? " — form đặt phòng sẽ tự chọn sẵn." : " — sẽ tự chọn khi bạn bấm Đặt ngay."}</small></p>`;
+    }
 
     function tripLink(href, filters, promoId) {
       if (!href || typeof href !== "string" || !href.startsWith("/booking/")) return href || "#";
@@ -529,10 +562,17 @@
           url.searchParams.set(key, String(value));
         });
         if (Number(promoId) > 0 && !url.searchParams.has("ma_km")) url.searchParams.set("ma_km", String(Number(promoId)));
+        const services = serviceParam(renderServices);
+        if (services && url.pathname.startsWith("/booking/rooms/") && !url.searchParams.has("dich_vu")) url.searchParams.set("dich_vu", services);
         return url.pathname + url.search;
       } catch {
         return href;
       }
+    }
+
+    function formatTripDate(value) {
+      const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return match ? `${match[3]}/${match[2]}/${match[1]}` : "";
     }
 
     function roomLink(roomId, filters, promoId, direct) {
@@ -556,6 +596,7 @@
         return `<div class="floating-assist__message floating-assist__message--assistant">
           ${answer?.title ? `<h4>${escapeHtml(answer.title)}</h4>` : ""}
           <p>${escapeHtml(answer?.body || "Mình đây! Bạn cần mình giúp gì?")}</p>
+          ${payload.service_requests_changed ? serviceNote(payload, false) : ""}
           ${Array.isArray(answer?.bullets) && answer.bullets.length ? `<ul class="floating-assist__list">${answer.bullets.slice(0, 4).map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
           ${suggestions.length ? `<div class="floating-assist__starter-grid">${suggestions.map(item => `<button type="button" class="floating-assist__starter" data-ai-starter="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join("")}</div>` : ""}
         </div>`;
@@ -588,6 +629,7 @@
           ${payload.reply_intro ? `<p>${escapeHtml(payload.reply_intro)}</p>` : ""}
           <h4>${escapeHtml(answer?.title || "Chưa có phòng phù hợp")}</h4>
           <p>${escapeHtml(answer?.body || "Bạn muốn tìm phòng ở khu vực nào?")}</p>
+          ${serviceNote(payload, false)}
           ${contextCards.length ? `<details class="floating-assist__response-details"><summary>Xem lựa chọn khác</summary>${contextCards.slice(0, 2).map(card => `<p><a href="${escapeHtml(tripLink(card.href || '/booking/search', tripFilters))}">${escapeHtml(card.title)}</a></p>`).join("")}</details>` : ""}
         </div>`;
       }
@@ -611,7 +653,8 @@
           ${hasDates && decision?.moneySummary?.finalTotal ? `<p>Dự kiến ${escapeHtml(decision.moneySummary.finalTotal)} cho kỳ ở đã chọn.</p>` : ""}
           ${question ? `<p>${escapeHtml(question)}</p>` : ""}
           <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, true))}">Đặt ngay</a><a class="floating-assist__action" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, false))}">Xem chi tiết</a></div>
-          ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? "ngày ở" : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
+          ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? `ngày ở ${escapeHtml(formatTripDate(filters.ngay_nhan))} → ${escapeHtml(formatTripDate(filters.ngay_tra))}` : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
+          ${serviceNote(payload, true)}
           <details class="floating-assist__response-details"><summary>Lý do gợi ý & lựa chọn khác</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
             ${risks.length ? `<p>${escapeHtml(risks.join(" "))}</p>` : ""}
@@ -661,6 +704,7 @@
           ${payload.reply_intro ? `<p>${escapeHtml(payload.reply_intro)}</p>` : ""}
           <h4>${escapeHtml(answer?.title || payload.faq?.answer || "Đã phân tích xong nhu cầu đặt phòng của bạn.")}</h4>
           ${answer?.body ? `<p>${escapeHtml(answer.body)}</p>` : ""}
+          ${serviceNote(payload, false)}
           ${Array.isArray(answer?.bullets) && answer.bullets.length ? `<ul class="floating-assist__list">${answer.bullets.slice(0, visibleBulletLimit).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
           ${filterChips.length ? `<div class="floating-assist__chips">${filterChips.map((item) => `<span class="floating-assist__chip">${escapeHtml(item)}</span>`).join("")}</div>` : ""}
           ${contextCards.length ? `<div class="floating-assist__smart-grid">${contextCards.slice(0, visibleContextLimit).map(renderContextCard).join("")}</div>` : ""}
@@ -714,6 +758,8 @@
 
     function renderHistory() {
       const items = readHistory();
+      // Every "Đặt ngay" link (old cards too) carries the newest services the guest asked for.
+      renderServices = getLatestServiceRequests();
       if (!items.length) {
         messages.innerHTML = renderWelcome();
       } else {
@@ -816,7 +862,7 @@
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
           signal: requestController.signal,
-          body: JSON.stringify({ message: trimmed, filters: getLatestConversationFilters(), location, dialogue_context: getDialogueContext() })
+          body: JSON.stringify({ message: trimmed, filters: getLatestConversationFilters(), location, dialogue_context: getDialogueContext(), services: getLatestServiceRequests() })
         });
 
         if (response.status === 401 || response.status === 403) {
