@@ -232,10 +232,11 @@
         <a class="chip nav-shortcut" href="/auth/login">Đặt phòng của tôi</a>
       <% } %>
       <% if (currentUser) { %>
-        <% if (dashboardHrefByRole[roleId] && !isOnRoleDashboard) { %>
-          <a class="chip chip--dashboard" href="<%= roleDashboardHref %>"><%= dashboardLabelByRole[roleId] %></a>
+        <% const hasDashboardLink = Boolean(dashboardHrefByRole[roleId] && !isOnRoleDashboard); %>
+        <% if (hasDashboardLink) { %>
+          <a class="chip chip--dashboard nav-right-push" href="<%= roleDashboardHref %>"><%= dashboardLabelByRole[roleId] %></a>
         <% } %>
-        <details class="staff-account-menu">
+        <details class="staff-account-menu <%= !hasDashboardLink ? "nav-right-push" : "" %>">
           <summary aria-label="Mở menu tài khoản">
             <span class="staff-account-name"><%= currentUser.displayName %></span>
             <span class="staff-account-avatar" aria-hidden="true"><%= String(currentUser.displayName || "B").trim().charAt(0).toUpperCase() %></span>
@@ -261,7 +262,7 @@
           </div>
         </details>
       <% } else { %>
-        <a class="chip nav-auth-login <%= activePath.startsWith("/auth/login") ? "is-active" : "" %>" href="/auth/login" <%= activePath.startsWith("/auth/login") ? 'aria-current="page"' : "" %>>Đăng nhập</a>
+        <a class="chip nav-auth-login nav-right-push <%= activePath.startsWith("/auth/login") ? "is-active" : "" %>" href="/auth/login" <%= activePath.startsWith("/auth/login") ? 'aria-current="page"' : "" %>>Đăng nhập</a>
         <a class="button button--primary nav-auth-register" href="/auth/register">Đăng ký</a>
       <% } %>
     </nav>
