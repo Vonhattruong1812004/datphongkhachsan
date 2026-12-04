@@ -7,67 +7,71 @@
   const isCskhAssist = String((filters && filters.staff_mode) || (typeof query !== "undefined" && query && query.staff_mode) || "") === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
 %>
 <style>
-  body{background:radial-gradient(circle at 10% 12%,rgba(45,212,191,.24),transparent 24%),radial-gradient(circle at 88% 10%,rgba(251,113,133,.16),transparent 26%),linear-gradient(160deg,#fffef5 0%,#effffd 34%,#eef8ff 68%,#fff4f8 100%);color:#14314b}
-  .book-shell{position:relative;overflow:hidden;max-width:1180px;margin:0 auto;padding:34px 18px 64px}
-  .book-shell::before,.book-shell::after{content:"";position:absolute;width:460px;height:460px;border-radius:999px;pointer-events:none;z-index:-1;opacity:.46;animation:book-float 12s ease-in-out infinite alternate}
-  .book-shell::before{right:-160px;top:-220px;background:conic-gradient(from 130deg,rgba(14,165,233,.46),rgba(20,184,166,.34),rgba(250,204,21,.28),rgba(251,113,133,.26),rgba(14,165,233,.46))}
-  .book-shell::after{left:-170px;bottom:-230px;background:conic-gradient(from 20deg,rgba(251,113,133,.28),rgba(245,158,11,.24),rgba(45,212,191,.26),rgba(59,130,246,.22),rgba(251,113,133,.28));animation-delay:-4s}
-  .book-layout{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:20px;align-items:start}
-  .book-card{border:1px solid rgba(19,48,74,.12);border-radius:30px;background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.74));box-shadow:0 26px 72px rgba(12,39,64,.14);backdrop-filter:blur(22px);padding:24px}
-  .book-room{overflow:hidden;padding:0}
-  .book-room img{width:100%;height:260px;object-fit:cover;display:block;background:#e0f2fe}
-  .book-room__body{padding:22px}
-  .book-chip{display:inline-flex;border-radius:999px;padding:6px 11px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .book-card h1,.book-card h2{margin:14px 0 10px;color:#102033;letter-spacing:-.05em}
-  .book-card h1{font-size:clamp(34px,5vw,58px);line-height:.95}
-  .book-card h2{font-size:26px}
-  .book-muted{color:#5f778f;line-height:1.65;font-size:14px}
-  .book-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
-  .book-field{display:grid;gap:7px}
-  .book-field label{font-size:12px;font-weight:900;letter-spacing:.07em;text-transform:uppercase;color:#173651}
-  .book-field input,.book-field select{width:100%;min-height:48px;border-radius:16px;border:1px solid rgba(19,48,74,.12);background:rgba(255,255,255,.92);color:#102033;padding:10px 14px;font:inherit;outline:none;box-shadow:0 10px 24px rgba(12,39,64,.06)}
-  .book-field input:focus,.book-field select:focus{border-color:rgba(14,165,233,.36);box-shadow:0 0 0 4px rgba(14,165,233,.10)}
-  .book-field input.is-invalid,.book-field select.is-invalid{border-color:rgba(239,71,111,.72);background:rgba(255,241,242,.94);box-shadow:0 0 0 4px rgba(239,71,111,.10)}
-  .book-error-msg{min-height:16px;color:#be123c;font-size:12px;font-weight:800;line-height:1.35}
-  .book-promo-hint{border-radius:12px;padding:8px 11px;font-size:12.5px;font-weight:800;line-height:1.4;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857}
+  .book-shell{max-width:1180px;margin:0 auto;padding:16px 18px 72px;color:#0f172a}
+  .book-layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+  .book-card{background:#fff;border:1px solid #e3e9f1;border-radius:18px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 10px 28px rgba(15,23,42,.06);padding:24px}
+  .book-head h1{margin:0;font-size:24px;line-height:1.25;color:#0f172a;letter-spacing:-.01em}
+  .book-head .book-muted{margin:6px 0 0}
+  .book-room{overflow:hidden;padding:0;position:sticky;top:96px}
+  .book-room img{width:100%;height:200px;object-fit:cover;display:block;background:#e2e8f0}
+  .book-room__body{padding:18px}
+  .book-chip{display:inline-flex;border-radius:999px;padding:4px 10px;background:#eef4ff;color:#0b4fa8;font-size:12.5px;font-weight:700;line-height:1.4}
+  .book-card h2{margin:10px 0 4px;font-size:19px;line-height:1.3;color:#0f172a}
+  .book-muted{color:#5b6b7f;line-height:1.6;font-size:14px}
+  .book-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;margin-top:20px}
+  .book-field{display:grid;gap:6px}
+  .book-field label{font-size:13px;font-weight:700;color:#334155;letter-spacing:0;text-transform:none}
+  .book-field input,.book-field select{width:100%;min-height:46px;border-radius:10px;border:1px solid #cfd8e3;background:#fff;color:#0f172a;padding:10px 12px;font:inherit;font-size:15px;outline:none;box-shadow:none}
+  .book-field input:focus,.book-field select:focus{border-color:#006ce4;box-shadow:0 0 0 3px rgba(0,108,228,.14)}
+  .book-field input.is-invalid,.book-field select.is-invalid{border-color:#e11d48;background:#fff5f6;box-shadow:0 0 0 3px rgba(225,29,72,.10)}
+  .book-error-msg{min-height:16px;color:#be123c;font-size:12px;font-weight:700;line-height:1.35}
+  .book-promo-hint{border-radius:10px;padding:8px 11px;font-size:12.5px;font-weight:700;line-height:1.4;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857}
   .book-promo-hint[data-tone="warn"]{background:#fffbeb;border-color:#fde68a;color:#b45309}
-  .book-service-box{margin-top:18px;border-radius:22px;border:1px solid rgba(14,165,233,.14);background:rgba(255,255,255,.66);padding:16px;display:grid;gap:12px}
-  .book-service-row{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:10px;align-items:end;border-bottom:1px dashed rgba(19,48,74,.12);padding-bottom:12px}
-  .book-service-row:last-child{border-bottom:0;padding-bottom:0}
-  .book-service-name strong{display:block;color:#102033}
-  .book-service-name span{display:block;color:#0f766e;font-size:13px;font-weight:900}
-  .book-service-help{border-radius:16px;background:rgba(14,165,233,.08);border:1px solid rgba(14,165,233,.14);padding:11px;color:#0c4a6e;font-size:13px;font-weight:800;line-height:1.45}
-  .book-alert{border-radius:18px;padding:13px 15px;margin-bottom:16px;background:rgba(239,71,111,.10);border:1px solid rgba(239,71,111,.20);color:#be123c}
-  .book-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px}
-  .book-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;border:1px solid rgba(19,48,74,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:10px 17px;font-size:14px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 14px 32px rgba(12,39,64,.08)}
-  .book-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e);box-shadow:0 18px 38px rgba(20,184,166,.18)}
-  .book-price{display:block;margin:12px 0;color:#0f766e;font-size:28px;font-weight:1000;letter-spacing:-.05em}
-  .book-note{display:grid;gap:10px;margin-top:16px}
-  .book-note div{border-radius:18px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.66);padding:13px;color:#5f778f;font-size:13px;line-height:1.5}
-  .book-process{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
-  .book-process div{border-radius:18px;border:1px solid rgba(20,184,166,.16);background:rgba(20,184,166,.09);padding:12px}
-  .book-process span{display:block;color:#0f766e;font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em}
-  .book-process strong{display:block;margin-top:5px;color:#102033;font-size:13px;line-height:1.25}
-  .book-mini-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
-  .book-mini-summary div{border-radius:16px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.72);padding:12px}
-  .book-mini-summary span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .book-mini-summary strong{display:block;margin-top:5px;color:#102033;font-size:15px}
-  @keyframes book-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,22px,0) rotate(14deg)}}
-  @media(max-width:980px){.book-layout{grid-template-columns:1fr}.book-room{order:-1}}
-  @media(max-width:640px){.book-shell{padding:22px 12px 48px}.book-grid,.book-process,.book-mini-summary{grid-template-columns:1fr}.book-card{border-radius:26px;padding:20px}.book-room{padding:0}.book-room__body{padding:20px}}
+  .book-service-box{margin-top:18px;border-radius:14px;border:1px solid #e3e9f1;background:#f8fafc}
+  .book-service-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 16px;cursor:pointer;list-style:none;font-weight:800;color:#0f172a}
+  .book-service-summary::-webkit-details-marker{display:none}
+  .book-service-summary small{color:#5b6b7f;font-weight:600}
+  .book-service-badge{display:inline-flex;padding:4px 10px;border-radius:999px;background:#eef4ff;color:#0b4fa8;font-size:12px;font-weight:700}
+  .book-service-box[open] .book-service-summary{border-bottom:1px solid #e3e9f1}
+  .book-service-box > :not(summary){margin:12px 16px}
+  .book-service-row{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-items:end;border-bottom:1px dashed #e3e9f1;padding-bottom:10px}
+  .book-service-row:last-child{border-bottom:0}
+  .book-service-row .book-field label{font-size:11.5px;color:#5b6b7f}
+  .book-service-row .book-field input{min-height:40px}
+  .book-service-name strong{display:block;color:#0f172a;font-size:14px}
+  .book-service-name span{display:block;color:#0a7a55;font-size:13px;font-weight:700}
+  .book-service-help{border-radius:10px;background:#eef4ff;padding:10px 12px;color:#0b4fa8;font-size:13px;font-weight:600;line-height:1.45}
+  .book-alert{border-radius:12px;padding:12px 14px;margin:16px 0 0;background:#fff1f2;border:1px solid #fecdd3;color:#be123c;font-weight:600}
+  .book-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
+  .book-button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;border-radius:12px;border:1px solid #cfd8e3;background:#fff;color:#0f172a;padding:10px 18px;font-size:15px;font-weight:800;text-decoration:none;cursor:pointer;box-shadow:none}
+  .book-button:hover{background:#f6f8fb}
+  .book-button--primary{border-color:transparent;color:#fff;background:#006ce4;box-shadow:0 8px 18px rgba(0,108,228,.22)}
+  .book-button--primary:hover{background:#0057b8}
+  .book-price{display:block;margin:8px 0 12px;color:#0a7a55;font-size:22px;font-weight:900;letter-spacing:0}
+  .book-estimate{display:grid;gap:6px;padding:12px;border-radius:12px;background:#f6f8fb;font-size:13.5px;color:#334155;margin-bottom:12px}
+  .book-estimate[hidden],.book-estimate div[hidden]{display:none}
+  .book-estimate div{display:flex;justify-content:space-between;gap:8px}
+  .book-estimate .is-discount strong{color:#0a7a55}
+  .book-estimate .is-total{font-weight:800;color:#0f172a;border-top:1px dashed #cfd8e3;padding-top:7px}
+  .book-estimate .is-deposit strong{color:#006ce4}
+  .book-note{display:grid;gap:8px;margin-top:12px}
+  .book-note div{border-radius:10px;background:#f6f8fb;padding:10px 12px;color:#5b6b7f;font-size:13px;line-height:1.5}
+  .book-mini-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .book-mini-summary div{border-radius:10px;border:1px solid #e3e9f1;padding:10px}
+  .book-mini-summary span{display:block;color:#5b6b7f;font-size:12px}
+  .book-mini-summary strong{display:block;margin-top:3px;color:#0f172a;font-size:14px}
+  @media(max-width:980px){.book-layout{grid-template-columns:1fr}.book-room{order:-1;position:static}.book-room img{height:180px}}
+  @media(max-width:640px){.book-shell{padding:10px 12px 96px}.book-grid,.book-mini-summary{grid-template-columns:1fr}.book-card{border-radius:16px;padding:18px}.book-room{padding:0}.book-room img{height:140px}.book-room .book-note,.book-room .book-mini-summary,.book-room .book-actions{display:none}.book-room__body{padding:14px 16px}.book-room h2{font-size:17px;margin:6px 0 2px}.book-price{font-size:19px;margin:4px 0 10px}}
 </style>
 
 <main class="book-shell">
   <%- include("../partials/booking-navigation", { backHref: backSearchUrl, backLabel: "Quay lại tìm phòng" }) %>
+  <%- include("../partials/booking-steps", { current: 3 }) %>
   <div class="book-layout">
     <section class="book-card">
-      <span class="book-chip"><%= isCskhAssist ? "CSKH hỗ trợ · Bước 2" : "Bước 2 · Thông tin khách" %></span>
-      <h1>Điền thông tin để giữ phòng.</h1>
-      <p class="book-muted">Nhập đúng hồ sơ khách, ngày ở và khuyến mãi. Bước sau hệ thống tính tổng tiền, sau đó mới tạo QR cọc SePay 50%.</p>
-      <div class="book-process" aria-label="Luồng xác nhận">
-        <div><span>Kiểm tra</span><strong>Phòng còn trống đúng ngày</strong></div>
-        <div><span>Tính tiền</span><strong>Giá phòng, ưu đãi, cọc</strong></div>
-        <div><span>Thanh toán</span><strong>SePay tạo đặt phòng</strong></div>
+      <div class="book-head">
+        <h1><%= isCskhAssist ? "CSKH hỗ trợ đặt phòng" : "Thông tin người đặt" %></h1>
+        <p class="book-muted">Chỉ cần vài thông tin cơ bản. Bước sau bạn sẽ xem lại tổng tiền trước khi tạo QR cọc.</p>
       </div>
       <% if (errorMessage) { %>
         <div class="book-alert"><%= errorMessage %></div>
@@ -134,8 +138,11 @@
             <div class="book-error-msg" id="err_ngay_tra"></div>
           </div>
         </div>
-        <section class="book-service-box">
-          <h2 style="margin:0">Dịch vụ đi kèm</h2>
+        <details class="book-service-box">
+          <summary class="book-service-summary">
+            <span>Dịch vụ đi kèm <small>(tuỳ chọn)</small></span>
+            <span class="book-service-badge" id="bookServiceBadge"><%= services.length ? `${services.length} dịch vụ · Bấm để chọn` : "Chưa có dịch vụ" %></span>
+          </summary>
           <% if (!services.length) { %>
             <div class="book-service-help">Hiện chưa có dịch vụ hoạt động để đặt kèm. Bạn vẫn có thể đặt phòng bình thường.</div>
           <% } else { %>
@@ -153,7 +160,7 @@
               </div>
             <% }) %>
           <% } %>
-        </section>
+        </details>
         <div class="book-actions">
           <button class="book-button book-button--primary" type="submit" name="btn_action" value="review">Xem tóm tắt & tính tiền</button>
           <a class="book-button" href="<%= backSearchUrl %>">Quay lại tìm phòng</a>
@@ -169,6 +176,13 @@
         <h2><%= room.loaiPhong %> · Phòng <%= room.soPhong %></h2>
         <p class="book-muted"><%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong || "View nội khu" %> · tối đa <%= room.soKhachToiDa %> khách.</p>
         <strong class="book-price"><%= Number(room.gia).toLocaleString("vi-VN") %> đ / đêm</strong>
+        <div class="book-estimate" id="bookEstimate" hidden>
+          <div><span id="bookEstNights">0 đêm</span><strong id="bookEstRoom">0 đ</strong></div>
+          <div id="bookEstServiceRow" hidden><span>Dịch vụ</span><strong id="bookEstService">0 đ</strong></div>
+          <div id="bookEstPromoRow" hidden class="is-discount"><span>Ưu đãi</span><strong id="bookEstPromo">0 đ</strong></div>
+          <div class="is-total"><span>Tạm tính</span><strong id="bookEstTotal">0 đ</strong></div>
+          <div class="is-deposit"><span>Cọc trước 50%</span><strong id="bookEstDeposit">0 đ</strong></div>
+        </div>
         <div class="book-mini-summary">
           <div><span>Sức chứa</span><strong><%= room.soKhachToiDa %> khách</strong></div>
           <div><span>Cọc trực tuyến</span><strong>50% tổng tiền</strong></div>
@@ -326,13 +340,47 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  function renderEstimate() {
+    const box = document.getElementById("bookEstimate");
+    if (!box) return;
+    const checkin = parseDate(fields.ngay_nhan?.value);
+    const checkout = parseDate(fields.ngay_tra?.value);
+    const stayNights = checkin && checkout ? Math.round((checkout - checkin) / 86400000) : 0;
+    const serviceAmount = serviceRows.reduce((sum, row) => sum + Number(row.dataset.servicePrice || 0) * Math.max(0, Number(row.querySelector("[data-service-qty]")?.value || 0)), 0);
+    const selectedServiceCount = serviceRows.filter((row) => Number(row.querySelector("[data-service-qty]")?.value || 0) > 0).length;
+    const badge = document.getElementById("bookServiceBadge");
+    if (badge && serviceRows.length) badge.textContent = selectedServiceCount ? `Đã chọn ${selectedServiceCount} dịch vụ` : `${serviceRows.length} dịch vụ · Bấm để chọn`;
+    if (stayNights <= 0) {
+      box.hidden = true;
+      return;
+    }
+    const roomAmount = roomNightlyPrice * stayNights;
+    const subtotal = roomAmount + serviceAmount;
+    const discount = promoDiscountFor(promotionSelect?.selectedOptions?.[0], subtotal);
+    const total = Math.max(0, subtotal - discount);
+    document.getElementById("bookEstNights").textContent = `${stayNights} đêm × ${money.format(roomNightlyPrice)}`;
+    document.getElementById("bookEstRoom").textContent = money.format(roomAmount);
+    document.getElementById("bookEstServiceRow").hidden = serviceAmount <= 0;
+    document.getElementById("bookEstService").textContent = money.format(serviceAmount);
+    document.getElementById("bookEstPromoRow").hidden = discount <= 0;
+    document.getElementById("bookEstPromo").textContent = `-${money.format(Math.round(discount))}`;
+    document.getElementById("bookEstTotal").textContent = money.format(total);
+    document.getElementById("bookEstDeposit").textContent = money.format(Math.ceil(total * 0.5));
+    box.hidden = false;
+  }
+
+  function refreshPricing() {
+    autoPickPromotion();
+    renderEstimate();
+  }
+
   promotionSelect?.addEventListener("change", () => {
     promoTouched = true;
     promoAutoPicked = false;
-    autoPickPromotion();
+    refreshPricing();
   });
-  [fields.ngay_nhan, fields.ngay_tra].forEach((input) => input?.addEventListener("change", autoPickPromotion));
-  serviceRows.forEach((row) => row.querySelector("[data-service-qty]")?.addEventListener("input", autoPickPromotion));
+  [fields.ngay_nhan, fields.ngay_tra].forEach((input) => input?.addEventListener("change", refreshPricing));
+  serviceRows.forEach((row) => row.querySelector("[data-service-qty]")?.addEventListener("input", refreshPricing));
 
   function parseDate(value) {
     if (!value) return null;
@@ -418,7 +466,7 @@ document.addEventListener("DOMContentLoaded", function () {
     fields[name]?.addEventListener("change", () => validateField(name, false));
     fields[name]?.addEventListener("blur", () => validateField(name, true));
   });
-  autoPickPromotion();
+  refreshPricing();
 
   form.addEventListener("submit", (event) => {
     syncSelectedServices();

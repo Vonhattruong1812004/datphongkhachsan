@@ -8,7 +8,7 @@ import postcss from "postcss";
 const read = (file: string) => readFileSync(path.resolve(process.cwd(), file), "utf8");
 
 test("extracted presentation assets are valid CSS and preserve cascade order", () => {
-  for (const file of ["app.css", "home.css", "runtime-ui.css", "booking-experience.css"]) {
+  for (const file of ["app.css", "home.css", "runtime-ui.css", "booking-experience.css", "booking-flow.css"]) {
     const css = read(`public/${file}`);
     assert.doesNotThrow(() => postcss.parse(css, { from: file }));
     assert.ok(css.trim().length > 0);

@@ -672,6 +672,7 @@
 </style>
 
 <main class="guest-booking-shell">
+  <%- include("../partials/booking-steps", { current: 1 }) %>
   <section class="guest-hero">
     <div class="guest-kicker"><%= isCskhAssist ? "CSKH hỗ trợ" : "Đặt phòng trực tuyến" %></div>
     <h1>Tìm nơi lưu trú <span><%= activeDestinationLabel %></span></h1>
@@ -685,8 +686,15 @@
   </section>
 
   <div class="guest-search-layout">
-  <section class="guest-panel guest-filter-panel">
-    <h2>Bộ lọc</h2>
+  <% const filterSummaryText = [filters.dia_diem || filters.hotel_city || "", filters.ngay_nhan && filters.ngay_tra ? `${String(filters.ngay_nhan).split("-").reverse().slice(0, 2).join("/")} → ${String(filters.ngay_tra).split("-").reverse().slice(0, 2).join("/")}` : "", Number(filters.so_khach || 0) > 0 ? `${filters.so_khach} khách` : ""].filter(Boolean).join(" · "); %>
+  <section class="guest-panel guest-filter-panel <%= hasSearchScope && rooms.length ? "is-collapsed" : "" %>" id="guestFilterPanel">
+    <div class="guest-filter-head">
+      <h2>Bộ lọc</h2>
+      <button type="button" class="guest-filter-toggle" aria-controls="guestFilterPanel" aria-expanded="<%= hasSearchScope && rooms.length ? "false" : "true" %>">
+        <span class="guest-filter-toggle__summary"><%= filterSummaryText || "Chọn điểm đến, ngày ở" %></span>
+        <span class="guest-filter-toggle__action">Sửa</span>
+      </button>
+    </div>
     <div class="guest-muted">Chọn ngày nhận/trả để kiểm tra trùng lịch đặt phòng. Nếu chưa chọn ngày, hệ thống chỉ hiển thị phòng đang ở trạng thái trống.</div>
     <div class="guest-summary-grid" aria-label="Tóm tắt tìm kiếm">
       <div class="guest-summary-card"><span>Thời gian</span><strong><%= pageSummary.checkinLabel || "Chưa chọn" %> → <%= pageSummary.checkoutLabel || "Chưa chọn" %></strong></div>
@@ -808,7 +816,17 @@
   <% } %>
 
   <section class="guest-panel guest-results-panel">
-    <h2><%= !hasSearchScope && !rooms.length ? "Khám phá điểm đến nổi bật" : `${rooms.length} phòng phù hợp` %></h2>
+    <% const sortOptions = [{ value: "ai", label: "Gợi ý cho bạn" }, { value: "price_asc", label: "Giá thấp nhất" }, { value: "price_desc", label: "Giá cao nhất" }, { value: "capacity_fit", label: "Vừa số khách" }].concat(filters.user_lat && filters.user_lng ? [{ value: "distance", label: "Gần bạn nhất" }] : []); %>
+    <div class="guest-results-head">
+      <h2><%= !hasSearchScope && !rooms.length ? "Khám phá điểm đến nổi bật" : `${rooms.length} phòng phù hợp` %></h2>
+      <% if (rooms.length > 1) { %>
+        <nav class="guest-sort-chips" aria-label="Sắp xếp kết quả">
+          <% sortOptions.forEach((option) => { const sortParams = new URLSearchParams(searchQueryParams); sortParams.set("sort_by", option.value); const isActiveSort = (filters.sort_by || "ai") === option.value; %>
+            <a class="guest-sort-chip <%= isActiveSort ? "is-active" : "" %>" href="/booking/search?<%= sortParams.toString() %>" <%- isActiveSort ? 'aria-current="true"' : "" %>><%= option.label %></a>
+          <% }) %>
+        </nav>
+      <% } %>
+    </div>
     <div class="guest-muted">
       Sắp xếp: <%= pageSummary.sortLabel || "Gợi ý thông minh" %>.
       <% if (Number(pageSummary.heldRoomCount || 0) > 0) { %>
@@ -852,8 +870,8 @@
         </div>
       <% } %>
       <div class="room-grid-fresh">
-        <% rooms.forEach((room) => { %>
-          <article class="room-fresh">
+        <% rooms.forEach((room, roomIndex) => { %>
+          <article class="room-fresh" data-search-card <%- roomIndex >= 8 ? 'data-collapsed="true"' : "" %>>
             <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
             <div class="room-fresh__body">
               <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
@@ -899,6 +917,11 @@
           </article>
         <% }) %>
       </div>
+      <% if (rooms.length > 8) { %>
+        <div class="guest-load-more">
+          <button type="button" class="guest-button" data-search-load-more>Xem thêm phòng (còn <%= rooms.length - 8 %>)</button>
+        </div>
+      <% } %>
     <% } %>
   </section>
   </div>
@@ -927,6 +950,29 @@
     <% } %>
   </section>
 </main>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const filterPanel = document.getElementById("guestFilterPanel");
+  const filterToggle = filterPanel?.querySelector(".guest-filter-toggle");
+  filterToggle?.addEventListener("click", function () {
+    const collapsed = filterPanel.classList.toggle("is-collapsed");
+    filterToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  });
+
+  const loadMore = document.querySelector("[data-search-load-more]");
+  if (!loadMore) return;
+  loadMore.addEventListener("click", function () {
+    const hidden = Array.from(document.querySelectorAll('[data-search-card][data-collapsed="true"]'));
+    hidden.slice(0, 8).forEach((card) => card.removeAttribute("data-collapsed"));
+    const remaining = document.querySelectorAll('[data-search-card][data-collapsed="true"]').length;
+    if (!remaining) {
+      loadMore.closest(".guest-load-more")?.remove();
+      return;
+    }
+    loadMore.textContent = `Xem thêm phòng (còn ${remaining})`;
+  });
+});
+</script>
 <script type="application/json" id="bookingSearchMapData"><%- roomMapJson %></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

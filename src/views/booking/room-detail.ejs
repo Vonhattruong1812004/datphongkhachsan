@@ -64,132 +64,227 @@
   const latestBooking = room.latestBooking || null;
 %>
 <style>
-  body{background:radial-gradient(circle at 10% 10%,rgba(34,211,238,.20),transparent 24%),radial-gradient(circle at 88% 12%,rgba(251,113,133,.16),transparent 27%),linear-gradient(135deg,#fffdf7 0%,#effffd 38%,#eef8ff 70%,#fff5f0 100%);color:#14314b}
-  .room-detail-shell{max-width:1200px;margin:0 auto;padding:32px 18px 66px}
-  .room-detail-hero,.room-detail-panel{border:1px solid rgba(19,48,74,.12);border-radius:30px;background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.74));box-shadow:0 24px 66px rgba(12,39,64,.12);backdrop-filter:blur(18px)}
-  .room-detail-hero{overflow:hidden;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:0;margin-bottom:18px}
-  .room-detail-media{min-width:0;min-height:430px;background:#e0f2fe}
-  .room-detail-media img{width:100%;height:100%;min-height:430px;object-fit:cover;display:block}
-  .room-detail-copy{min-width:0;padding:30px;display:flex;flex-direction:column;justify-content:center;background:rgba(255,255,255,.94)}
-  .room-kicker{display:inline-flex;width:fit-content;max-width:100%;border-radius:999px;padding:7px 12px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
-  .room-detail-copy h1{max-width:100%;margin:18px 0 10px;font-size:clamp(34px,4.2vw,56px);line-height:1.02;letter-spacing:0;color:#102033;overflow-wrap:anywhere}
-  .room-detail-copy h1 span{display:block;color:#0060c9}
-  .room-muted{max-width:100%;color:#5f778f;line-height:1.65;overflow-wrap:anywhere}.room-price{display:block;margin-top:16px;color:#0f766e;font-size:clamp(26px,3vw,34px);font-weight:1000;letter-spacing:0;line-height:1.15;overflow-wrap:anywhere}
-  .room-distance{display:flex;align-items:center;gap:9px;flex-wrap:wrap;width:max-content;max-width:100%;margin-top:12px;border-radius:999px;border:1px solid rgba(14,165,233,.18);background:rgba(240,249,255,.9);color:#075985;padding:8px 12px;font-size:13px;font-weight:950}
-  .room-distance span{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:rgba(14,165,233,.14);color:#0369a1}
-  .room-distance a{color:#0057b8;text-decoration:none;border-bottom:1px solid rgba(0,87,184,.28)}
-  .room-map{min-height:340px;border-radius:22px;border:1px solid rgba(14,165,233,.18);background:#e0f2fe;overflow:hidden;box-shadow:0 16px 42px rgba(12,39,64,.10);margin-top:14px}
-  .room-map-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
-  .room-map-note{margin-top:10px;color:#5f778f;font-size:13px;line-height:1.55}
+  .room-detail-shell{max-width:1200px;margin:0 auto;padding:16px 18px 72px}
+  .rd-head{margin:6px 0 16px;display:grid;gap:8px}
+  .rd-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .rd-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eef4ff;color:#0b4fa8;font-size:12.5px;font-weight:700;line-height:1.4}
+  .rd-chip--green{background:#e8f7ef;color:#0a7a55}
+  .rd-chip--red{background:#fff1f2;color:#be123c}
+  .rd-head h1{margin:0;font-size:clamp(24px,2.6vw,32px);line-height:1.2;color:#0f172a;letter-spacing:-.01em}
+  .rd-address{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;color:#5b6b7f;font-size:14px;line-height:1.5}
+  .rd-address a{color:#006ce4;font-weight:700;text-decoration:none}
+  .rd-address a:hover{text-decoration:underline}
+  .rd-gallery{position:relative;margin:0;border-radius:18px;overflow:hidden;background:#e2e8f0;height:clamp(240px,30vw,420px)}
+  .rd-gallery img{width:100%;height:100%;object-fit:cover;display:block}
+  .rd-gallery__note{position:absolute;left:12px;bottom:12px;display:inline-flex;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.62);font-size:12px}
+  .rd-gallery__note .room-image-note,.rd-gallery__note a{margin:0;color:#fff !important;text-decoration:none}
+  .rd-gallery__price{position:absolute;right:12px;bottom:12px;padding:8px 12px;border-radius:12px;background:#fff;color:#0a7a55;font-weight:900;font-size:16px;box-shadow:0 8px 20px rgba(15,23,42,.18)}
+  .rd-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+  .rd-main{display:grid;gap:16px;min-width:0}
+  .rd-card{background:#fff;border:1px solid #e3e9f1;border-radius:16px;padding:20px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(15,23,42,.05)}
+  .rd-card h2{margin:0 0 14px;font-size:18px;line-height:1.3;color:#0f172a}
+  .rd-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .rd-fact{display:flex;gap:10px;align-items:center;padding:12px;border-radius:12px;background:#f6f8fb;min-width:0}
+  .rd-fact__icon{flex:0 0 36px;width:36px;height:36px;border-radius:10px;background:#fff;display:grid;place-items:center;font-size:18px;box-shadow:0 1px 3px rgba(15,23,42,.08)}
+  .rd-fact span{display:block;font-size:12px;color:#5b6b7f}
+  .rd-fact strong{display:block;font-size:14px;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
+  .rd-desc{margin:0;color:#334155;font-size:15px;line-height:1.7}
+  .rd-policies{display:grid;gap:14px}
+  .rd-policy{display:flex;gap:12px;align-items:flex-start}
+  .rd-policy__icon{flex:0 0 34px;width:34px;height:34px;border-radius:10px;background:#eef4ff;display:grid;place-items:center;font-size:16px}
+  .rd-policy strong{display:block;color:#0f172a;font-size:14px}
+  .rd-policy p{margin:2px 0 0;color:#5b6b7f;font-size:13.5px;line-height:1.55}
+  .rd-side{position:sticky;top:96px;display:grid;gap:12px}
+  .rd-book{background:#fff;border:1px solid #e3e9f1;border-radius:18px;padding:20px;box-shadow:0 12px 32px rgba(15,23,42,.08)}
+  .rd-book__price{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;margin:0}
+  .rd-book__price strong{font-size:26px;line-height:1.1;color:#0a7a55}
+  .rd-book__price span{color:#5b6b7f;font-size:14px}
+  .rd-book .rd-chip{margin-top:10px}
+  .rd-book__form{display:grid;gap:12px;margin-top:16px}
+  .rd-book__dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .rd-field{display:grid;gap:5px;min-width:0}
+  .rd-field label{font-size:12.5px;font-weight:700;color:#334155}
+  .rd-field input{width:100%;min-height:44px;border:1px solid #cfd8e3;border-radius:10px;background:#fff;color:#0f172a;padding:0 10px;font:inherit;font-size:14px}
+  .rd-field input:focus{outline:none;border-color:#006ce4;box-shadow:0 0 0 3px rgba(0,108,228,.14)}
+  .rd-estimate{display:grid;gap:6px;padding:12px;border-radius:12px;background:#f6f8fb;font-size:13.5px;color:#334155}
+  .rd-estimate[hidden]{display:none}
+  .rd-estimate div{display:flex;justify-content:space-between;gap:8px}
+  .rd-estimate .is-total{font-weight:800;color:#0f172a;border-top:1px dashed #cfd8e3;padding-top:7px;margin-top:2px}
+  .rd-estimate .is-deposit strong{color:#006ce4}
+  .rd-book__submit{min-height:48px;border:0;border-radius:12px;background:#006ce4;color:#fff;font:inherit;font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 8px 18px rgba(0,108,228,.22)}
+  .rd-book__submit:hover{background:#0057b8}
+  .rd-book__submit:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+  .rd-book__perks{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px;color:#475569}
+  .rd-book__perks li{display:flex;gap:8px;align-items:flex-start}
+  .rd-book__perks li::before{content:"✓";color:#0a7a55;font-weight:900}
+  .rd-back{display:inline-flex;justify-content:center;align-items:center;min-height:42px;border:1px solid #cfd8e3;border-radius:12px;background:#fff;color:#0f172a;font-weight:700;text-decoration:none}
+  .rd-back:hover{background:#f6f8fb}
+  .room-map{min-height:300px;border-radius:12px;border:1px solid #e3e9f1;background:#e2e8f0;overflow:hidden}
+  .rd-map-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center;color:#5b6b7f;font-size:13px}
+  .rd-link-btn{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border-radius:10px;border:1px solid #cfd8e3;background:#fff;color:#0f172a;font-weight:700;text-decoration:none}
+  .rd-link-btn:hover{background:#f6f8fb}
   .map-marker{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:999px;background:#006ce4;color:#fff;border:3px solid #fff;box-shadow:0 10px 24px rgba(0,59,149,.30);font-weight:1000}
   .map-marker--user{background:#10b981}
   .map-popup{min-width:210px;color:#14314b}.map-popup strong{display:block;color:#003b95;font-size:14px;margin-bottom:4px}.map-popup p{margin:3px 0;color:#5f778f;font-size:12px}.map-popup a{display:inline-flex;margin-top:8px;color:#006ce4;font-weight:900;text-decoration:none}
   .map-fallback{padding:18px;color:#5f778f;font-weight:800}
-  .room-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.room-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;border:1px solid rgba(19,48,74,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:10px 17px;font-weight:900;text-decoration:none}.room-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 52%,#22c55e)}
-  .room-button[aria-disabled="true"]{opacity:.55;pointer-events:none}
-  .room-detail-grid{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(320px,.82fr);gap:18px;align-items:start}.room-detail-panel{min-width:0;padding:22px}.room-detail-panel h2{margin:0 0 12px;font-size:25px;color:#102033;letter-spacing:0}
-  .room-spec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.room-spec{border-radius:18px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.70);padding:14px}.room-spec span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}.room-spec strong{display:block;margin-top:6px;color:#102033;font-size:17px;line-height:1.35}
-  .room-status-grid{display:grid;gap:10px}.room-status{border-radius:18px;border:1px solid rgba(20,184,166,.16);background:rgba(20,184,166,.09);padding:13px}.room-status span{display:block;color:#0f766e;font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.07em}.room-status strong{display:block;margin-top:5px;color:#102033}
-  .room-note{margin-top:14px;border-radius:18px;border:1px solid rgba(14,165,233,.14);background:rgba(14,165,233,.08);padding:14px;color:#0c4a6e;font-size:14px;line-height:1.7;font-weight:800}
-  .room-last-booking{margin-top:14px;border-radius:20px;border:1px solid rgba(249,115,22,.18);background:linear-gradient(135deg,rgba(255,247,237,.82),rgba(236,253,245,.70));padding:14px}
-  .room-last-booking__head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-  .room-last-booking__head strong{color:#102033;font-size:16px}
-  .room-last-booking__head span{border-radius:999px;background:rgba(249,115,22,.12);border:1px solid rgba(249,115,22,.18);color:#c2410c;padding:5px 9px;font-size:11px;font-weight:1000;text-transform:uppercase}
-  .room-last-booking__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .room-last-booking__grid div{border-radius:14px;background:rgba(255,255,255,.70);border:1px solid rgba(19,48,74,.08);padding:10px}
-  .room-last-booking__grid span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .room-last-booking__grid strong{display:block;margin-top:4px;color:#102033;font-size:13px;line-height:1.35}
-  .room-policy{display:grid;gap:10px}.room-policy div{border-radius:18px;border:1px dashed rgba(19,48,74,.16);background:rgba(255,255,255,.62);padding:13px;color:#5f778f;font-size:14px;line-height:1.6}.room-policy strong{display:block;color:#102033;margin-bottom:4px}
-  @media(max-width:920px){.room-detail-hero,.room-detail-grid{grid-template-columns:1fr}.room-detail-media,.room-detail-media img{min-height:300px}}
-  @media(max-width:620px){.room-detail-shell{padding:22px 12px 48px}.room-detail-copy,.room-detail-panel{padding:20px}.room-detail-hero,.room-detail-panel{border-radius:24px}.room-spec-grid{grid-template-columns:1fr}}
+  @media(max-width:980px){.rd-layout{grid-template-columns:1fr}.rd-main{display:contents}.rd-gallery{order:-2}.rd-side{position:static;order:-1}}
+  @media(max-width:640px){.room-detail-shell{padding:10px 12px 96px}.rd-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.rd-card,.rd-book{padding:16px}.rd-gallery{border-radius:14px}}
 </style>
+
+<%
+  const nightlyPrice = Number(room.gia || 0);
+  const priceLabel = room.priceFormatted || `${nightlyPrice.toLocaleString("vi-VN")} đ`;
+  const hiddenFilterEntries = Object.entries(filters || {}).filter(([key, value]) => value && !["ngay_nhan", "ngay_tra", "so_khach"].includes(key));
+  const facts = [
+    { icon: "🛏️", label: "Loại giường", value: room.loaiGiuong || "Giường tiêu chuẩn" },
+    { icon: "🌄", label: "View", value: room.viewPhong || "View nội khu" },
+    { icon: "👥", label: "Sức chứa", value: `Tối đa ${room.soKhachToiDa} khách` },
+    { icon: "📐", label: "Diện tích", value: Number(room.dienTich || 0) ? `${Number(room.dienTich).toLocaleString("vi-VN")} m²` : "Đang cập nhật" },
+    { icon: "🏨", label: "Loại lưu trú", value: room.loaiLuuTruTen || "Hotel" },
+    { icon: "🚪", label: "Phòng", value: `${room.loaiPhong} · ${room.soPhong}` }
+  ];
+%>
 
 <main class="room-detail-shell">
   <%- include("../partials/booking-navigation", { backHref: backUrl, backLabel: "Quay lại danh sách" }) %>
-  <section class="room-detail-hero">
-    <div class="room-detail-media">
-      <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" onerror="this.onerror=null;this.src='/uploads/phong/1.png';" />
+  <%- include("../partials/booking-steps", { current: 2 }) %>
+
+  <section class="rd-head">
+    <div class="rd-chips">
+      <span class="rd-chip"><%= room.loaiLuuTruTen || "Hotel" %></span>
+      <span class="rd-chip"><%= room.tinhThanh %></span>
+      <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Còn phòng" : "Tạm ngưng nhận đặt" %></span>
     </div>
-    <div class="room-detail-copy">
-      <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
-      <span class="room-kicker"><%= room.loaiLuuTruTen || "Hotel" %> · <%= room.tinhThanh %> · <%= room.khachSan %></span>
-      <h1><%= room.loaiPhong %> <span>phòng <%= room.soPhong %></span></h1>
-      <p class="room-muted"><%= room.diaChi || "Địa chỉ cơ sở đang được cập nhật." %></p>
-      <% if (room.userDistanceLabel) { %>
-        <div class="room-distance">
-          <span>⌖</span> Cách vị trí của bạn khoảng <%= room.userDistanceLabel %>
-          <% if (directionsHref) { %><a href="<%= directionsHref %>" target="_blank" rel="noopener">Xem đường đi</a><% } %>
-        </div>
-      <% } %>
-      <strong class="room-price"><%= room.priceFormatted || `${Number(room.gia || 0).toLocaleString("vi-VN")} đ` %> / đêm</strong>
-      <div class="room-actions">
-        <a class="room-button room-button--primary" href="<%= bookingUrl %>" aria-disabled="<%= canBook ? "false" : "true" %>">Đặt phòng này</a>
-        <a class="room-button" href="<%= backUrl %>">Quay lại danh sách</a>
-      </div>
+    <h1><%= room.khachSan %> · <%= room.loaiPhong %> <%= room.soPhong %></h1>
+    <div class="rd-address">
+      <span>📍 <%= room.diaChi || "Địa chỉ cơ sở đang được cập nhật" %></span>
+      <% if (room.userDistanceLabel) { %><span>Cách bạn khoảng <strong><%= room.userDistanceLabel %></strong></span><% } %>
+      <% if (directionsHref) { %><a href="<%= directionsHref %>" target="_blank" rel="noopener">Xem đường đi</a><% } %>
     </div>
   </section>
 
-  <section class="room-detail-grid">
-    <article class="room-detail-panel">
-      <h2>Thông tin phòng</h2>
-      <div class="room-spec-grid">
-        <div class="room-spec"><span>Mã phòng</span><strong>#<%= room.id %></strong></div>
-        <div class="room-spec"><span>Số phòng</span><strong><%= room.soPhong %></strong></div>
-        <div class="room-spec"><span>Loại lưu trú</span><strong><%= room.loaiLuuTruTen || "Hotel" %></strong></div>
-        <div class="room-spec"><span>Loại phòng</span><strong><%= room.loaiPhong %></strong></div>
-        <div class="room-spec"><span>Vị trí</span><strong><%= room.vitri || "Đang cập nhật" %></strong></div>
-        <div class="room-spec"><span>Diện tích</span><strong><%= Number(room.dienTich || 0) ? `${Number(room.dienTich).toLocaleString("vi-VN")} m²` : "Đang cập nhật" %></strong></div>
-        <div class="room-spec"><span>Loại giường</span><strong><%= room.loaiGiuong || "Giường tiêu chuẩn" %></strong></div>
-        <div class="room-spec"><span>View</span><strong><%= room.viewPhong || "View nội khu" %></strong></div>
-        <div class="room-spec"><span>Sức chứa</span><strong>Tối đa <%= room.soKhachToiDa %> khách</strong></div>
-        <div class="room-spec"><span>Giá niêm yết</span><strong><%= room.priceFormatted || `${Number(room.gia || 0).toLocaleString("vi-VN")} đ` %> / đêm</strong></div>
-      </div>
-      <div class="room-note"><%= room.ghiChu || "Phòng phù hợp cho đặt online. Khách chọn ngày nhận/trả ở bước tạo booking để hệ thống kiểm tra trùng lịch và sinh QR cọc SePay." %></div>
-      <% if (latestBooking) { %>
-      <div class="room-last-booking">
-        <div class="room-last-booking__head">
-          <strong>Lượt đặt gần nhất</strong>
-          <span><%= latestBooking ? latestBooking.roomStatusLabel : "Chưa có" %></span>
-        </div>
-        <% if (latestBooking) { %>
-          <div class="room-last-booking__grid">
-            <div><span>Mã đặt phòng</span><strong><%= latestBooking.bookingCode %></strong></div>
-            <div><span>Khách</span><strong><%= latestBooking.customerName %></strong></div>
-            <div><span>Tạo lúc</span><strong><%= latestBooking.createdAtLabel %></strong></div>
-            <div><span>Ngày ở</span><strong><%= latestBooking.checkinLabel %> → <%= latestBooking.checkoutLabel %></strong></div>
-            <div><span>Số khách</span><strong><%= latestBooking.guestCount || 0 %> khách</strong></div>
-            <div><span>Tổng giao dịch</span><strong><%= latestBooking.totalFormatted %></strong></div>
-          </div>
-        <% } else { %>
-          <p class="room-muted" style="margin:0">Phòng này chưa phát sinh lượt đặt nào trong hệ thống.</p>
-        <% } %>
-      </div>
-      <% } %>
-    </article>
+  <div class="rd-layout">
+    <div class="rd-main">
+      <figure class="rd-gallery">
+        <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" onerror="this.onerror=null;this.src='/uploads/phong/1.png';" />
+        <span class="rd-gallery__note"><%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %></span>
+      </figure>
 
-    <aside class="room-detail-panel">
-      <h2>Trạng thái & nghiệp vụ</h2>
-      <div class="room-status-grid">
-        <div class="room-status"><span>Trạng thái phòng</span><strong><%= statusMap[room.trangThai] || room.trangThai || "Đang cập nhật" %></strong></div>
-        <div class="room-status"><span>Tình trạng kiểm tra</span><strong><%= conditionMap[room.tinhTrangPhong] || room.tinhTrangPhong || "Đang cập nhật" %></strong></div>
-        <div class="room-status"><span>Realtime</span><strong><%= realtimeMap[room.trangThaiRealtime] || room.trangThaiRealtime || "Sẵn sàng" %></strong></div>
-      </div>
-      <div style="margin-top:18px">
-        <h2>Bản đồ vị trí</h2>
+      <section class="rd-card" aria-labelledby="rdFactsTitle">
+        <h2 id="rdFactsTitle">Thông tin nổi bật</h2>
+        <div class="rd-facts">
+          <% facts.forEach((fact) => { %>
+            <div class="rd-fact">
+              <span class="rd-fact__icon" aria-hidden="true"><%= fact.icon %></span>
+              <div><span><%= fact.label %></span><strong><%= fact.value %></strong></div>
+            </div>
+          <% }) %>
+        </div>
+      </section>
+
+      <section class="rd-card" aria-labelledby="rdDescTitle">
+        <h2 id="rdDescTitle">Mô tả</h2>
+        <p class="rd-desc"><%= room.ghiChu || "Phòng sạch sẽ, đầy đủ tiện nghi cơ bản, phù hợp cho chuyến đi nghỉ dưỡng hoặc công tác. Chọn ngày ở để hệ thống kiểm tra phòng trống và tính tiền cọc chính xác." %></p>
+      </section>
+
+      <section class="rd-card" aria-labelledby="rdMapTitle">
+        <h2 id="rdMapTitle">Vị trí</h2>
         <div class="room-map" id="roomDetailMap"></div>
-        <p class="room-map-note">Kiểm tra khu vực lưu trú, vị trí trung tâm và mở đường đi trước khi đặt phòng.</p>
-        <div class="room-map-actions">
-          <% if (directionsHref) { %><a class="room-button" href="<%= directionsHref %>" target="_blank" rel="noopener">Mở Google Maps</a><% } %>
+        <div class="rd-map-actions">
+          <% if (directionsHref) { %><a class="rd-link-btn" href="<%= directionsHref %>" target="_blank" rel="noopener">Mở Google Maps</a><% } %>
+          <span><%= [room.quanHuyen, room.tinhThanh].filter(Boolean).join(", ") %></span>
         </div>
+      </section>
+
+      <section class="rd-card" aria-labelledby="rdPolicyTitle">
+        <h2 id="rdPolicyTitle">Chính sách đặt phòng</h2>
+        <div class="rd-policies">
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">💳</span><div><strong>Cọc 50% qua SePay</strong><p>Quét mã VietQR để cọc, hệ thống giữ phòng cho bạn trong 10 phút.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">✅</span><div><strong>Xác nhận tự động</strong><p>Đặt phòng được tạo ngay khi SePay nhận đúng số tiền và nội dung chuyển khoản.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">🪪</span><div><strong>Check-in nhanh với eKYC</strong><p>Xác thực CCCD trực tuyến trước ngày đến để nhận phòng nhanh hơn.</p></div></div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="rd-side" aria-label="Đặt phòng">
+      <div class="rd-book">
+        <p class="rd-book__price"><strong><%= priceLabel %></strong><span>/ đêm</span></p>
+        <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Đặt được ngay · giữ phòng 10 phút" : "Phòng tạm thời chưa nhận đặt" %></span>
+
+        <form class="rd-book__form" id="roomQuickBookForm" method="get" action="/booking/rooms/<%= room.id %>">
+          <% hiddenFilterEntries.forEach(([key, value]) => { %>
+            <input type="hidden" name="<%= key %>" value="<%= value %>" />
+          <% }) %>
+          <% if (carriedPromoId) { %><input type="hidden" name="ma_km" value="<%= carriedPromoId %>" /><% } %>
+          <div class="rd-book__dates">
+            <div class="rd-field">
+              <label for="rdCheckin">Nhận phòng</label>
+              <input id="rdCheckin" name="ngay_nhan" type="date" value="<%= filters.ngay_nhan || "" %>" />
+            </div>
+            <div class="rd-field">
+              <label for="rdCheckout">Trả phòng</label>
+              <input id="rdCheckout" name="ngay_tra" type="date" value="<%= filters.ngay_tra || "" %>" />
+            </div>
+          </div>
+          <div class="rd-field">
+            <label for="rdGuests">Số khách</label>
+            <input id="rdGuests" name="so_khach" type="number" min="1" max="<%= room.soKhachToiDa %>" value="<%= filters.so_khach || "" %>" placeholder="Tối đa <%= room.soKhachToiDa %> khách" />
+          </div>
+          <div class="rd-estimate" id="rdEstimate" hidden>
+            <div><span id="rdNightsLabel">0 đêm</span><strong id="rdSubtotal">0 đ</strong></div>
+            <div class="is-total"><span>Tạm tính</span><strong id="rdTotal">0 đ</strong></div>
+            <div class="is-deposit"><span>Cọc trước 50%</span><strong id="rdDeposit">0 đ</strong></div>
+          </div>
+          <button class="rd-book__submit" type="submit" <%= canBook ? "" : "disabled" %>>Đặt phòng này</button>
+        </form>
+
+        <ul class="rd-book__perks">
+          <li>Không cần tạo tài khoản trước</li>
+          <li>Ưu đãi tốt nhất được tự áp ở bước sau</li>
+          <li>Thanh toán cọc an toàn qua VietQR</li>
+        </ul>
       </div>
-      <div class="room-policy" style="margin-top:14px;">
-        <div><strong>Điều kiện đặt trực tuyến</strong>Phòng chỉ có thể đặt khi trạng thái là có thể đặt, tình trạng tốt và không ở luồng vệ sinh/bảo trì/đang có khách.</div>
-        <div><strong>Thanh toán cọc</strong>Khi tạo đặt phòng, hệ thống sinh QR cọc SePay 50% và giữ phòng trong 10 phút.</div>
-        <div><strong>Hoàn tất đặt phòng</strong>Đặt phòng chính thức được tạo sau khi SePay xác nhận đúng số tiền và nội dung chuyển khoản.</div>
-      </div>
+      <a class="rd-back" href="<%= backUrl %>">← Xem phòng khác</a>
     </aside>
-  </section>
+  </div>
 </main>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const checkin = document.getElementById("rdCheckin");
+  const checkout = document.getElementById("rdCheckout");
+  const estimate = document.getElementById("rdEstimate");
+  const nightly = Number("<%= nightlyPrice %>") || 0;
+  const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (checkin) checkin.min = today;
+  if (checkout) checkout.min = today;
+
+  function update() {
+    if (!checkin || !checkout || !estimate) return;
+    const start = new Date(`${checkin.value}T00:00:00`);
+    const end = new Date(`${checkout.value}T00:00:00`);
+    const nights = Math.round((end - start) / 86400000);
+    if (!checkin.value || !checkout.value || !Number.isFinite(nights) || nights <= 0 || !nightly) {
+      estimate.hidden = true;
+      return;
+    }
+    const total = nightly * nights;
+    document.getElementById("rdNightsLabel").textContent = `${nights} đêm × ${money.format(nightly)}`;
+    document.getElementById("rdSubtotal").textContent = money.format(total);
+    document.getElementById("rdTotal").textContent = money.format(total);
+    document.getElementById("rdDeposit").textContent = money.format(Math.ceil(total * 0.5));
+    estimate.hidden = false;
+  }
+
+  [checkin, checkout].forEach((input) => {
+    input?.addEventListener("change", update);
+    input?.addEventListener("input", update);
+  });
+  update();
+});
+</script>
 
 <script type="application/json" id="roomDetailMapData"><%- detailMapJson %></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
