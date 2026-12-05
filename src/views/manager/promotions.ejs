@@ -103,8 +103,8 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chính sách giá &amp; Chăm sóc khách hàng</span>
-          <h1>Quản lý chương trình khuyến mãi</h1>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chính sách ưu đãi</span>
+          <h1>Quản lý khuyến mãi</h1>
           <p>Thiết lập mã giảm giá theo phần trăm hoặc số tiền cố định, kiểm soát khung ngày hiệu lực và tự động gửi thông báo ưu đãi mới tới khách hàng.</p>
         </div>
         <div class="adm-header__meta">
@@ -119,12 +119,12 @@
               </div>
             </details>
 
-            <details class="adm-io-dropdown promo-io">
-              <summary class="adm-btn">Xuất báo cáo ▾</summary>
-              <div class="adm-io-menu">
-                <button type="button" data-promo-export-csv>Xuất file CSV</button>
+            <details class="adm-export-dropdown adm-export-dropdown--outline promo-io">
+              <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+              <div class="adm-export-dropdown__menu">
                 <button type="button" data-promo-export-excel>Xuất file Excel (.xls)</button>
-                <button type="button" data-promo-export-pdf>In / Xuất PDF</button>
+                <button type="button" data-promo-export-pdf>Xuất file PDF / Bản in</button>
+                <button type="button" data-promo-export-csv>Xuất file CSV (.csv)</button>
               </div>
             </details>
 
@@ -263,9 +263,17 @@
             <input id="ngay_chan" name="ngay_chan" value="<%= promotionForm.ngay_chan %>" placeholder="VD: 2026-09-02, 2026-12-31" />
           </div>
 
-          <div class="adm-field adm-field--12">
+          <div class="adm-field adm-field--6">
+            <label for="auto_notify_email">Thông báo Email tự động cho khách hàng</label>
+            <select id="auto_notify_email" name="auto_notify_email">
+              <option value="1" selected>Tự động gửi Email qua Gmail (gửi ngay hoặc hẹn đúng ngày mở mã)</option>
+              <option value="0">Không tự động gửi Email (để CSKH gửi thủ công)</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--6">
             <label for="muc_tieu_chien_dich">Ghi chú mục tiêu chương trình</label>
-            <textarea id="muc_tieu_chien_dich" name="muc_tieu_chien_dich" placeholder="VD: Khuyến khích đặt phòng ngày thường, tri ân khách từng lưu trú..."><%= promotionForm.muc_tieu_chien_dich %></textarea>
+            <input id="muc_tieu_chien_dich" name="muc_tieu_chien_dich" value="<%= promotionForm.muc_tieu_chien_dich %>" placeholder="VD: Khuyến khích đặt phòng ngày thường, tri ân khách từng lưu trú..." />
           </div>
 
           <div class="adm-field adm-field--12" style="flex-direction:row;justify-content:flex-end;gap:8px;margin-top:4px">
@@ -279,80 +287,78 @@
       </section>
 
       <section class="adm-card">
-        <div class="adm-form-grid">
-          <div class="adm-field adm-field--3">
-            <label for="promo_keyword">Tìm tên hoặc mã ưu đãi</label>
-            <input id="promo_keyword" type="text" placeholder="VD: Mùa hè, SAVE300, giảm 20%..." />
-          </div>
-
-          <div class="adm-field adm-field--3">
-            <label for="promo_status_filter">Trạng thái</label>
-            <select id="promo_status_filter">
-              <option value="all">Tất cả trạng thái</option>
-              <option value="DangApDung">Đang áp dụng</option>
-              <option value="TamNgung">Tạm ngưng</option>
-              <option value="HetHan">Đã hết hạn</option>
-            </select>
-          </div>
-
-          <div class="adm-field adm-field--2" style="grid-column:span 2">
-            <label for="promo_type_filter">Loại giảm</label>
-            <select id="promo_type_filter">
-              <option value="all">Tất cả loại</option>
-              <option value="PERCENT">Giảm theo %</option>
-              <option value="FIXED">Giảm tiền mặt</option>
-            </select>
-          </div>
-
-          <div class="adm-field adm-field--2" style="grid-column:span 2">
-            <label for="promo_timeline_filter">Hiệu lực ngày</label>
-            <select id="promo_timeline_filter">
-              <option value="all">Mọi thời điểm</option>
-              <option value="active">Đang trong hạn</option>
-              <option value="upcoming">Sắp bắt đầu</option>
-              <option value="expired">Đã qua hạn</option>
-            </select>
-          </div>
-
-          <div class="adm-field adm-field--2" style="grid-column:span 2">
-            <label for="promo_channel_filter">Kênh áp dụng</label>
-            <select id="promo_channel_filter">
-              <option value="all">Tất cả kênh</option>
-              <option value="All">Mọi kênh</option>
-              <option value="Website">Website</option>
-              <option value="Direct">Đặt trực tiếp</option>
-              <option value="Frontdesk">Lễ tân</option>
-              <option value="CSKH">CSKH</option>
-            </select>
-          </div>
-          <select id="promo_health_filter" hidden>
-            <option value="all" selected>Tất cả</option>
-          </select>
-        </div>
-
-        <div class="adm-chips" aria-label="Lọc nhanh trạng thái khuyến mãi">
-          <% statusTabs.forEach((tab, index) => { %>
-            <button
-              class="adm-chip <%= index === 0 ? 'is-active' : '' %>"
-              type="button"
-              data-promo-status-tab="<%= tab.value %>"
-              style="cursor:pointer"
-            >
-              <span><%= tab.label %></span>
-              <strong>(<%= tab.count %>)</strong>
-            </button>
-          <% }) %>
-          <span data-promo-live-state style="margin-left:auto;align-self:center;font-size:12.5px;font-weight:700;color:#64748b"></span>
-        </div>
-      </section>
-
-      <section class="adm-card">
         <div class="adm-card__head">
           <div>
             <h2>Danh sách chương trình khuyến mãi (<%= promotions.length %>)</h2>
             <p>Chương trình đã được khách áp dụng trong hóa đơn sẽ tự khóa nút xóa để giữ đúng lịch sử tài chính.</p>
           </div>
-          <button class="adm-btn adm-btn--sm adm-btn--primary" type="button" data-open-promo-form>+ Thêm khuyến mãi</button>
+          <span data-promo-live-state style="font-size:12.5px;font-weight:700;color:#64748b"></span>
+        </div>
+
+        <div class="adm-cfilter adm-cfilter--in-card">
+          <div class="adm-cfilter__search">
+            <input id="promo_keyword" type="text" placeholder="Tìm tên chương trình hoặc mã ưu đãi (VD: Mùa hè, SAVE300...)" aria-label="Tìm chương trình khuyến mãi" />
+          </div>
+
+          <select id="promo_status_filter" class="adm-cfilter__select" aria-label="Lọc trạng thái khuyến mãi">
+            <option value="all">Trạng thái: Tất cả (<%= promotions.length %>)</option>
+            <option value="DangApDung">Đang áp dụng (<%= activeCount %>)</option>
+            <option value="TamNgung">Tạm ngưng (<%= pausedCount %>)</option>
+            <option value="HetHan">Đã hết hạn (<%= expiredCount %>)</option>
+          </select>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel">
+              <div class="adm-field">
+                <label for="promo_type_filter">Loại giảm giá</label>
+                <select id="promo_type_filter">
+                  <option value="all">Tất cả loại</option>
+                  <option value="PERCENT">Giảm theo %</option>
+                  <option value="FIXED">Giảm tiền mặt</option>
+                </select>
+              </div>
+
+              <div class="adm-field">
+                <label for="promo_timeline_filter">Hiệu lực ngày</label>
+                <select id="promo_timeline_filter">
+                  <option value="all">Mọi thời điểm</option>
+                  <option value="active">Đang trong hạn</option>
+                  <option value="upcoming">Sắp bắt đầu</option>
+                  <option value="expired">Đã qua hạn</option>
+                </select>
+              </div>
+
+              <div class="adm-field">
+                <label for="promo_channel_filter">Kênh áp dụng</label>
+                <select id="promo_channel_filter">
+                  <option value="all">Tất cả kênh</option>
+                  <option value="All">Mọi kênh</option>
+                  <option value="Website">Website</option>
+                  <option value="Direct">Đặt trực tiếp</option>
+                  <option value="Frontdesk">Lễ tân</option>
+                  <option value="CSKH">CSKH</option>
+                </select>
+              </div>
+
+              <select id="promo_health_filter" hidden data-cfilter-ignore>
+                <option value="all" selected>Tất cả</option>
+              </select>
+
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="button" data-cfilter-close style="flex:1">Xong</button>
+                <button
+                  class="adm-btn adm-btn--sm"
+                  type="button"
+                  onclick="const kw=document.getElementById('promo_keyword');if(kw)kw.value='';['promo_status_filter','promo_type_filter','promo_timeline_filter','promo_channel_filter'].forEach(id=>{const el=document.getElementById(id);if(el){el.value='all';el.dispatchEvent(new Event('change',{bubbles:true}));}});"
+                >Đặt lại</button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div class="adm-table-wrap">
@@ -372,9 +378,10 @@
               <% if (!promotions.length) { %>
                 <tr><td colspan="7" class="adm-empty">Chưa có chương trình khuyến mãi nào trong hệ thống.</td></tr>
               <% } %>
-              <% promotions.forEach((item) => { %>
+              <% promotions.forEach((item, index) => { %>
                 <tr
                   data-promo-row
+                  style="<%= index >= 10 ? 'display:none' : '' %>"
                   data-status="<%= item.trangThai %>"
                   data-type="<%= item.loaiUuDai %>"
                   data-timeline="<%= item.isExpiredByDate ? 'expired' : (item.isUpcoming ? 'upcoming' : (item.isActiveWindow ? 'active' : 'other')) %>"
@@ -430,7 +437,7 @@
                   <td style="text-align:right">
                     <div class="adm-row-actions">
                       <a class="adm-btn adm-btn--sm adm-btn--primary" href="/manager/promotions?edit_promotion=<%= item.id %>#promotion-form-panel">Sửa</a>
-                      <form method="post" action="/manager/promotions/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Xác nhận xóa chương trình khuyến mãi chưa phát sinh giao dịch này?');">
+                      <form method="post" action="/manager/promotions/<%= item.id %>/delete" style="display:inline" data-bento-confirm="Xác nhận xóa chương trình khuyến mãi chưa phát sinh giao dịch này?">
                         <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
                           <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                         <% } %>

@@ -226,7 +226,7 @@ export async function customerBookingHoldStatusApi(req: Request, res: Response) 
   if (!Number.isSafeInteger(holdId) || holdId <= 0 || req.session.recentBookingHoldId !== holdId) {
     throw new HttpError(403, "Ban khong co quyen xem ma giu cho nay.");
   }
-  const payload = bookingService.getCustomerBookingHoldStatus(holdId);
+  const payload = await bookingService.getCustomerBookingHoldStatus(holdId);
   if (payload.status === "PAID" && payload.transactionId) {
     req.session.recentBookingId = payload.transactionId;
 

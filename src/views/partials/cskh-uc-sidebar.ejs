@@ -11,54 +11,36 @@
       return cleanActive === "/dashboard/cskh";
     }
     if (cleanTarget === "/feedback/manage") {
-      return cleanActive === "/feedback/manage" || cleanActive.startsWith("/feedback/manage/");
+      return cleanActive === "/feedback/manage"
+        || cleanActive.startsWith("/feedback/manage/")
+        || cleanActive === "/feedback/advisory/manage"
+        || cleanActive.startsWith("/feedback/advisory/manage/");
     }
     return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
   };
 
-  const cskhGroups = [
-    {
-      label: "Tổng quan ca trực",
-      items: [
-        { href: "/dashboard/cskh", label: "Bảng điều hành CSKH" }
-      ]
-    },
-    {
-      label: "Lắng nghe & Giải đáp",
-      items: [
-        { href: "/feedback/manage", label: "Xử lý phản hồi lưu trú" },
-        { href: "/feedback/advisory/manage", label: "Giải đáp hỏi đáp & Tư vấn" }
-      ]
-    },
-    {
-      label: "Chăm sóc & Ưu đãi",
-      items: [
-        { href: "/feedback/broadcast/manage", label: "Gửi tin nhắn hàng loạt" },
-        { href: "/manager/promotions", label: "Chương trình khuyến mãi" }
-      ]
-    }
+  const cskhItems = [
+    { href: "/dashboard/cskh", label: "Xem tổng quan CSKH" },
+    { href: "/feedback/manage", label: "Trả lời phản hồi & tư vấn" },
+    { href: "/feedback/broadcast/manage", label: "Gửi Email chăm sóc" }
   ];
 %>
 <aside class="adm-sidebar adm-sidebar--cskh" aria-label="Menu nghiệp vụ Chăm sóc khách hàng">
   <div class="adm-sidebar__brand">
-    <div class="adm-sidebar__icon adm-sidebar__icon--cskh" aria-hidden="true">CS</div>
+    <div class="adm-sidebar__icon adm-sidebar__icon--cskh" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </div>
     <div>
       <strong>Chăm sóc khách hàng</strong>
-      <span>Vai trò 5 · Hỗ trợ &amp; Giữ chân khách</span>
     </div>
   </div>
-  <div class="adm-sidebar__groups">
-    <% cskhGroups.forEach((group) => { %>
-      <div class="adm-sidebar__group">
-        <div class="adm-sidebar__group-label"><%= group.label %></div>
-        <% group.items.forEach((item) => { %>
-          <a
-            class="adm-sidebar__link <%= isCskhActive(item.href) ? 'is-active' : '' %>"
-            href="<%= item.href %>"
-            <%- isCskhActive(item.href) ? 'aria-current="page"' : '' %>
-          ><%= item.label %></a>
-        <% }) %>
-      </div>
+  <nav class="adm-sidebar__groups" aria-label="Danh sách chức năng Chăm sóc khách hàng">
+    <% cskhItems.forEach((item) => { %>
+      <a
+        class="adm-sidebar__link <%= isCskhActive(item.href) ? 'is-active' : '' %>"
+        href="<%= item.href %>"
+        <%- isCskhActive(item.href) ? 'aria-current="page"' : '' %>
+      ><%= item.label %></a>
     <% }) %>
-  </div>
+  </nav>
 </aside>

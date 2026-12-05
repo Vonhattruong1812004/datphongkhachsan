@@ -49,14 +49,8 @@
     <div class="adm-shell__main">
       <header class="adm-header">
         <div class="adm-header__lead">
-          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Xin chào · <%= displayName %></span>
-          <h1>Trang cá nhân của bạn</h1>
-          <p>Xem nhanh các chuyến đi sắp tới, mở phiếu xác nhận &amp; hóa đơn, đặt thêm bữa sáng / xe đưa đón hoặc gửi trước ảnh CCCD để nhận phòng nhanh không phải chờ.</p>
-        </div>
-        <div class="adm-header__actions">
-          <a class="adm-btn" href="/ekyc">Ảnh CCCD: <%= ekycLabel %></a>
-          <a class="adm-btn" href="/customer/bookings">Xem đơn đã đặt</a>
-          <a class="adm-btn adm-btn--primary" href="/booking/search">+ Tìm &amp; Đặt phòng mới</a>
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tài khoản khách hàng · <%= displayName %></span>
+          <h1>Tổng quan Khách hàng</h1>
         </div>
       </header>
 
@@ -79,10 +73,10 @@
           <span class="adm-kpi__sub">Có thể mở xem hóa đơn bất cứ lúc nào</span>
         </article>
 
-        <article class="adm-kpi <%= ekycStatus === 'DaXacThuc' ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
-          <span class="adm-kpi__label">Nhận phòng nhanh (CCCD)</span>
-          <strong class="adm-kpi__value" style="font-size:19px"><%= ekycLabel %></strong>
-          <span class="adm-kpi__sub"><a href="/ekyc" style="color:#0066cc;font-weight:800;text-decoration:none"><%= ekycStatus === "DaXacThuc" ? "Xem lại ảnh đã duyệt →" : "Gửi trước ảnh CCCD →" %></a></span>
+        <article class="adm-kpi <%= (profile.cccd && profile.sdt && profile.email) ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
+          <span class="adm-kpi__label">Hồ sơ cá nhân</span>
+          <strong class="adm-kpi__value" style="font-size:19px"><%= (profile.cccd && profile.sdt && profile.email) ? "Đã hoàn tất" : "Cần bổ sung" %></strong>
+          <span class="adm-kpi__sub"><a href="/customer/profile" style="color:#0066cc;font-weight:800;text-decoration:none">Cập nhật thông tin →</a></span>
         </article>
       </section>
 
@@ -169,7 +163,7 @@
               <div><dt>Họ và tên</dt><dd><strong><%= displayName %></strong></dd></div>
               <div><dt>Số điện thoại</dt><dd><%= profile.sdt || "Chưa cập nhật" %></dd></div>
               <div><dt>Hộp thư Email</dt><dd style="overflow-wrap:anywhere"><%= profile.email || "Chưa cập nhật" %></dd></div>
-              <div><dt>Giấy tờ CCCD</dt><dd><span class="adm-badge <%= ekycBadge %>"><%= ekycLabel %></span></dd></div>
+              <div><dt>Số CCCD / CMND</dt><dd><%= profile.cccd || "Chưa cập nhật" %></dd></div>
             </div>
           </section>
 
@@ -198,56 +192,56 @@
         <div class="adm-uc-grid">
           <a class="adm-uc-tile" href="/booking/search">
             <div class="adm-tile__top">
-              <span class="adm-badge adm-badge--info">Đặt phòng lẻ &amp; đoàn</span>
+              <span class="adm-badge adm-badge--info">Đặt phòng</span>
               <span class="adm-tile__cta">Mở ngay →</span>
             </div>
-            <h3>Tìm &amp; Đặt phòng mới</h3>
-            <p>Chọn tỉnh thành, ngày nhận – ngày trả phòng để xem giá trọn gói và quét QR giữ chỗ ngay.</p>
+            <h3>Tìm kiếm &amp; Đặt phòng trực tuyến</h3>
+            <p>Tìm phòng trống theo tiêu chí hoặc qua Trợ lý AI, đặt một hoặc nhiều phòng và thanh toán cọc VietQR.</p>
           </a>
 
           <a class="adm-uc-tile" href="/customer/bookings">
             <div class="adm-tile__top">
-              <span class="adm-badge adm-badge--ok"><%= stats.totalBookings || 0 %> đơn</span>
+              <span class="adm-badge adm-badge--ok"><%= stats.totalBookings || 0 %> đơn đặt</span>
               <span class="adm-tile__cta">Mở ngay →</span>
             </div>
-            <h3>Đơn đặt phòng &amp; Hóa đơn</h3>
-            <p>Tra cứu mã đặt phòng, tải hóa đơn thanh toán, đổi ngày lưu trú hoặc gửi yêu cầu hủy phòng hoàn cọc.</p>
+            <h3>Xem, sửa &amp; hủy đặt phòng cá nhân</h3>
+            <p>Tra cứu mã Booking, xem hóa đơn, điều chỉnh ngày lưu trú hoặc hủy đặt phòng &amp; đề nghị hoàn cọc.</p>
           </a>
 
           <a class="adm-uc-tile" href="/customer/services">
             <div class="adm-tile__top">
-              <span class="adm-badge adm-badge--info">Tiện ích tại phòng</span>
+              <span class="adm-badge adm-badge--info">Dịch vụ</span>
               <span class="adm-tile__cta">Mở ngay →</span>
             </div>
-            <h3>Đặt thêm ăn sáng, giặt ủi, xe đón</h3>
-            <p>Chọn sẵn xe đưa đón sân bay, bữa sáng hoặc spa cho phòng đã đặt — tự cộng rõ ràng vào hóa đơn.</p>
+            <h3>Đặt dịch vụ bổ sung</h3>
+            <p>Chọn trước bữa sáng, xe đưa đón sân bay, giặt ủi hoặc spa gắn trực tiếp vào phòng trong Booking.</p>
           </a>
 
-          <a class="adm-uc-tile" href="/ekyc">
+          <a class="adm-uc-tile" href="/customer/profile">
             <div class="adm-tile__top">
-              <span class="adm-badge <%= ekycBadge %>"><%= ekycLabel %></span>
+              <span class="adm-badge adm-badge--ok">Hồ sơ</span>
               <span class="adm-tile__cta">Mở ngay →</span>
             </div>
-            <h3>Gửi trước ảnh CCCD</h3>
-            <p>Chụp sẵn mặt trước, mặt sau CCCD và khuôn mặt trên điện thoại để đến nơi nhận chìa khóa ngay.</p>
+            <h3>Cập nhật hồ sơ cá nhân</h3>
+            <p>Quản lý họ tên, số điện thoại, email, địa chỉ và số CCCD để tự động điền nhanh khi đặt phòng.</p>
           </a>
 
           <a class="adm-uc-tile" href="/feedback/new">
             <div class="adm-tile__top">
-              <span class="adm-badge adm-badge--neutral">Chấm sao &amp; Góp ý</span>
+              <span class="adm-badge adm-badge--neutral">Phản hồi</span>
               <span class="adm-tile__cta">Mở ngay →</span>
             </div>
-            <h3>Gửi đánh giá sau kỳ nghỉ</h3>
-            <p>Chia sẻ cảm nhận về phòng ốc, món ăn, thái độ phục vụ và xem phản hồi từ khách sạn.</p>
+            <h3>Gửi phản hồi &amp; đánh giá lưu trú</h3>
+            <p>Chấm điểm hài lòng sau lưu trú, gửi nhận xét kèm ảnh thực tế và theo dõi phản hồi từ CSKH.</p>
           </a>
 
-          <a class="adm-uc-tile" href="/tours">
+          <a class="adm-uc-tile" href="/customer/advisory">
             <div class="adm-tile__top">
-              <span class="adm-badge adm-badge--info">Có xe đón tận nơi</span>
+              <span class="adm-badge adm-badge--info">Tư vấn &amp; AI</span>
               <span class="adm-tile__cta">Mở ngay →</span>
             </div>
-            <h3>Tour tham quan trong ngày</h3>
-            <p>Khám phá các gói đi chơi Bà Nà, Chợ nổi Cái Răng, Phú Quốc gọn nhẹ cho gia đình.</p>
+            <h3>Yêu cầu tư vấn &amp; Trợ lý AI</h3>
+            <p>Gửi câu hỏi tư vấn cho bộ phận CSKH hoặc trò chuyện bằng giọng nói tiếng Việt với Trợ lý AI.</p>
           </a>
         </div>
       </section>

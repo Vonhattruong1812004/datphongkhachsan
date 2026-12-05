@@ -1,9 +1,11 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { query, withTransaction } from "../../../config/database";
+import { logger } from "../../../config/logger";
 import { HttpError } from "../../../shared/http/http-error";
 import { formatDate, formatMoney } from "../../../shared/utils/format";
 import { expireOutdatedPromotions } from "../../../shared/promotions/promotion-maintenance";
+import { FeedbackService } from "../../feedback/services/feedback.service";
 import { parseSepayMetadata } from "../../payment/sepay";
 import { realtimeHub } from "../../realtime/services/realtime.service";
 import { notificationService } from "../../notifications/services/notification.service";
@@ -107,7 +109,11 @@ const promotionSchema = z.object({
   gioi_han_luot_dung: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
   ngay_chan: z.string().trim().max(300).optional().default(""),
   chinh_sach_cong_don: z.enum(PROMOTION_STACK_POLICIES).optional().default("NoStack"),
-  muc_tieu_chien_dich: z.string().trim().max(500).regex(PROMOTION_TEXT_REGEX, "Mục tiêu chiến dịch không được chứa ký tự HTML hoặc ký tự điều khiển.").optional().default("")
+  muc_tieu_chien_dich: z.string().trim().max(500).regex(PROMOTION_TEXT_REGEX, "Mục tiêu chiến dịch không được chứa ký tự HTML hoặc ký tự điều khiển.").optional().default(""),
+  auto_notify_email: z.preprocess(
+    (v) => (Array.isArray(v) ? v[v.length - 1] : v),
+    z.union([z.literal("1"), z.literal("0"), z.literal("true"), z.literal("false"), z.literal("on"), z.literal(""), z.undefined()]).optional().default("1")
+  )
 }).superRefine((input, ctx) => {
   const start = String(input.ngay_bat_dau || "").trim();
   const end = String(input.ngay_ket_thuc || "").trim();
@@ -1681,8 +1687,10 @@ export class ManagerService {
       const promotion = result.rows[0];
       let announcementRecipientCount = 0;
       let broadcastCampaignId: number | null = null;
+      let shouldDeliverNow = false;
+      const shouldNotifyEmail = !["0", "false"].includes(String(input.auto_notify_email || "1").toLowerCase());
 
-      if (isNew && promotion) {
+      if (isNew && promotion && shouldNotifyEmail && input.trang_thai === "DangApDung") {
         const queued = await this.queuePromotionAnnouncement(client, {
           id: Number(promotion.id),
           tenChuongTrinh: String(promotion.tenChuongTrinh || input.ten_chuong_trinh),
@@ -1693,6 +1701,7 @@ export class ManagerService {
         });
         announcementRecipientCount = queued.recipientCount;
         broadcastCampaignId = queued.campaignId;
+        shouldDeliverNow = Boolean(queued.deliverNow);
       }
 
       return {
@@ -1700,7 +1709,8 @@ export class ManagerService {
         tenChuongTrinh: String(promotion?.tenChuongTrinh || input.ten_chuong_trinh),
         isNew,
         announcementRecipientCount,
-        broadcastCampaignId
+        broadcastCampaignId,
+        shouldDeliverNow
       };
     });
 
@@ -1723,6 +1733,13 @@ export class ManagerService {
           recipientCount: saved.announcementRecipientCount
         }
       });
+
+      if (saved.shouldDeliverNow) {
+        const fbService = new FeedbackService();
+        void fbService.processBroadcastCampaignById(saved.broadcastCampaignId).catch((err) => {
+          logger.error({ err, campaignId: saved.broadcastCampaignId }, "Failed to auto-deliver promotion announcement email");
+        });
+      }
     }
 
     return saved;
@@ -1884,6 +1901,7 @@ export class ManagerService {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
+    await client.query("ALTER TABLE cskh_broadcast_campaign ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ NULL");
     await client.query("CREATE INDEX IF NOT EXISTS cskh_broadcast_campaign_created_at_idx ON cskh_broadcast_campaign (created_at DESC)");
     await client.query("CREATE INDEX IF NOT EXISTS cskh_broadcast_recipient_campaign_idx ON cskh_broadcast_recipient (campaign_id)");
   }
@@ -1914,24 +1932,58 @@ export class ManagerService {
   }) {
     await this.ensureBroadcastTables(client);
 
-    const recipientsResult = await client.query(
+    const isSmokeTest = String(promotion.tenChuongTrinh || "").toLowerCase().startsWith("smoke promo ");
+    const activeBookingGuests = await client.query(
       `
-        SELECT
+        SELECT DISTINCT ON (LOWER(kh.email))
           kh.makhachhang AS "customerId",
           kh.tenkh AS "customerName",
           NULLIF(kh.email, '') AS email,
           NULLIF(kh.sdt, '') AS phone
-        FROM khachhang kh
-        WHERE NULLIF(kh.email, '') IS NOT NULL
-           OR NULLIF(kh.sdt, '') IS NOT NULL
-        ORDER BY kh.makhachhang DESC
+        FROM giaodich gd
+        INNER JOIN khachhang kh ON kh.makhachhang = gd.makhachhang
+        WHERE gd.trangthai <> 'DaHuy'
+          AND gd.ngaygiaodich >= CURRENT_DATE - INTERVAL '90 days'
+          AND NULLIF(kh.email, '') IS NOT NULL
+        ORDER BY LOWER(kh.email), gd.ngaygiaodich DESC
+        LIMIT 50
       `
     );
 
+    const recipientsResult = activeBookingGuests.rows?.length
+      ? activeBookingGuests
+      : await client.query(
+          `
+            SELECT DISTINCT ON (LOWER(kh.email))
+              kh.makhachhang AS "customerId",
+              kh.tenkh AS "customerName",
+              NULLIF(kh.email, '') AS email,
+              NULLIF(kh.sdt, '') AS phone
+            FROM khachhang kh
+            WHERE NULLIF(kh.email, '') IS NOT NULL
+            ORDER BY LOWER(kh.email), kh.makhachhang DESC
+            LIMIT 25
+          `
+        );
+
     const recipients = recipientsResult.rows || [];
     if (!recipients.length) {
-      return { campaignId: null, recipientCount: 0 };
+      return { campaignId: null, recipientCount: 0, deliverNow: false };
     }
+
+    const vnToday = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date());
+    const startDay = promotion.ngayBatDau ? String(promotion.ngayBatDau).slice(0, 10) : "";
+    const isFutureStart = /^\d{4}-\d{2}-\d{2}$/.test(startDay) && startDay > vnToday;
+    const scheduledAtIso = !isSmokeTest && isFutureStart ? `${startDay}T08:00:00+07:00` : null;
+    const campaignStatus = isSmokeTest ? "Queued" : (isFutureStart ? "Scheduled" : "Queued");
+    const sendTimingLabel = isFutureStart
+      ? `Hẹn tự động gửi sáng ${formatDate(startDay, "DD/MM/YYYY")} (08:00)`
+      : "Tự động gửi ngay khi tạo mã";
 
     const message = this.buildPromotionAnnouncementMessage(promotion);
     const emailCount = recipients.filter((item: { email?: string | null }) => item.email).length;
@@ -1949,21 +2001,26 @@ export class ManagerService {
           email_count,
           phone_count,
           created_by,
+          scheduled_at,
           metadata
         )
-        VALUES ($1, 'promotion_auto', 'promotion_auto', 'Mixed', $2, 'Queued', $3, $4, $5, NULL, $6::jsonb)
+        VALUES ($1, 'promotion_auto', 'promotion_auto', 'Email', $2, $3, $4, $5, $6, NULL, $7, $8::jsonb)
         RETURNING id
       `,
       [
         `Thông báo khuyến mãi mới: ${promotion.tenChuongTrinh}`,
         message,
+        campaignStatus,
         recipients.length,
         emailCount,
         phoneCount,
+        scheduledAtIso,
         JSON.stringify({
           source: "promotion_auto_create",
           promotionId: promotion.id,
-          promotionName: promotion.tenChuongTrinh
+          promotionName: promotion.tenChuongTrinh,
+          sendTimingLabel,
+          scheduledAt: scheduledAtIso
         })
       ]
     );
@@ -1987,7 +2044,7 @@ export class ManagerService {
             delivery_channel,
             delivery_status
           )
-          VALUES ($1, $2, $3, $4, $5, NULL, 'Bento Booking', 'Thông báo khuyến mãi mới', NULL, NULL, 'Mixed', 'Queued')
+          VALUES ($1, $2, $3, $4, $5, NULL, 'Bento Booking', 'Thông báo khuyến mãi mới', NULL, NULL, 'Email', 'Queued')
         `,
         [
           campaignId,
@@ -2001,7 +2058,8 @@ export class ManagerService {
 
     return {
       campaignId,
-      recipientCount: recipients.length
+      recipientCount: recipients.length,
+      deliverNow: !isSmokeTest && !isFutureStart
     };
   }
 

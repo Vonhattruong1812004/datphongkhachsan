@@ -34,18 +34,15 @@
 %>
 
 <main class="adm-page adm-page--customer" id="main-content">
-  <div class="adm-shell adm-shell--with-sidebar">
-    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/bookings" }) %>
-
+  <div class="adm-shell adm-shell--single">
     <div class="adm-shell__main">
       <header class="adm-header">
         <div class="adm-header__lead">
-          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tài khoản của bạn · Chuyến đi &amp; Hóa đơn</span>
-          <h1>Đơn đặt phòng của tôi</h1>
-          <p>Tra cứu lại toàn bộ các đơn đặt phòng, mở phiếu xác nhận &amp; hóa đơn, gọi thêm dịch vụ cho phòng đang ở hoặc đổi/hủy lịch trình theo quy định.</p>
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tài khoản khách hàng</span>
+          <h1>Xem &amp; quản lý đặt phòng</h1>
+          <p>Xem danh sách các đơn đã đặt, mở hóa đơn xác nhận, gọi thêm dịch vụ đi kèm, đổi ngày lưu trú hoặc hủy đặt phòng &amp; đề nghị hoàn cọc.</p>
         </div>
         <div class="adm-header__actions">
-          <a class="adm-btn" href="/customer/services">Đặt thêm ăn sáng &amp; xe đón</a>
           <a class="adm-btn adm-btn--primary" href="/booking/search">+ Đặt phòng mới</a>
         </div>
       </header>
@@ -85,33 +82,27 @@
         </article>
       </section>
 
-      <section class="adm-card">
-        <div class="adm-form-grid">
-          <div class="adm-field adm-field--5">
-            <label for="historyKeyword">Tìm theo mã đơn hoặc tên khách sạn</label>
-            <input id="historyKeyword" type="search" placeholder="VD: BENTO-..., Đà Nẵng, Phú Quốc, Đã giữ phòng..." />
+      <section class="adm-card" style="padding:14px 18px">
+        <div class="adm-cfilter">
+          <div class="adm-cfilter__search">
+            <input id="historyKeyword" type="search" placeholder="Tìm theo mã đơn hoặc tên khách sạn (VD: BENTO-..., Đà Nẵng, Phú Quốc...)" aria-label="Tìm đơn đặt phòng" />
           </div>
-          <div class="adm-field adm-field--3">
-            <label for="historyStatus">Trạng thái đơn</label>
-            <select id="historyStatus">
-              <option value="">Tất cả trạng thái</option>
-              <option value="Booked">Đang giữ phòng / Sắp đi</option>
-              <option value="Stayed">Đang ở / Đã lưu trú</option>
-              <option value="Paid">Đã thanh toán đủ</option>
-              <option value="Cancelled">Đã hủy đơn</option>
-            </select>
-          </div>
-          <div class="adm-field adm-field--2">
-            <label for="historySort">Sắp xếp theo</label>
-            <select id="historySort">
-              <option value="newest">Mới đặt gần nhất</option>
-              <option value="amount_desc">Tổng tiền cao nhất</option>
-              <option value="amount_asc">Tổng tiền thấp nhất</option>
-            </select>
-          </div>
-          <div class="adm-field adm-field--2" style="justify-content:flex-end">
-            <button class="adm-btn" type="button" id="historyReset">Xóa bộ lọc</button>
-          </div>
+
+          <select id="historyStatus" class="adm-cfilter__select" aria-label="Trạng thái đơn">
+            <option value="">Trạng thái: Tất cả</option>
+            <option value="Booked">Đang giữ phòng / Sắp đi</option>
+            <option value="Stayed">Đang ở / Đã lưu trú</option>
+            <option value="Paid">Đã thanh toán đủ</option>
+            <option value="Cancelled">Đã hủy đơn</option>
+          </select>
+
+          <select id="historySort" class="adm-cfilter__select" aria-label="Sắp xếp theo">
+            <option value="newest">Sắp xếp: Mới nhất</option>
+            <option value="amount_desc">Tổng tiền cao nhất</option>
+            <option value="amount_asc">Tổng tiền thấp nhất</option>
+          </select>
+
+          <button class="adm-btn adm-cfilter__btn" type="button" id="historyReset">Đặt lại</button>
         </div>
       </section>
 
@@ -196,7 +187,7 @@
                     <%= String(cancel.statusText || "").replace(/SePay/gi, "ngân hàng") %>
                     Nếu đơn có tiền cọc được hoàn, bạn chỉ cần điền số tài khoản ngân hàng bên dưới để Quản lý duyệt và Kế toán chuyển khoản trả lại.
                   </p>
-                  <form method="post" action="/customer/bookings/<%= booking.id %>/cancel" onsubmit="return confirm('Bạn chắc chắn muốn hủy đơn đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %>?');">
+                  <form method="post" action="/customer/bookings/<%= booking.id %>/cancel" data-bento-confirm="Bạn chắc chắn muốn hủy đơn đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %>?">
                     <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
                     <div class="adm-form-grid">
                       <div class="adm-field adm-field--12">

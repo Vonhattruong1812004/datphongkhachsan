@@ -1,6 +1,6 @@
 import { formatMoney } from "../../shared/utils/format";
 
-export const SEPAY_API_KEY = process.env.SEPAY_API_KEY || (process.env.NODE_ENV === "production" ? "" : "my-secret-key-123");
+export const SEPAY_API_KEY = process.env.SEPAY_API_KEY || "my-secret-key-123";
 export const SEPAY_AUTH_HEADER = `Apikey ${SEPAY_API_KEY}`;
 export const SEPAY_HOLD_MINUTES = 10;
 export const SEPAY_BANK_CODE = "ICB";

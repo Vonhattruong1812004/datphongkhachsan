@@ -1,0 +1,227 @@
+<%- include("../partials/head") %>
+<%- include("../partials/header") %>
+<%
+  const roleId = Number(profile?.roleId || currentUser?.maVaiTro || 0);
+  const roleLabelMap = {
+    1: "Quản trị viên",
+    2: "Nhân viên Lễ tân",
+    3: "Kế toán",
+    4: "Nhân viên Dịch vụ",
+    5: "Chăm sóc khách hàng",
+    6: "Quản lý cơ sở"
+  };
+  const pageThemeClass = roleId === 2
+    ? "adm-page--frontdesk"
+    : roleId === 3
+      ? "adm-page--accounting"
+      : roleId === 4
+        ? "adm-page--service"
+        : roleId === 5
+          ? "adm-page--cskh"
+          : roleId === 6
+            ? "adm-page--manager"
+            : "";
+
+  const roleDisplayName = roleLabelMap[roleId] || profile.roleName || "Nhân sự hệ thống";
+  const initial = String(profile.hoTen || profile.username || "B").trim().charAt(0).toUpperCase();
+%>
+<style>
+  .prof-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding: 20px 24px;
+    border-radius: 16px;
+    border: 1px solid #d0e0f2;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(15, 36, 66, 0.06);
+  }
+  .prof-banner__left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .prof-avatar {
+    width: 58px;
+    height: 58px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #0284c7, #10b981);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 900;
+    flex-shrink: 0;
+  }
+  .prof-banner__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 4px;
+    font-size: 13px;
+    color: #475569;
+  }
+  .prof-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    align-items: stretch;
+  }
+  .prof-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .prof-card form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .prof-card__foot {
+    margin-top: auto;
+    padding-top: 18px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  @media (max-width: 980px) {
+    .prof-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<main class="adm-page <%= pageThemeClass %>" id="main-content">
+  <div class="adm-shell">
+    <% if (roleId === 1) { %>
+      <%- include("../partials/admin-uc-sidebar", { activeHref: "/auth/profile" }) %>
+    <% } else if (roleId === 2) { %>
+      <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/auth/profile" }) %>
+    <% } else if (roleId === 3) { %>
+      <%- include("../partials/accounting-uc-sidebar", { activeHref: "/auth/profile" }) %>
+    <% } else if (roleId === 4) { %>
+      <%- include("../partials/service-uc-sidebar", { activeHref: "/auth/profile" }) %>
+    <% } else if (roleId === 5) { %>
+      <%- include("../partials/cskh-uc-sidebar", { activeHref: "/auth/profile" }) %>
+    <% } else if (roleId === 6) { %>
+      <%- include("../partials/manager-uc-sidebar", { activeHref: "/auth/profile" }) %>
+    <% } %>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><%= roleDisplayName %></span>
+          <h1>Thông tin cá nhân &amp; Cài đặt tài khoản</h1>
+        </div>
+      </header>
+
+      <% if (notice?.success) { %>
+        <div class="adm-alert adm-alert--ok" role="status">
+          <strong>Hoàn tất:</strong> <%= notice.success %>
+        </div>
+      <% } %>
+      <% if (notice?.error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert">
+          <strong>Chưa thể lưu:</strong> <%= notice.error %>
+        </div>
+      <% } %>
+
+      <section class="prof-banner" aria-label="Tóm tắt tài khoản đang đăng nhập">
+        <div class="prof-banner__left">
+          <span class="prof-avatar" aria-hidden="true"><%= initial %></span>
+          <div>
+            <strong style="display:block;font-size:19px;font-weight:800;color:#0f172a"><%= profile.hoTen %></strong>
+            <div class="prof-banner__meta">
+              <span>Chức trách: <strong><%= roleDisplayName %></strong></span>
+              <span>Tên đăng nhập: <strong><%= profile.username %></strong></span>
+              <% if (profile.chucVu) { %><span>Vị trí / Ca trực: <strong><%= profile.chucVu %></strong></span><% } %>
+              <span>Ngày tạo: <strong><%= profile.createdAtLabel %></strong></span>
+            </div>
+          </div>
+        </div>
+        <span class="adm-badge adm-badge--ok">Đang hoạt động</span>
+      </section>
+
+      <div class="prof-grid">
+        <section class="adm-card prof-card" aria-label="Chỉnh sửa thông tin cơ bản">
+          <div class="adm-card__head">
+            <div>
+              <h2>Thông tin liên hệ cơ bản</h2>
+              <p>Cập nhật họ tên hiển thị, số điện thoại, email liên hệ và vị trí công tác của bạn.</p>
+            </div>
+          </div>
+
+          <form method="post" action="/auth/profile">
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--12">
+                <label for="profHoTen">Họ và tên hiển thị <span class="adm-req">*</span></label>
+                <input id="profHoTen" name="ho_ten" required minlength="2" maxlength="100" value="<%= profile.hoTen %>" placeholder="Nhập họ và tên đầy đủ" />
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="profSdt">Số điện thoại liên hệ</label>
+                <input id="profSdt" name="sdt" maxlength="15" value="<%= profile.sdt %>" placeholder="VD: 0901234567" />
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="profEmail">Địa chỉ Email</label>
+                <input id="profEmail" type="email" name="email" maxlength="120" value="<%= profile.email %>" placeholder="VD: nhanvien@bentobooking.vn" />
+              </div>
+
+              <div class="adm-field adm-field--12">
+                <label for="profChucVu">Chức danh / Ghi chú ca làm việc</label>
+                <input id="profChucVu" name="chuc_vu" maxlength="100" value="<%= profile.chucVu %>" placeholder="VD: Chuyên viên Lễ tân · Ca hành chính" />
+              </div>
+            </div>
+
+            <div class="prof-card__foot">
+              <button type="submit" class="adm-btn adm-btn--primary">Lưu thông tin cá nhân</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="adm-card prof-card" aria-label="Đổi mật khẩu đăng nhập">
+          <div class="adm-card__head">
+            <div>
+              <h2>Đổi mật khẩu bảo mật</h2>
+              <p>Thiết lập mật khẩu mới để bảo vệ tài khoản đăng nhập hệ thống của bạn.</p>
+            </div>
+          </div>
+
+          <form method="post" action="/auth/profile/password">
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--12">
+                <label for="profUsername">Tên đăng nhập (cố định)</label>
+                <input id="profUsername" value="<%= profile.username %>" readonly disabled />
+              </div>
+
+              <div class="adm-field adm-field--12">
+                <label for="profCurrPass">Mật khẩu hiện tại <span class="adm-req">*</span></label>
+                <input id="profCurrPass" type="password" name="current_password" required autocomplete="current-password" placeholder="Nhập mật khẩu đang sử dụng" />
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="profNewPass">Mật khẩu mới <span class="adm-req">*</span></label>
+                <input id="profNewPass" type="password" name="new_password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="Tối thiểu 6 ký tự" />
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="profConfirmPass">Nhập lại mật khẩu mới <span class="adm-req">*</span></label>
+                <input id="profConfirmPass" type="password" name="confirm_password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="Nhập khớp mật khẩu mới" />
+              </div>
+            </div>
+
+            <div class="prof-card__foot">
+              <button type="submit" class="adm-btn adm-btn--ok">Cập nhật mật khẩu</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<%- include("../partials/footer") %>

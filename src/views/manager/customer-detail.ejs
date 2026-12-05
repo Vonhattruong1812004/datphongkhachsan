@@ -91,7 +91,7 @@
           <a class="adm-btn" href="/manager/customers">← Danh sách khách hàng</a>
           <a class="adm-btn adm-btn--primary" href="/manager/customers/<%= customer.id %>/edit">Sửa thông tin hồ sơ</a>
           <% if (customer.canDelete) { %>
-            <form method="post" action="/manager/customers/<%= customer.id %>/delete" style="display:inline" onsubmit="return confirm('Xóa hồ sơ khách hàng này? Chỉ xóa được khi khách chưa phát sinh giao dịch.');">
+            <form method="post" action="/manager/customers/<%= customer.id %>/delete" style="display:inline" data-bento-confirm="Xóa hồ sơ khách hàng này? Chỉ xóa được khi khách chưa phát sinh giao dịch.">
               <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
               <button class="adm-btn adm-btn--danger" type="submit">Xóa hồ sơ</button>
             </form>
@@ -121,10 +121,10 @@
           <span class="adm-kpi__sub">Đang mở / lưu trú: <strong><%= customer.activeBookingCount || 0 %></strong> đơn</span>
         </article>
 
-        <article class="adm-kpi <%= customer.ekycMeta?.tone === 'green' ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
-          <span class="adm-kpi__label">Xác thực giấy tờ CCCD</span>
-          <strong class="adm-kpi__value" style="font-size:20px"><%= customer.ekycMeta?.label || "Chưa xác thực" %></strong>
-          <span class="adm-kpi__sub"><%= String(customer.ekycMeta?.hint || "Đối chiếu khi nhận phòng").replace(/check-in/gi, "nhận phòng").replace(/eKYC/gi, "giấy tờ") %></span>
+        <article class="adm-kpi <%= customer.cccd ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
+          <span class="adm-kpi__label">Số CCCD / CMND</span>
+          <strong class="adm-kpi__value" style="font-size:20px"><%= customer.cccd || "Chưa cập nhật" %></strong>
+          <span class="adm-kpi__sub">Đối chiếu trực tiếp khi nhận phòng</span>
         </article>
 
         <article class="adm-kpi adm-kpi--slate">
@@ -142,7 +142,6 @@
                 <h2>Thông tin định danh &amp; Liên hệ</h2>
                 <p>Dùng để đối chiếu giấy tờ tùy thân tại quầy và gửi thông báo đặt phòng.</p>
               </div>
-              <a class="adm-btn adm-btn--sm" href="/ekyc/review?q=<%= encodeURIComponent(customer.cccd || customer.sdt || customer.tenKh) %>">Kiểm tra ảnh CCCD</a>
             </div>
             <div class="adm-form-grid">
               <div class="adm-field adm-field--4">

@@ -28,8 +28,8 @@ import {
 export const customerRouter = Router();
 export const customerApiRouter = Router();
 
-customerRouter.get("/dashboard", requireRole([ROLE.KHACH_HANG]), asyncHandler(renderCustomerDashboard));
-customerRouter.get("/mobile-hub", requireRole([ROLE.KHACH_HANG]), asyncHandler(renderCustomerMobileHub));
+customerRouter.get("/dashboard", requireRole([ROLE.KHACH_HANG]), (_req, res) => res.redirect("/"));
+customerRouter.get("/mobile-hub", requireRole([ROLE.KHACH_HANG]), (_req, res) => res.redirect("/"));
 customerRouter.get("/profile", requireRole([ROLE.KHACH_HANG]), asyncHandler(renderCustomerProfile));
 customerRouter.post("/profile", requireRole([ROLE.KHACH_HANG]), asyncHandler(updateCustomerProfileAction));
 customerRouter.get("/advisory", requireRole([ROLE.KHACH_HANG]), asyncHandler(renderCustomerAdvisory));

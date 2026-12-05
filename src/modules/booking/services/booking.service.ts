@@ -6,6 +6,8 @@ import { realtimeHub } from "../../realtime/services/realtime.service";
 import { notificationService } from "../../notifications/services/notification.service";
 import { directBookingHoldStore } from "../../payment/direct-booking-hold-store";
 import { customerBookingHoldStore, type CustomerBookingAccount, type CustomerBookingHold } from "../../payment/customer-booking-hold-store";
+import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
+import { sendBookingConfirmationEmail } from "../../../shared/mail/booking-mailer";
 import { appendNote, buildSepayPaidNote, buildSepayTransferPayload, parseSepayMetadata, replaceSepayMetadata } from "../../payment/sepay";
 import { HttpError } from "../../../shared/http/http-error";
 import { formatDate, formatMoney, nightsBetween } from "../../../shared/utils/format";
@@ -799,9 +801,12 @@ export class BookingService {
     }
 
     if (filters.gia_tu <= 0 && filters.gia_den <= 0 && filters.gia_goi_y > 0) {
-      params.push(Math.max(0, filters.gia_goi_y - Math.max(200000, filters.gia_goi_y * 0.25)));
+      const tolerance = filters.gia_goi_y < 100000
+        ? Math.max(3000, filters.gia_goi_y * 0.25)
+        : Math.max(200000, filters.gia_goi_y * 0.25);
+      params.push(Math.max(0, filters.gia_goi_y - tolerance));
       where.push(`p.gia >= $${params.length}`);
-      params.push(filters.gia_goi_y + Math.max(200000, filters.gia_goi_y * 0.25));
+      params.push(filters.gia_goi_y + tolerance);
       where.push(`p.gia <= $${params.length}`);
     }
 
@@ -1284,6 +1289,7 @@ export class BookingService {
       total: preview.summary.total,
       depositAmount: preview.summary.depositAmount
     });
+    await sepayHoldRepository.saveCustomerHold(hold);
 
     return {
       holdId: hold.id,
@@ -1316,6 +1322,7 @@ export class BookingService {
       total: preview.summary.total,
       depositAmount: preview.summary.depositAmount
     });
+    await sepayHoldRepository.saveCustomerHold(hold);
 
     return {
       holdId: hold.id,
@@ -1334,14 +1341,29 @@ export class BookingService {
     };
   }
 
-  getCustomerBookingHoldStatus(holdId: number) {
-    const hold = customerBookingHoldStore.get(Number(holdId || 0));
+  async getCustomerBookingHoldStatus(holdId: number) {
+    const cleanId = Number(holdId || 0);
+    let hold = customerBookingHoldStore.get(cleanId);
+    if (!hold || hold.status === "PENDING") {
+      const dbHold = await sepayHoldRepository.loadCustomerHold(cleanId);
+      if (dbHold) {
+        hold = customerBookingHoldStore.hydrate(dbHold);
+      }
+    }
     if (!hold) {
       return {
         holdId,
         status: "UNKNOWN",
         message: "Khong tim thay ma giu cho hoac da qua thoi gian luu trang thai."
       };
+    }
+
+    if (hold.status === "PENDING" && new Date(hold.expiresAt).getTime() >= Date.now()) {
+      const apiPaidAmount = await sepayHoldRepository.checkSepayUserApiTransfer(hold.id, hold.summary.depositAmount);
+      if (apiPaidAmount >= Math.round(hold.summary.depositAmount)) {
+        await this.finalizeCustomerBookingHold(hold, apiPaidAmount);
+        hold = customerBookingHoldStore.get(cleanId) || hold;
+      }
     }
 
     return {
@@ -1408,7 +1430,15 @@ export class BookingService {
             autoCreateCustomerAccount: true
           });
 
-    customerBookingHoldStore.completeSnapshot(hold, detail.id, detail.bookingCode || "", detail.customerAccount || null);
+    const completedHold = customerBookingHoldStore.completeSnapshot(hold, detail.id, detail.bookingCode || "", detail.customerAccount || null);
+    void sepayHoldRepository.saveCustomerHold(completedHold);
+    void sendBookingConfirmationEmail({
+      transactionId: detail.id,
+      paidDepositAmount: Math.round(paidAmount),
+      fallbackEmail: (hold.input as any)?.email || detail.customer?.email || "",
+      fallbackCustomerName: detail.customer?.name || (hold.input as any)?.ten_khach || "",
+      createdAccounts: detail.customerAccount ? [detail.customerAccount] : []
+    });
 
     realtimeHub.publish({
       type: "customer_booking_created_after_deposit",

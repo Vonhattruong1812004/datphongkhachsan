@@ -2,12 +2,26 @@
 <%- include("../partials/header") %>
 <%
   const overview = stats?.overview || {};
-  const act = activity || {};
-  const actSummary = act.summary || {};
-  const overdueCheckins = Array.isArray(act.overdueCheckins) ? act.overdueCheckins : [];
-  const dueCheckouts = Array.isArray(act.dueCheckouts) ? act.dueCheckouts : [];
-  const recentBookings = Array.isArray(act.recentBookings) ? act.recentBookings : [];
-  const ekyc = ekycOverview || {};
+  const rep = report || {};
+  const filters = rep.filters || { period: "month", month: "", from: "", to: "", status: "", hotelId: 0, keyword: "" };
+  const ps = rep.periodStats || {
+    totalBookings: 0,
+    totalRoomsBooked: 0,
+    bookedCount: 0,
+    stayedCount: 0,
+    completedCount: 0,
+    cancelledCount: 0,
+    directSourceCount: 0,
+    onlineSourceCount: 0,
+    activeRevenueFormatted: "0 đ",
+    cancelledAmountFormatted: "0 đ"
+  };
+  const bookings = Array.isArray(rep.bookings) ? rep.bookings : [];
+  const overdueCheckins = Array.isArray(rep.overdueCheckins) ? rep.overdueCheckins : [];
+  const dueCheckouts = Array.isArray(rep.dueCheckouts) ? rep.dueCheckouts : [];
+  const recentEvents = Array.isArray(rep.recentEvents) ? rep.recentEvents : [];
+  const hotels = Array.isArray(rep.hotels) ? rep.hotels : [];
+  const availableMonths = Array.isArray(rep.availableMonths) ? rep.availableMonths : [];
 
   const totalRooms = Number(overview.totalRooms || 0);
   const availableRooms = Number(overview.availableRooms || 0);
@@ -15,22 +29,8 @@
   const stayedRooms = Number(overview.stayedRooms || 0);
   const cleaningRooms = Number(overview.cleaningRooms || 0);
   const maintenanceRooms = Number(overview.maintenanceRooms || 0);
-  const ekycAttention = Number(ekyc.needsAttention || ekyc.pending || 0);
 
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
-  const translateStatus = (status) => {
-    const map = {
-      Booked: "Chờ nhận phòng",
-      CheckedIn: "Đang lưu trú",
-      Stayed: "Đang lưu trú",
-      CheckedOut: "Đã trả phòng",
-      Paid: "Đã tất toán",
-      DaHuy: "Đã hủy",
-      Cancelled: "Đã hủy",
-      ChuaThanhToan: "Chờ thanh toán"
-    };
-    return map[status] || status || "Đang xử lý";
-  };
   const statusTone = (status) => {
     if (["Paid", "CheckedOut"].includes(status)) return "adm-badge--ok";
     if (["Stayed", "CheckedIn"].includes(status)) return "adm-badge--info";
@@ -39,172 +39,295 @@
     return "adm-badge--neutral";
   };
 
-  const ucItems = [
-    {
-      code: "UC 01 · Đặt mới",
-      badgeTone: "adm-badge--info",
-      meta: `${availableRooms} phòng trống`,
-      title: "Đặt phòng trực tiếp tại quầy",
-      desc: "Tạo đơn cho khách lẻ hoặc khách đoàn tới quầy, chọn phòng trống, dịch vụ đi kèm và tạo mã QR đặt cọc.",
-      cta: "Mở đặt phòng tại quầy →",
-      href: "/frontdesk/direct-booking"
-    },
-    {
-      code: "UC 02 · Đón khách",
-      badgeTone: "adm-badge--ok",
-      meta: `${bookedRooms} phòng chờ nhận`,
-      title: "Xác nhận khách nhận phòng",
-      desc: "Tìm theo mã đơn, số CCCD hoặc số điện thoại; kiểm giấy tờ tùy thân bản gốc và giao phòng cho khách.",
-      cta: "Mở màn nhận phòng →",
-      href: "/frontdesk/checkin"
-    },
-    {
-      code: "UC 03 · Phục vụ",
-      badgeTone: "adm-badge--info",
-      meta: `${stayedRooms} phòng đang ở`,
-      title: "Thêm dịch vụ cho phòng đang ở",
-      desc: "Ghi nhận ăn uống, giặt ủi, xe đưa đón, spa đúng số phòng để tự động cộng vào hóa đơn khi trả phòng.",
-      cta: "Thêm dịch vụ ngay →",
-      href: "/service?from=frontdesk"
-    },
-    {
-      code: "UC 04 · Tất toán",
-      badgeTone: "adm-badge--ok",
-      meta: `${dueCheckouts.length} sắp trả`,
-      title: "Trả phòng & Thu tiền cuối kỳ",
-      desc: "Đối soát tiền phòng, dịch vụ phát sinh, trừ tiền cọc đã đóng, cập nhật tình trạng phòng và thu tiền mặt/QR.",
-      cta: "Mở trả phòng & thu tiền →",
-      href: "/frontdesk/checkout-v2"
-    },
-    {
-      code: "UC 05 · Điều chỉnh",
-      badgeTone: "adm-badge--neutral",
-      meta: "Đổi phòng / Gia hạn",
-      title: "Đổi phòng & Sửa thông tin đặt",
-      desc: "Đổi sang phòng khác cùng cơ sở, thêm phòng cho đoàn, gia hạn ngày trả phòng hoặc cập nhật người ở.",
-      cta: "Sửa đơn đặt phòng →",
-      href: "/frontdesk/edit-booking"
-    },
-    {
-      code: "UC 06 · Hủy đơn",
-      badgeTone: "adm-badge--warn",
-      meta: "Tự tính hoàn cọc",
-      title: "Hủy đặt phòng & Đề nghị hoàn cọc",
-      desc: "Hủy toàn bộ hoặc hủy lẻ từng phòng chưa nhận; tự tính tỷ lệ hoàn cọc theo quy định để trình Quản lý duyệt.",
-      cta: "Mở hủy đặt phòng →",
-      href: "/frontdesk/cancel-booking"
-    },
-    {
-      code: "UC 07 · Giám sát ca",
-      badgeTone: "adm-badge--info",
-      meta: `${overdueCheckins.length} quá giờ nhận`,
-      title: "Tra cứu lịch nhận & trả phòng",
-      desc: "Theo dõi tập trung các phòng quá giờ nhận, phòng sắp tới giờ trả và lịch sử đơn đặt mới trong ca trực.",
-      cta: "Mở bảng tra cứu ca →",
-      href: "/frontdesk/activity-lookup"
-    },
-    {
-      code: "UC 08 · Giấy tờ",
-      badgeTone: ekycAttention > 0 ? "adm-badge--warn" : "adm-badge--ok",
-      meta: `${ekycAttention} chờ duyệt`,
-      title: "Duyệt ảnh CCCD khách gửi trước",
-      desc: "Kiểm tra ảnh mặt trước, mặt sau CCCD và ảnh chân dung khách tải lên để rút ngắn thời gian làm thủ tục tại quầy.",
-      cta: "Mở duyệt giấy tờ CCCD →",
-      href: "/ekyc/review"
-    }
-  ];
+  const cleanEventText = (text) => {
+    return String(text || "")
+      .replace(/\[SEPAY[^\]]*\]/g, "")
+      .replace(/Smoke inspection[^.|]*/gi, "")
+      .replace(/\bInspection:\s*/gi, "Kiểm phòng: ")
+      .replace(/\bAvailable\b/g, "Phòng trống")
+      .replace(/\bCleaning\b/g, "Chờ dọn vệ sinh")
+      .replace(/\bMaintenance\b/g, "Đang bảo trì")
+      .replace(/\bBooked\b/g, "Đã giữ chỗ")
+      .replace(/\bCheckedIn\b/g, "Đã nhận phòng")
+      .replace(/\bCheckedOut\b/g, "Đã trả phòng")
+      .replace(/\bStayed\b/g, "Đang lưu trú")
+      .replace(/\bPaid\b/g, "Đã tất toán")
+      .replace(/\bTrong\b/g, "Phòng trống")
+      .replace(/\bHeThong\b/g, "Hệ thống")
+      .replace(/\bAudit\b/g, "Cập nhật")
+      .replace(/\.\s*$/, "")
+      .replace(/\s*\|\s*$/, "")
+      .trim();
+  };
+
+  const stripMidnight = (str) => String(str || "").replace(/\s+00:00$/, "").trim();
+  const displayEvents = recentEvents.filter((ev) => !/smoke\s+inspection/i.test(String(ev.detail || "")));
+
+  const buildQuery = (overrides = {}) => {
+    const merged = {
+      period: filters.period || "month",
+      month: filters.month || "",
+      from: filters.from || "",
+      to: filters.to || "",
+      status: filters.status || "",
+      hotel_id: filters.hotelId ? String(filters.hotelId) : "0",
+      keyword: filters.keyword || "",
+      ...overrides
+    };
+    const usp = new URLSearchParams();
+    Object.entries(merged).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && String(v) !== "" && !(k === "hotel_id" && String(v) === "0")) {
+        usp.set(k, String(v));
+      }
+    });
+    return usp.toString();
+  };
+
+  const exportExcelHref = `/dashboard/letan/export?${buildQuery({ format: "excel" })}`;
+  const exportPdfHref = `/dashboard/letan/export?${buildQuery({ format: "pdf" })}`;
+  const exportCsvHref = `/dashboard/letan/export?${buildQuery({ format: "csv" })}`;
 %>
 <style>
   .fd-dash-cols {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    gap: 18px;
-    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    align-items: stretch;
   }
-  .fd-quick-search {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid #eef2f7;
-  }
-  .fd-quick-search input {
-    height: 42px;
-    padding: 0 14px;
-    border-radius: 9px;
-    border: 1px solid #cbd5e1;
-    background: #f8fafc !important;
-    color: #0f172a !important;
-    font: inherit;
-    font-size: 14px;
+  .fd-dash-cols > .adm-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
   }
   .fd-task-list {
     display: grid;
-    gap: 10px;
+    gap: 12px;
+    max-height: 410px;
+    overflow-y: auto;
+    padding-right: 4px;
   }
   .fd-task-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    border: 1px solid #e2e8f0;
-    background: #f8fafc;
+    gap: 16px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid #dbe6f3;
+    background: #f8fbff;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .fd-task-item:hover {
+    background: #ffffff;
+    border-color: #93c5fd;
   }
   .fd-task-item strong {
     display: block;
-    font-size: 14px;
-    font-weight: 800;
+    font-size: 14.5px;
+    line-height: 1.35;
     color: #0f172a;
   }
-  .fd-task-item small {
-    display: block;
-    margin-top: 3px;
+  .fd-task-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 6px;
     font-size: 12.5px;
+    color: #475569;
+  }
+  .fd-events-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .fd-compact-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .fd-compact-search {
+    position: relative;
+    flex: 1 1 240px;
+    min-width: 200px;
+  }
+  .fd-compact-search input {
+    width: 100%;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 12px !important;
+    border-radius: 9px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    font-size: 13.5px !important;
+  }
+  .fd-compact-select {
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 32px 0 12px !important;
+    border-radius: 9px !important;
+    border: 1px solid #cbd5e1 !important;
+    background-color: #ffffff !important;
+    font-size: 13.5px !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    width: auto !important;
+    min-width: 190px;
+    cursor: pointer;
+  }
+  .fd-inline-dates {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .fd-inline-dates input {
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 10px !important;
+    border-radius: 9px !important;
+    border: 1px solid #cbd5e1 !important;
+    font-size: 13px !important;
+    width: auto !important;
+  }
+  .fd-dropdown {
+    position: relative;
+  }
+  .fd-dropdown > summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 9px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .fd-dropdown > summary::-webkit-details-marker {
+    display: none;
+  }
+  .fd-dropdown > summary:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+  .fd-dropdown--primary > summary {
+    border-color: #0057d9;
+    background: #0057d9;
+    color: #ffffff;
+  }
+  .fd-dropdown--primary > summary:hover {
+    background: #0041a8;
+    border-color: #0041a8;
+  }
+  .fd-dropdown__panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 40;
+    width: 280px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14);
+    display: grid;
+    gap: 10px;
+  }
+  .fd-dropdown__panel--menu {
+    width: 235px;
+    padding: 6px;
+    gap: 2px;
+  }
+  .fd-dropdown__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: 8px;
+    color: #0f172a !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .fd-dropdown__item:hover {
+    background: #eff6ff;
+    color: #0057d9 !important;
+  }
+  .fd-filter-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #0057d9;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .fd-stat-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .fd-stat-box {
+    padding: 16px 18px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fbff;
+  }
+  .fd-stat-box span {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
     color: #64748b;
   }
-  .fd-uc-card {
+  .fd-stat-box strong {
+    display: block;
+    margin-top: 4px;
+    font-size: 18px;
+    font-weight: 900;
+    color: #0f172a;
+  }
+  .fd-stat-box small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: #475569;
+  }
+  .fd-stat-box--accent {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+  }
+  .fd-stat-box--accent strong {
+    color: #047857;
+  }
+  .fd-event-item {
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
-    padding: 16px 18px;
-    border-radius: 14px;
-    border: 1px solid #dbe4f0;
-    background: #ffffff;
-    text-decoration: none;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-  .fd-uc-card:hover {
-    border-color: #60a5fa;
-    box-shadow: 0 8px 22px rgba(0, 102, 204, 0.08);
-  }
-  .fd-uc-card h3 {
-    margin: 8px 0 4px !important;
-    font-size: 16px !important;
-    font-weight: 800 !important;
-    color: #0f172a !important;
-  }
-  .fd-uc-card p {
-    margin: 0 !important;
-    font-size: 13px !important;
-    line-height: 1.5 !important;
-    color: #64748b !important;
+    gap: 14px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid #dbe6f3;
+    background: #f8fbff;
   }
   @media (max-width: 1080px) {
-    .fd-dash-cols {
-      grid-template-columns: 1fr;
-    }
+    .fd-dash-cols,
+    .fd-events-grid { grid-template-columns: 1fr; }
+    .fd-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 640px) {
-    .fd-quick-search,
-    .fd-task-item {
-      grid-template-columns: 1fr;
-      flex-direction: column;
-      align-items: stretch;
-    }
+    .fd-stat-strip { grid-template-columns: 1fr; }
   }
 </style>
 
@@ -215,215 +338,408 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 2 · Quầy Lễ tân &amp; Điều phối lưu trú</span>
-          <h1>Bảng điều hành ca trực Lễ tân</h1>
-          <p>Thực hiện nhanh mọi thao tác tại quầy trên cùng một giao diện: đặt phòng trực tiếp, nhận phòng, thêm dịch vụ, trả phòng thu tiền và hỗ trợ đổi/hủy đơn rõ ràng.</p>
-          <div class="adm-toolbar">
-            <a class="adm-btn adm-btn--primary" href="/frontdesk/direct-booking">+ Đặt phòng tại quầy</a>
-            <a class="adm-btn adm-btn--ok" href="/frontdesk/checkin">Khách nhận phòng</a>
-            <a class="adm-btn" href="/frontdesk/checkout-v2">Trả phòng &amp; Thu tiền</a>
-            <a class="adm-btn" href="/service?from=frontdesk">Thêm dịch vụ</a>
-          </div>
-          <form class="fd-quick-search" method="get" action="/frontdesk/activity-lookup" role="search">
-            <input type="search" name="keyword" placeholder="Tra nhanh mã đơn, tên khách, số điện thoại, CCCD hoặc số phòng..." aria-label="Tra nhanh thông tin đặt phòng" />
-            <button class="adm-btn adm-btn--primary" type="submit">Tra cứu ngay</button>
-          </form>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-score-pill" aria-label="Tình trạng quỹ phòng hiện tại">
-            <strong><%= availableRooms %></strong>
-            <div>
-              <b>Phòng trống sẵn sàng</b>
-              <small>Trên tổng số <%= totalRooms %> phòng toàn hệ thống</small>
-            </div>
-          </div>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Quầy Lễ tân</span>
+          <h1>Tổng quan Lễ tân</h1>
+          <p>Kiểm soát vận hành quầy Lễ tân, tra cứu Booking, thống kê theo tháng/khoảng ngày và xuất báo cáo Excel hoặc PDF.</p>
         </div>
       </header>
 
-      <section class="adm-kpis" aria-label="4 chỉ số ca trực Lễ tân">
+      <!-- 1. Kiểm soát trạng thái phòng trực tiếp trong ca -->
+      <section class="adm-kpis" aria-label="Kiểm soát vận hành trực tiếp">
         <article class="adm-kpi is-ok">
-          <span class="adm-kpi__label">Phòng trống đón khách</span>
-          <strong class="adm-kpi__value"><%= availableRooms %></strong>
+          <span class="adm-kpi__label">Phòng trống sẵn sàng</span>
+          <strong class="adm-kpi__value"><%= availableRooms %> <small style="font-size:14px;font-weight:700;color:#64748b">/ <%= totalRooms %></small></strong>
           <p class="adm-kpi__note"><%= cleaningRooms %> phòng chờ dọn · <%= maintenanceRooms %> phòng bảo trì</p>
-          <a class="adm-kpi__link" href="/frontdesk/direct-booking">Tạo đơn đặt tại quầy →</a>
+          <a class="adm-kpi__link" href="/frontdesk/direct-booking">Đặt phòng trực tiếp →</a>
         </article>
 
         <article class="adm-kpi <%= overdueCheckins.length > 0 ? 'is-warn' : 'is-info' %>">
           <span class="adm-kpi__label">Phòng đã đặt chờ nhận</span>
           <strong class="adm-kpi__value"><%= bookedRooms %></strong>
-          <p class="adm-kpi__note"><%= overdueCheckins.length %> phòng đã quá giờ nhận dự kiến</p>
-          <a class="adm-kpi__link" href="/frontdesk/checkin">Xác nhận nhận phòng →</a>
+          <p class="adm-kpi__note"><%= overdueCheckins.length %> phòng quá giờ nhận dự kiến</p>
+          <a class="adm-kpi__link" href="/frontdesk/checkin">Xác nhận Check-in →</a>
         </article>
 
         <article class="adm-kpi is-info">
-          <span class="adm-kpi__label">Phòng đang có khách ở</span>
+          <span class="adm-kpi__label">Phòng đang lưu trú</span>
           <strong class="adm-kpi__value"><%= stayedRooms %></strong>
           <p class="adm-kpi__note"><%= dueCheckouts.length %> phòng sắp đến hoặc quá giờ trả</p>
-          <a class="adm-kpi__link" href="/frontdesk/checkout-v2">Trả phòng &amp; Thu tiền →</a>
+          <a class="adm-kpi__link" href="/frontdesk/checkout-v2">Thực hiện Check-out →</a>
         </article>
 
-        <article class="adm-kpi <%= ekycAttention > 0 ? 'is-warn' : 'is-ok' %>">
-          <span class="adm-kpi__label">Ảnh CCCD khách gửi</span>
-          <strong class="adm-kpi__value"><%= ekycAttention %> chờ duyệt</strong>
-          <p class="adm-kpi__note"><%= Number(ekyc.approved || 0) %> hồ sơ đã đối chiếu hợp lệ</p>
-          <a class="adm-kpi__link" href="/ekyc/review">Duyệt giấy tờ khách →</a>
+        <article class="adm-kpi <%= (overdueCheckins.length + dueCheckouts.length) > 0 ? 'is-danger' : 'is-ok' %>">
+          <span class="adm-kpi__label">Cảnh báo cần xử lý ngay</span>
+          <strong class="adm-kpi__value"><%= overdueCheckins.length + dueCheckouts.length %></strong>
+          <p class="adm-kpi__note"><%= overdueCheckins.length %> trễ nhận phòng · <%= dueCheckouts.length %> sắp trả phòng</p>
+          <a class="adm-kpi__link" href="#shift-alerts">Xem danh sách xử lý ↓</a>
         </article>
       </section>
 
-      <section class="adm-card" aria-label="8 nghiệp vụ của nhân viên Lễ tân">
-        <div class="adm-card__head">
+      <!-- 2. Bộ lọc tinh gọn bằng Dropdown, Thống kê vận hành & Xuất báo cáo -->
+      <%
+        const activeFilterCount = (filters.status ? 1 : 0) + (filters.hotelId ? 1 : 0);
+        const monthSet = new Set(availableMonths.map((m) => m.ym));
+        const dropdownMonths = [...availableMonths];
+        if (filters.month && !monthSet.has(filters.month)) {
+          const [fy, fm] = filters.month.split("-");
+          dropdownMonths.unshift({ ym: filters.month, label: `Tháng ${fm}/${fy}`, total: ps.totalBookings });
+        }
+        const isPresetMonth = filters.period === "month" && dropdownMonths.some((m) => m.ym === filters.month);
+        const quickSelectVal = filters.period === "month"
+          ? (isPresetMonth ? `month:${filters.month}` : "custom_month")
+          : filters.period;
+      %>
+      <section class="adm-card" id="booking-report-table" aria-label="Thống kê, tra cứu Booking và xuất báo cáo">
+        <div class="adm-card__head" style="margin-bottom:12px">
           <div>
-            <h2>Tất cả nghiệp vụ tại quầy Lễ tân</h2>
-            <p>Chọn đúng công việc cần xử lý cho khách — thanh điều hướng bên trái luôn giữ cố định để chuyển nhanh giữa các bước.</p>
+            <h2>Thống kê vận hành &amp; Danh sách Booking</h2>
+            <p>Kỳ đang xem: <strong><%= rep.periodLabel %></strong></p>
           </div>
         </div>
-        <div class="adm-grid-2">
-          <% ucItems.forEach((uc) => { %>
-            <a class="fd-uc-card" href="<%= uc.href %>">
-              <div>
-                <div class="adm-tile__top">
-                  <span class="adm-badge <%= uc.badgeTone %>"><%= uc.code %></span>
-                  <span class="adm-badge adm-badge--neutral"><%= uc.meta %></span>
-                </div>
-                <h3><%= uc.title %></h3>
-                <p><%= uc.desc %></p>
+
+        <form method="get" action="/dashboard/letan#booking-report-table" id="letanReportFilterForm" class="fd-compact-bar">
+          <input type="hidden" name="period" id="hiddenPeriod" value="<%= filters.period %>" />
+          <input type="hidden" name="month" id="hiddenMonth" value="<%= filters.month %>" />
+
+          <div class="fd-compact-search">
+            <input
+              id="keywordInput"
+              type="search"
+              name="keyword"
+              value="<%= filters.keyword || '' %>"
+              placeholder="Tìm mã Booking, tên khách, SĐT, CCCD, số phòng..."
+              aria-label="Tìm kiếm Booking"
+            />
+          </div>
+
+          <select id="quickPeriodSelect" class="fd-compact-select" aria-label="Chọn kỳ thống kê">
+            <option value="today" <%= quickSelectVal === "today" ? "selected" : "" %>>Kỳ: Hôm nay</option>
+            <option value="7d" <%= quickSelectVal === "7d" ? "selected" : "" %>>Kỳ: 7 ngày gần đây</option>
+            <option value="30d" <%= quickSelectVal === "30d" ? "selected" : "" %>>Kỳ: 30 ngày gần đây</option>
+            <optgroup label="Chọn theo tháng">
+              <% dropdownMonths.forEach((m) => { %>
+                <option value="month:<%= m.ym %>" <%= quickSelectVal === `month:${m.ym}` ? "selected" : "" %>><%= m.label %> (<%= m.total %> đơn)</option>
+              <% }) %>
+              <option value="custom_month" <%= quickSelectVal === "custom_month" ? "selected" : "" %>>Chọn tháng khác...</option>
+            </optgroup>
+            <option value="range" <%= quickSelectVal === "range" ? "selected" : "" %>>Khoảng ngày tùy chỉnh...</option>
+            <option value="all" <%= quickSelectVal === "all" ? "selected" : "" %>>Toàn bộ thời gian</option>
+          </select>
+
+          <div class="fd-inline-dates" id="customMonthWrap" style="<%= quickSelectVal === 'custom_month' ? '' : 'display:none' %>">
+            <input id="customMonthInput" type="month" value="<%= filters.month %>" aria-label="Chọn tháng" />
+          </div>
+
+          <div class="fd-inline-dates" id="customRangeWrap" style="<%= quickSelectVal === 'range' ? '' : 'display:none' %>">
+            <input id="fromInput" type="date" name="from" value="<%= filters.from %>" aria-label="Từ ngày" />
+            <span style="color:#64748b;font-weight:700">→</span>
+            <input id="toInput" type="date" name="to" value="<%= filters.to %>" aria-label="Đến ngày" />
+            <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="height:40px">Xem</button>
+          </div>
+
+          <details class="fd-dropdown">
+            <summary>
+              <span>Bộ lọc</span>
+              <% if (activeFilterCount > 0) { %><span class="fd-filter-count"><%= activeFilterCount %></span><% } %>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="fd-dropdown__panel">
+              <div class="adm-field">
+                <label for="statusSelect">Trạng thái đơn</label>
+                <select id="statusSelect" name="status">
+                  <option value="" <%= !filters.status ? "selected" : "" %>>Tất cả trạng thái</option>
+                  <option value="Booked" <%= filters.status === "Booked" ? "selected" : "" %>>Chờ nhận phòng</option>
+                  <option value="Stayed" <%= filters.status === "Stayed" ? "selected" : "" %>>Đang lưu trú</option>
+                  <option value="Completed" <%= filters.status === "Completed" ? "selected" : "" %>>Đã trả phòng / Tất toán</option>
+                  <option value="Cancelled" <%= filters.status === "Cancelled" ? "selected" : "" %>>Đã hủy</option>
+                </select>
               </div>
-              <span class="adm-tile__cta"><%= uc.cta %></span>
-            </a>
-          <% }) %>
+              <div class="adm-field">
+                <label for="hotelSelect">Cơ sở lưu trú</label>
+                <select id="hotelSelect" name="hotel_id">
+                  <option value="0" <%= !filters.hotelId ? "selected" : "" %>>Toàn bộ cơ sở</option>
+                  <% hotels.forEach((h) => { %>
+                    <option value="<%= h.id %>" <%= Number(filters.hotelId) === Number(h.id) ? "selected" : "" %>><%= fmtHotel(h.name) %></option>
+                  <% }) %>
+                </select>
+              </div>
+              <div style="display:flex;gap:8px;padding-top:4px">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="/dashboard/letan">Đặt lại</a>
+              </div>
+            </div>
+          </details>
+
+          <% if (filters.keyword || activeFilterCount > 0) { %>
+            <a class="adm-btn adm-btn--sm" href="/dashboard/letan" style="height:40px">Xóa lọc</a>
+          <% } %>
+
+          <details class="adm-export-dropdown" style="margin-left:auto">
+            <summary>
+              <span>Xuất báo cáo</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-export-dropdown__menu">
+              <a href="<%= exportExcelHref %>">Xuất file Excel (.xlsx)</a>
+              <a href="<%= exportPdfHref %>" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+              <a href="<%= exportCsvHref %>">Xuất file CSV (.csv)</a>
+            </div>
+          </details>
+        </form>
+
+        <!-- Tóm tắt kết quả thống kê trong kỳ -->
+        <div class="fd-stat-strip">
+          <div class="fd-stat-box">
+            <span>Tổng đơn trong kỳ</span>
+            <strong><%= ps.totalBookings %> đơn</strong>
+            <small>Tổng cộng <%= ps.totalRoomsBooked %> phòng đặt</small>
+          </div>
+          <div class="fd-stat-box">
+            <span>Chờ nhận &amp; Đang ở</span>
+            <strong><%= ps.bookedCount %> / <%= ps.stayedCount %></strong>
+            <small><%= ps.bookedCount %> chờ nhận · <%= ps.stayedCount %> đang lưu trú</small>
+          </div>
+          <div class="fd-stat-box">
+            <span>Hoàn tất &amp; Đã hủy</span>
+            <strong><%= ps.completedCount %> / <%= ps.cancelledCount %></strong>
+            <small><%= ps.completedCount %> đã trả phòng · <%= ps.cancelledCount %> đơn hủy</small>
+          </div>
+          <div class="fd-stat-box">
+            <span>Kênh tiếp nhận</span>
+            <strong><%= ps.directSourceCount %> quầy · <%= ps.onlineSourceCount %> web</strong>
+            <small>Đặt tại quầy vs Đặt trực tuyến</small>
+          </div>
+          <div class="fd-stat-box fd-stat-box--accent">
+            <span>Giá trị đơn hợp lệ trong kỳ</span>
+            <strong><%= ps.activeRevenueFormatted %></strong>
+            <small>Đã loại trừ <%= ps.cancelledCount %> đơn hủy</small>
+          </div>
         </div>
+
+        <!-- Bảng danh sách Booking theo bộ lọc -->
+        <% if (!bookings.length) { %>
+          <div class="adm-empty">
+            <strong>Không có đơn đặt phòng nào trong kỳ "<%= rep.periodLabel %>"</strong>
+            Bạn có thể chọn tháng khác trên thanh <em>Chọn nhanh</em> phía trên (hoặc chọn <em>Toàn bộ</em>) để xem và xuất báo cáo.
+          </div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Mã Booking</th>
+                  <th>Khách hàng</th>
+                  <th>Cơ sở &amp; Phòng</th>
+                  <th>Nhận – Trả dự kiến</th>
+                  <th>Nguồn &amp; Thanh toán</th>
+                  <th>Tổng tiền</th>
+                  <th>Trạng thái</th>
+                  <th style="text-align:right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% bookings.forEach((item) => { %>
+                  <tr>
+                    <td>
+                      <strong><%= item.bookingCode %></strong>
+                      <div style="font-size:12px;color:#64748b">GD #<%= item.id %> · <%= item.createdAtLabel %></div>
+                    </td>
+                    <td>
+                      <strong><%= fmtHotel(item.customerName) %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= item.customerPhone || item.cccd || "Chưa có SĐT" %></div>
+                    </td>
+                    <td>
+                      <strong><%= item.roomSummary %></strong> (<%= item.roomCount %> phòng)
+                      <div style="font-size:12px;color:#64748b"><%= fmtHotel(item.hotelName) %></div>
+                    </td>
+                    <td>
+                      <strong><%= item.checkinLabel %> → <%= item.checkoutLabel %></strong>
+                    </td>
+                    <td>
+                      <div><%= item.sourceLabel %></div>
+                      <div style="font-size:12px;color:#64748b"><%= item.paymentLabel %></div>
+                    </td>
+                    <td><strong><%= item.totalFormatted %></strong></td>
+                    <td><span class="adm-badge <%= statusTone(item.status) %>"><%= item.statusLabel %></span></td>
+                    <td style="text-align:right">
+                      <div class="adm-row-actions">
+                        <a
+                          class="adm-btn adm-btn--sm <%= item.status === 'Booked' ? 'adm-btn--primary' : (['Stayed', 'CheckedIn'].includes(item.status) ? 'adm-btn--ok' : '') %>"
+                          href="<%= item.quickActionHref %>"
+                        ><%= item.quickActionLabel %></a>
+                        <% if (!["DaHuy", "Cancelled", "Paid", "CheckedOut"].includes(item.status)) { %>
+                          <a class="adm-btn adm-btn--sm" href="/frontdesk/edit-booking?keyword=<%= encodeURIComponent(item.id) %>">Sửa</a>
+                        <% } %>
+                      </div>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
       </section>
 
-      <div class="fd-dash-cols">
-        <section class="adm-card" aria-label="Các phòng cần ưu tiên xử lý trong ca">
+      <!-- 3. Cảnh báo xử lý trong ca (2 cột cân đối bằng chiều cao nhau) -->
+      <div class="fd-dash-cols" id="shift-alerts">
+        <section class="adm-card" aria-label="Khách quá giờ Check-in">
           <div class="adm-card__head">
             <div>
-              <h2>Phòng cần lưu ý xử lý ngay</h2>
-              <p>Tự động lọc các phòng quá giờ nhận và các phòng sắp tới hạn trả trong ca trực.</p>
+              <h2>Khách quá giờ Check-in (<%= overdueCheckins.length %>)</h2>
+              <p>Liên hệ xác nhận giờ đến hoặc giải phóng phòng giữ chỗ.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/frontdesk/activity-lookup">Xem đầy đủ</a>
+            <span class="adm-badge <%= overdueCheckins.length > 0 ? 'adm-badge--warn' : 'adm-badge--ok' %>"><%= overdueCheckins.length %> phòng</span>
           </div>
 
-          <div class="adm-section-label" style="margin-top:0">
-            <span>Khách quá giờ nhận phòng (<%= overdueCheckins.length %>)</span>
-            <small>Cần liên hệ xác nhận giờ đến hoặc hủy giữ chỗ</small>
-          </div>
           <div class="fd-task-list">
             <% if (!overdueCheckins.length) { %>
-              <div class="adm-empty" style="padding:16px">Không có phòng nào bị trễ giờ nhận phòng.</div>
+              <div class="adm-empty" style="padding:28px 18px">Không có phòng nào bị trễ giờ Check-in.</div>
             <% } else { %>
-              <% overdueCheckins.slice(0, 4).forEach((item) => { %>
+              <% overdueCheckins.forEach((item) => { %>
                 <div class="fd-task-item">
-                  <div>
+                  <div style="min-width:0">
                     <strong><%= fmtHotel(item.roomLabel) %> · <%= fmtHotel(item.customerName) %></strong>
-                    <small>Đơn #<%= item.transactionId %> · SĐT: <%= item.phone || "Chưa có" %> · Hẹn nhận: <%= item.checkinLabel || "-" %> (<%= item.timeDelta %>)</small>
+                    <div class="fd-task-meta">
+                      <span>Đơn <strong>#<%= item.transactionId %></strong></span>
+                      <span>SĐT: <%= item.phone || "Chưa có" %></span>
+                      <span>Hẹn nhận: <%= stripMidnight(item.checkinLabel) || "-" %></span>
+                    </div>
                   </div>
                   <div class="adm-row-actions">
-                    <a class="adm-btn adm-btn--sm adm-btn--primary" href="<%= item.actionHref %>">Nhận phòng</a>
+                    <a class="adm-btn adm-btn--sm adm-btn--primary" href="<%= item.actionHref %>">Check-in</a>
                     <a class="adm-btn adm-btn--sm" href="<%= item.editHref %>">Sửa</a>
                   </div>
                 </div>
               <% }) %>
             <% } %>
           </div>
+        </section>
 
-          <div class="adm-section-label">
-            <span>Phòng sắp / quá hạn trả (<%= dueCheckouts.length %>)</span>
-            <small>Kiểm dịch vụ phát sinh và chuẩn bị thu tiền</small>
+        <section class="adm-card" aria-label="Phòng sắp hoặc quá hạn Check-out">
+          <div class="adm-card__head">
+            <div>
+              <h2>Phòng sắp / quá hạn Check-out (<%= dueCheckouts.length %>)</h2>
+              <p>Kiểm tra dịch vụ phát sinh và chuẩn bị tất toán trả phòng.</p>
+            </div>
+            <span class="adm-badge <%= dueCheckouts.length > 0 ? 'adm-badge--info' : 'adm-badge--ok' %>"><%= dueCheckouts.length %> phòng</span>
           </div>
+
           <div class="fd-task-list">
             <% if (!dueCheckouts.length) { %>
-              <div class="adm-empty" style="padding:16px">Chưa có phòng nào tới hạn trả trong 12 giờ tới.</div>
+              <div class="adm-empty" style="padding:28px 18px">Chưa có phòng nào tới hạn Check-out trong 12 giờ tới.</div>
             <% } else { %>
-              <% dueCheckouts.slice(0, 4).forEach((item) => { %>
+              <% dueCheckouts.forEach((item) => { %>
                 <div class="fd-task-item">
-                  <div>
+                  <div style="min-width:0">
                     <strong><%= fmtHotel(item.roomLabel) %> · <%= fmtHotel(item.customerName) %></strong>
-                    <small>Đơn #<%= item.transactionId %> · Tổng tạm tính: <%= item.totalFormatted %> · Hẹn trả: <%= item.checkoutLabel || "-" %></small>
+                    <div class="fd-task-meta">
+                      <span>Đơn <strong>#<%= item.transactionId %></strong></span>
+                      <span>Tạm tính: <strong><%= item.totalFormatted %></strong></span>
+                      <span>Hẹn trả: <%= stripMidnight(item.checkoutLabel) || "-" %></span>
+                    </div>
                   </div>
                   <div class="adm-row-actions">
-                    <a class="adm-btn adm-btn--sm adm-btn--ok" href="<%= item.actionHref %>">Trả phòng</a>
+                    <a class="adm-btn adm-btn--sm adm-btn--ok" href="<%= item.actionHref %>">Check-out</a>
                   </div>
                 </div>
               <% }) %>
             <% } %>
           </div>
         </section>
-
-        <section class="adm-card" aria-label="Đơn đặt phòng gần đây">
-          <div class="adm-card__head">
-            <div>
-              <h2>Đơn đặt phòng mới trong 7 ngày</h2>
-              <p>Bấm trực tiếp vào từng đơn để chuyển nhanh sang nhận phòng, trả phòng hoặc xem chi tiết.</p>
-            </div>
-            <a class="adm-btn adm-btn--sm" href="/frontdesk/activity-lookup">Tra cứu nâng cao</a>
-          </div>
-
-          <% if (!recentBookings.length) { %>
-            <div class="adm-empty">Chưa có đơn đặt phòng mới trong 7 ngày gần đây.</div>
-          <% } else { %>
-            <div class="adm-table-wrap">
-              <table class="adm-table">
-                <thead>
-                  <tr>
-                    <th>Mã đơn</th>
-                    <th>Khách hàng</th>
-                    <th>Phòng</th>
-                    <th>Tổng tiền</th>
-                    <th>Trạng thái</th>
-                    <th style="text-align:right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <% recentBookings.slice(0, 7).forEach((item) => {
-                    const quickHref = item.status === "Booked"
-                      ? `/frontdesk/checkin?keyword=${encodeURIComponent(item.transactionId || item.bookingCode)}`
-                      : (item.status === "Stayed"
-                        ? `/frontdesk/checkout-v2?keyword=${encodeURIComponent(item.transactionId || item.bookingCode)}`
-                        : item.detailHref);
-                    const quickLabel = item.status === "Booked"
-                      ? "Nhận phòng"
-                      : (item.status === "Stayed" ? "Trả phòng" : "Mở xem");
-                  %>
-                    <tr>
-                      <td>
-                        <strong><%= item.bookingCode %></strong>
-                        <div style="font-size:12px;color:#64748b"><%= item.createdAtLabel %></div>
-                      </td>
-                      <td>
-                        <strong><%= fmtHotel(item.customerName) %></strong>
-                        <div style="font-size:12px;color:#64748b"><%= item.customerPhone || item.cccd || "Chưa có SĐT" %></div>
-                      </td>
-                      <td>
-                        <strong><%= item.roomSummary %></strong>
-                        <div style="font-size:12px;color:#64748b"><%= item.roomCount %> phòng</div>
-                      </td>
-                      <td><strong><%= item.totalFormatted %></strong></td>
-                      <td><span class="adm-badge <%= statusTone(item.status) %>"><%= translateStatus(item.status) %></span></td>
-                      <td style="text-align:right">
-                        <a class="adm-btn adm-btn--sm <%= item.status === 'Booked' ? 'adm-btn--primary' : (item.status === 'Stayed' ? 'adm-btn--ok' : '') %>" href="<%= quickHref %>"><%= quickLabel %></a>
-                      </td>
-                    </tr>
-                  <% }) %>
-                </tbody>
-              </table>
-            </div>
-          <% } %>
-        </section>
       </div>
+
+      <!-- 4. Nhật ký vận hành trải đều toàn chiều ngang 2 cột cân đối -->
+      <section class="adm-card" aria-label="Nhật ký vận hành gần đây">
+        <div class="adm-card__head">
+          <div>
+            <h2>Nhật ký hoạt động gần đây</h2>
+            <p>Ghi nhận lịch sử đặt phòng, thanh toán cọc, Check-in, Check-out và điều chỉnh đơn.</p>
+          </div>
+        </div>
+
+        <% if (!displayEvents.length) { %>
+          <div class="adm-empty" style="padding:22px">Chưa có hoạt động mới nào được ghi nhận.</div>
+        <% } else { %>
+          <div class="fd-events-grid">
+            <% displayEvents.slice(0, 8).forEach((ev) => { %>
+              <div class="fd-event-item">
+                <div style="min-width:0">
+                  <strong style="display:block;font-size:14px;color:#0f172a;line-height:1.35"><%= fmtHotel(ev.title) %></strong>
+                  <span style="display:block;margin-top:5px;font-size:13px;line-height:1.45;color:#475569"><%= cleanEventText(ev.detail) %></span>
+                </div>
+                <div style="text-align:right;flex-shrink:0">
+                  <span class="adm-badge adm-badge--neutral"><%= cleanEventText(ev.source) %></span>
+                  <div style="margin-top:6px;font-size:12px;color:#64748b"><%= ev.happenedAtLabel %></div>
+                </div>
+              </div>
+            <% }) %>
+          </div>
+        <% } %>
+      </section>
     </div>
   </div>
 </main>
 
 <script>
   (() => {
-    if (typeof window.EventSource !== "function") return;
-    let source;
-    try {
-      source = new EventSource("/api/realtime/stream?scope=letan");
-      window.addEventListener("pagehide", () => source?.close());
-    } catch (_err) {
-      // Realtime stream optional
+    const form = document.getElementById("letanReportFilterForm");
+    const quickSelect = document.getElementById("quickPeriodSelect");
+    const hiddenPeriod = document.getElementById("hiddenPeriod");
+    const hiddenMonth = document.getElementById("hiddenMonth");
+    const customMonthWrap = document.getElementById("customMonthWrap");
+    const customMonthInput = document.getElementById("customMonthInput");
+    const customRangeWrap = document.getElementById("customRangeWrap");
+
+    quickSelect?.addEventListener("change", () => {
+      const val = quickSelect.value;
+      if (val.startsWith("month:")) {
+        if (hiddenPeriod) hiddenPeriod.value = "month";
+        if (hiddenMonth) hiddenMonth.value = val.slice(6);
+        form?.requestSubmit();
+        return;
+      }
+      if (val === "custom_month") {
+        if (hiddenPeriod) hiddenPeriod.value = "month";
+        if (customMonthWrap) customMonthWrap.style.display = "";
+        if (customRangeWrap) customRangeWrap.style.display = "none";
+        customMonthInput?.focus();
+        return;
+      }
+      if (val === "range") {
+        if (hiddenPeriod) hiddenPeriod.value = "range";
+        if (customMonthWrap) customMonthWrap.style.display = "none";
+        if (customRangeWrap) customRangeWrap.style.display = "";
+        return;
+      }
+      if (hiddenPeriod) hiddenPeriod.value = val;
+      if (customMonthWrap) customMonthWrap.style.display = "none";
+      if (customRangeWrap) customRangeWrap.style.display = "none";
+      form?.requestSubmit();
+    });
+
+    customMonthInput?.addEventListener("change", () => {
+      if (customMonthInput.value && hiddenMonth && hiddenPeriod) {
+        hiddenPeriod.value = "month";
+        hiddenMonth.value = customMonthInput.value;
+        form?.requestSubmit();
+      }
+    });
+
+    document.addEventListener("click", (event) => {
+      document.querySelectorAll("details.fd-dropdown[open]").forEach((dropdown) => {
+        if (event.target instanceof Node && !dropdown.contains(event.target)) {
+          dropdown.removeAttribute("open");
+        }
+      });
+    });
+
+    if (typeof window.EventSource === "function") {
+      try {
+        const source = new EventSource("/api/realtime/stream?scope=letan");
+        window.addEventListener("pagehide", () => source?.close());
+      } catch (_err) {
+        // Optional live stream
+      }
     }
   })();
 </script>

@@ -124,7 +124,6 @@ export class CustomerService {
         { key: "profile", label: "Quản lý hồ sơ cá nhân", href: "/customer/profile" },
         { key: "services", label: "Đặt dịch vụ bổ sung", href: "/customer/services" },
         { key: "advisory", label: "Nhận tư vấn và hỗ trợ", href: "/customer/advisory" },
-        { key: "ekyc", label: "eKYC", href: "/ekyc" },
         { key: "feedback", label: "Gửi phản hồi và đánh giá", href: "/feedback/new" },
         { key: "ai", label: "Trợ lý đặt phòng", href: "/ai/concierge" }
       ],
@@ -170,8 +169,8 @@ export class CustomerService {
       {
         key: "stay",
         title: "Chuẩn bị trước lưu trú",
-        prompt: "Tôi cần chuẩn bị gì trước check-in, eKYC và giờ nhận phòng?",
-        description: "Dành cho khách sắp đi và muốn nắm rõ check-in, eKYC, giấy tờ.",
+        prompt: "Tôi cần chuẩn bị gì trước check-in và giờ nhận phòng?",
+        description: "Dành cho khách sắp đi và muốn nắm rõ giờ check-in, giấy tờ tùy thân.",
         responseTarget: "AI trả lời ngay",
         channel: "AI"
       },
@@ -300,7 +299,7 @@ export class CustomerService {
           key: "ai",
           label: "Chat với trợ lý đặt phòng",
           href: "#ai-concierge",
-          description: "Hỏi nhanh về phòng, ngân sách, booking, check-in, eKYC hoặc dịch vụ. Phù hợp khi cần gợi ý trước khi đặt."
+          description: "Hỏi nhanh về phòng, ngân sách, booking, check-in hoặc dịch vụ. Phù hợp khi cần gợi ý trước khi đặt."
         },
         {
           key: "feedback",
@@ -387,12 +386,12 @@ export class CustomerService {
         tone: input.profile.email || input.profile.sdt ? "done" : "warn"
       },
       {
-        label: "eKYC nhận phòng",
-        value: ekycVerified ? "Đã sẵn sàng" : "Cần kiểm tra",
-        detail: ekycVerified ? "Hồ sơ định danh đã giúp check-in nhanh hơn." : "Nếu sắp check-in, hãy hoàn tất eKYC hoặc hỏi CSKH khi cần hỗ trợ.",
-        href: "/ekyc",
-        action: ekycVerified ? "Xem eKYC" : "Hoàn tất eKYC",
-        tone: ekycVerified ? "done" : "warn"
+        label: "Số CCCD nhận phòng",
+        value: input.profile.cccd ? "Đã cập nhật" : "Cần bổ sung",
+        detail: input.profile.cccd ? "Đã lưu số giấy tờ tùy thân trong hồ sơ đặt phòng." : "Nên bổ sung số CCCD trong hồ sơ để nhận phòng nhanh hơn.",
+        href: "/customer/profile",
+        action: input.profile.cccd ? "Xem hồ sơ" : "Cập nhật hồ sơ",
+        tone: input.profile.cccd ? "done" : "warn"
       },
       {
         label: "Booking liên quan",
@@ -433,7 +432,7 @@ export class CustomerService {
         label: "Hỏi thông tin nhanh",
         channel: "Trợ lý đặt phòng",
         target: "Trả lời ngay",
-        detail: "Tư vấn loại phòng, giá, ngày ở, số khách, eKYC, giờ check-in, quy định và dịch vụ đi kèm trước khi đặt.",
+        detail: "Tư vấn loại phòng, giá, ngày ở, số khách, giờ check-in, quy định và dịch vụ đi kèm trước khi đặt.",
         prompt: "Tôi muốn được tư vấn phòng phù hợp theo ngày ở, số khách, ngân sách và dịch vụ cần dùng."
       },
       {

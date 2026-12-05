@@ -64,7 +64,11 @@ const adminUserSchema = z.object({
 });
 
 const autoBackupConfigSchema = z.object({
-  mode: z.enum(["auto", "manual"]).default("manual")
+  frequency: z.enum(["daily", "every_3_days", "weekly", "monthly", "manual"]).default("daily"),
+  schedule_time: z.string().regex(/^\d{2}:\d{2}$/).default("02:00"),
+  day_of_week: z.coerce.number().int().min(0).max(6).default(1),
+  day_of_month: z.coerce.number().int().min(1).max(28).default(1),
+  retention_days: z.coerce.number().int().min(3).max(90).default(10)
 });
 
 const backupCreateSchema = z.object({
@@ -80,14 +84,25 @@ const backupRestoreSchema = z.object({
 
 type BackupType = "toan_bo" | "hom_nay" | "chon_ngay";
 type AutoBackupMode = "auto" | "manual";
+type BackupFrequency = "daily" | "every_3_days" | "weekly" | "monthly" | "manual";
 
 interface BackupConfig {
   enabled: boolean;
   mode: AutoBackupMode;
+  frequency?: BackupFrequency;
+  schedule_time?: string;
+  day_of_week?: number;
+  day_of_month?: number;
+  retention_days?: number;
+  next_run_ms?: number | null;
+  next_run_label?: string | null;
+  last_daily_date?: string | null;
   updated_at?: string;
   updated_by?: string;
   last_backup?: string | null;
 }
+
+let dailyBackupInFlight: Promise<{ skipped: boolean; reason?: string; payload?: unknown }> | null = null;
 
 interface BackupFileSummary {
   name: string;
@@ -570,24 +585,204 @@ export class AdminService {
   }
 
   saveAutoBackupMode(rawInput: unknown, actor: string) {
-    const modeValue =
-      typeof rawInput === "string"
-        ? rawInput
-        : (rawInput as Record<string, unknown>).mode ?? (rawInput as Record<string, unknown>).AutoBackup;
-
-    const input = autoBackupConfigSchema.parse({ mode: modeValue });
+    const rawObj = typeof rawInput === "object" && rawInput !== null ? (rawInput as Record<string, unknown>) : {};
     const current = this.getAutoBackupConfig();
+
+    let rawFreq = String(rawObj.frequency || "").trim();
+    if (!rawFreq) {
+      const legacyMode = typeof rawInput === "string" ? rawInput : (rawObj.mode ?? rawObj.AutoBackup);
+      rawFreq = legacyMode === "manual" ? "manual" : (current.frequency && current.frequency !== "manual" ? current.frequency : "daily");
+    }
+
+    const input = autoBackupConfigSchema.parse({
+      frequency: rawFreq,
+      schedule_time: String(rawObj.schedule_time || current.schedule_time || "02:00").slice(0, 5),
+      day_of_week: rawObj.day_of_week ?? current.day_of_week ?? 1,
+      day_of_month: rawObj.day_of_month ?? current.day_of_month ?? 1,
+      retention_days: rawObj.retention_days ?? current.retention_days ?? 10
+    });
+
+    const isEnabled = input.frequency !== "manual";
+    const nextRunDate = isEnabled ? this.computeNextScheduledRun(input, new Date()) : null;
 
     const nextConfig: BackupConfig = {
       ...current,
-      enabled: input.mode === "auto",
-      mode: input.mode,
+      enabled: isEnabled,
+      mode: isEnabled ? "auto" : "manual",
+      frequency: input.frequency,
+      schedule_time: input.schedule_time,
+      day_of_week: input.day_of_week,
+      day_of_month: input.day_of_month,
+      retention_days: input.retention_days,
+      next_run_ms: nextRunDate ? nextRunDate.getTime() : null,
+      next_run_label: nextRunDate ? this.formatDateTime(nextRunDate) : null,
       updated_at: this.formatDateTime(new Date()),
       updated_by: actor
     };
 
     this.writeAutoBackupConfig(nextConfig);
     return nextConfig;
+  }
+
+  private computeNextScheduledRun(
+    cfg: { frequency: BackupFrequency; schedule_time: string; day_of_week: number; day_of_month: number },
+    fromDate = new Date()
+  ): Date | null {
+    if (cfg.frequency === "manual") return null;
+    const [hhRaw, mmRaw] = String(cfg.schedule_time || "02:00").split(":");
+    const hh = Math.max(0, Math.min(23, Number(hhRaw) || 2));
+    const mm = Math.max(0, Math.min(59, Number(mmRaw) || 0));
+
+    if (cfg.frequency === "daily") {
+      const candidate = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate(), hh, mm, 0, 0);
+      if (candidate.getTime() <= fromDate.getTime()) {
+        candidate.setDate(candidate.getDate() + 1);
+      }
+      return candidate;
+    }
+
+    if (cfg.frequency === "every_3_days") {
+      const candidate = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate(), hh, mm, 0, 0);
+      candidate.setDate(candidate.getDate() + 3);
+      return candidate;
+    }
+
+    if (cfg.frequency === "weekly") {
+      const targetDow = Math.max(0, Math.min(6, Number(cfg.day_of_week ?? 1)));
+      const candidate = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate(), hh, mm, 0, 0);
+      let diff = (targetDow - candidate.getDay() + 7) % 7;
+      if (diff === 0 && candidate.getTime() <= fromDate.getTime()) {
+        diff = 7;
+      }
+      candidate.setDate(candidate.getDate() + diff);
+      return candidate;
+    }
+
+    // monthly
+    const targetDom = Math.max(1, Math.min(28, Number(cfg.day_of_month ?? 1)));
+    let candidate = new Date(fromDate.getFullYear(), fromDate.getMonth(), targetDom, hh, mm, 0, 0);
+    if (candidate.getTime() <= fromDate.getTime()) {
+      candidate = new Date(fromDate.getFullYear(), fromDate.getMonth() + 1, targetDom, hh, mm, 0, 0);
+    }
+    return candidate;
+  }
+
+  resolveDownloadBackupFile(relativeName: string) {
+    const filePath = this.resolveBackupFile(relativeName);
+    if (path.extname(filePath).toLowerCase() !== ".sql" || !fs.existsSync(filePath)) {
+      throw new HttpError(404, "Không tìm thấy tệp sao lưu SQL hợp lệ.");
+    }
+    return {
+      filePath,
+      downloadName: path.basename(filePath)
+    };
+  }
+
+  async ensureDailyBackup(actor = "lich_sao_luu_tu_dong") {
+    if (dailyBackupInFlight) {
+      return dailyBackupInFlight;
+    }
+    dailyBackupInFlight = (async () => {
+      try {
+        const config = this.getAutoBackupConfig();
+        const freq: BackupFrequency = config.frequency || (config.enabled ? "daily" : "manual");
+        if (!config.enabled || freq === "manual") {
+          return { skipped: true, reason: "Lich tu dong dang tat." };
+        }
+
+        const now = new Date();
+        let nextRunMs = Number(config.next_run_ms || 0);
+
+        // Initialize next_run_ms if missing on existing config
+        if (!nextRunMs) {
+          const computed = this.computeNextScheduledRun(
+            {
+              frequency: freq,
+              schedule_time: config.schedule_time || "02:00",
+              day_of_week: config.day_of_week ?? 1,
+              day_of_month: config.day_of_month ?? 1
+            },
+            now
+          );
+          if (computed) {
+            this.writeAutoBackupConfig({
+              ...config,
+              frequency: freq,
+              next_run_ms: computed.getTime(),
+              next_run_label: this.formatDateTime(computed)
+            });
+          }
+          return { skipped: true, reason: "Da khoi tao moc chay ke tiep." };
+        }
+
+        if (now.getTime() < nextRunMs) {
+          return { skipped: true, reason: "Chua den thoi diem chay theo lich." };
+        }
+
+        const today = this.todayDateString();
+        const payload = await this.createBackup(
+          {
+            ten_file: `auto_${freq}_${today}`,
+            hinh_thuc: "toan_bo",
+            thu_muc: "daily_auto"
+          },
+          actor
+        );
+
+        const afterRun = new Date();
+        const nextDate = this.computeNextScheduledRun(
+          {
+            frequency: freq,
+            schedule_time: config.schedule_time || "02:00",
+            day_of_week: config.day_of_week ?? 1,
+            day_of_month: config.day_of_month ?? 1
+          },
+          afterRun
+        );
+
+        const nowFormatted = this.formatDateTime(afterRun);
+        this.writeAutoBackupConfig({
+          ...config,
+          frequency: freq,
+          last_daily_date: today,
+          last_backup: nowFormatted,
+          next_run_ms: nextDate ? nextDate.getTime() : null,
+          next_run_label: nextDate ? this.formatDateTime(nextDate) : null,
+          updated_at: nowFormatted,
+          updated_by: actor
+        });
+
+        this.pruneDailyBackups(config.retention_days ?? 10);
+        return { skipped: false, payload };
+      } finally {
+        dailyBackupInFlight = null;
+      }
+    })();
+
+    return dailyBackupInFlight;
+  }
+
+  private pruneDailyBackups(retentionDays: number) {
+    const keepCount = Math.max(3, Math.min(90, Number(retentionDays || 10)));
+    const dailyDir = this.ensureBackupDir("daily_auto");
+    if (!fs.existsSync(dailyDir)) return;
+
+    const files = fs
+      .readdirSync(dailyDir)
+      .filter((f) => f.startsWith("auto_") && f.endsWith(".sql"))
+      .map((f) => {
+        const full = path.join(dailyDir, f);
+        return { full, mtime: fs.statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+
+    for (const stale of files.slice(keepCount)) {
+      try {
+        fs.unlinkSync(stale.full);
+      } catch {
+        // ignore unlink errors
+      }
+    }
   }
 
   async autoBackup(actor = "system") {
@@ -622,11 +817,8 @@ export class AdminService {
     this.getAutoBackupConfig();
     const checks = [
       this.buildPathCheck("public_build", "Tệp giao diện tĩnh (public/build)", path.resolve(process.cwd(), "public/build"), true),
-      this.buildPathCheck("manifest", "Cấu hình biểu tượng ứng dụng (Manifest)", path.resolve(process.cwd(), "public/manifest.webmanifest"), false),
-      this.buildPathCheck("service_worker", "Bộ nhớ tải nhanh (Service Worker)", path.resolve(process.cwd(), "public/sw.js"), false),
-      this.buildPathCheck("offline_page", "Trang thông báo khi mất mạng", path.resolve(process.cwd(), "public/offline.html"), false),
+      this.buildPathCheck("offline_page", "Trang dự phòng khi mất mạng", path.resolve(process.cwd(), "public/offline.html"), false),
       this.buildPathCheck("uploads_root", "Thư mục lưu ảnh tải lên", path.resolve(process.cwd(), "uploads"), true),
-      this.buildPathCheck("uploads_ekyc", "Thư mục lưu ảnh giấy tờ khách", path.resolve(process.cwd(), "uploads/ekyc"), true),
       this.buildPathCheck("uploads_rooms", "Thư mục lưu ảnh phòng", path.resolve(process.cwd(), "uploads/phong"), true),
       this.buildPathCheck("storage_root", "Kho lưu trữ nội bộ", this.ensureStorageRoot(), true),
       this.buildPathCheck("backup_dir", "Thư mục chứa bản sao lưu", backupDir, true),
@@ -669,10 +861,8 @@ export class AdminService {
       { key: "manager", name: "Quản lý cơ sở", ready: true, detail: "Hồ sơ khách hàng, danh mục phòng, chương trình giảm giá và duyệt hoàn tiền đã sẵn sàng." },
       { key: "accounting", name: "Kế toán & Tài chính", ready: true, detail: "Thống kê thu chi, lập báo cáo tài chính, doanh thu, chi phí, công nợ và chi hoàn tiền đã sẵn sàng." },
       { key: "admin", name: "Quản trị hệ thống", ready: true, detail: "Quản lý tài khoản, phân quyền, giám sát sức khỏe, sao lưu và phục hồi dữ liệu đã sẵn sàng." },
-      { key: "ekyc", name: "Xác minh giấy tờ (CCCD)", ready: true, detail: "Khách gửi ảnh giấy tờ trước và nhân viên kiểm duyệt nhanh trước giờ nhận phòng." },
       { key: "feedback", name: "Chăm sóc & Phản hồi", ready: true, detail: "Tiếp nhận góp ý, trả lời tư vấn và gửi thông báo chăm sóc khách hàng đã sẵn sàng." },
-      { key: "ai", name: "Trợ lý tư vấn chọn phòng", ready: true, detail: "Hỏi đáp tiếng Việt, nhận giọng nói, gợi ý phòng phù hợp và thống kê lượt dùng đã sẵn sàng." },
-      { key: "pwa_mobile", name: "Giao diện Điện thoại", ready: true, detail: "Tương thích màn hình nhỏ, cài nhanh ra màn hình chính và báo trạng thái khi mất mạng." }
+      { key: "ai", name: "Trợ lý AI tư vấn đặt phòng", ready: true, detail: "Hỏi đáp tiếng Việt, nhận giọng nói, gợi ý phòng phù hợp và thống kê lượt dùng đã sẵn sàng." }
     ];
 
     const summary = {
@@ -956,9 +1146,21 @@ export class AdminService {
   private getAutoBackupConfig(): BackupConfig {
     const configPath = this.getBackupConfigPath();
     if (!fs.existsSync(configPath)) {
+      const nextDate = this.computeNextScheduledRun(
+        { frequency: "daily", schedule_time: "02:00", day_of_week: 1, day_of_month: 1 },
+        new Date()
+      );
       const initialConfig: BackupConfig = {
-        enabled: false,
-        mode: "manual",
+        enabled: true,
+        mode: "auto",
+        frequency: "daily",
+        schedule_time: "02:00",
+        day_of_week: 1,
+        day_of_month: 1,
+        retention_days: 10,
+        next_run_ms: nextDate ? nextDate.getTime() : null,
+        next_run_label: nextDate ? this.formatDateTime(nextDate) : null,
+        last_daily_date: null,
         updated_at: this.formatDateTime(new Date()),
         updated_by: "system",
         last_backup: null
@@ -974,17 +1176,52 @@ export class AdminService {
     try {
       const raw = fs.readFileSync(configPath, "utf8");
       const parsed = JSON.parse(raw) as BackupConfig;
+      const enabled = Boolean(parsed.enabled);
+      const frequency: BackupFrequency =
+        parsed.frequency && ["daily", "every_3_days", "weekly", "monthly", "manual"].includes(parsed.frequency)
+          ? parsed.frequency
+          : enabled
+            ? "daily"
+            : "manual";
+      const scheduleTime = parsed.schedule_time && /^\d{2}:\d{2}$/.test(parsed.schedule_time) ? parsed.schedule_time : "02:00";
+      const dayOfWeek = Number.isInteger(parsed.day_of_week) ? Number(parsed.day_of_week) : 1;
+      const dayOfMonth = Number.isInteger(parsed.day_of_month) ? Number(parsed.day_of_month) : 1;
+      let nextRunMs = parsed.next_run_ms ?? null;
+      let nextRunLabel = parsed.next_run_label ?? null;
+      if (enabled && frequency !== "manual" && !nextRunMs) {
+        const computed = this.computeNextScheduledRun(
+          { frequency, schedule_time: scheduleTime, day_of_week: dayOfWeek, day_of_month: dayOfMonth },
+          new Date()
+        );
+        nextRunMs = computed ? computed.getTime() : null;
+        nextRunLabel = computed ? this.formatDateTime(computed) : null;
+      }
+
       return {
-        enabled: Boolean(parsed.enabled),
-        mode: parsed.mode === "auto" ? "auto" : "manual",
+        enabled: frequency !== "manual",
+        mode: frequency !== "manual" ? "auto" : "manual",
+        frequency,
+        schedule_time: scheduleTime,
+        day_of_week: dayOfWeek,
+        day_of_month: dayOfMonth,
+        retention_days: Number(parsed.retention_days || 10),
+        next_run_ms: frequency !== "manual" ? nextRunMs : null,
+        next_run_label: frequency !== "manual" ? nextRunLabel : null,
+        last_daily_date: parsed.last_daily_date ?? null,
         updated_at: parsed.updated_at,
         updated_by: parsed.updated_by,
         last_backup: parsed.last_backup ?? null
       };
     } catch {
       return {
-        enabled: false,
-        mode: "manual",
+        enabled: true,
+        mode: "auto",
+        frequency: "daily",
+        schedule_time: "02:00",
+        day_of_week: 1,
+        day_of_month: 1,
+        retention_days: 10,
+        last_daily_date: null,
         last_backup: null
       };
     }

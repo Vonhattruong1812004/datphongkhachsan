@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><%= title %></title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #e2e8f0;
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .report-toolbar {
+      max-width: 1080px;
+      margin: 0 auto 16px;
+      padding: 12px 18px;
+      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .report-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13.5px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .report-btn--primary {
+      border-color: #0057d9;
+      background: #0057d9;
+      color: #ffffff;
+    }
+    .report-sheet {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 32px 36px;
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+    }
+    .report-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      padding-bottom: 16px;
+      border-bottom: 2px solid #0f172a;
+    }
+    .report-org {
+      font-size: 12px;
+      text-transform: uppercase;
+      font-weight: 800;
+      color: #334155;
+      letter-spacing: 0.04em;
+    }
+    .report-title {
+      margin: 18px 0 6px;
+      text-align: center;
+      font-size: 20px;
+      font-weight: 900;
+      text-transform: uppercase;
+      color: #0f172a;
+    }
+    .report-subtitle {
+      margin: 0 0 20px;
+      text-align: center;
+      font-size: 13.5px;
+      color: #334155;
+    }
+    .report-kpis {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .report-kpi {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+    }
+    .report-kpi span {
+      display: block;
+      font-size: 11.5px;
+      color: #475569;
+      font-weight: 700;
+    }
+    .report-kpi strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 17px;
+      font-weight: 900;
+      color: #0f172a;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      padding: 8px 9px;
+      border: 1px solid #cbd5e1;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+    .report-sign {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      text-align: center;
+    }
+    .report-sign strong {
+      display: block;
+      margin-bottom: 58px;
+      font-size: 13px;
+    }
+    @media print {
+      @page { size: A4 landscape; margin: 12mm; }
+      body { padding: 0; background: #ffffff; }
+      .report-toolbar { display: none !important; }
+      .report-sheet { max-width: none; padding: 0; box-shadow: none; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <%
+    const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+    const ps = report.periodStats;
+  %>
+  <div class="report-toolbar">
+    <div>
+      <strong>Xem trước bản in / PDF</strong> — Chọn <em>"Save as PDF / Lưu dưới dạng PDF"</em> trong hộp thoại in để lưu file PDF.
+    </div>
+    <div style="display:flex;gap:8px">
+      <a class="report-btn" href="<%= typeof backHref === 'string' && backHref ? backHref : '/dashboard/letan' %>">← Quay lại trang Tổng quan</a>
+      <button type="button" class="report-btn report-btn--primary" onclick="window.print()">🖨️ Lưu thành PDF / In báo cáo</button>
+    </div>
+  </div>
+
+  <div class="report-sheet">
+    <div class="report-head">
+      <div>
+        <div class="report-org">HỆ THỐNG KHÁCH SẠN &amp; NGHỈ DƯỠNG BENTO BOOKING</div>
+        <div>Bộ phận: <%= typeof isManager !== 'undefined' && isManager ? 'Ban Quản lý cơ sở lưu trú' : 'Quầy Lễ tân & Điều phối lưu trú' %></div>
+        <div>Phạm vi: <strong><%= fmtHotel(selectedHotelName) %></strong></div>
+      </div>
+      <div style="text-align:right">
+        <div>Ngày lập biểu: <strong><%= report.generatedAtLabel %></strong></div>
+        <div>Người lập: <strong><%= staffName %></strong></div>
+      </div>
+    </div>
+
+    <h1 class="report-title"><%= typeof isManager !== 'undefined' && isManager ? 'Báo cáo thống kê kinh doanh & Điều hành cơ sở' : 'Báo cáo thống kê & Kiểm soát vận hành Lễ tân' %></h1>
+    <p class="report-subtitle">
+      Kỳ thống kê: <strong><%= report.periodLabel %></strong>
+      <% if (report.filters.keyword) { %> · Từ khóa lọc: <strong><%= report.filters.keyword %></strong><% } %>
+    </p>
+
+    <div class="report-kpis">
+      <div class="report-kpi">
+        <span>Tổng số đơn trong kỳ</span>
+        <strong><%= ps.totalBookings %> đơn (<%= ps.totalRoomsBooked %> phòng)</strong>
+      </div>
+      <div class="report-kpi">
+        <span>Chờ nhận / Đang lưu trú</span>
+        <strong><%= ps.bookedCount %> chờ · <%= ps.stayedCount %> đang ở</strong>
+      </div>
+      <div class="report-kpi">
+        <span>Đã hoàn tất / Đã hủy</span>
+        <strong><%= ps.completedCount %> hoàn tất · <%= ps.cancelledCount %> hủy</strong>
+      </div>
+      <div class="report-kpi">
+        <span>Nguồn đặt phòng</span>
+        <strong><%= ps.directSourceCount %> quầy · <%= ps.onlineSourceCount %> web</strong>
+      </div>
+      <div class="report-kpi">
+        <span>Tổng giá trị đơn hợp lệ</span>
+        <strong style="color:#047857"><%= ps.activeRevenueFormatted %></strong>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th class="text-center" style="width:42px">STT</th>
+          <th>Mã Booking</th>
+          <th>Ngày đặt</th>
+          <th>Khách hàng &amp; SĐT</th>
+          <th>Cơ sở &amp; Phòng</th>
+          <th>Nhận – Trả dự kiến</th>
+          <th>Nguồn đặt</th>
+          <th>Trạng thái</th>
+          <th class="text-right">Tổng tiền</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!report.bookings.length) { %>
+          <tr>
+            <td colspan="9" class="text-center" style="padding:20px">Không có đơn đặt phòng nào phát sinh trong kỳ đã chọn.</td>
+          </tr>
+        <% } else { %>
+          <% report.bookings.forEach((b, idx) => { %>
+            <tr>
+              <td class="text-center"><%= idx + 1 %></td>
+              <td><strong><%= b.bookingCode %></strong><br/><span style="color:#64748b">GD #<%= b.id %></span></td>
+              <td><%= b.createdAtLabel %></td>
+              <td><strong><%= fmtHotel(b.customerName) %></strong><br/><%= b.customerPhone || b.cccd || "—" %></td>
+              <td><%= fmtHotel(b.hotelName) %><br/><strong><%= b.roomSummary %></strong> (<%= b.roomCount %> phòng)</td>
+              <td><%= b.checkinLabel %> → <%= b.checkoutLabel %></td>
+              <td><%= b.sourceLabel %></td>
+              <td><%= b.statusLabel %></td>
+              <td class="text-right"><strong><%= b.totalFormatted %></strong></td>
+            </tr>
+          <% }) %>
+          <tr>
+            <th colspan="8" class="text-right">Tổng giá trị các đơn hợp lệ (không tính đơn đã hủy):</th>
+            <th class="text-right"><%= ps.activeRevenueFormatted %></th>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+
+    <div class="report-sign">
+      <div>
+        <strong>Nhân viên Lễ tân lập biểu</strong>
+        <div><%= staffName %></div>
+      </div>
+      <div>
+        <strong>Phụ trách / Quản lý xác nhận</strong>
+        <div>(Ký và ghi rõ họ tên)</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener("load", function () {
+      window.setTimeout(function () { window.print(); }, 250);
+    });
+  </script>
+</body>
+</html>

@@ -161,9 +161,9 @@
         <div class="adm-header__copy">
           <span class="adm-kicker">
             <span class="adm-kicker__dot"></span>
-            <%= canUseServiceOrder ? "Phục vụ khách đang lưu trú" : "Dịch vụ & Phục vụ tại phòng" %>
+            <%= canUseServiceOrder ? "Quầy Lễ tân & Dịch vụ" : "Dịch vụ & Buồng phòng" %>
           </span>
-          <h1><%= canUseServiceOrder ? "Thêm dịch vụ vào phòng khách đang ở" : "Phiếu phục vụ dịch vụ phòng" %></h1>
+          <h1><%= canUseServiceOrder ? "Thêm dịch vụ phát sinh" : "Quản lý phiếu dịch vụ phát sinh" %></h1>
           <p>
             <% if (canUseServiceOrder) { %>
               Tra cứu đơn đang lưu trú, chọn số lượng dịch vụ và phòng sử dụng để cộng tự động vào hóa đơn trả phòng của khách.
@@ -171,17 +171,6 @@
               Theo dõi các yêu cầu dịch vụ từ phòng khách đang lưu trú, bấm xác nhận ngay khi đã giao tới phòng và ghi nhận thêm món khi khách gọi trực tiếp.
             <% } %>
           </p>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-toolbar" style="margin-top:0">
-            <% if (viewerRoleId === 2) { %>
-              <a class="adm-btn" href="/frontdesk/checkout-v2<%= keyword ? `?keyword=${encodeURIComponent(keyword)}` : '' %>">Chuyển sang Trả phòng</a>
-            <% } else { %>
-              <a class="adm-btn" href="/service/room-inspection">Kiểm phòng</a>
-              <a class="adm-btn adm-btn--primary" href="/service/manage">Quản lý danh mục dịch vụ</a>
-            <% } %>
-            <a class="adm-btn" href="<%= backDashboardHref %>">Về bảng điều hành</a>
-          </div>
         </div>
       </header>
 
@@ -483,6 +472,16 @@
           <% if (!recentOrders.length) { %>
             <div class="adm-empty">Hiện chưa có phiếu yêu cầu dịch vụ phòng nào trong hệ thống.</div>
           <% } else { %>
+            <div class="adm-cfilter adm-cfilter--in-card">
+              <div class="adm-cfilter__search">
+                <input id="svcOrderSearchInput" type="search" placeholder="Tìm nhanh mã phiếu, số phòng, tên khách, tên dịch vụ..." aria-label="Tìm phiếu dịch vụ" />
+              </div>
+              <select id="svcOrderStatusFilter" class="adm-cfilter__select" aria-label="Lọc trạng thái phiếu">
+                <option value="all">Trạng thái: Tất cả (<%= recentOrders.length %>)</option>
+                <option value="open">Đang chờ giao (<%= waitingCount %>)</option>
+                <option value="done">Đã giao xong</option>
+              </select>
+            </div>
             <div class="adm-table-wrap">
               <table class="adm-table adm-table--compact">
                 <thead>
@@ -499,9 +498,9 @@
                     <% } %>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody id="svcOrderTableBody">
                   <% recentOrders.forEach((order) => { %>
-                    <tr>
+                    <tr data-svc-order-row data-svc-order-state="<%= order.canUpdateStatus ? 'open' : 'done' %>">
                       <td><strong>#<%= order.id %></strong></td>
                       <td>
                         <strong>Phòng P<%= order.roomNumber || "—" %></strong>
@@ -567,7 +566,9 @@
               <h2>Bảng giá dịch vụ đang mở bán (<%= activeCatalog.length %>)</h2>
               <p>Tra cứu nhanh đơn giá và nhóm dịch vụ khi tư vấn cho khách lưu trú.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/service/manage">Chỉnh sửa danh mục</a>
+            <% if (viewerRoleId === 6 || viewerRoleId === 1) { %>
+              <a class="adm-btn adm-btn--sm" href="/service/manage">Chỉnh sửa danh mục</a>
+            <% } %>
           </div>
           <% if (!activeCatalog.length) { %>
             <div class="adm-empty">Hiện chưa có dịch vụ nào đang mở bán.</div>
@@ -770,14 +771,26 @@ document.addEventListener("DOMContentLoaded", function () {
     if (errors.length) {
       event.preventDefault();
       showErrors(errors);
-      return;
-    }
-    if (!confirm("Xác nhận lưu các dịch vụ đã chọn vào đơn lưu trú này?")) {
-      event.preventDefault();
     }
   });
 
   updateTotals();
+
+  const orderSearch = document.getElementById("svcOrderSearchInput");
+  const orderStatus = document.getElementById("svcOrderStatusFilter");
+  const orderRows = Array.from(document.querySelectorAll("[data-svc-order-row]"));
+  const foldOrder = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim();
+  const filterOrders = () => {
+    const kw = foldOrder(orderSearch?.value || "");
+    const st = String(orderStatus?.value || "all");
+    orderRows.forEach((row) => {
+      const matchKw = !kw || foldOrder(row.textContent || "").includes(kw);
+      const matchSt = st === "all" || row.getAttribute("data-svc-order-state") === st;
+      row.style.display = matchKw && matchSt ? "" : "none";
+    });
+  };
+  orderSearch?.addEventListener("input", filterOrders);
+  orderStatus?.addEventListener("change", filterOrders);
 });
 </script>
 <%- include("../partials/footer") %>

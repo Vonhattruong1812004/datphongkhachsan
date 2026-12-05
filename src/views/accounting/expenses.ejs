@@ -21,6 +21,8 @@
   const displayTo = totalRecords > 0 ? Math.min(displayFrom + rows.length - 1, totalRecords) : 0;
   const makeQuery = (overrides = {}) => new URLSearchParams({ ...filters, ...overrides }).toString();
   const csvQuery = makeQuery({ format: "csv" });
+  const excelQuery = makeQuery({ format: "excel" });
+  const pdfQuery = makeQuery({ format: "pdf" });
   const returnHere = `/accounting/expenses?${makeQuery({})}`;
 
   const pages = [];
@@ -44,14 +46,21 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Kiểm soát chi phí vận hành</span>
-          <h1>Quản lý phiếu chi</h1>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Kế toán</span>
+          <h1>Quản lý chi phí</h1>
           <p>Ghi nhận và kiểm duyệt các khoản chi điện nước, bảo trì, vật tư buồng phòng, nhân sự và hoàn cọc kèm đầy đủ hóa đơn, chứng từ.</p>
         </div>
         <div class="adm-header__meta">
           <div class="adm-toolbar" style="margin-top:0">
+            <details class="adm-export-dropdown adm-export-dropdown--outline">
+              <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+              <div class="adm-export-dropdown__menu">
+                <a href="/api/accounting/expenses?<%= excelQuery %>">Xuất file Excel (.xlsx)</a>
+                <a href="/api/accounting/expenses?<%= pdfQuery %>" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+                <a href="/api/accounting/expenses?<%= csvQuery %>">Xuất file CSV (.csv)</a>
+              </div>
+            </details>
             <button type="button" class="adm-btn adm-btn--ok" id="btnToggleCreateExpense">+ Tạo phiếu chi mới</button>
-            <a class="adm-btn" href="/api/accounting/expenses?<%= csvQuery %>">Xuất phiếu chi CSV</a>
           </div>
         </div>
       </header>
@@ -186,85 +195,6 @@
       </section>
 
       <section class="adm-card">
-        <form method="get" action="/accounting/expenses">
-          <input type="hidden" name="page" value="1" />
-          <div class="adm-form-grid">
-            <div class="adm-field adm-field--3">
-              <label for="tu_ngay">Từ ngày</label>
-              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="den_ngay">Đến ngày</label>
-              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="trang_thai">Trạng thái phiếu</label>
-              <select id="trang_thai" name="trang_thai">
-                <% statusOptions.forEach((option) => { %>
-                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="nhom">Nhóm chi phí</label>
-              <select id="nhom" name="nhom">
-                <% categoryOptions.forEach((option) => { %>
-                  <option value="<%= option.value %>" <%= filters.nhom === option.value ? "selected" : "" %>><%= option.label %></option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--5">
-              <label for="hotel_id">Cơ sở ghi nhận</label>
-              <select id="hotel_id" name="hotel_id">
-                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở &amp; chi phí chung</option>
-                <% hotelOptions.forEach((hotel) => { %>
-                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
-                  </option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--5">
-              <label for="search">Tìm theo mã phiếu, tên khoản chi, nhà cung cấp hoặc chứng từ</label>
-              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="VD: CP-1, điện nước, EVN, HD-001..." />
-            </div>
-
-            <div class="adm-field adm-field--2">
-              <label for="limit">Hiển thị</label>
-              <select id="limit" name="limit">
-                <% [10, 20, 30].forEach((lim) => { %>
-                  <option value="<%= lim %>" <%= currentLimit === lim ? "selected" : "" %>><%= lim %> dòng</option>
-                <% }) %>
-              </select>
-            </div>
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
-              <% presets.forEach((preset) => {
-                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
-              %>
-                <a
-                  class="adm-chip <%= active ? 'is-active' : '' %>"
-                  href="/accounting/expenses?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
-                ><%= preset.label %></a>
-              <% }) %>
-            </div>
-            <div class="adm-row-actions">
-              <a class="adm-btn" href="/accounting/expenses">Đặt lại</a>
-              <button class="adm-btn adm-btn--primary" type="submit">Lọc phiếu chi</button>
-            </div>
-          </div>
-        </form>
-      </section>
-
-      <section class="adm-card">
         <div class="adm-card__head">
           <div>
             <h2>Danh sách phiếu chi (<%= totalRecords %>)</h2>
@@ -272,6 +202,89 @@
           </div>
           <span class="adm-badge adm-badge--neutral">Hiển thị <%= displayFrom %>–<%= displayTo %> / <%= totalRecords %></span>
         </div>
+
+        <form method="get" action="/accounting/expenses" class="adm-cfilter adm-cfilter--in-card">
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-cfilter__search">
+            <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="Tìm mã phiếu, tên khoản chi, nhà cung cấp, chứng từ..." aria-label="Tìm phiếu chi" />
+          </div>
+
+          <select id="trang_thai" name="trang_thai" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Trạng thái phiếu">
+            <% statusOptions.forEach((option) => { %>
+              <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+            <% }) %>
+          </select>
+
+          <select id="nhom" name="nhom" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Nhóm chi phí">
+            <% categoryOptions.forEach((option) => { %>
+              <option value="<%= option.value %>" <%= filters.nhom === option.value ? "selected" : "" %>><%= option.label %></option>
+            <% }) %>
+          </select>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Kỳ &amp; Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel adm-cfilter__panel--wide">
+              <div class="adm-field">
+                <label>Chọn nhanh kỳ</label>
+                <div class="adm-cfilter__presets">
+                  <% presets.forEach((preset) => {
+                    const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+                  %>
+                    <a
+                      class="adm-chip <%= active ? 'is-active' : '' %>"
+                      href="/accounting/expenses?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                    ><%= preset.label %></a>
+                  <% }) %>
+                </div>
+              </div>
+
+              <div class="adm-cfilter__grid2">
+                <div class="adm-field">
+                  <label for="tu_ngay">Từ ngày</label>
+                  <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" data-cfilter-ignore />
+                </div>
+                <div class="adm-field">
+                  <label for="den_ngay">Đến ngày</label>
+                  <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" data-cfilter-ignore />
+                </div>
+              </div>
+
+              <div class="adm-field">
+                <label for="hotel_id">Cơ sở ghi nhận</label>
+                <select id="hotel_id" name="hotel_id">
+                  <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở &amp; chi phí chung</option>
+                  <% hotelOptions.forEach((hotel) => { %>
+                    <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                      <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field">
+                <label for="limit">Số dòng / trang</label>
+                <select id="limit" name="limit" data-cfilter-ignore>
+                  <% [10, 20, 30].forEach((lim) => { %>
+                    <option value="<%= lim %>" <%= currentLimit === lim ? "selected" : "" %>><%= lim %> dòng / trang</option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="/accounting/expenses">Đặt lại</a>
+              </div>
+            </div>
+          </details>
+
+          <% if (filters.search || (filters.trang_thai && filters.trang_thai !== "all") || (filters.nhom && filters.nhom !== "all") || Number(filters.hotel_id || 0) > 0) { %>
+            <a class="adm-btn adm-cfilter__btn" href="/accounting/expenses">Xóa lọc</a>
+          <% } %>
+        </form>
 
         <% if (!payload.hasData) { %>
           <div class="adm-empty">

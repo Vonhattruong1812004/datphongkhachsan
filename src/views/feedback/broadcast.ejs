@@ -8,12 +8,16 @@
   const channels = payload.channels || [];
   const preview = payload.preview || { items: [], total: 0 };
   const recentCampaigns = payload.recentCampaigns || [];
+  const activePromotions = payload.activePromotions || [];
+  const autoMailConfig = payload.autoMailConfig || { enabled: true, runTime: "08:00", daysAhead: 2, lastRunDate: "", lastSentCount: 0 };
+  const mailStatus = payload.mailStatus || { configured: false, sender: "" };
   const previewTotal = Number(preview.total || 0);
   const previewChannelReady = Number(preview.channelReadyTotal || 0);
   const previewSendable = Number(preview.sendableTotal || 0);
   const previewBlocked = Number(preview.blockedByChannel || 0);
   const previewDeduped = Number(preview.dedupedCount || 0);
   const templatesJson = JSON.stringify(templates).replace(/</g, "\\u003c");
+  const promotionsJson = JSON.stringify(activePromotions).replace(/</g, "\\u003c");
   const viewerRoleId = Number(currentUser?.maVaiTro || 0);
   const hasSidebar = viewerRoleId === 5 || viewerRoleId === 6 || viewerRoleId === 1;
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
@@ -41,11 +45,13 @@
 
   function campaignBadgeClass(status) {
     return ({
+      Scheduled: "adm-badge--info",
       Queued: "adm-badge--warn",
       Sending: "adm-badge--info",
       Sent: "adm-badge--ok",
       PartialFailed: "adm-badge--warn",
-      Failed: "adm-badge--danger"
+      Failed: "adm-badge--danger",
+      Cancelled: "adm-badge--neutral"
     }[status] || "adm-badge--neutral");
   }
 
@@ -66,15 +72,20 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chăm sóc chủ động theo lịch lưu trú</span>
-          <h1>Gửi tin nhắn &amp; Thông báo hàng loạt</h1>
-          <p>Chọn sẵn mẫu lời nhắn, chọn nhóm khách cần gửi (sắp nhận phòng, trả phòng hôm nay hoặc khách cũ), kiểm tra danh sách nhận bên phải rồi bấm gửi tự động.</p>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chăm sóc khách hàng</span>
+          <h1>Gửi Email chăm sóc khách hàng</h1>
+          <p>Gửi Email chăm sóc ngay lập tức, hẹn ngày giờ tự động gửi, hoặc bật nhắc lịch nhận phòng hằng ngày qua tài khoản Gmail kết nối.</p>
         </div>
         <div class="adm-header__meta">
-          <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn" href="/manager/promotions">Chương trình khuyến mãi</a>
-            <a class="adm-btn adm-btn--primary" href="/feedback/manage">Hộp thư phản hồi</a>
-          </div>
+          <% if (mailStatus.configured) { %>
+            <span class="adm-badge adm-badge--ok" style="padding:7px 12px;font-size:12.5px">
+              ● Đã kết nối Gmail: <%= mailStatus.sender %>
+            </span>
+          <% } else { %>
+            <span class="adm-badge adm-badge--warn" style="padding:7px 12px;font-size:12.5px">
+              Chưa cấu hình tài khoản Gmail
+            </span>
+          <% } %>
         </div>
       </header>
 
@@ -108,22 +119,58 @@
         </a>
       </section>
 
-      <div class="adm-grid-sidebar">
+      <section class="adm-card" style="padding:16px 20px">
+        <form method="post" action="/feedback/broadcast/auto-config" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px">
+          <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <% } %>
+          <div style="display:grid;gap:3px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:15px;color:#0f172a">Tự động gửi Email nhắc nhận phòng hằng ngày</strong>
+              <span class="adm-badge <%= autoMailConfig.enabled ? 'adm-badge--ok' : 'adm-badge--neutral' %>">
+                <%= autoMailConfig.enabled ? `Đang bật (${autoMailConfig.runTime} mỗi ngày)` : "Đang tạm tắt" %>
+              </span>
+            </div>
+            <span style="font-size:13px;color:#64748b">
+              Hệ thống tự động quét khách sắp nhận phòng và gửi Email nhắc mang CCCD &amp; giờ Check-in đúng giờ cài đặt mà không cần bấm tay.
+              <% if (autoMailConfig.lastRunDate) { %>
+                (Lần quét gần nhất: <strong><%= autoMailConfig.lastRunDate %></strong> · Đã gửi <strong><%= autoMailConfig.lastSentCount || 0 %></strong> khách)
+              <% } %>
+            </span>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#1e293b;cursor:pointer">
+              <input type="checkbox" name="enabled" value="1" <%= autoMailConfig.enabled ? "checked" : "" %> style="width:16px;height:16px;margin:0" />
+              Bật tự động
+            </label>
+            <select name="days_ahead" class="adm-cfilter__select" aria-label="Nhắc trước số ngày" style="height:38px">
+              <% [1, 2, 3].forEach((d) => { %>
+                <option value="<%= d %>" <%= Number(autoMailConfig.daysAhead || 2) === d ? "selected" : "" %>>Trước <%= d %> ngày</option>
+              <% }) %>
+            </select>
+            <input type="time" name="run_time" value="<%= autoMailConfig.runTime || '08:00' %>" aria-label="Giờ gửi hằng ngày" style="height:38px;padding:0 10px;border-radius:8px;border:1px solid #cbd5e1;font-weight:700;color:#0f172a" />
+            <button type="submit" class="adm-btn adm-btn--primary adm-btn--sm" style="height:38px">Lưu lịch tự động</button>
+          </div>
+        </form>
+      </section>
+
+      <div class="adm-grid-sidebar" style="align-items:stretch">
         <section class="adm-card" id="broadcast-form">
           <div class="adm-card__head">
             <div>
-              <h2>Bước 1 · Chọn mẫu &amp; Soạn nội dung tin nhắn</h2>
-              <p>Bấm chọn 1 trong 5 mẫu có sẵn bên dưới để điền nhanh tiêu đề và lời nhắn chuẩn.</p>
+              <h2>Bước 1 · Chọn mẫu &amp; Soạn Email chăm sóc</h2>
+              <p>Chọn 1 trong 5 mẫu có sẵn, đính kèm ưu đãi khuyến mãi nếu cần và chọn gửi ngay hoặc hẹn ngày giờ.</p>
             </div>
             <span class="adm-badge adm-badge--info">Chống gửi trùng tự động</span>
           </div>
 
-          <div class="adm-bc-templates" aria-label="5 mẫu tin nhắn có sẵn">
+          <div class="adm-bc-templates" aria-label="5 mẫu Email có sẵn">
             <% templates.forEach((item) => { %>
               <button class="adm-bc-tpl <%= templateActive(form.template_key, item.key) %>" type="button" data-template-key="<%= item.key %>">
                 <strong><%= item.label %></strong>
                 <span><%= item.title %></span>
-                <small><%= channelViLabel(item.channel) %></small>
+                <small>Gửi qua Email</small>
               </button>
             <% }) %>
           </div>
@@ -132,10 +179,10 @@
             <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
               <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
             <% } %>
-            <input type="hidden" name="send_timing" value="now" />
+            <input type="hidden" name="channel" value="Email" />
 
-            <div class="adm-field adm-field--6">
-              <label for="template_key">Mẫu tin nhắn</label>
+            <div class="adm-field adm-field--4">
+              <label for="template_key">Mẫu Email</label>
               <select id="template_key" name="template_key">
                 <% templates.forEach((item) => { %>
                   <option value="<%= item.key %>" <%= selectedAttr(form.template_key, item.key) %>><%= item.label %></option>
@@ -143,8 +190,8 @@
               </select>
             </div>
 
-            <div class="adm-field adm-field--6">
-              <label for="audience_key">Nhóm khách nhận tin</label>
+            <div class="adm-field adm-field--4">
+              <label for="audience_key">Nhóm khách nhận Email</label>
               <select id="audience_key" name="audience_key">
                 <% audiences.forEach((item) => { %>
                   <option value="<%= item.value %>" <%= selectedAttr(form.audience_key, item.value) %>><%= item.label %></option>
@@ -153,16 +200,7 @@
             </div>
 
             <div class="adm-field adm-field--4">
-              <label for="channel">Kênh gửi tin</label>
-              <select id="channel" name="channel">
-                <% channels.forEach((item) => { %>
-                  <option value="<%= item.value %>" <%= selectedAttr(form.channel, item.value) %>><%= item.label %></option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--4">
-              <label for="dedupe_days">Không gửi lặp lại trong</label>
+              <label for="dedupe_days">Chống gửi lặp lại trong</label>
               <select id="dedupe_days" name="dedupe_days">
                 <% [0, 1, 3, 7, 14, 30].forEach((days) => { %>
                   <option value="<%= days %>" <%= Number(form.dedupe_days || 0) === days ? "selected" : "" %>>
@@ -172,21 +210,37 @@
               </select>
             </div>
 
-            <div class="adm-field adm-field--4">
-              <label>Điều kiện nhận tin</label>
-              <div style="height:42px;display:flex;align-items:center;padding:0 12px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;font-size:13px;font-weight:700;color:#334155">
-                <%= preview.channelRequirement || "Có SĐT hoặc Email hợp lệ" %>
-              </div>
+            <div class="adm-field adm-field--6">
+              <label for="send_timing">Thời điểm gửi Email</label>
+              <select id="send_timing" name="send_timing">
+                <option value="now" <%= form.send_timing !== "scheduled" ? "selected" : "" %>>Gửi ngay lập tức qua Gmail</option>
+                <option value="scheduled" <%= form.send_timing === "scheduled" ? "selected" : "" %>>Hẹn ngày &amp; giờ tự động gửi</option>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--6" id="scheduled-at-wrap" <%= form.send_timing === "scheduled" ? "" : "hidden" %>>
+              <label for="scheduled_at">Chọn ngày &amp; giờ gửi tự động (*)</label>
+              <input id="scheduled_at" name="scheduled_at" type="datetime-local" value="<%= form.scheduled_at || '' %>" />
+            </div>
+
+            <div class="adm-field <%= form.send_timing === 'scheduled' ? 'adm-field--12' : 'adm-field--6' %>" id="promo-picker-wrap">
+              <label for="promo_picker">Đính kèm chương trình khuyến mãi đang áp dụng (tùy chọn)</label>
+              <select id="promo_picker" name="promo_id">
+                <option value="">— Không đính kèm mã khuyến mãi —</option>
+                <% activePromotions.forEach((promo) => { %>
+                  <option value="<%= promo.id %>"><%= promo.label %></option>
+                <% }) %>
+              </select>
             </div>
 
             <div class="adm-field adm-field--12">
-              <label for="title">Tiêu đề thông báo (*)</label>
+              <label for="title">Tiêu đề Email gửi khách (*)</label>
               <input id="title" name="title" maxlength="140" value="<%= form.title || '' %>" required placeholder="VD: Nhắc lịch nhận phòng sắp tới tại Bento Booking" />
             </div>
 
             <div class="adm-field adm-field--12">
-              <label for="campaign_goal">Mục đích đợt gửi (để theo dõi nội bộ)</label>
-              <input id="campaign_goal" name="campaign_goal" maxlength="180" value="<%= form.campaign_goal || '' %>" placeholder="VD: Nhắc khách mang CCCD, mời khách cũ đặt phòng dịp lễ..." />
+              <label for="campaign_goal">Mục đích đợt gửi (ghi nhận nội bộ)</label>
+              <input id="campaign_goal" name="campaign_goal" maxlength="180" value="<%= form.campaign_goal || '' %>" placeholder="VD: Nhắc khách mang CCCD, gửi tặng mã giảm giá lễ..." />
             </div>
 
             <div class="adm-field adm-field--12">
@@ -204,17 +258,34 @@
             </div>
 
             <div class="adm-field adm-field--12">
+              <label for="custom_emails">Gửi thêm hoặc gửi thử tới Email cụ thể (tùy chọn)</label>
+              <input
+                id="custom_emails"
+                name="custom_emails"
+                maxlength="500"
+                value="<%= form.custom_emails || '' %>"
+                placeholder="VD: vnt1812004@gmail.com (có thể nhập nhiều email cách nhau bằng dấu phẩy)"
+              />
+              <label style="display:inline-flex;align-items:center;gap:7px;margin-top:5px;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer">
+                <input type="checkbox" id="only_custom" name="only_custom" value="1" <%= form.only_custom ? "checked" : "" %> style="width:15px;height:15px;margin:0" />
+                Chỉ gửi tới Email nhập tay ở trên (dùng khi muốn gửi thử hoặc gửi riêng lẻ)
+              </label>
+            </div>
+
+            <div class="adm-field adm-field--12">
               <label for="internal_note">Ghi chú bàn giao nội bộ (khách không nhìn thấy)</label>
               <input id="internal_note" name="internal_note" maxlength="500" value="<%= form.internal_note || '' %>" placeholder="VD: Ca sáng đã gửi đợt 1, ca chiều kiểm tra phản hồi..." />
             </div>
 
             <div class="adm-field adm-field--12" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-top:6px;border-top:1px solid #eef2f7">
-              <span style="font-size:13.5px;font-weight:800;color:<%= previewSendable > 0 ? '#047857' : '#64748b' %>">
-                <%= previewSendable > 0 ? `✓ Sẵn sàng gửi tới ${numberText(previewSendable)} khách đủ điều kiện.` : "Hiện chưa có khách nào đủ điều kiện nhận theo bộ lọc này." %>
+              <span id="broadcast-ready-status" style="font-size:13.5px;font-weight:800;color:<%= previewSendable > 0 ? '#047857' : '#64748b' %>">
+                <%= previewSendable > 0 ? `✓ Sẵn sàng gửi thật tới ${numberText(previewSendable)} khách đủ điều kiện.` : "Hiện chưa có khách nào đủ điều kiện trong nhóm này (hoặc nhập Email ở trên để gửi ngay)." %>
               </span>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="adm-btn" type="submit" formmethod="get" formaction="/feedback/broadcast/manage">Xem trước danh sách nhận</button>
-                <button class="adm-btn adm-btn--ok" type="submit" <%= previewSendable <= 0 ? "disabled" : "" %>>✓ Gửi tin nhắn ngay</button>
+                <button class="adm-btn adm-btn--ok" id="broadcast-send-btn" type="submit" <%= previewSendable <= 0 ? "disabled" : "" %>>
+                  <%= form.send_timing === "scheduled" ? "✓ Lưu lịch hẹn gửi" : "✓ Gửi Email ngay" %>
+                </button>
               </div>
             </div>
           </form>
@@ -279,18 +350,18 @@
             <table class="adm-table adm-table--compact">
               <thead>
                 <tr>
-                  <th>Tiêu đề &amp; Nội dung mẫu</th>
+                  <th>Tiêu đề &amp; Nội dung</th>
                   <th>Nhóm khách nhận</th>
-                  <th>Kênh gửi</th>
+                  <th>Lịch gửi</th>
                   <th>Số lượng</th>
-                  <th>Người gửi &amp; Thời gian</th>
-                  <th>Trạng thái</th>
+                  <th>Người tạo</th>
+                  <th style="text-align:right">Trạng thái &amp; Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 <% recentCampaigns.forEach((item) => { %>
                   <tr>
-                    <td style="max-width:340px">
+                    <td style="max-width:320px">
                       <strong><%= item.title %></strong>
                       <% if (item.message) { %>
                         <span class="adm-cell-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><%= item.message %></span>
@@ -300,7 +371,12 @@
                       <strong><%= item.audienceLabel %></strong>
                       <span class="adm-cell-sub"><%= item.goalLabel %></span>
                     </td>
-                    <td><span class="adm-badge adm-badge--info"><%= item.channelLabel %></span></td>
+                    <td>
+                      <strong><%= item.sendTimingLabel || "Gửi ngay" %></strong>
+                      <% if (item.scheduledAtLabel && item.status === "Scheduled") { %>
+                        <span class="adm-cell-sub" style="color:#0369a1;font-weight:700">Hẹn: <%= item.scheduledAtLabel %></span>
+                      <% } %>
+                    </td>
                     <td>
                       <strong><%= item.recipientSummary %></strong>
                       <% if (item.skippedSummary) { %><span class="adm-cell-sub"><%= item.skippedSummary %></span><% } %>
@@ -309,8 +385,24 @@
                       <strong><%= item.createdByName || "Hệ thống tự động" %></strong>
                       <span class="adm-cell-sub"><%= item.createdAtLabel %></span>
                     </td>
-                    <td>
-                      <span class="adm-badge <%= campaignBadgeClass(item.status) %>"><%= item.statusLabel %></span>
+                    <td style="text-align:right">
+                      <div style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap">
+                        <span class="adm-badge <%= campaignBadgeClass(item.status) %>"><%= item.statusLabel %></span>
+                        <% if (item.status === "Scheduled") { %>
+                          <form method="post" action="/feedback/broadcast/<%= item.id %>/send-now" style="display:inline">
+                            <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                              <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                            <% } %>
+                            <button type="submit" class="adm-btn adm-btn--sm adm-btn--primary">Gửi ngay</button>
+                          </form>
+                          <form method="post" action="/feedback/broadcast/<%= item.id %>/cancel" style="display:inline" data-bento-confirm="Bạn chắc chắn muốn hủy lịch hẹn gửi Email này?">
+                            <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                              <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                            <% } %>
+                            <button type="submit" class="adm-btn adm-btn--sm adm-btn--danger">Hủy lịch</button>
+                          </form>
+                        <% } %>
+                      </div>
                     </td>
                   </tr>
                 <% }) %>
@@ -326,13 +418,63 @@
 <script>
   (() => {
     const templates = <%- templatesJson %>;
+    const promotions = <%- promotionsJson %>;
     const templateSelect = document.getElementById("template_key");
     const audienceSelect = document.getElementById("audience_key");
-    const channelSelect = document.getElementById("channel");
+    const sendTimingSelect = document.getElementById("send_timing");
+    const scheduledWrap = document.getElementById("scheduled-at-wrap");
+    const scheduledInput = document.getElementById("scheduled_at");
+    const promoWrap = document.getElementById("promo-picker-wrap");
+    const promoSelect = document.getElementById("promo_picker");
     const titleInput = document.getElementById("title");
     const messageInput = document.getElementById("message");
     const count = document.getElementById("message-count");
+    const customEmailsInput = document.getElementById("custom_emails");
+    const onlyCustomCheckbox = document.getElementById("only_custom");
+    const sendBtn = document.getElementById("broadcast-send-btn");
+    const readyStatus = document.getElementById("broadcast-ready-status");
+    const baseSendable = <%= Number(previewSendable || 0) %>;
     const cards = Array.from(document.querySelectorAll(".adm-bc-tpl"));
+
+    function syncTimingUi() {
+      const isScheduled = sendTimingSelect && sendTimingSelect.value === "scheduled";
+      if (scheduledWrap) scheduledWrap.hidden = !isScheduled;
+      if (scheduledInput) scheduledInput.required = Boolean(isScheduled);
+      if (promoWrap) {
+        promoWrap.className = isScheduled ? "adm-field adm-field--12" : "adm-field adm-field--6";
+      }
+      if (sendBtn) {
+        sendBtn.textContent = isScheduled ? "✓ Lưu lịch hẹn gửi" : "✓ Gửi Email ngay";
+      }
+      if (isScheduled && scheduledInput && !scheduledInput.value) {
+        const nextHour = new Date(Date.now() + 60 * 60 * 1000);
+        nextHour.setMinutes(0, 0, 0);
+        const pad = (n) => String(n).padStart(2, "0");
+        scheduledInput.value = `${nextHour.getFullYear()}-${pad(nextHour.getMonth() + 1)}-${pad(nextHour.getDate())}T${pad(nextHour.getHours())}:${pad(nextHour.getMinutes())}`;
+      }
+    }
+
+    function parseCustomCount() {
+      if (!customEmailsInput) return 0;
+      return customEmailsInput.value
+        .split(/[,;\n\r\s]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)).length;
+    }
+
+    function syncSendButtonState() {
+      if (!sendBtn) return;
+      const customCount = parseCustomCount();
+      const onlyCustom = Boolean(onlyCustomCheckbox && onlyCustomCheckbox.checked);
+      const effectiveCount = onlyCustom ? customCount : (baseSendable + customCount);
+      sendBtn.disabled = effectiveCount <= 0;
+      if (readyStatus && customCount > 0) {
+        readyStatus.style.color = "#047857";
+        readyStatus.textContent = onlyCustom
+          ? `✓ Sẵn sàng gửi trực tiếp tới ${customCount} địa chỉ Email đã nhập.`
+          : `✓ Sẵn sàng gửi tới ${effectiveCount.toLocaleString("vi-VN")} người nhận (gồm ${customCount} Email nhập tay).`;
+      }
+    }
 
     function updateCount() {
       if (!messageInput || !count) return;
@@ -344,12 +486,23 @@
       if (!selected) return;
       if (templateSelect) templateSelect.value = selected.key;
       if (audienceSelect) audienceSelect.value = selected.key;
-      if (channelSelect) channelSelect.value = selected.channel;
       if (titleInput) titleInput.value = selected.title;
       if (messageInput) messageInput.value = selected.message;
       cards.forEach((card) => card.classList.toggle("is-active", card.dataset.templateKey === selected.key));
       updateCount();
     }
+
+    promoSelect?.addEventListener("change", () => {
+      const promoId = Number(promoSelect.value || 0);
+      if (!promoId || !messageInput) return;
+      const found = promotions.find((p) => Number(p.id) === promoId);
+      if (!found || !found.snippet) return;
+      const cleaned = messageInput.value.replace(/\n*🎁 Ưu đãi dành cho anh\/chị:[\s\S]*$/m, "").trim();
+      messageInput.value = `${cleaned}\n\n${found.snippet}`.slice(0, 1200);
+      updateCount();
+    });
+
+    sendTimingSelect?.addEventListener("change", syncTimingUi);
 
     cards.forEach((card) => {
       card.addEventListener("click", () => applyTemplate(card.dataset.templateKey));
@@ -370,7 +523,12 @@
       });
     });
 
+    customEmailsInput?.addEventListener("input", syncSendButtonState);
+    onlyCustomCheckbox?.addEventListener("change", syncSendButtonState);
+
     updateCount();
+    syncTimingUi();
+    syncSendButtonState();
   })();
 </script>
 

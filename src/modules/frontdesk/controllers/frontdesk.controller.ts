@@ -354,14 +354,13 @@ export async function renderFrontdeskPage(req: Request, res: Response) {
 
 export async function renderActivityLookupPage(req: Request, res: Response) {
   const keyword = readText(req.query.keyword);
-  const days = readPositiveNumber(req.query.days, 7);
-  const payload = await frontdeskService.getActivityLookupPayload({ keyword, days });
-
-  return res.render("frontdesk/activity-lookup", {
-    title: "Tra cứu hoạt động",
-    payload,
-    notice: readNotice(req)
-  });
+  const params = new URLSearchParams();
+  if (keyword) {
+    params.set("period", "all");
+    params.set("keyword", keyword);
+  }
+  const qs = params.toString();
+  return res.redirect(qs ? `/dashboard/letan?${qs}#booking-report-table` : "/dashboard/letan");
 }
 
 export async function renderDirectBookingPage(req: Request, res: Response) {
@@ -605,7 +604,7 @@ export async function submitDirectBookingPage(req: Request, res: Response) {
 
 export async function directBookingHoldStatusApi(req: Request, res: Response) {
   const holdId = Number(req.params.holdId || 0);
-  const payload = frontdeskService.getDirectBookingHoldStatus(holdId);
+  const payload = await frontdeskService.getDirectBookingHoldStatus(holdId);
 
   return res.json({
     ok: true,

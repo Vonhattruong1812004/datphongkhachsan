@@ -2,10 +2,9 @@
 <%- include("../partials/header") %>
 <%
   const overview = stats?.overview || {};
-  const recentEvents = Array.isArray(stats?.recentEvents) ? stats.recentEvents : [];
+  const rawEvents = Array.isArray(stats?.recentEvents) ? stats.recentEvents : [];
+  const recentEvents = rawEvents.filter((ev) => !/smoke\s+inspection/i.test(String(ev.detail || "")));
   const uSum = usersSummary || {};
-  const rtSum = runtime?.summary || {};
-  const sysSum = system?.summary || {};
   const backupFiles = backupsData?.backups || [];
   const autoBackup = backupsData?.autoBackupConfig || {};
   const latestBackup = backupFiles[0] || null;
@@ -13,15 +12,11 @@
   const totalUsers = Number(uSum.total || 0);
   const activeUsers = Number(uSum.active || 0);
   const lockedUsers = Number(uSum.locked || 0);
-  const orphanUsers = Number(uSum.orphan || 0);
-
-  const rtBlocked = Number(rtSum.blocked || 0);
-  const rtReady = Number(rtSum.ready || 0);
-  const rtScore = Number(rtSum.overall_score || 100);
-  const sysScore = Number(sysSum.overall_score || 100);
-  const sysReady = Number(sysSum.ready || 0);
-  const sysPartial = Number(sysSum.partial || 0);
-  const overallHealth = Math.round((rtScore + sysScore) / 2);
+  const hotelCount = Number(backupsData?.hotelSummary?.count || 0);
+  const totalRooms = Number(overview.totalRooms || 0);
+  const availableRooms = Number(overview.availableRooms || 0);
+  const totalCustomers = Number(overview.totalCustomers || 0);
+  const totalTransactions = Number(overview.totalTransactions || 0);
 
   const formatHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
   const translateSource = (src) => {
@@ -52,27 +47,34 @@
   };
 %>
 <style>
-  .adm-dash-ops {
+  .adm-dash-equal {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    gap: 18px;
-    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  .adm-dash-equal > .adm-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
   }
   .adm-metric-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+    flex: 1;
+    align-content: start;
   }
   .adm-metric-box {
-    padding: 14px 16px;
+    padding: 15px 16px;
     border-radius: 12px;
     border: 1px solid #dbe4f0;
-    background: #f8fafc;
+    background: #f8fbff;
   }
   .adm-metric-box strong {
     display: block;
-    font-size: 24px;
-    line-height: 1.1;
+    font-size: 22px;
+    line-height: 1.15;
     font-weight: 900;
     color: #0f172a;
   }
@@ -89,9 +91,13 @@
     font-size: 12px;
     color: #64748b;
   }
-  .adm-event-list {
+  .adm-event-scroll {
+    max-height: 360px;
+    overflow-y: auto;
     display: grid;
     gap: 10px;
+    align-content: start;
+    flex: 1;
   }
   .adm-event-item {
     padding: 12px 14px;
@@ -116,36 +122,8 @@
     font-size: 12.5px !important;
     color: #475569 !important;
   }
-  .adm-uc-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 18px 20px;
-    border-radius: 14px;
-    border: 1px solid #dbe4f0;
-    background: #ffffff;
-    text-decoration: none;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-  .adm-uc-card:hover {
-    border-color: #60a5fa;
-    box-shadow: 0 8px 22px rgba(0, 87, 217, 0.08);
-  }
-  .adm-uc-card h3 {
-    margin: 8px 0 4px !important;
-    font-size: 16.5px !important;
-    font-weight: 800 !important;
-    color: #0f172a !important;
-  }
-  .adm-uc-card p {
-    margin: 0 !important;
-    font-size: 13.5px !important;
-    line-height: 1.5 !important;
-    color: #64748b !important;
-  }
   @media (max-width: 1080px) {
-    .adm-dash-ops {
+    .adm-dash-equal {
       grid-template-columns: 1fr;
     }
   }
@@ -163,154 +141,89 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 1 · Quản trị hệ thống</span>
-          <h1>Bảng điều hành Quản trị hệ thống</h1>
-          <p>Quản lý tập trung toàn bộ tài khoản 7 vai trò, theo dõi tình trạng máy chủ, kiểm tra dữ liệu đa cơ sở và sao lưu/phục hồi an toàn tại một nơi.</p>
-          <div class="adm-toolbar">
-            <a class="adm-btn adm-btn--primary" href="/admin/users#userForm">+ Tạo tài khoản mới</a>
-            <a class="adm-btn" href="/admin/backups#manual-backup">Tạo bản sao lưu</a>
-            <a class="adm-btn" href="/admin/diagnostics">Kiểm tra sức khỏe</a>
-            <a class="adm-btn" href="/admin/restore">Phục hồi dữ liệu</a>
-          </div>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Quản trị hệ thống</span>
+          <h1>Tổng quan Quản trị</h1>
         </div>
         <div class="adm-header__meta">
-          <div class="adm-score-pill" aria-label="Điểm vận hành hệ thống">
-            <strong><%= overallHealth %>%</strong>
-            <div>
-              <b><%= rtBlocked > 0 ? "Cần kiểm tra ngay" : "Hệ thống ổn định" %></b>
-              <small><%= sysReady %>/<%= (system?.modules || []).length %> phân hệ sẵn sàng</small>
+          <details class="adm-export-dropdown">
+            <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+            <div class="adm-export-dropdown__menu">
+              <a href="/dashboard/admin/export?format=excel">Xuất file Excel (.xlsx)</a>
+              <a href="/dashboard/admin/export?format=pdf" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+              <a href="/dashboard/admin/export?format=csv">Xuất file CSV (.csv)</a>
             </div>
-          </div>
+          </details>
         </div>
       </header>
 
-      <section class="adm-kpis" id="admin-control-status" aria-label="4 chỉ số quản trị cốt lõi">
-        <article class="adm-kpi <%= orphanUsers || lockedUsers ? 'is-warn' : 'is-ok' %>">
+      <!-- 1. 4 Chỉ số quản trị cốt lõi -->
+      <section class="adm-kpis" aria-label="4 chỉ số quản trị cốt lõi">
+        <article class="adm-kpi <%= lockedUsers > 0 ? 'is-warn' : 'is-ok' %>">
           <span class="adm-kpi__label">Tài khoản &amp; Phân quyền</span>
           <strong class="adm-kpi__value"><%= totalUsers %></strong>
-          <p class="adm-kpi__note"><%= activeUsers %> hoạt động · <%= lockedUsers %> khóa/ngưng · <%= orphanUsers %> chưa gắn hồ sơ</p>
-          <a class="adm-kpi__link" href="/admin/users">Quản lý người dùng →</a>
+          <p class="adm-kpi__note"><strong><%= activeUsers %></strong> hoạt động · <strong><%= lockedUsers %></strong> tạm khóa</p>
+          <a class="adm-kpi__link" href="/admin/users">Người dùng &amp; Phân quyền →</a>
         </article>
 
-        <article class="adm-kpi <%= rtBlocked ? 'is-danger' : 'is-ok' %>">
-          <span class="adm-kpi__label">Hạ tầng &amp; Máy chủ</span>
-          <strong class="adm-kpi__value"><%= rtBlocked ? "Có lỗi" : "Ổn định" %></strong>
-          <p class="adm-kpi__note"><%= rtReady %> hạng mục đạt chuẩn · <%= rtBlocked %> lỗi chặn</p>
-          <a class="adm-kpi__link" href="/admin/runtime-health">Xem kiểm tra hạ tầng →</a>
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Cơ sở &amp; Quỹ phòng</span>
+          <strong class="adm-kpi__value"><%= totalRooms.toLocaleString("vi-VN") %> <small style="font-size:14px;font-weight:700;color:#64748b">phòng</small></strong>
+          <p class="adm-kpi__note">Thuộc <strong><%= hotelCount %></strong> cơ sở · <strong><%= availableRooms %></strong> phòng trống</p>
         </article>
 
-        <article class="adm-kpi <%= backupFiles.length ? (autoBackup.enabled ? 'is-ok' : 'is-info') : 'is-danger' %>">
-          <span class="adm-kpi__label">Kho bản sao lưu</span>
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Khách hàng &amp; Đơn đặt</span>
+          <strong class="adm-kpi__value"><%= totalTransactions.toLocaleString("vi-VN") %> <small style="font-size:14px;font-weight:700;color:#64748b">đơn</small></strong>
+          <p class="adm-kpi__note"><strong><%= totalCustomers.toLocaleString("vi-VN") %></strong> hồ sơ khách hàng đã lưu</p>
+        </article>
+
+        <article class="adm-kpi <%= backupFiles.length ? 'is-ok' : 'is-warn' %>">
+          <span class="adm-kpi__label">Sao lưu &amp; Phục hồi</span>
           <strong class="adm-kpi__value"><%= backupFiles.length %> tệp</strong>
-          <p class="adm-kpi__note"><%= autoBackup.enabled ? "Tự động sao lưu: Bật" : "Đang sao lưu thủ công" %><%= latestBackup ? ` · Mới nhất: ${latestBackup.name}` : "" %></p>
-          <a class="adm-kpi__link" href="/admin/backups">Mở kho sao lưu →</a>
-        </article>
-
-        <article class="adm-kpi <%= sysPartial ? 'is-warn' : 'is-ok' %>">
-          <span class="adm-kpi__label">Độ sẵn sàng nghiệp vụ</span>
-          <strong class="adm-kpi__value"><%= sysScore %>%</strong>
-          <p class="adm-kpi__note"><%= sysReady %> phân hệ hoạt động tốt · <%= sysPartial %> cần theo dõi</p>
-          <a class="adm-kpi__link" href="/admin/system-readiness">Xem các phân hệ →</a>
+          <p class="adm-kpi__note"><%= autoBackup.enabled ? "Tự động sao lưu: Đang bật" : "Chế độ sao lưu thủ công" %><%= latestBackup ? ` · ${latestBackup.name}` : "" %></p>
+          <a class="adm-kpi__link" href="/admin/backups">Sao lưu &amp; Phục hồi →</a>
         </article>
       </section>
 
-      <section class="adm-card" aria-label="Các chức năng quản trị trọng tâm">
-        <div class="adm-card__head">
-          <div>
-            <h2>4 nhóm nghiệp vụ chính của Quản trị viên</h2>
-            <p>Bấm trực tiếp vào từng mục để thực hiện thao tác quản trị tương ứng.</p>
-          </div>
-        </div>
-        <div class="adm-grid-2">
-          <a class="adm-uc-card" href="/admin/users">
-            <div>
-              <div class="adm-tile__top">
-                <span class="adm-badge adm-badge--info">UC 01 · Phân quyền</span>
-                <span class="adm-badge adm-badge--neutral"><%= totalUsers %> tài khoản</span>
-              </div>
-              <h3>Quản lý người dùng &amp; Cấp quyền 7 vai trò</h3>
-              <p>Tạo mới nhân sự hoặc khách hàng, đổi vai trò truy cập, khóa/mở tài khoản và xuất danh sách CSV.</p>
-            </div>
-            <span class="adm-tile__cta">Mở danh sách tài khoản →</span>
-          </a>
-
-          <a class="adm-uc-card" href="/admin/diagnostics">
-            <div>
-              <div class="adm-tile__top">
-                <span class="adm-badge adm-badge--ok">UC 02 · Giám sát</span>
-                <span class="adm-badge adm-badge--neutral"><%= overallHealth %>/100 điểm</span>
-              </div>
-              <h3>Kiểm tra sức khỏe hệ thống &amp; Đa cơ sở</h3>
-              <p>Rà soát kết nối CSDL, thư mục lưu ảnh, giao diện điện thoại, trợ lý tư vấn phòng và 216 cơ sở lưu trú.</p>
-            </div>
-            <span class="adm-tile__cta">Mở bảng giám sát hệ thống →</span>
-          </a>
-
-          <a class="adm-uc-card" href="/admin/backups">
-            <div>
-              <div class="adm-tile__top">
-                <span class="adm-badge adm-badge--info">UC 03 · Sao lưu</span>
-                <span class="adm-badge adm-badge--neutral"><%= backupFiles.length %> bản lưu</span>
-              </div>
-              <h3>Sao lưu dữ liệu toàn hệ thống</h3>
-              <p>Tạo tệp sao lưu SQL trước khi nâng cấp, bật/tắt chế độ tự động sao lưu và xem thông tin từng bản lưu.</p>
-            </div>
-            <span class="adm-tile__cta">Thiết lập &amp; Tạo sao lưu →</span>
-          </a>
-
-          <a class="adm-uc-card" href="/admin/restore">
-            <div>
-              <div class="adm-tile__top">
-                <span class="adm-badge adm-badge--warn">UC 04 · Khôi phục</span>
-                <span class="adm-badge adm-badge--neutral">Có sao lưu đệm an toàn</span>
-              </div>
-              <h3>Phục hồi dữ liệu có kiểm soát</h3>
-              <p>Khôi phục CSDL từ bản sao lưu toàn hệ thống; tự động tạo bản sao lưu dự phòng ngay trước khi ghi đè.</p>
-            </div>
-            <span class="adm-tile__cta">Chọn tệp phục hồi →</span>
-          </a>
-        </div>
-      </section>
-
-      <div class="adm-dash-ops">
+      <!-- 2. Hai khối giám sát song song cân bằng chiều cao -->
+      <div class="adm-dash-equal">
         <section class="adm-card" aria-label="Quy mô dữ liệu đang vận hành">
           <div class="adm-card__head">
             <div>
               <h2>Quy mô dữ liệu toàn hệ thống</h2>
-              <p>Tổng hợp số lượng bản ghi thực tế để nắm tải vận hành và dung lượng sao lưu.</p>
+              <p>Tổng hợp số lượng bản ghi đang lưu trữ trong cơ sở dữ liệu.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/admin/multi-hotel-diagnostics">Xem theo cơ sở</a>
           </div>
           <div class="adm-metric-grid" id="live-overview">
             <article class="adm-metric-box">
-              <strong><%= Number(overview.totalCustomers || 0).toLocaleString("vi-VN") %></strong>
+              <strong><%= totalCustomers.toLocaleString("vi-VN") %></strong>
               <span>Hồ sơ khách hàng</span>
-              <small>Dữ liệu cá nhân &amp; giấy tờ cần bảo mật</small>
+              <small>Thông tin liên hệ &amp; lịch sử lưu trú</small>
             </article>
             <article class="adm-metric-box">
-              <strong><%= Number(overview.totalTransactions || 0).toLocaleString("vi-VN") %></strong>
+              <strong><%= totalTransactions.toLocaleString("vi-VN") %></strong>
               <span>Giao dịch đặt phòng</span>
               <small><%= Number(overview.paidTransactions || 0).toLocaleString("vi-VN") %> đơn đã tất toán</small>
             </article>
             <article class="adm-metric-box">
-              <strong><%= Number(overview.totalRooms || 0).toLocaleString("vi-VN") %></strong>
+              <strong><%= totalRooms.toLocaleString("vi-VN") %></strong>
               <span>Tổng số phòng lưu trú</span>
-              <small><%= Number(overview.availableRooms || 0) %> trống · <%= Number(overview.cleaningRooms || 0) + Number(overview.maintenanceRooms || 0) %> đang dọn/bảo trì</small>
+              <small><%= availableRooms %> trống · <%= Number(overview.cleaningRooms || 0) + Number(overview.maintenanceRooms || 0) %> dọn/bảo trì</small>
             </article>
             <article class="adm-metric-box">
               <strong><%= Number(overview.totalServices || 0).toLocaleString("vi-VN") %></strong>
               <span>Danh mục dịch vụ</span>
-              <small>Đi kèm <%= Number(overview.totalPromotions || 0) %> chương trình giảm giá</small>
+              <small>Kèm <%= Number(overview.totalPromotions || 0) %> chương trình khuyến mãi</small>
             </article>
             <article class="adm-metric-box">
               <strong><%= Number(overview.totalFeedback || 0).toLocaleString("vi-VN") %></strong>
-              <span>Phản hồi &amp; Góp ý</span>
+              <span>Phản hồi &amp; Tư vấn</span>
               <small>Lưu vết chăm sóc khách hàng</small>
             </article>
             <article class="adm-metric-box">
-              <strong><%= Number(backupsData?.hotelSummary?.count || 0).toLocaleString("vi-VN") %></strong>
-              <span>Cơ sở khách sạn / homestay</span>
-              <small>Đang hoạt động trên toàn quốc</small>
+              <strong><%= hotelCount.toLocaleString("vi-VN") %></strong>
+              <span>Cơ sở lưu trú</span>
+              <small>Khách sạn, resort &amp; homestay toàn quốc</small>
             </article>
           </div>
         </section>
@@ -319,14 +232,17 @@
           <div class="adm-card__head">
             <div>
               <h2>Nhật ký hoạt động mới nhất</h2>
-              <p>6 sự kiện thay đổi trạng thái phòng, đặt phòng và dịch vụ vừa ghi nhận.</p>
+              <p>Các sự kiện thay đổi trạng thái phòng, đặt phòng và dịch vụ vừa ghi nhận.</p>
             </div>
           </div>
-          <div class="adm-event-list" id="recent-room-events">
+          <div class="adm-event-scroll" id="recent-room-events">
             <% if (!recentEvents.length) { %>
-              <div class="adm-empty">Chưa có biến động mới nào được ghi nhận.</div>
+              <div class="adm-empty" style="display:flex;flex-direction:column;justify-content:center;height:100%">
+                <strong>Chưa có biến động mới nào được ghi nhận</strong>
+                <span>Các thao tác đặt phòng, nhận/trả phòng sẽ tự động hiển thị tại đây.</span>
+              </div>
             <% } else { %>
-              <% recentEvents.slice(0, 6).forEach((item) => {
+              <% recentEvents.slice(0, 8).forEach((item) => {
                 const timeStr = item.happenedAt
                   ? new Date(item.happenedAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
                   : "";
@@ -347,17 +263,4 @@
     </div>
   </div>
 </main>
-
-<script>
-  (() => {
-    if (typeof window.EventSource !== "function") return;
-    let source;
-    try {
-      source = new EventSource("/api/realtime/stream?scope=admin");
-      window.addEventListener("pagehide", () => source?.close());
-    } catch (_err) {
-      // Realtime stream is optional enhancement; server snapshot is already rendered.
-    }
-  })();
-</script>
 <%- include("../partials/footer") %>

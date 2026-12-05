@@ -77,6 +77,11 @@ class DirectBookingHoldStore {
     return this.holds.get(id) ?? null;
   }
 
+  hydrate(hold: DirectBookingHold) {
+    this.holds.set(hold.id, hold);
+    return hold;
+  }
+
   complete(id: number, transactionId: number, bookingCode = "", createdAccounts: DirectBookingHold["createdAccounts"] = []) {
     const hold = this.holds.get(id);
     if (!hold) return null;

@@ -102,12 +102,12 @@
     <div class="adm-shell__main">
       <header class="adm-header">
         <div class="adm-header__lead">
-          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở · Danh mục phòng</span>
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở</span>
           <h1>
             <% if (isRoomFormPage) { %>
               <%= roomForm.room_id ? `Cập nhật Phòng ${roomForm.so_phong || "#" + roomForm.room_id}` : "Thêm phòng nghỉ mới" %>
             <% } else { %>
-              Quản lý danh mục phòng
+              Quản lý phòng
             <% } %>
           </h1>
           <p>
@@ -125,11 +125,12 @@
               <a class="adm-btn adm-btn--primary" href="/manager/rooms/new">+ Thêm phòng khác</a>
             <% } %>
           <% } else { %>
-            <details class="adm-io-dropdown">
-              <summary class="adm-btn">Xuất danh sách ▾</summary>
-              <div class="adm-io-menu">
-                <a href="/manager/rooms/export.csv">Tải bảng CSV (.csv)</a>
-                <a href="/manager/rooms/export.xls">Tải bảng Excel (.xls)</a>
+            <details class="adm-export-dropdown adm-export-dropdown--outline">
+              <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+              <div class="adm-export-dropdown__menu">
+                <a href="/manager/rooms/export?format=excel">Xuất file Excel (.xlsx)</a>
+                <a href="/manager/rooms/export?format=pdf" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+                <a href="/manager/rooms/export?format=csv">Xuất file CSV (.csv)</a>
               </div>
             </details>
             <a class="adm-btn adm-btn--primary" href="/manager/rooms/new">+ Thêm phòng mới</a>
@@ -346,95 +347,98 @@
         </section>
 
         <section class="adm-card">
-          <div class="adm-form-grid">
-            <div class="adm-field adm-field--3">
-              <label for="room_keyword">Tìm nhanh số phòng / từ khóa</label>
-              <input id="room_keyword" placeholder="VD: 201, Deluxe, Biển..." />
+          <div class="adm-card__head">
+            <div>
+              <h2>Danh mục phòng nghỉ</h2>
+              <p data-room-caption>Tổng cộng <%= rooms.length %> phòng trong hệ thống.</p>
             </div>
-            <div class="adm-field adm-field--3">
-              <label for="room_filter_hotel">Cơ sở lưu trú</label>
-              <select id="room_filter_hotel">
-                <option value="all">Tất cả cơ sở (<%= hotels.length %>)</option>
-                <% hotels.forEach((hotel) => { %>
-                  <option value="<%= hotel.id %>"><%= formatHotel(hotel.tenKhachSan) %></option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--2">
-              <label for="room_filter_type">Hạng phòng</label>
-              <select id="room_filter_type">
-                <option value="all">Tất cả hạng</option>
-                <% (payload.roomTypeOptions || []).forEach((option) => { %>
-                  <option value="<%= option %>"><%= option %></option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--2">
-              <label for="room_filter_status">Trạng thái bán</label>
-              <select id="room_filter_status">
-                <option value="all">Tất cả trạng thái</option>
-                <% (payload.roomStatusOptions || []).forEach((option) => { %>
-                  <option value="<%= option %>"><%= roomStatusLabel(option) %></option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--2">
-              <label for="room_filter_condition">Tình trạng phòng</label>
-              <select id="room_filter_condition">
-                <option value="all">Tất cả tình trạng</option>
-                <% (payload.roomConditionOptions || []).forEach((option) => { %>
-                  <option value="<%= option %>"><%= roomConditionLabel(option) %></option>
-                <% }) %>
-              </select>
-            </div>
+            <span class="adm-badge adm-badge--info" data-room-live-state>Đang hiển thị toàn bộ danh sách</span>
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid #eef2f7">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <button class="adm-btn adm-btn--sm" type="button" data-room-filter-toggle aria-expanded="false">Lọc thêm theo giá &amp; giường ▾</button>
-              <button class="adm-btn adm-btn--sm" type="button" data-room-filter-reset>Đặt lại bộ lọc</button>
-              <span class="adm-badge adm-badge--info" data-room-live-state>Đang hiển thị toàn bộ danh sách</span>
+          <div class="adm-cfilter adm-cfilter--in-card">
+            <div class="adm-cfilter__search">
+              <input id="room_keyword" placeholder="Tìm nhanh số phòng, hạng phòng, hướng nhìn..." aria-label="Tìm nhanh phòng" />
             </div>
-            <span class="adm-cell-sub" data-room-caption>Tổng cộng <%= rooms.length %> phòng trong hệ thống.</span>
+
+            <select id="room_filter_hotel" class="adm-cfilter__select" aria-label="Lọc theo cơ sở lưu trú">
+              <option value="all">Cơ sở: Tất cả (<%= hotels.length %>)</option>
+              <% hotels.forEach((hotel) => { %>
+                <option value="<%= hotel.id %>"><%= formatHotel(hotel.tenKhachSan) %></option>
+              <% }) %>
+            </select>
+
+            <select id="room_filter_status" class="adm-cfilter__select" aria-label="Lọc theo trạng thái bán">
+              <option value="all">Trạng thái: Tất cả</option>
+              <% (payload.roomStatusOptions || []).forEach((option) => { %>
+                <option value="<%= option %>"><%= roomStatusLabel(option) %></option>
+              <% }) %>
+            </select>
+
+            <details class="adm-cfilter__pop" data-auto-badge>
+              <summary>
+                <span>Bộ lọc</span>
+                <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+                <span aria-hidden="true">▾</span>
+              </summary>
+              <div class="adm-cfilter__panel adm-cfilter__panel--wide">
+                <div class="adm-cfilter__grid2">
+                  <div class="adm-field">
+                    <label for="room_filter_type">Hạng phòng</label>
+                    <select id="room_filter_type">
+                      <option value="all">Tất cả hạng</option>
+                      <% (payload.roomTypeOptions || []).forEach((option) => { %>
+                        <option value="<%= option %>"><%= option %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="adm-field">
+                    <label for="room_filter_condition">Tình trạng phòng</label>
+                    <select id="room_filter_condition">
+                      <option value="all">Tất cả tình trạng</option>
+                      <% (payload.roomConditionOptions || []).forEach((option) => { %>
+                        <option value="<%= option %>"><%= roomConditionLabel(option) %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="adm-field">
+                    <label for="room_filter_bed">Loại giường</label>
+                    <select id="room_filter_bed">
+                      <option value="all">Tất cả giường</option>
+                      <% (payload.bedOptions || []).forEach((option) => { %>
+                        <option value="<%= option %>"><%= option %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="adm-field">
+                    <label for="room_filter_view">Hướng nhìn</label>
+                    <select id="room_filter_view">
+                      <option value="all">Tất cả hướng nhìn</option>
+                      <% (payload.roomViewOptions || []).forEach((option) => { %>
+                        <option value="<%= option %>"><%= option %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="adm-field">
+                    <label for="room_filter_price_min">Giá từ (đ)</label>
+                    <input id="room_filter_price_min" type="number" min="0" step="1000" placeholder="0" />
+                  </div>
+                  <div class="adm-field">
+                    <label for="room_filter_price_max">Giá đến (đ)</label>
+                    <input id="room_filter_price_max" type="number" min="0" step="1000" placeholder="Không giới hạn" />
+                  </div>
+                </div>
+                <div class="adm-field">
+                  <label for="room_filter_capacity_min">Sức chứa tối thiểu (số khách)</label>
+                  <input id="room_filter_capacity_min" type="number" min="1" max="20" step="1" placeholder="VD: 2" />
+                </div>
+                <div class="adm-cfilter__actions">
+                  <button class="adm-btn adm-btn--primary adm-btn--sm" type="button" data-cfilter-close style="flex:1">Xong</button>
+                  <button class="adm-btn adm-btn--sm" type="button" data-room-filter-reset>Đặt lại</button>
+                </div>
+              </div>
+            </details>
           </div>
 
-          <div data-room-filter-drawer hidden style="margin-top:12px;padding-top:12px;border-top:1px dashed #cbd5e1">
-            <div class="adm-form-grid">
-              <div class="adm-field adm-field--3">
-                <label for="room_filter_bed">Loại giường</label>
-                <select id="room_filter_bed">
-                  <option value="all">Tất cả giường</option>
-                  <% (payload.bedOptions || []).forEach((option) => { %>
-                    <option value="<%= option %>"><%= option %></option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="adm-field adm-field--3">
-                <label for="room_filter_view">Hướng nhìn</label>
-                <select id="room_filter_view">
-                  <option value="all">Tất cả hướng nhìn</option>
-                  <% (payload.roomViewOptions || []).forEach((option) => { %>
-                    <option value="<%= option %>"><%= option %></option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="adm-field adm-field--2">
-                <label for="room_filter_price_min">Giá từ (đ)</label>
-                <input id="room_filter_price_min" type="number" min="0" step="50000" placeholder="0" />
-              </div>
-              <div class="adm-field adm-field--2">
-                <label for="room_filter_price_max">Giá đến (đ)</label>
-                <input id="room_filter_price_max" type="number" min="0" step="50000" placeholder="Không giới hạn" />
-              </div>
-              <div class="adm-field adm-field--2">
-                <label for="room_filter_capacity_min">Sức chứa từ</label>
-                <input id="room_filter_capacity_min" type="number" min="1" max="20" step="1" placeholder="Số khách" />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="adm-card">
           <div class="adm-table-wrap">
             <table class="adm-table">
               <thead>
@@ -452,7 +456,7 @@
                 <% if (!rooms.length) { %>
                   <tr><td colspan="7" style="text-align:center;padding:28px;color:#64748b">Chưa có phòng nào trong danh mục.</td></tr>
                 <% } %>
-                <% rooms.forEach((item) => { %>
+                <% rooms.forEach((item, index) => { %>
                   <tr
                     data-room-row
                     data-room-id="<%= item.id %>"
@@ -470,11 +474,11 @@
                     data-condition="<%= item.tinhTrangPhong %>"
                     data-note="<%= String(item.ghiChu || '').toLowerCase() %>"
                     data-keyword="<%= [item.soPhong, item.hotelName, formatHotel(item.hotelName), item.loaiPhong, item.loaiGiuong, item.viewLabel, item.gia, item.soKhachToiDa, item.dienTich, item.ghiChu || ''].join(' ').toLowerCase() %>"
-                    style="<%= focusedRoomId === Number(item.id) ? 'background:#eff6ff' : '' %>"
+                    style="<%= [focusedRoomId === Number(item.id) ? 'background:#eff6ff' : '', (!focusedRoomId && index >= 12) ? 'display:none' : ''].filter(Boolean).join(';') %>"
                   >
                     <td>
                       <% if (item.imageUrl) { %>
-                        <img class="adm-room-thumb" src="<%= item.imageUrl %>" alt="Phòng <%= item.soPhong %>" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';" />
+                        <img class="adm-room-thumb" src="<%= item.imageUrl %>" alt="Phòng <%= item.soPhong %>" width="52" height="40" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';" />
                         <span class="adm-room-thumb adm-room-thumb--empty" style="display:none">P<%= item.soPhong %></span>
                       <% } else { %>
                         <span class="adm-room-thumb adm-room-thumb--empty">P<%= item.soPhong %></span>
@@ -511,7 +515,7 @@
                       <div class="adm-row-actions">
                         <a class="adm-btn adm-btn--primary adm-btn--sm" href="/manager/rooms/<%= item.id %>/edit">Sửa</a>
                         <% if (item.canDelete) { %>
-                          <form method="post" action="/manager/rooms/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Xóa vĩnh viễn Phòng <%= item.soPhong %> khỏi danh mục?');">
+                          <form method="post" action="/manager/rooms/<%= item.id %>/delete" style="display:inline" data-bento-confirm="Xóa vĩnh viễn Phòng <%= item.soPhong %> khỏi danh mục?">
                             <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
                             <button class="adm-btn adm-btn--danger adm-btn--sm" type="submit">Xóa</button>
                           </form>
@@ -530,7 +534,7 @@
           </div>
 
           <div class="adm-pagination" data-room-pagination>
-            <div data-room-page-info>Hiển thị 0–0 trong tổng số 0 phòng</div>
+            <div data-room-page-info>Hiển thị <strong><%= rooms.length ? 1 : 0 %>–<%= Math.min(12, rooms.length) %></strong> trong tổng số <strong><%= rooms.length %></strong> phòng</div>
             <div class="adm-pagination__pages">
               <span style="font-size:13px;margin-right:4px">Mỗi trang:</span>
               <select data-room-page-size style="height:34px;min-height:34px;padding:0 30px 0 10px;border-radius:8px;border:1px solid #cbd5e1;font-weight:700">
@@ -662,6 +666,7 @@
       [hotelFilter, typeFilter, bedFilter, viewFilter, statusFilter, conditionFilter].forEach((el) => {
         if (el) el.value = "all";
       });
+      typeFilter?.dispatchEvent(new Event("change", { bubbles: true }));
       applyFilters();
     });
 

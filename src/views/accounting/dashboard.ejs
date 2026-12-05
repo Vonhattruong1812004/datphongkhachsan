@@ -3,10 +3,19 @@
 <%
   const data = payload || {};
   const wide = typeof wideSummary !== "undefined" && wideSummary ? wideSummary : {};
+  const rep = typeof reportPayload !== "undefined" && reportPayload ? reportPayload : {};
+  const stmt = typeof statementPayload !== "undefined" && statementPayload ? statementPayload : {};
+  const presets = Array.isArray(typeof periodPresets !== "undefined" ? periodPresets : null) ? periodPresets : [];
   const pendingRefunds = Array.isArray(typeof pendingRefundRows !== "undefined" ? pendingRefundRows : null) ? pendingRefundRows : [];
   const openDebts = Array.isArray(typeof openDebtRows !== "undefined" ? openDebtRows : null) ? openDebtRows : [];
   const debtSum = typeof openDebtSummary !== "undefined" && openDebtSummary ? openDebtSummary : {};
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "Toàn hệ thống";
+
+  const filters = stmt.filters || rep.filters || {};
+  const hotelOptions = stmt.hotelOptions || rep.hotelOptions || [];
+  const reportSummary = rep.summary || {};
+  const dailyRows = Array.isArray(rep.dailySummary) ? rep.dailySummary : [];
+  const sections = Array.isArray(stmt.sections) ? stmt.sections : [];
 
   const paidDisplay = Number(data.monthlyRevenue || 0) > 0
     ? data.monthlyRevenueFormatted
@@ -27,109 +36,252 @@
     : (debtSum.tongCongNoFormatted || wide.outstandingRevenueFormatted || "0 đ");
   const overdueDebtCount = Number(data.overdueDebtCount || debtSum.overdueCount || 0);
   const pendingRefundCount = Number(data.pendingRefundCount || pendingRefunds.length || 0);
-  const urgentTotal = overdueDebtCount + pendingRefundCount;
 
-  const ucCards = [
-    {
-      code: "UC 01 · Thống kê",
-      tone: "info",
-      badge: "Biểu đồ & Bảng ngày",
-      title: "Thống kê thu – chi & lợi nhuận",
-      desc: "Xem nhanh tiền đã thu, tiền còn nợ, chi phí vận hành và lợi nhuận theo từng ngày hoặc từng cơ sở.",
-      href: "/accounting/reports",
-      cta: "Mở thống kê thu chi →"
-    },
-    {
-      code: "UC 02 · Báo cáo",
-      tone: "ok",
-      badge: "Bản nháp / Bản chốt",
-      title: "Lập báo cáo tài chính",
-      desc: "Tổng hợp báo cáo kết quả kinh doanh, dòng tiền, công nợ và hoàn tiền theo mẫu chuẩn, xuất CSV.",
-      href: "/accounting/financial-reports",
-      cta: "Mở lập báo cáo →"
-    },
-    {
-      code: "UC 03 · Doanh thu",
-      tone: "info",
-      badge: `${wide.revenueTransactionCount || 0} đơn ghi nhận`,
-      title: "Sổ doanh thu đặt phòng",
-      desc: "Tra cứu chi tiết tiền phòng, dịch vụ, phụ thu, số tiền khách đã đóng và số tiền còn phải thu từng đơn.",
-      href: "/accounting/revenue",
-      cta: "Mở sổ doanh thu →"
-    },
-    {
-      code: "UC 04 · Chi phí",
-      tone: "warn",
-      badge: `${wide.expenseVoucherCount || 0} phiếu chi`,
-      title: "Quản lý phiếu chi vận hành",
-      desc: "Lập phiếu chi điện nước, bảo trì, vật tư, lương nhân sự; đính kèm số chứng từ và duyệt chi rõ ràng.",
-      href: "/accounting/expenses",
-      cta: "Mở quản lý phiếu chi →"
-    },
-    {
-      code: "UC 05 · Dòng tiền",
-      tone: "ok",
-      badge: "Gộp thu & chi",
-      title: "Đối soát thu – chi tổng hợp",
-      desc: "Đối chiếu trên một sổ chung toàn bộ khoản tiền vào từ đặt phòng và tiền ra từ phiếu chi / hoàn cọc.",
-      href: "/accounting/cashflow",
-      cta: "Mở đối soát thu chi →"
-    },
-    {
-      code: "UC 06 · Công nợ",
-      tone: overdueDebtCount > 0 ? "danger" : "neutral",
-      badge: overdueDebtCount > 0 ? `${overdueDebtCount} khoản quá hạn` : "Đang kiểm soát",
-      title: "Theo dõi công nợ khách",
-      desc: "Rà soát các đơn đang ở hoặc trả phòng từng phần chưa thu đủ tiền để phối hợp Lễ tân thu hồi đúng hạn.",
-      href: "/accounting/debts",
-      cta: "Mở sổ công nợ →"
-    },
-    {
-      code: "UC 07 · Hoàn cọc",
-      tone: pendingRefundCount > 0 ? "warn" : "ok",
-      badge: `${pendingRefundCount} chờ chuyển khoản`,
-      title: "Xử lý hoàn tiền đặt cọc",
-      desc: "Quét mã VietQR chuyển trả tiền cọc cho các yêu cầu đã được Quản lý duyệt, lưu mã giao dịch ngân hàng.",
-      href: "/accounting/refunds",
-      cta: "Mở xử lý hoàn tiền →"
-    }
+  const reportTypes = [
+    { value: "tonghop", label: "Mẫu: Báo cáo tài chính tổng hợp" },
+    { value: "ketqua", label: "Mẫu: Kết quả kinh doanh" },
+    { value: "dongtien", label: "Mẫu: Lưu chuyển dòng tiền" },
+    { value: "congno", label: "Mẫu: Công nợ & Hoàn tiền" }
   ];
-%>
 
-<main class="adm-page adm-page--accounting">
+  const viCodeMap = {
+    "REV": "CT 01",
+    "EXP": "CT 02",
+    "PFT": "CT 03",
+    "COL": "CT 04",
+    "CASH-PFT": "CT 05",
+    "AR-OPEN": "CT 06",
+    "AR-OVERDUE": "CT 07",
+    "AR-DUE": "CT 08",
+    "RF-PENDING": "CT 09",
+    "RF-PAID": "CT 10",
+    "RF-REJECT": "CT 11"
+  };
+
+  // Build quick month options for the current year so accountant can pick a month & export right away
+  const nowDate = new Date();
+  const curYear = nowDate.getFullYear();
+  const monthOptions = [];
+  for (let m = 12; m >= 1; m -= 1) {
+    const mm = String(m).padStart(2, "0");
+    const lastDay = String(new Date(curYear, m, 0).getDate()).padStart(2, "0");
+    monthOptions.push({
+      key: `m:${curYear}-${mm}`,
+      label: `Tháng ${mm}/${curYear}`,
+      tu_ngay: `${curYear}-${mm}-01`,
+      den_ngay: `${curYear}-${mm}-${lastDay}`
+    });
+  }
+
+  let activeQuickPeriod = "custom";
+  for (const p of presets) {
+    if (filters.tu_ngay === p.tu_ngay && filters.den_ngay === p.den_ngay) {
+      activeQuickPeriod = `preset:${p.key}`;
+      break;
+    }
+  }
+  if (activeQuickPeriod === "custom") {
+    for (const mo of monthOptions) {
+      if (filters.tu_ngay === mo.tu_ngay && filters.den_ngay === mo.den_ngay) {
+        activeQuickPeriod = mo.key;
+        break;
+      }
+    }
+  }
+
+  const buildExportQuery = (format) => {
+    const usp = new URLSearchParams();
+    if (filters.tu_ngay) usp.set("tu_ngay", String(filters.tu_ngay));
+    if (filters.den_ngay) usp.set("den_ngay", String(filters.den_ngay));
+    if (filters.hotel_id && Number(filters.hotel_id) > 0) usp.set("hotel_id", String(filters.hotel_id));
+    if (filters.mau_bao_cao) usp.set("mau_bao_cao", String(filters.mau_bao_cao));
+    if (filters.che_do) usp.set("che_do", String(filters.che_do));
+    if (filters.search) usp.set("search", String(filters.search));
+    usp.set("format", format);
+    return usp.toString();
+  };
+  const exportExcelHref = `/accounting/export?${buildExportQuery("excel")}`;
+  const exportPdfHref = `/accounting/export?${buildExportQuery("pdf")}`;
+  const exportCsvHref = `/accounting/export?${buildExportQuery("csv")}`;
+%>
+<style>
+  .acc-stat-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .acc-stat-box {
+    padding: 15px 16px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fbff;
+  }
+  .acc-stat-box span {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+  }
+  .acc-stat-box strong {
+    display: block;
+    margin-top: 4px;
+    font-size: 17.5px;
+    font-weight: 900;
+    color: #0f172a;
+  }
+  .acc-stat-box small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: #475569;
+  }
+  .acc-stat-box--profit {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+  }
+  .acc-stat-box--profit strong {
+    color: #047857;
+  }
+  .acc-equal-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  .acc-equal-cols > .adm-card,
+  .acc-equal-cols > .acc-subcard {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .acc-subcard {
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    background: #fbfdff;
+  }
+  .acc-subcard__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .acc-subcard__head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .acc-subcard__head p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: #64748b;
+  }
+  .acc-scroll-area {
+    height: 310px;
+    max-height: 310px;
+    overflow-y: auto;
+  }
+  .acc-list-scroll {
+    max-height: 340px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .acc-chart-box {
+    position: relative;
+    width: 100%;
+    height: 310px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    overflow: hidden;
+  }
+  .acc-chart-box canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+  }
+  .acc-chart-legend {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-weight: 700;
+    color: #475569;
+  }
+  .acc-chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .acc-chart-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+  .acc-export-menu {
+    width: 235px !important;
+    padding: 6px !important;
+    gap: 2px !important;
+  }
+  .acc-export-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: 8px;
+    color: #0f172a !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .acc-export-item:hover {
+    background: #eff6ff;
+    color: #0057d9 !important;
+  }
+  .acc-pop-primary > summary {
+    background: #0057d9 !important;
+    border-color: #0057d9 !important;
+    color: #ffffff !important;
+  }
+  .acc-pop-primary > summary:hover {
+    background: #0041a8 !important;
+    border-color: #0041a8 !important;
+  }
+  @media (max-width: 1080px) {
+    .acc-equal-cols { grid-template-columns: 1fr; }
+    .acc-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .acc-stat-strip { grid-template-columns: 1fr; }
+  }
+</style>
+
+<main class="adm-page adm-page--accounting" id="main-content">
   <div class="adm-shell">
     <%- include("../partials/accounting-uc-sidebar", { activeHref: "/accounting" }) %>
 
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 3 · Phòng Kế toán &amp; Đối soát tài chính</span>
-          <h1>Bảng điều hành Kế toán</h1>
-          <p>Theo dõi tập trung tiền thu đặt phòng, phiếu chi vận hành, công nợ khách chưa thanh toán và các phiếu hoàn tiền cọc đang chờ chuyển khoản.</p>
-          <div class="adm-toolbar">
-            <a class="adm-btn adm-btn--primary" href="/accounting/refunds?trang_thai=ChoXuLy">Hoàn tiền chờ chi (<%= pendingRefundCount %>)</a>
-            <a class="adm-btn adm-btn--ok" href="/accounting/expenses#tao-phieu-chi">+ Tạo phiếu chi mới</a>
-            <a class="adm-btn" href="/accounting/financial-reports">Lập báo cáo tài chính</a>
-            <a class="adm-btn" href="/accounting/cashflow">Đối soát thu – chi</a>
-          </div>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-score-pill">
-            <strong><%= urgentTotal %></strong>
-            <div>
-              <b>Việc cần xử lý ưu tiên</b>
-              <small><%= pendingRefundCount %> hoàn tiền · <%= overdueDebtCount %> nợ quá hạn</small>
-            </div>
-          </div>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Kế toán</span>
+          <h1>Tổng quan Kế toán</h1>
         </div>
       </header>
 
+      <!-- 1. 4 Chỉ số tài chính cốt lõi -->
       <section class="adm-kpis" aria-label="Chỉ số tài chính trọng tâm">
         <article class="adm-kpi is-ok">
           <span class="adm-kpi__label">Tiền đã thu thực tế</span>
           <strong class="adm-kpi__value"><%= paidDisplay %></strong>
           <p class="adm-kpi__note"><%= paidNote %></p>
-          <a class="adm-kpi__link" href="/accounting/revenue">Xem sổ doanh thu →</a>
+          <a class="adm-kpi__link" href="/accounting/revenue?trang_thai=Paid">Xem đơn đã tất toán →</a>
         </article>
 
         <article class="adm-kpi is-warn">
@@ -142,60 +294,243 @@
         <article class="adm-kpi <%= overdueDebtCount > 0 ? 'is-danger' : 'is-info' %>">
           <span class="adm-kpi__label">Công nợ khách chưa trả</span>
           <strong class="adm-kpi__value"><%= debtAmountDisplay %></strong>
-          <p class="adm-kpi__note"><%= overdueDebtCount %> khoản quá hạn cần nhắc thu</p>
-          <a class="adm-kpi__link" href="/accounting/debts">Mở sổ công nợ →</a>
+          <p class="adm-kpi__note"><%= overdueDebtCount %> khoản quá hạn cần đối chiếu</p>
+          <a class="adm-kpi__link" href="/accounting/revenue?trang_thai=cong_no">Xem các khoản công nợ →</a>
         </article>
 
         <article class="adm-kpi <%= pendingRefundCount > 0 ? 'is-warn' : 'is-ok' %>">
           <span class="adm-kpi__label">Hoàn tiền chờ chuyển khoản</span>
           <strong class="adm-kpi__value"><%= data.pendingRefundAmountFormatted || "0 đ" %></strong>
           <p class="adm-kpi__note"><%= pendingRefundCount %> yêu cầu Quản lý đã duyệt</p>
-          <a class="adm-kpi__link" href="/accounting/refunds">Xử lý hoàn tiền →</a>
+          <a class="adm-kpi__link" href="/accounting/refunds">Thực hiện hoàn tiền →</a>
         </article>
       </section>
 
-      <section class="adm-card">
-        <div class="adm-card__head">
+      <!-- 2. Gộp Thống kê Thu – Chi & Báo cáo tài chính (1 thanh lọc Dropdown + Xuất Excel/PDF) -->
+      <section class="adm-card" id="acc-report-section" aria-label="Thống kê thu chi và báo cáo tài chính">
+        <div class="adm-card__head" style="margin-bottom:12px">
           <div>
-            <h2>Tất cả nghiệp vụ Phòng Kế toán</h2>
-            <p>Chọn đúng sổ nghiệp vụ cần làm việc — thanh điều hướng bên trái luôn giữ cố định để chuyển nhanh giữa các màn.</p>
+            <h2>Thống kê Thu – Chi &amp; Báo cáo tài chính</h2>
+            <p>Kỳ báo cáo: <strong><%= stmt.rangeLabel || `${filters.tu_ngay || ""} → ${filters.den_ngay || ""}` %></strong> · Mã biểu: <strong><%= stmt.reportCode || "BCTC" %></strong></p>
           </div>
-          <span class="adm-badge adm-badge--info"><%= data.totalInvoices || 0 %> hóa đơn đã lập</span>
+          <span class="adm-badge <%= filters.che_do === 'chot' ? 'adm-badge--ok' : 'adm-badge--info' %>"><%= stmt.statusLabel || "Bản đối chiếu" %></span>
         </div>
-        <div class="adm-grid-2">
-          <% ucCards.forEach((uc) => { %>
-            <a class="adm-tile" href="<%= uc.href %>">
-              <div>
-                <div class="adm-tile__top">
-                  <span class="adm-badge adm-badge--<%= uc.tone %>"><%= uc.code %></span>
-                  <span class="adm-badge adm-badge--neutral"><%= uc.badge %></span>
+
+        <form method="get" action="/accounting#acc-report-section" id="accOverviewFilterForm" class="adm-cfilter adm-cfilter--in-card">
+          <input type="hidden" name="ky_han" value="khoang" />
+          <input type="hidden" name="tu_ngay" id="accTuNgayHidden" value="<%= filters.tu_ngay || '' %>" />
+          <input type="hidden" name="den_ngay" id="accDenNgayHidden" value="<%= filters.den_ngay || '' %>" />
+
+          <div class="adm-cfilter__search">
+            <input
+              type="search"
+              name="search"
+              value="<%= filters.search || '' %>"
+              placeholder="Tìm theo mã giao dịch, khách hàng hoặc phiếu chi..."
+              aria-label="Tìm chứng từ kế toán"
+            />
+          </div>
+
+          <select id="accQuickPeriodSelect" class="adm-cfilter__select" aria-label="Chọn kỳ báo cáo">
+            <optgroup label="Chọn nhanh kỳ">
+              <% presets.forEach((p) => { %>
+                <option
+                  value="preset:<%= p.key %>"
+                  data-from="<%= p.tu_ngay %>"
+                  data-to="<%= p.den_ngay %>"
+                  <%= activeQuickPeriod === `preset:${p.key}` ? "selected" : "" %>
+                >Kỳ: <%= p.label %></option>
+              <% }) %>
+            </optgroup>
+            <optgroup label="Chọn theo tháng (<%= curYear %>)">
+              <% monthOptions.forEach((mo) => { %>
+                <option
+                  value="<%= mo.key %>"
+                  data-from="<%= mo.tu_ngay %>"
+                  data-to="<%= mo.den_ngay %>"
+                  <%= activeQuickPeriod === mo.key ? "selected" : "" %>
+                ><%= mo.label %></option>
+              <% }) %>
+            </optgroup>
+            <option value="custom" <%= activeQuickPeriod === "custom" ? "selected" : "" %>>Khoảng ngày tùy chỉnh...</option>
+          </select>
+
+          <details class="adm-cfilter__pop" id="accFilterPopover" data-auto-badge>
+            <summary>
+              <span>Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel adm-cfilter__panel--wide">
+              <div class="adm-cfilter__grid2">
+                <div class="adm-field">
+                  <label for="accCustomFrom">Từ ngày</label>
+                  <input id="accCustomFrom" type="date" value="<%= filters.tu_ngay || '' %>" data-cfilter-ignore />
                 </div>
-                <h3><%= uc.title %></h3>
-                <p><%= uc.desc %></p>
+                <div class="adm-field">
+                  <label for="accCustomTo">Đến ngày</label>
+                  <input id="accCustomTo" type="date" value="<%= filters.den_ngay || '' %>" data-cfilter-ignore />
+                </div>
               </div>
-              <span class="adm-tile__cta"><%= uc.cta %></span>
-            </a>
-          <% }) %>
+
+              <div class="adm-field">
+                <label for="accReportTemplate">Mẫu báo cáo tài chính</label>
+                <select id="accReportTemplate" name="mau_bao_cao" data-default="tonghop">
+                  <% reportTypes.forEach((item) => { %>
+                    <option value="<%= item.value %>" <%= (filters.mau_bao_cao || "tonghop") === item.value ? "selected" : "" %>><%= item.label %></option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-cfilter__grid2">
+                <div class="adm-field">
+                  <label for="accHotelSelect">Cơ sở lưu trú</label>
+                  <select id="accHotelSelect" name="hotel_id">
+                    <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở</option>
+                    <% hotelOptions.forEach((hotel) => { %>
+                      <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                        <%= fmtHotel(hotel.tenKhachSan) %>
+                      </option>
+                    <% }) %>
+                  </select>
+                </div>
+
+                <div class="adm-field">
+                  <label for="accModeSelect">Trạng thái sổ</label>
+                  <select id="accModeSelect" name="che_do" data-default="nhap">
+                    <option value="nhap" <%= (filters.che_do || "nhap") === "nhap" ? "selected" : "" %>>Bản nháp đối chiếu</option>
+                    <option value="chot" <%= filters.che_do === "chot" ? "selected" : "" %>>Bản chốt sổ kỳ</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="/accounting">Đặt lại</a>
+              </div>
+            </div>
+          </details>
+
+          <% if (filters.search || Number(filters.hotel_id || 0) > 0) { %>
+            <a class="adm-btn adm-cfilter__btn" href="/accounting">Xóa lọc</a>
+          <% } %>
+
+          <details class="adm-export-dropdown" style="margin-left:auto">
+            <summary>
+              <span>Xuất báo cáo</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-export-dropdown__menu">
+              <a href="<%= exportExcelHref %>">Xuất file Excel (.xlsx)</a>
+              <a href="<%= exportPdfHref %>" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+              <a href="<%= exportCsvHref %>">Xuất file CSV (.csv)</a>
+            </div>
+          </details>
+        </form>
+
+        <div class="acc-stat-strip">
+          <div class="acc-stat-box">
+            <span>Doanh thu ghi nhận</span>
+            <strong><%= reportSummary.totalRevenueFormatted || "0 đ" %></strong>
+            <small><%= reportSummary.revenueTransactionCount || 0 %> đơn hợp lệ</small>
+          </div>
+          <div class="acc-stat-box">
+            <span>Đã thu thực tế</span>
+            <strong><%= reportSummary.paidRevenueFormatted || "0 đ" %></strong>
+            <small>Tỷ lệ thu: <%= reportSummary.paidCoverageFormatted || "0%" %></small>
+          </div>
+          <div class="acc-stat-box">
+            <span>Còn phải thu (Công nợ)</span>
+            <strong><%= reportSummary.outstandingRevenueFormatted || "0 đ" %></strong>
+            <small>Đơn đặt giữ chỗ / đang ở</small>
+          </div>
+          <div class="acc-stat-box">
+            <span>Chi phí vận hành</span>
+            <strong><%= reportSummary.totalExpenseFormatted || "0 đ" %></strong>
+            <small><%= reportSummary.expenseVoucherCount || 0 %> phiếu chi trong kỳ</small>
+          </div>
+          <div class="acc-stat-box acc-stat-box--profit">
+            <span>Lợi nhuận thực thu</span>
+            <strong><%= reportSummary.realizedProfitFormatted || "0 đ" %></strong>
+            <small>Sổ sách: <%= reportSummary.profitFormatted || "0 đ" %></small>
+          </div>
+        </div>
+
+        <div class="acc-equal-cols">
+          <div class="acc-subcard">
+            <div class="acc-subcard__head">
+              <div>
+                <h3>Biểu đồ Thu – Chi theo kỳ</h3>
+                <p>Đối chiếu doanh thu ghi nhận, thực thu và chi phí vận hành</p>
+              </div>
+              <div class="acc-chart-legend">
+                <span><i class="acc-chart-dot" style="background:#0284c7"></i>Ghi nhận</span>
+                <span><i class="acc-chart-dot" style="background:#059669"></i>Đã thu</span>
+                <span><i class="acc-chart-dot" style="background:#d97706"></i>Chi phí</span>
+              </div>
+            </div>
+            <div class="acc-chart-box">
+              <canvas id="accOverviewTrendCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="acc-subcard">
+            <div class="acc-subcard__head">
+              <div>
+                <h3>Chỉ tiêu Báo cáo tài chính tổng hợp</h3>
+                <p><%= stmt.reportTypeMeta?.label || "Kết quả kinh doanh, dòng tiền, công nợ & hoàn tiền" %></p>
+              </div>
+            </div>
+            <div class="adm-table-wrap acc-scroll-area">
+              <table class="adm-table adm-table--compact">
+                <thead>
+                  <tr>
+                    <th>Mã</th>
+                    <th>Chỉ tiêu tài chính</th>
+                    <th style="text-align:right">Giá trị</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% sections.forEach((sec) => { %>
+                    <tr style="background:#eff6ff">
+                      <td colspan="3" style="font-size:12px;font-weight:800;color:#0057d9;padding:6px 10px"><%= sec.title %></td>
+                    </tr>
+                    <% (sec.rows || []).forEach((row) => { %>
+                      <tr>
+                        <td><span class="adm-badge adm-badge--neutral"><%= viCodeMap[row.code] || row.code %></span></td>
+                        <td>
+                          <strong><%= row.label %></strong>
+                          <% if (row.note) { %><div class="adm-cell-sub"><%= row.note %></div><% } %>
+                        </td>
+                        <td style="text-align:right" class="adm-money"><%= row.formatted %></td>
+                      </tr>
+                    <% }) %>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
-      <div class="adm-grid-2">
+      <!-- 3. Hai khối xử lý nghiệp vụ cân bằng chiều cao -->
+      <div class="acc-equal-cols">
         <section class="adm-card">
           <div class="adm-card__head">
             <div>
               <h2>Yêu cầu hoàn tiền chờ chuyển khoản (<%= pendingRefunds.length %>)</h2>
-              <p>Các yêu cầu Quản lý đã duyệt, chờ Kế toán chuyển khoản và nhập mã giao dịch ngân hàng.</p>
+              <p>Các yêu cầu Quản lý đã duyệt, chờ Kế toán quét VietQR và nhập mã giao dịch ngân hàng.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/accounting/refunds">Xem tất cả</a>
+            <a class="adm-btn adm-btn--sm <%= pendingRefunds.length > 0 ? 'adm-btn--primary' : '' %>" href="/accounting/refunds">Mở hoàn tiền</a>
           </div>
           <% if (!pendingRefunds.length) { %>
-            <div class="adm-empty">
+            <div class="adm-empty" style="flex:1;display:flex;flex-direction:column;justify-content:center">
               <strong>Không còn yêu cầu hoàn tiền tồn đọng</strong>
-              Tất cả yêu cầu hoàn cọc đã được xử lý xong.
+              <span>Tất cả yêu cầu hoàn cọc đã được chi trả đầy đủ.</span>
             </div>
           <% } else { %>
-            <div style="display:grid;gap:10px">
-              <% pendingRefunds.slice(0, 5).forEach((item) => { %>
+            <div class="acc-list-scroll" style="display:grid;gap:10px;align-content:start">
+              <% pendingRefunds.forEach((item) => { %>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #dbe4f0;border-radius:11px;background:#f8fafc">
                   <div style="min-width:0">
                     <strong style="display:block;font-size:14px;color:#0f172a"><%= item.refundCode %> · <%= item.customerName || "Khách hàng" %></strong>
@@ -216,18 +551,18 @@
         <section class="adm-card">
           <div class="adm-card__head">
             <div>
-              <h2>Công nợ khách còn phải thu</h2>
-              <p>Các đơn đặt phòng chưa thu đủ hoặc khách trả phòng từng phần cần theo dõi thu nốt.</p>
+              <h2>Đơn đặt phòng còn công nợ phải thu (<%= openDebts.length %>)</h2>
+              <p>Các đơn đặt giữ chỗ hoặc đang lưu trú chưa tất toán đủ 100% giá trị đơn.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/accounting/debts">Mở sổ công nợ</a>
+            <a class="adm-btn adm-btn--sm" href="/accounting/revenue?trang_thai=cong_no">Xem công nợ</a>
           </div>
           <% if (!openDebts.length) { %>
-            <div class="adm-empty">
+            <div class="adm-empty" style="flex:1;display:flex;flex-direction:column;justify-content:center">
               <strong>Hiện không có khoản công nợ mở</strong>
-              Các giao dịch trong sổ đều đã khớp thanh toán đầy đủ.
+              <span>Các giao dịch trong sổ đều đã thanh toán đầy đủ.</span>
             </div>
           <% } else { %>
-            <div style="display:grid;gap:10px">
+            <div class="acc-list-scroll" style="display:grid;gap:10px;align-content:start">
               <% openDebts.forEach((debt) => { %>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #dbe4f0;border-radius:11px;background:#f8fafc">
                   <div style="min-width:0">
@@ -238,7 +573,7 @@
                   </div>
                   <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
                     <strong class="adm-money adm-money--out"><%= debt.conLaiFormatted %></strong>
-                    <a class="adm-btn adm-btn--sm" href="/accounting/debts?search=<%= encodeURIComponent(debt.maGiaoDich) %>">Đối soát</a>
+                    <a class="adm-btn adm-btn--sm" href="/accounting/revenue?trang_thai=cong_no&amp;search=<%= encodeURIComponent(debt.maGiaoDich) %>">Xem đơn</a>
                   </div>
                 </div>
               <% }) %>
@@ -249,5 +584,161 @@
     </div>
   </div>
 </main>
+
+<script>
+  (() => {
+    const form = document.getElementById("accOverviewFilterForm");
+    const quickSelect = document.getElementById("accQuickPeriodSelect");
+    const tuNgayHidden = document.getElementById("accTuNgayHidden");
+    const denNgayHidden = document.getElementById("accDenNgayHidden");
+    const customFrom = document.getElementById("accCustomFrom");
+    const customTo = document.getElementById("accCustomTo");
+    const filterPopover = document.getElementById("accFilterPopover");
+
+    quickSelect?.addEventListener("change", () => {
+      const opt = quickSelect.selectedOptions[0];
+      if (!opt) return;
+      if (quickSelect.value === "custom") {
+        if (filterPopover) filterPopover.setAttribute("open", "");
+        customFrom?.focus();
+        return;
+      }
+      const fromVal = opt.getAttribute("data-from") || "";
+      const toVal = opt.getAttribute("data-to") || "";
+      if (tuNgayHidden) tuNgayHidden.value = fromVal;
+      if (denNgayHidden) denNgayHidden.value = toVal;
+      if (customFrom) customFrom.value = fromVal;
+      if (customTo) customTo.value = toVal;
+      form?.requestSubmit();
+    });
+
+    customFrom?.addEventListener("change", () => {
+      if (tuNgayHidden && customFrom.value) tuNgayHidden.value = customFrom.value;
+    });
+    customTo?.addEventListener("change", () => {
+      if (denNgayHidden && customTo.value) denNgayHidden.value = customTo.value;
+    });
+
+    const trendRows = <%- JSON.stringify(dailyRows.map((r) => ({
+      label: r.dateLabel || r.label || r.date || "",
+      revenue: Number(r.revenue || 0),
+      paidRevenue: Number(r.paidRevenue || 0),
+      expense: Number(r.expense || 0)
+    }))) %>;
+
+    const shortMoney = (val) => {
+      const n = Number(val || 0);
+      if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(1)} tỷ`;
+      if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(1)} tr`;
+      if (Math.abs(n) >= 1e3) return `${Math.round(n / 1e3)}k`;
+      return `${Math.round(n)}`;
+    };
+
+    const drawTrend = () => {
+      const canvas = document.getElementById("accOverviewTrendCanvas");
+      if (!canvas || !canvas.parentElement) return;
+      const box = canvas.parentElement;
+      const w = Math.max(240, box.clientWidth - 24);
+      const h = Math.max(200, box.clientHeight - 20);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+
+      const rows = (Array.isArray(trendRows) ? trendRows : []).slice(-12);
+      if (!rows.length) {
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("Chưa có dữ liệu phát sinh trong kỳ đang chọn", w / 2, h / 2);
+        return;
+      }
+
+      const pad = { l: 54, r: 14, t: 24, b: 30 };
+      const pw = Math.max(100, w - pad.l - pad.r);
+      const ph = Math.max(100, h - pad.t - pad.b);
+      const rawMax = Math.max(1, ...rows.flatMap((r) => [Number(r.revenue || 0), Number(r.paidRevenue || 0), Number(r.expense || 0)]));
+      const maxVal = rawMax * 1.12;
+      const yAt = (v) => pad.t + ph - (Math.max(0, Number(v || 0)) / maxVal) * ph;
+
+      // Grid lines & Y-axis labels
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 4; g += 1) {
+        const yy = pad.t + (ph / 4) * g;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, yy);
+        ctx.lineTo(w - pad.r, yy);
+        ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        const tickVal = g === 4 ? 0 : maxVal * (1 - g / 4);
+        ctx.fillText(tickVal === 0 ? "0" : shortMoney(tickVal), pad.l - 8, yy);
+      }
+
+      const series = [
+        { key: "revenue", color: "#0284c7" },
+        { key: "paidRevenue", color: "#059669" },
+        { key: "expense", color: "#d97706" }
+      ];
+
+      // Grouped column chart: works cleanly for 1 day, 3 days, or 12 days!
+      const groupSlot = pw / rows.length;
+      const maxGroupWidth = Math.min(groupSlot * 0.72, 132);
+      const gapBetweenBars = rows.length <= 4 ? 6 : 3;
+      const barW = Math.max(5, Math.min(34, (maxGroupWidth - gapBetweenBars * 2) / 3));
+      const totalClusterW = barW * 3 + gapBetweenBars * 2;
+      const baseY = pad.t + ph;
+
+      rows.forEach((r, idx) => {
+        const centerX = pad.l + groupSlot * idx + groupSlot / 2;
+        const startX = centerX - totalClusterW / 2;
+
+        series.forEach((s, sIdx) => {
+          const val = Math.max(0, Number(r[s.key] || 0));
+          const barH = val > 0 ? Math.max(4, (val / maxVal) * ph) : 2;
+          const bx = startX + sIdx * (barW + gapBetweenBars);
+          const by = baseY - barH;
+
+          ctx.fillStyle = val > 0 ? s.color : "#cbd5e1";
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") {
+            ctx.roundRect(bx, by, barW, barH, [4, 4, 0, 0]);
+          } else {
+            ctx.rect(bx, by, barW, barH);
+          }
+          ctx.fill();
+
+          if (rows.length <= 4 && val > 0) {
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillText(shortMoney(val), bx + barW / 2, by - 4);
+          }
+        });
+
+        ctx.fillStyle = "#475569";
+        ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        const step = Math.max(1, Math.ceil(rows.length / 6));
+        if (idx % step === 0 || idx === rows.length - 1) {
+          ctx.fillText(String(r.label || "").slice(0, 10), centerX, baseY + 8);
+        }
+      });
+    };
+
+    drawTrend();
+    window.addEventListener("resize", () => window.requestAnimationFrame(drawTrend), { passive: true });
+  })();
+</script>
 
 <%- include("../partials/footer") %>

@@ -62,9 +62,9 @@ export const ekycRouter = Router();
 export const ekycApiRouter = Router();
 const ekycReviewRoles = [ROLE.ADMIN, ROLE.LE_TAN, ROLE.QUAN_LY];
 
-ekycRouter.get("/", requireRole([ROLE.KHACH_HANG]), asyncHandler(renderEkycPage));
+ekycRouter.get("/", requireRole([ROLE.KHACH_HANG]), (_req, res) => res.redirect("/customer/profile"));
 ekycRouter.post("/", requireRole([ROLE.KHACH_HANG]), ekycUploadFields, validateCsrfToken, asyncHandler(ekycSubmitAction));
-ekycRouter.get("/review", requireRole(ekycReviewRoles), asyncHandler(renderEkycReviewPage));
+ekycRouter.get("/review", requireRole(ekycReviewRoles), (_req, res) => res.redirect("/frontdesk"));
 ekycRouter.post("/review", requireRole(ekycReviewRoles), asyncHandler(ekycReviewAction));
 
 ekycApiRouter.get("/status", requireRole([ROLE.KHACH_HANG]), asyncHandler(ekycStatusApi));

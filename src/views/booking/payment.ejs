@@ -77,7 +77,7 @@
     <div class="pay-actions">
       <a class="pay-button pay-button--primary" id="invoiceLink" href="#">Xem phiếu xác nhận &amp; hóa đơn →</a>
       <a class="pay-button" href="/customer/bookings">Xem đơn đã đặt</a>
-      <a class="pay-button" href="/customer/dashboard">Trang cá nhân</a>
+      <a class="pay-button" href="/">Về Trang chủ</a>
     </div>
   </section>
 
@@ -153,8 +153,12 @@ document.addEventListener("DOMContentLoaded", function () {
         pending?.classList.add("is-hide");
         success?.classList.add("is-show");
         if (invoiceLink) invoiceLink.href = `/booking/invoice/${data.transactionId}`;
+        if (successText) {
+          successText.textContent = data.customerAccount?.username && data.customerAccount?.password
+            ? "Đã nhận đủ tiền cọc, giữ phòng thành công và gửi thông tin chi tiết qua Email của bạn! Bạn có thể tra cứu đơn bằng Số điện thoại (mật khẩu mặc định 123456)."
+            : "Đã nhận đủ tiền cọc, giữ phòng thành công và gửi thông tin xác nhận đặt phòng qua Email của bạn!";
+        }
         if (data.customerAccount?.username && data.customerAccount?.password) {
-          if (successText) successText.textContent = "Đã nhận đủ tiền cọc và giữ phòng thành công! Bạn có thể xem lại đơn bằng Số điện thoại của mình (mật khẩu mặc định 123456).";
           if (accountUsername) accountUsername.textContent = data.customerAccount.username;
           if (accountPassword) accountPassword.textContent = data.customerAccount.password;
           if (accountBox) accountBox.hidden = false;

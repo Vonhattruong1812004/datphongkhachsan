@@ -9,6 +9,7 @@ import {
   createExpenseApi,
   debtApi,
   expenseApi,
+  exportAccountingReport,
   financialStatementApi,
   renderAccountingDashboard,
   renderAccountingReports,
@@ -35,6 +36,7 @@ export const accountingRouter = Router();
 export const accountingApiRouter = Router();
 
 accountingRouter.get("/", requireRole([ROLE.KE_TOAN]), asyncHandler(renderAccountingDashboard));
+accountingRouter.get("/export", requireRole([ROLE.KE_TOAN]), asyncHandler(exportAccountingReport));
 accountingRouter.get("/reports", requireRole([ROLE.KE_TOAN]), asyncHandler(renderAccountingReports));
 accountingRouter.get("/financial-reports", requireRole([ROLE.KE_TOAN]), asyncHandler(renderFinancialReportsPage));
 accountingRouter.get("/revenue", requireRole([ROLE.KE_TOAN]), asyncHandler(renderRevenuePage));

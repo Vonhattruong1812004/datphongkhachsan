@@ -26,11 +26,34 @@
   };
 %>
 <style>
-  .fd-db-grid {
+  .fd-db-stack {
     display: grid;
-    grid-template-columns: minmax(0, 1.02fr) minmax(420px, 0.98fr);
-    gap: 18px;
-    align-items: start;
+    gap: 22px;
+  }
+  .fd-step-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: 24px;
+    align-items: stretch;
+  }
+  .fd-step-pane {
+    display: flex;
+    flex-direction: column;
+    padding: 18px 20px;
+    border-radius: 14px;
+    border: 1px solid #dbe6f3;
+    background: #f8fbff;
+    min-width: 0;
+  }
+  .fd-step-pane__foot {
+    margin-top: auto;
+    padding-top: 16px;
+  }
+  #roomGuestsContainer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 10px;
   }
   .fd-customer-panel {
     display: none;
@@ -244,7 +267,8 @@
     font-size: 13px;
   }
   @media (max-width: 1120px) {
-    .fd-db-grid {
+    .fd-step-split,
+    #roomGuestsContainer {
       grid-template-columns: 1fr;
     }
   }
@@ -257,15 +281,9 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Nghiệp vụ đón khách trực tiếp</span>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Quầy Lễ tân</span>
           <h1>Đặt phòng trực tiếp tại quầy</h1>
-          <p>Nhập thông tin khách đại diện, chọn ngày đến – ngày đi để lọc phòng trống, thêm dịch vụ nếu cần và tạo mã QR giữ chỗ nhận cọc ngay tại quầy.</p>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn" href="/frontdesk/checkin">Chuyển sang Nhận phòng</a>
-            <a class="adm-btn" href="/dashboard/letan">Về bảng điều hành</a>
-          </div>
+          <p>Nhập thông tin khách đại diện (hoặc chọn khách cũ), chọn ngày lưu trú để lọc phòng trống, thêm dịch vụ kèm theo và tạo mã VietQR giữ chỗ đặt cọc 50%.</p>
         </div>
       </header>
 
@@ -355,213 +373,298 @@
         <input type="hidden" id="customer_mode" name="customer_mode" value="<%= form.customer_mode || 'new' %>" />
         <input type="hidden" id="existing_customer_id" name="existing_customer_id" value="<%= form.existing_customer_id || '' %>" />
 
-        <div class="fd-db-grid">
+        <div class="fd-db-stack">
           <section class="adm-card">
             <div class="adm-card__head">
               <div>
-                <h2>Bước 1 · Người đại diện &amp; Ngày lưu trú</h2>
-                <p>Chọn hồ sơ khách cũ hoặc nhập khách mới, sau đó bấm <strong>Tìm phòng trống</strong>.</p>
+                <h2>Bước 1 · Người đại diện &amp; Thời gian lưu trú</h2>
+                <p>Chọn hồ sơ khách cũ hoặc nhập khách mới, điền ngày nhận – trả rồi bấm <strong>Tìm phòng trống</strong>.</p>
               </div>
               <span class="adm-badge adm-badge--info">Bước 1 / 2</span>
             </div>
 
-            <div class="adm-seg-tabs" role="tablist" aria-label="Phân loại khách hàng">
-              <button class="adm-seg-tab <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="new">Khách mới lần đầu</button>
-              <button class="adm-seg-tab <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="existing">Khách cũ đã lưu trú</button>
-            </div>
+            <div class="fd-step-split">
+              <div class="fd-step-pane">
+                <div class="adm-seg-tabs" role="tablist" aria-label="Phân loại khách hàng">
+                  <button class="adm-seg-tab <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="new">Khách mới lần đầu</button>
+                  <button class="adm-seg-tab <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="existing">Khách cũ đã lưu trú</button>
+                </div>
 
-            <% const hasPreselectedExisting = form.customer_mode === 'existing' && Boolean(form.existing_customer_id); %>
-            <div class="fd-customer-panel <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" id="existingCustomerPanel">
-              <div class="fd-customer-search-wrap" id="existingCustomerSearchWrap" <%= hasPreselectedExisting ? 'hidden' : '' %>>
-                <div class="adm-search-inline">
-                  <div class="adm-field" style="grid-column:auto">
-                    <label for="existingCustomerKeyword">Tìm khách cũ theo SĐT, CCCD, Email hoặc Họ tên</label>
-                    <input id="existingCustomerKeyword" type="search" placeholder="Gõ ít nhất 2 ký tự (VD: 0333 hoặc tên khách) để chọn nhanh..." autocomplete="off" />
+                <% const hasPreselectedExisting = form.customer_mode === 'existing' && Boolean(form.existing_customer_id); %>
+                <div class="fd-customer-panel <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" id="existingCustomerPanel">
+                  <div class="fd-customer-search-wrap" id="existingCustomerSearchWrap" <%= hasPreselectedExisting ? 'hidden' : '' %>>
+                    <div class="adm-search-inline">
+                      <div class="adm-field" style="grid-column:auto">
+                        <label for="existingCustomerKeyword">Tìm khách cũ theo SĐT, CCCD, Email hoặc Họ tên</label>
+                        <input id="existingCustomerKeyword" type="search" placeholder="Gõ ít nhất 2 ký tự (VD: 0333 hoặc tên khách)..." autocomplete="off" />
+                      </div>
+                      <div class="adm-search-inline__actions">
+                        <button class="adm-btn adm-btn--primary" type="button" id="btnLookupExistingCustomer">Tìm khách</button>
+                      </div>
+                    </div>
+                    <div class="fd-customer-popover" id="existingCustomerResults" role="listbox" aria-label="Kết quả tìm khách cũ" hidden></div>
                   </div>
-                  <div class="adm-search-inline__actions">
-                    <button class="adm-btn adm-btn--primary" type="button" id="btnLookupExistingCustomer">Tìm khách</button>
+
+                  <div class="fd-customer-selected <%= hasPreselectedExisting ? 'is-visible' : '' %>" id="selectedCustomerCard">
+                    <div class="fd-customer-selected__info">
+                      <strong id="selectedCustomerTitle">✓ Đã chọn khách cũ: <%= form.leader_ten_kh || `Mã KH #${form.existing_customer_id || ''}` %><% if (form.existing_customer_id) { %> (Mã KH #<%= form.existing_customer_id %>)<% } %></strong>
+                      <span id="selectedCustomerText">CCCD: <%= form.leader_cccd || 'chưa có' %> · SĐT: <%= form.leader_sdt || 'chưa có' %> · Thông tin đã điền sẵn bên dưới</span>
+                    </div>
+                    <button class="adm-btn adm-btn--sm" type="button" id="btnChangeExistingCustomer">Đổi khách khác</button>
                   </div>
                 </div>
-                <div class="fd-customer-popover" id="existingCustomerResults" role="listbox" aria-label="Kết quả tìm khách cũ" hidden></div>
-              </div>
 
-              <div class="fd-customer-selected <%= hasPreselectedExisting ? 'is-visible' : '' %>" id="selectedCustomerCard">
-                <div class="fd-customer-selected__info">
-                  <strong id="selectedCustomerTitle">✓ Đã chọn khách cũ: <%= form.leader_ten_kh || `Mã KH #${form.existing_customer_id || ''}` %><% if (form.existing_customer_id) { %> (Mã KH #<%= form.existing_customer_id %>)<% } %></strong>
-                  <span id="selectedCustomerText">CCCD: <%= form.leader_cccd || 'chưa có' %> · SĐT: <%= form.leader_sdt || 'chưa có' %> · Thông tin đã điền sẵn ngay bên dưới</span>
+                <div class="fd-customer-panel <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" id="newCustomerPanel">
+                  <div style="font-size:13px;color:#475569;line-height:1.5">
+                    Nhập thông tin khách mới bên dưới. Nếu khách đã từng ở hệ thống, hãy chuyển sang tab <strong>Khách cũ đã lưu trú</strong> để điền nhanh.
+                  </div>
                 </div>
-                <button class="adm-btn adm-btn--sm" type="button" id="btnChangeExistingCustomer">Đổi khách khác</button>
-              </div>
-            </div>
 
-            <div class="fd-customer-panel <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" id="newCustomerPanel">
-              <div style="font-size:13px;color:#475569;line-height:1.5">
-                Nhập thông tin khách mới bên dưới. Nếu khách báo đã từng ở hệ thống, hãy chuyển sang mục <strong>Khách cũ đã lưu trú</strong> để tự điền nhanh và tránh trùng SĐT/CCCD.
-              </div>
-            </div>
+                <div class="adm-form-grid" style="margin-top:14px">
+                  <div class="adm-field adm-field--12">
+                    <label for="leader_ten_kh">Họ và tên người đại diện <span class="adm-req">*</span></label>
+                    <input id="leader_ten_kh" name="leader_ten_kh" value="<%= form.leader_ten_kh %>" placeholder="VD: Nguyễn Văn An" />
+                    <div class="adm-field-error" id="err_leader_ten_kh"></div>
+                  </div>
 
-            <div class="adm-form-grid" style="margin-top:14px">
-              <div class="adm-field adm-field--12">
-                <label for="leader_ten_kh">Họ và tên người đại diện <span class="adm-req">*</span> <span class="adm-label-note">Bắt buộc</span></label>
-                <input id="leader_ten_kh" name="leader_ten_kh" value="<%= form.leader_ten_kh %>" placeholder="VD: Nguyễn Văn An" />
-                <div class="adm-field-error" id="err_leader_ten_kh"></div>
-              </div>
+                  <div class="adm-field adm-field--6">
+                    <label for="leader_cccd">Số CCCD / Hộ chiếu <span class="adm-req">*</span></label>
+                    <input id="leader_cccd" name="leader_cccd" value="<%= form.leader_cccd %>" placeholder="9–12 chữ số" />
+                    <div class="adm-field-error" id="err_leader_cccd"></div>
+                  </div>
 
-              <div class="adm-field adm-field--6">
-                <label for="leader_cccd">Số CCCD / Hộ chiếu <span class="adm-req">*</span> <span class="adm-label-note">9–12 chữ số</span></label>
-                <input id="leader_cccd" name="leader_cccd" value="<%= form.leader_cccd %>" placeholder="VD: 079202001234" />
-                <div class="adm-field-error" id="err_leader_cccd"></div>
-              </div>
+                  <div class="adm-field adm-field--6">
+                    <label for="leader_sdt">Số điện thoại <span class="adm-req">*</span></label>
+                    <input id="leader_sdt" name="leader_sdt" value="<%= form.leader_sdt %>" placeholder="10 chữ số" />
+                    <div class="adm-field-error" id="err_leader_sdt"></div>
+                  </div>
 
-              <div class="adm-field adm-field--6">
-                <label for="leader_sdt">Số điện thoại liên hệ <span class="adm-req">*</span> <span class="adm-label-note">10 số</span></label>
-                <input id="leader_sdt" name="leader_sdt" value="<%= form.leader_sdt %>" placeholder="VD: 0901234567" />
-                <div class="adm-field-error" id="err_leader_sdt"></div>
-              </div>
+                  <div class="adm-field adm-field--6">
+                    <label for="leader_email">Địa chỉ Email <span class="adm-req">*</span></label>
+                    <input id="leader_email" type="email" name="leader_email" value="<%= form.leader_email %>" placeholder="VD: khachhang@gmail.com" />
+                    <div class="adm-field-error" id="err_leader_email"></div>
+                  </div>
 
-              <div class="adm-field adm-field--6">
-                <label for="leader_email">Địa chỉ Email <span class="adm-req">*</span></label>
-                <input id="leader_email" type="email" name="leader_email" value="<%= form.leader_email %>" placeholder="VD: khachhang@gmail.com" />
-                <div class="adm-field-error" id="err_leader_email"></div>
+                  <div class="adm-field adm-field--6">
+                    <label for="leader_diachi">Địa chỉ liên hệ</label>
+                    <input id="leader_diachi" name="leader_diachi" value="<%= form.leader_diachi %>" placeholder="Tùy chọn" />
+                  </div>
+                </div>
               </div>
 
-              <div class="adm-field adm-field--6">
-                <label for="leader_diachi">Địa chỉ liên hệ <span class="adm-label-note">Tùy chọn</span></label>
-                <input id="leader_diachi" name="leader_diachi" value="<%= form.leader_diachi %>" placeholder="Số nhà, đường, tỉnh/thành phố" />
+              <div class="fd-step-pane">
+                <div class="adm-section-label" style="margin-top:0">
+                  <span>Thời gian lưu trú &amp; Ưu đãi</span>
+                  <small>Tự động tính số đêm và lọc phòng trống</small>
+                </div>
+
+                <div class="adm-form-grid">
+                  <div class="adm-field adm-field--6">
+                    <label for="ngay_den">Ngày nhận phòng <span class="adm-req">*</span></label>
+                    <input id="ngay_den" type="date" name="ngay_den" value="<%= form.ngay_den %>" />
+                    <div class="adm-field-error" id="err_ngay_den"></div>
+                  </div>
+
+                  <div class="adm-field adm-field--6">
+                    <label for="ngay_di">Ngày trả phòng <span class="adm-req">*</span></label>
+                    <input id="ngay_di" type="date" name="ngay_di" value="<%= form.ngay_di %>" />
+                    <div class="adm-field-error" id="err_ngay_di"></div>
+                  </div>
+
+                  <div class="adm-field adm-field--6">
+                    <label for="so_dem_display">Số đêm lưu trú</label>
+                    <input id="so_dem_display" value="<%= form.so_dem || '' %>" readonly placeholder="Tự động tính" />
+                    <input id="so_dem" type="hidden" name="so_dem" value="<%= form.so_dem || '' %>" />
+                  </div>
+
+                  <div class="adm-field adm-field--6">
+                    <label for="so_nguoi">Tổng số khách dự kiến <span class="adm-req">*</span></label>
+                    <input id="so_nguoi" type="number" min="1" name="so_nguoi" value="<%= form.so_nguoi %>" />
+                    <div class="adm-field-error" id="err_so_nguoi"></div>
+                  </div>
+
+                  <div class="adm-field adm-field--12">
+                    <label for="ma_khuyen_mai">Chương trình giảm giá</label>
+                    <select name="ma_khuyen_mai" id="ma_khuyen_mai">
+                      <option value="">-- Không áp dụng mã giảm giá --</option>
+                      <% payload.promotions.forEach((promotion) => { %>
+                        <option
+                          value="<%= promotion.id %>"
+                          data-discount-type="<%= promotion.loaiUuDai %>"
+                          data-discount-value="<%= promotion.mucUuDai %>"
+                          <%= String(form.ma_khuyen_mai) === String(promotion.id) ? "selected" : "" %>
+                        >
+                          <%= formatPromoOption(promotion) %>
+                        </option>
+                      <% }) %>
+                    </select>
+                  </div>
+
+                  <div class="adm-field adm-field--12">
+                    <label for="ghichu">Ghi chú yêu cầu của khách</label>
+                    <input id="ghichu" name="ghichu" value="<%= form.ghichu %>" placeholder="VD: Tầng thấp, thêm gối, nhận phòng trễ..." />
+                  </div>
+                </div>
+
+                <div class="fd-step-pane__foot">
+                  <div class="adm-row-actions" style="justify-content:space-between">
+                    <a class="adm-btn" href="/frontdesk/direct-booking">Làm mới biểu mẫu</a>
+                    <button class="adm-btn adm-btn--primary" type="submit" name="btn_action" value="search">1. Tìm phòng trống phù hợp</button>
+                  </div>
+                </div>
               </div>
-            </div>
-
-            <div class="adm-section-label">
-              <span>Thời gian lưu trú &amp; Ưu đãi</span>
-              <small>Chọn ngày đến, ngày đi rồi bấm Tìm phòng trống</small>
-            </div>
-
-            <div class="adm-form-grid">
-              <div class="adm-field adm-field--6">
-                <label for="ngay_den">Ngày nhận phòng <span class="adm-req">*</span></label>
-                <input id="ngay_den" type="date" name="ngay_den" value="<%= form.ngay_den %>" />
-                <div class="adm-field-error" id="err_ngay_den"></div>
-              </div>
-
-              <div class="adm-field adm-field--6">
-                <label for="ngay_di">Ngày trả phòng <span class="adm-req">*</span></label>
-                <input id="ngay_di" type="date" name="ngay_di" value="<%= form.ngay_di %>" />
-                <div class="adm-field-error" id="err_ngay_di"></div>
-              </div>
-
-              <div class="adm-field adm-field--6">
-                <label for="so_dem_display">Số đêm lưu trú</label>
-                <input id="so_dem_display" value="<%= form.so_dem || '' %>" readonly placeholder="Tự động tính" />
-                <input id="so_dem" type="hidden" name="so_dem" value="<%= form.so_dem || '' %>" />
-              </div>
-
-              <div class="adm-field adm-field--6">
-                <label for="so_nguoi">Tổng số khách dự kiến <span class="adm-req">*</span></label>
-                <input id="so_nguoi" type="number" min="1" name="so_nguoi" value="<%= form.so_nguoi %>" />
-                <div class="adm-field-error" id="err_so_nguoi"></div>
-              </div>
-
-              <div class="adm-field adm-field--6">
-                <label for="ma_khuyen_mai">Chương trình giảm giá</label>
-                <select name="ma_khuyen_mai" id="ma_khuyen_mai">
-                  <option value="">-- Không áp dụng mã giảm giá --</option>
-                  <% payload.promotions.forEach((promotion) => { %>
-                    <option
-                      value="<%= promotion.id %>"
-                      data-discount-type="<%= promotion.loaiUuDai %>"
-                      data-discount-value="<%= promotion.mucUuDai %>"
-                      <%= String(form.ma_khuyen_mai) === String(promotion.id) ? "selected" : "" %>
-                    >
-                      <%= formatPromoOption(promotion) %>
-                    </option>
-                  <% }) %>
-                </select>
-              </div>
-
-              <div class="adm-field adm-field--6">
-                <label for="ghichu">Ghi chú yêu cầu của khách</label>
-                <input id="ghichu" name="ghichu" value="<%= form.ghichu %>" placeholder="VD: Tầng thấp, thêm gối, nhận phòng trễ..." />
-              </div>
-            </div>
-
-            <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between">
-              <a class="adm-btn" href="/frontdesk/direct-booking">Làm mới biểu mẫu</a>
-              <button class="adm-btn adm-btn--primary" type="submit" name="btn_action" value="search">1. Tìm phòng trống phù hợp</button>
             </div>
           </section>
 
-          <section class="adm-card">
+          <section class="adm-card" id="step2RoomsCard">
             <div class="adm-card__head">
               <div>
                 <h2>Bước 2 · Chọn phòng, Dịch vụ &amp; Giữ chỗ</h2>
-                <p>Tích chọn ít nhất 1 phòng trống. Nếu nhiều phòng có người ở riêng, có thể ghi tên từng phòng bên dưới.</p>
+                <p>Tích chọn phòng trống bên trái, thêm dịch vụ nếu cần bên phải rồi tạo mã QR nhận cọc.</p>
               </div>
               <span class="adm-badge adm-badge--ok">Bước 2 / 2</span>
             </div>
 
-            <div class="adm-section-label" style="margin-top:0">
-              <span>Danh sách phòng trống (<%= searchRooms.length %>)</span>
-              <% if (searchRooms.length > 6) { %>
-                <input id="quickRoomFilter" type="search" placeholder="Lọc nhanh số phòng, cơ sở, hạng phòng..." style="height:32px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px;min-width:220px;background:#fff;color:#0f172a" />
-              <% } %>
-            </div>
-
-            <div class="adm-table-wrap adm-scroll-box">
-              <table class="adm-table adm-table--compact" id="availableRoomsTable">
-                <thead>
-                  <tr>
-                    <th style="width:38px">Chọn</th>
-                    <th>Phòng</th>
-                    <th>Cơ sở &amp; Hạng phòng</th>
-                    <th style="text-align:right">Giá / đêm</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <% if (!hasSearch) { %>
-                    <tr>
-                      <td colspan="4" style="text-align:center;padding:22px;color:#64748b">
-                        Chưa lọc phòng trống. Hãy chọn <strong>Ngày nhận</strong>, <strong>Ngày trả</strong> ở Bước 1 rồi bấm <strong>1. Tìm phòng trống phù hợp</strong>.
-                      </td>
-                    </tr>
-                  <% } else if (!searchRooms.length) { %>
-                    <tr>
-                      <td colspan="4" style="text-align:center;padding:22px;color:#9f1239;font-weight:700">
-                        Không còn phòng trống phù hợp trong khoảng ngày này. Vui lòng đổi ngày lưu trú khác.
-                      </td>
-                    </tr>
-                  <% } else { %>
-                    <% searchRooms.forEach((room) => { %>
-                      <tr
-                        data-room-id="<%= room.id %>"
-                        data-room-name="<%= room.soPhong %>"
-                        data-room-price="<%= room.gia %>"
-                        data-room-search="<%= `${room.soPhong} ${fmtHotel(room.khachSan)} ${fmtLoc(room.tinhThanh)} ${room.loaiPhong} ${room.viewPhong || ''}`.toLowerCase() %>"
-                      >
-                        <td>
-                          <input
-                            type="checkbox"
-                            class="room-checkbox"
-                            name="rooms[]"
-                            value="<%= room.id %>"
-                            style="width:18px;height:18px;accent-color:#0066cc"
-                            <%= selectedRooms.includes(Number(room.id)) ? "checked" : "" %>
-                          />
-                        </td>
-                        <td style="white-space:nowrap"><strong>P<%= room.soPhong %></strong></td>
-                        <td>
-                          <strong><%= room.loaiPhong %></strong> <span style="font-size:12px;color:#475569">· Tối đa <%= room.soKhachToiDa %> khách</span>
-                          <div style="font-size:12px;color:#64748b"><%= fmtHotel(room.khachSan) %><%= room.tinhThanh ? ` · ${fmtLoc(room.tinhThanh)}` : "" %></div>
-                        </td>
-                        <td style="text-align:right;white-space:nowrap"><strong><%= room.giaFormatted %></strong></td>
-                      </tr>
-                    <% }) %>
+            <div class="fd-step-split">
+              <div class="fd-step-pane">
+                <div class="adm-section-label" style="margin-top:0">
+                  <span>Danh sách phòng trống (<%= searchRooms.length %>)</span>
+                  <% if (searchRooms.length > 6) { %>
+                    <input id="quickRoomFilter" type="search" placeholder="Lọc nhanh số phòng, cơ sở, hạng phòng..." style="height:34px;padding:0 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;min-width:230px;background:#fff;color:#0f172a" />
                   <% } %>
-                </tbody>
-              </table>
+                </div>
+
+                <div class="adm-table-wrap adm-scroll-box" style="max-height:420px;flex:1">
+                  <table class="adm-table adm-table--compact" id="availableRoomsTable">
+                    <thead>
+                      <tr>
+                        <th style="width:42px">Chọn</th>
+                        <th>Phòng</th>
+                        <th>Cơ sở &amp; Hạng phòng</th>
+                        <th style="text-align:right">Giá / đêm</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <% if (!hasSearch) { %>
+                        <tr>
+                          <td colspan="4" style="text-align:center;padding:36px 20px;color:#64748b">
+                            Chưa lọc phòng trống. Hãy chọn <strong>Ngày nhận</strong>, <strong>Ngày trả</strong> ở Bước 1 rồi bấm <strong>1. Tìm phòng trống phù hợp</strong>.
+                          </td>
+                        </tr>
+                      <% } else if (!searchRooms.length) { %>
+                        <tr>
+                          <td colspan="4" style="text-align:center;padding:36px 20px;color:#9f1239;font-weight:700">
+                            Không còn phòng trống phù hợp trong khoảng ngày này. Vui lòng đổi ngày lưu trú khác.
+                          </td>
+                        </tr>
+                      <% } else { %>
+                        <% searchRooms.forEach((room) => { %>
+                          <tr
+                            data-room-id="<%= room.id %>"
+                            data-room-name="<%= room.soPhong %>"
+                            data-room-price="<%= room.gia %>"
+                            data-room-search="<%= `${room.soPhong} ${fmtHotel(room.khachSan)} ${fmtLoc(room.tinhThanh)} ${room.loaiPhong} ${room.viewPhong || ''}`.toLowerCase() %>"
+                          >
+                            <td>
+                              <input
+                                type="checkbox"
+                                class="room-checkbox"
+                                name="rooms[]"
+                                value="<%= room.id %>"
+                                style="width:18px;height:18px;accent-color:#0066cc"
+                                <%= selectedRooms.includes(Number(room.id)) ? "checked" : "" %>
+                              />
+                            </td>
+                            <td style="white-space:nowrap"><strong>P<%= room.soPhong %></strong></td>
+                            <td>
+                              <strong><%= room.loaiPhong %></strong> <span style="font-size:12px;color:#475569">· Tối đa <%= room.soKhachToiDa %> khách</span>
+                              <div style="font-size:12px;color:#64748b"><%= fmtHotel(room.khachSan) %><%= room.tinhThanh ? ` · ${fmtLoc(room.tinhThanh)}` : "" %></div>
+                            </td>
+                            <td style="text-align:right;white-space:nowrap"><strong><%= room.giaFormatted %></strong></td>
+                          </tr>
+                        <% }) %>
+                      <% } %>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="fd-step-pane">
+                <div class="adm-section-label" style="margin-top:0">
+                  <span>Dịch vụ đặt kèm (tùy chọn)</span>
+                  <small>Nhập số lượng &gt; 0 và chọn phòng sử dụng</small>
+                </div>
+
+                <% if (!payload.services.length) { %>
+                  <div class="adm-empty" style="padding:18px">Hiện chưa có dịch vụ đi kèm nào đang mở bán.</div>
+                <% } else { %>
+                  <div class="adm-table-wrap adm-scroll-box" style="max-height:220px">
+                    <table class="adm-table adm-table--compact">
+                      <thead>
+                        <tr>
+                          <th>Tên dịch vụ</th>
+                          <th style="white-space:nowrap">Đơn giá</th>
+                          <th style="width:76px">SL</th>
+                          <th>Phòng sử dụng</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <% payload.services.forEach((service) => { %>
+                          <tr>
+                            <td><strong><%= capFirst(service.tenDichVu) %></strong></td>
+                            <td style="white-space:nowrap"><%= service.giaDichVuFormatted %></td>
+                            <td>
+                              <input
+                                type="number"
+                                min="0"
+                                class="js-service-qty fd-svc-qty"
+                                name="services[<%= service.id %>]"
+                                data-price="<%= service.giaDichVu %>"
+                                value="<%= serviceQuantities[String(service.id)] || 0 %>"
+                              />
+                            </td>
+                            <td>
+                              <select
+                                class="js-service-room fd-svc-room"
+                                name="services_room[<%= service.id %>]"
+                                data-selected-room="<%= serviceRooms[String(service.id)] || '' %>"
+                              >
+                                <option value="">-- Chọn phòng --</option>
+                                <% selectedRooms.forEach((roomId) => {
+                                  const roomMeta = roomLookup.get(Number(roomId));
+                                  const roomLabel = roomMeta?.soPhong ? `Phòng ${roomMeta.soPhong}` : `Phòng #${roomId}`;
+                                %>
+                                  <option value="<%= roomId %>" <%= String(serviceRooms[String(service.id)] || '') === String(roomId) ? "selected" : "" %>><%= roomLabel %></option>
+                                <% }) %>
+                              </select>
+                            </td>
+                          </tr>
+                        <% }) %>
+                      </tbody>
+                    </table>
+                  </div>
+                <% } %>
+
+                <div class="fd-step-pane__foot">
+                  <div class="fd-totals-card" style="margin-top:0" aria-live="polite">
+                    <div class="fd-totals-row"><span>Tiền phòng tạm tính:</span><strong id="sumRoom">0 đ</strong></div>
+                    <div class="fd-totals-row"><span>Tiền dịch vụ đi kèm:</span><strong id="sumService">0 đ</strong></div>
+                    <div class="fd-totals-row"><span>Giảm giá khuyến mãi:</span><strong id="sumDiscount">- 0 đ</strong></div>
+                    <div class="fd-totals-row fd-totals-row--grand"><span>Tổng thanh toán dự kiến:</span><strong id="sumTotal">0 đ</strong></div>
+                  </div>
+
+                  <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
+                    <div class="fd-danger-pill" id="btnDanger">Thiếu hoặc sai thông tin — vui lòng xem thông báo đỏ phía trên.</div>
+                    <button class="adm-btn adm-btn--ok" type="submit" name="btn_action" value="book" style="margin-left:auto">
+                      2. Giữ phòng &amp; Tạo mã QR đặt cọc
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div class="fd-room-guest-box" id="roomGuestsWrapper">
-              <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#475569">
+            <div class="fd-room-guest-box" id="roomGuestsWrapper" style="<%= selectedRooms.length ? 'margin-top:18px' : 'display:none;margin-top:18px' %>">
+              <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:#475569">
                 <strong style="color:#0f172a">Người đại diện theo từng phòng đã chọn</strong>
                 <span>Bỏ trống = mặc định lấy thông tin người đại diện ở Bước 1</span>
               </div>
@@ -601,75 +704,6 @@
                   </div>
                 <% }) %>
               </div>
-            </div>
-
-            <div class="adm-section-label">
-              <span>Dịch vụ đặt kèm (không bắt buộc)</span>
-              <small>Nếu nhập số lượng &gt; 0, cần chọn phòng sử dụng</small>
-            </div>
-
-            <% if (!payload.services.length) { %>
-              <div class="adm-empty" style="padding:16px">Hiện chưa có dịch vụ đi kèm nào đang mở bán.</div>
-            <% } else { %>
-              <div class="adm-table-wrap adm-scroll-box" style="max-height:260px">
-                <table class="adm-table adm-table--compact">
-                  <thead>
-                    <tr>
-                      <th>Tên dịch vụ</th>
-                      <th style="white-space:nowrap">Đơn giá</th>
-                      <th style="width:82px">SL</th>
-                      <th>Gán vào phòng</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <% payload.services.forEach((service) => { %>
-                      <tr>
-                        <td><strong><%= capFirst(service.tenDichVu) %></strong></td>
-                        <td style="white-space:nowrap"><%= service.giaDichVuFormatted %></td>
-                        <td>
-                          <input
-                            type="number"
-                            min="0"
-                            class="js-service-qty fd-svc-qty"
-                            name="services[<%= service.id %>]"
-                            data-price="<%= service.giaDichVu %>"
-                            value="<%= serviceQuantities[String(service.id)] || 0 %>"
-                          />
-                        </td>
-                        <td>
-                          <select
-                            class="js-service-room fd-svc-room"
-                            name="services_room[<%= service.id %>]"
-                            data-selected-room="<%= serviceRooms[String(service.id)] || '' %>"
-                          >
-                            <option value="">-- Chọn phòng --</option>
-                            <% selectedRooms.forEach((roomId) => {
-                              const roomMeta = roomLookup.get(Number(roomId));
-                              const roomLabel = roomMeta?.soPhong ? `Phòng ${roomMeta.soPhong}` : `Phòng #${roomId}`;
-                            %>
-                              <option value="<%= roomId %>" <%= String(serviceRooms[String(service.id)] || '') === String(roomId) ? "selected" : "" %>><%= roomLabel %></option>
-                            <% }) %>
-                          </select>
-                        </td>
-                      </tr>
-                    <% }) %>
-                  </tbody>
-                </table>
-              </div>
-            <% } %>
-
-            <div class="fd-totals-card" aria-live="polite">
-              <div class="fd-totals-row"><span>Tiền phòng tạm tính:</span><strong id="sumRoom">0 đ</strong></div>
-              <div class="fd-totals-row"><span>Tiền dịch vụ đi kèm:</span><strong id="sumService">0 đ</strong></div>
-              <div class="fd-totals-row"><span>Giảm giá khuyến mãi:</span><strong id="sumDiscount">- 0 đ</strong></div>
-              <div class="fd-totals-row fd-totals-row--grand"><span>Tổng thanh toán dự kiến:</span><strong id="sumTotal">0 đ</strong></div>
-            </div>
-
-            <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
-              <div class="fd-danger-pill" id="btnDanger">Thiếu hoặc sai thông tin — vui lòng xem thông báo đỏ phía trên.</div>
-              <button class="adm-btn adm-btn--ok" type="submit" name="btn_action" value="book" style="margin-left:auto">
-                2. Giữ phòng &amp; Tạo mã QR đặt cọc
-              </button>
             </div>
           </section>
         </div>
@@ -906,7 +940,7 @@
             <button class="fd-customer-card" type="button" role="option" data-customer-index="${index}">
               <strong>${escapeHtml(customer.tenKhach)} · Mã KH #${escapeHtml(customer.id)}</strong>
               <span>CCCD: ${escapeHtml(customer.cccd || "chưa có")} · SĐT: ${escapeHtml(customer.sdt || "chưa có")} · Email: ${escapeHtml(customer.email || "chưa có")}</span>
-              <span>${escapeHtml(translateEkyc(customer.trangThaiEkyc))} · ${Number(customer.bookingCount || 0)} lần lưu trú · ${customer.hasAccount ? "Đã có tài khoản" : "Chưa có tài khoản"}</span>
+              <span>${Number(customer.bookingCount || 0)} lần lưu trú · ${customer.hasAccount ? "Đã có tài khoản" : "Khách vãng lai"}</span>
             </button>
           `).join("")}
         `;
@@ -1036,6 +1070,7 @@
             <div><strong>Mã đơn đặt phòng:</strong> #${escapeHtml(data.transactionId)} · <a href="/frontdesk/checkin?keyword=${encodeURIComponent(data.transactionId)}" style="color:#0066cc;font-weight:800">Mở nhận phòng ngay →</a></div>
             <div><strong>Mã đặt chỗ:</strong> ${escapeHtml(data.bookingCode || "Đã tạo")}</div>
             <div><strong>Tổng hóa đơn:</strong> ${escapeHtml(data.totalFormatted || "")} · <strong>Đã nhận cọc:</strong> ${escapeHtml(data.depositAmountFormatted || "")}</div>
+            <div style="color:#047857;font-size:13px">✓ Hệ thống đã gửi email xác nhận đặt phòng &amp; chi tiết tiền cọc tới hộp thư của khách đặt.</div>
           </div>
           ${accountRows}
         `;
@@ -1080,6 +1115,8 @@
             renderPaidState(data);
           } else if (data.status === "EXPIRED") {
             renderExpiredState();
+          } else if (data.status === "UNKNOWN") {
+            paymentStatusLine.textContent = "Mã giữ chỗ không còn tồn tại trên phiên này — vui lòng bấm Giữ phòng để tạo lại mã QR mới.";
           }
         } catch (_error) {
           // Silent background poll
@@ -1218,6 +1255,10 @@
     function syncRoomGuestCards() {
       const selectedRooms = getSelectedRooms();
       const selectedIds = selectedRooms.map((room) => String(room.id));
+      const wrapper = document.getElementById("roomGuestsWrapper");
+      if (wrapper) {
+        wrapper.style.display = selectedRooms.length ? "block" : "none";
+      }
 
       Array.from(roomGuestsContainer.querySelectorAll(".room-guest-card")).forEach((card) => {
         if (!selectedIds.includes(card.dataset.roomId || "")) {

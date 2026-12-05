@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><%= title %></title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 32px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #0f172a;
+      background: #f1f5f9;
+      line-height: 1.45;
+    }
+    .sheet {
+      max-width: 980px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 32px 36px;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    .toolbar {
+      max-width: 980px;
+      margin: 0 auto 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13.5px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn--primary {
+      background: #0057d9;
+      border-color: #0057d9;
+      color: #ffffff;
+    }
+    .head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    .head h1 {
+      margin: 4px 0 4px;
+      font-size: 22px;
+      font-weight: 900;
+    }
+    .meta {
+      font-size: 12.5px;
+      color: #475569;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .kpi {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #f8fafc;
+    }
+    .kpi span {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #64748b;
+    }
+    .kpi strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 16px;
+      font-weight: 900;
+    }
+    h2 {
+      font-size: 14.5px;
+      font-weight: 800;
+      margin: 20px 0 8px;
+      color: #0f172a;
+      text-transform: uppercase;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 7px 10px;
+      text-align: left;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 800;
+    }
+    .num {
+      text-align: right;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .sign {
+      margin-top: 32px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      text-align: center;
+      font-size: 13px;
+    }
+    .sign p {
+      margin: 4px 0 56px;
+      color: #64748b;
+      font-size: 12px;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .toolbar { display: none !important; }
+      .sheet { box-shadow: none; padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <%
+    const stmt = statementPayload || {};
+    const rep = reportPayload || {};
+    const summary = rep.summary || {};
+    const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "Toàn bộ cơ sở";
+  %>
+  <div class="toolbar">
+    <a class="btn" href="/accounting">← Quay lại Tổng quan Kế toán</a>
+    <button class="btn btn--primary" type="button" onclick="window.print()">In báo cáo / Lưu thành PDF</button>
+  </div>
+
+  <div class="sheet">
+    <div class="head">
+      <div>
+        <div class="meta">HỆ THỐNG KHÁCH SẠN &amp; NGHỈ DƯỠNG BENTO · PHÒNG KẾ TOÁN</div>
+        <h1><%= stmt.reportTypeMeta?.label || "BÁO CÁO TÀI CHÍNH TỔNG HỢP" %></h1>
+        <div class="meta">
+          Kỳ báo cáo: <strong><%= stmt.rangeLabel || `${stmt.filters?.tu_ngay || ""} → ${stmt.filters?.den_ngay || ""}` %></strong>
+          · Phạm vi: <strong><%= fmtHotel(stmt.hotelContext?.label || "Toàn bộ cơ sở") %></strong>
+        </div>
+      </div>
+      <div class="meta" style="text-align:right">
+        <div>Mã hồ sơ: <strong><%= stmt.reportCode || "BCTC" %></strong></div>
+        <div>Trạng thái: <strong><%= stmt.statusLabel || "Bản đối chiếu" %></strong></div>
+        <div>Lập lúc: <%= stmt.generatedAtLabel || "" %></div>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <span>Doanh thu ghi nhận</span>
+        <strong><%= summary.totalRevenueFormatted || "0 đ" %></strong>
+      </div>
+      <div class="kpi">
+        <span>Đã thu thực tế</span>
+        <strong><%= summary.paidRevenueFormatted || "0 đ" %></strong>
+      </div>
+      <div class="kpi">
+        <span>Chi phí vận hành</span>
+        <strong><%= summary.totalExpenseFormatted || "0 đ" %></strong>
+      </div>
+      <div class="kpi">
+        <span>Lợi nhuận thực thu</span>
+        <strong><%= summary.realizedProfitFormatted || "0 đ" %></strong>
+      </div>
+    </div>
+
+    <% (stmt.sections || []).forEach((sec) => { %>
+      <h2><%= sec.title %></h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:110px">Mã chỉ tiêu</th>
+            <th>Tên chỉ tiêu tài chính</th>
+            <th style="width:170px" class="num">Số tiền</th>
+            <th style="width:240px">Thuyết minh</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% (sec.rows || []).forEach((row) => { %>
+            <tr>
+              <td><strong><%= row.code %></strong></td>
+              <td><%= row.label %></td>
+              <td class="num"><%= row.formatted %></td>
+              <td><%= row.note || "" %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    <% }) %>
+
+    <% if ((rep.dailySummary || []).length) { %>
+      <h2>Chi tiết Thu – Chi theo ngày phát sinh</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ngày</th>
+            <th class="num">Số đơn</th>
+            <th class="num">Doanh thu ghi nhận</th>
+            <th class="num">Đã thu thực tế</th>
+            <th class="num">Còn phải thu</th>
+            <th class="num">Chi phí</th>
+            <th class="num">Lợi nhuận thực thu</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% rep.dailySummary.forEach((d) => { %>
+            <tr>
+              <td><%= d.dateLabel || d.label || d.date %></td>
+              <td class="num"><%= d.revenueTransactionCount || 0 %></td>
+              <td class="num"><%= Math.round(Number(d.revenue || 0)).toLocaleString("vi-VN") %> đ</td>
+              <td class="num"><%= Math.round(Number(d.paidRevenue || 0)).toLocaleString("vi-VN") %> đ</td>
+              <td class="num"><%= Math.round(Number(d.outstandingRevenue || 0)).toLocaleString("vi-VN") %> đ</td>
+              <td class="num"><%= Math.round(Number(d.expense || 0)).toLocaleString("vi-VN") %> đ</td>
+              <td class="num"><%= Math.round(Number(d.realizedProfit || 0)).toLocaleString("vi-VN") %> đ</td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    <% } %>
+
+    <div class="sign">
+      <div>
+        <strong>Người lập biểu (Kế toán)</strong>
+        <p>(Ký và ghi rõ họ tên)</p>
+        <div><strong><%= generatedBy %></strong></div>
+      </div>
+      <div>
+        <strong>Quản lý cơ sở phê duyệt</strong>
+        <p>(Ký, đóng dấu xác nhận)</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

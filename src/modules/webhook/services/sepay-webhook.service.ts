@@ -12,6 +12,7 @@ import {
 } from "../../payment/sepay";
 import { directBookingHoldStore } from "../../payment/direct-booking-hold-store";
 import { customerBookingHoldStore } from "../../payment/customer-booking-hold-store";
+import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
 import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
 import { BookingService } from "../../booking/services/booking.service";
 import { timingSafeEqual } from "node:crypto";
@@ -159,7 +160,13 @@ export class SepayWebhookService {
   }
 
   private async confirmDeposit(orderId: number, paidAmount: number) {
-    const customerHold = customerBookingHoldStore.get(orderId);
+    let customerHold = customerBookingHoldStore.get(orderId);
+    if (!customerHold) {
+      const dbCustomerHold = await sepayHoldRepository.loadCustomerHold(orderId);
+      if (dbCustomerHold) {
+        customerHold = customerBookingHoldStore.hydrate(dbCustomerHold);
+      }
+    }
     if (customerHold) {
       if (customerHold.status === "PAID") {
         return {
@@ -173,7 +180,8 @@ export class SepayWebhookService {
         return { status: "Expired", message: "Expired" };
       }
       if (new Date(customerHold.expiresAt).getTime() < Date.now()) {
-        customerBookingHoldStore.expire(orderId);
+        const expired = customerBookingHoldStore.expire(orderId);
+        if (expired) void sepayHoldRepository.saveCustomerHold(expired);
         return { status: "Expired", message: "Expired" };
       }
       if (Math.round(paidAmount) < Math.round(customerHold.summary.depositAmount)) {
@@ -189,7 +197,13 @@ export class SepayWebhookService {
       };
     }
 
-    const hold = directBookingHoldStore.get(orderId);
+    let hold = directBookingHoldStore.get(orderId);
+    if (!hold) {
+      const dbDirectHold = await sepayHoldRepository.loadDirectHold(orderId);
+      if (dbDirectHold) {
+        hold = directBookingHoldStore.hydrate(dbDirectHold);
+      }
+    }
     if (hold) {
       if (hold.status === "PAID") {
         return {
@@ -203,7 +217,8 @@ export class SepayWebhookService {
         return { status: "Expired", message: "Expired" };
       }
       if (new Date(hold.expiresAt).getTime() < Date.now()) {
-        directBookingHoldStore.expire(orderId);
+        const expired = directBookingHoldStore.expire(orderId);
+        if (expired) void sepayHoldRepository.saveDirectHold(expired);
         return { status: "Expired", message: "Expired" };
       }
       if (Math.round(paidAmount) < Math.round(hold.summary.depositAmount)) {

@@ -2028,10 +2028,10 @@ export class AIService {
   ) {
     const guides: Record<typeof intent, { title: string; body: string; bullets: string[]; actions: AIQuickAction[] }> = {
       checkin: {
-        title: "Check-in cần booking hợp lệ và thông tin định danh.",
-        body: "Khi đến cơ sở lưu trú, lễ tân đối chiếu CCCD/eKYC, kiểm tra trạng thái đặt phòng và cập nhật khách sang đã check-in.",
-        bullets: ["Nên hoàn tất eKYC trước để nhận phòng nhanh hơn.", "Chuẩn bị CCCD/CMND và mã giao dịch.", "Nếu đến sớm, hỏi CSKH hoặc lễ tân về điều kiện nhận phòng sớm."],
-        actions: [{ label: "Mở eKYC", href: "/ekyc", primary: true }, { label: "Đặt phòng của tôi", href: "/customer/bookings" }]
+        title: "Check-in cần booking hợp lệ và giấy tờ tùy thân.",
+        body: "Khi đến cơ sở lưu trú, lễ tân đối chiếu CCCD/Hộ chiếu bản gốc, kiểm tra trạng thái đặt phòng và cập nhật khách sang đã check-in.",
+        bullets: ["Chuẩn bị CCCD/CMND hoặc Hộ chiếu và mã Booking.", "Cập nhật đầy đủ SĐT & số giấy tờ trong hồ sơ cá nhân.", "Nếu đến sớm, hỏi CSKH hoặc lễ tân về điều kiện nhận phòng sớm."],
+        actions: [{ label: "Đặt phòng của tôi", href: "/customer/bookings", primary: true }, { label: "Hồ sơ cá nhân", href: "/customer/profile" }]
       },
       checkout: {
         title: "Check-out sẽ chốt tiền phòng, dịch vụ và phụ thu.",
@@ -2040,10 +2040,10 @@ export class AIService {
         actions: [{ label: "Đặt phòng của tôi", href: "/customer/bookings", primary: true }]
       },
       ekyc: {
-        title: "eKYC giúp xác thực danh tính và check-in nhanh.",
-        body: "Khách tải ảnh mặt trước, mặt sau giấy tờ và selfie. Nhân viên duyệt để đồng bộ trạng thái xác thực về hồ sơ.",
-        bullets: ["Ảnh nên rõ, đủ sáng, không bị lóa.", "Thông tin phải khớp hồ sơ đặt phòng.", "Nếu bị từ chối, hãy chụp lại hoặc liên hệ CSKH."],
-        actions: [{ label: "Mở eKYC", href: "/ekyc", primary: true }, { label: "Hỏi cách chụp eKYC", prompt: "Tôi cần chụp eKYC như thế nào để được duyệt nhanh?" }]
+        title: "Đối chiếu giấy tờ tùy thân khi nhận phòng.",
+        body: "Khách hàng cập nhật số CCCD/Hộ chiếu trong hồ sơ cá nhân và xuất trình giấy tờ gốc tại quầy Lễ tân khi làm thủ tục Check-in.",
+        bullets: ["Cập nhật chính xác họ tên và số CCCD trong hồ sơ.", "Mang theo giấy tờ tùy thân còn hiệu lực khi đến nhận phòng.", "Liên hệ CSKH nếu cần điều chỉnh thông tin người đại diện."],
+        actions: [{ label: "Cập nhật hồ sơ", href: "/customer/profile", primary: true }, { label: "Đặt phòng của tôi", href: "/customer/bookings" }]
       },
       payment: {
         title: "Thanh toán đặt phòng dùng QR/VietQR và kiểm tra trạng thái tự động.",
@@ -2064,8 +2064,8 @@ export class AIService {
         actions: [{ label: "Mở dịch vụ", href: "/service?from=customer", primary: true }, { label: "Gợi ý dịch vụ", prompt: "Gợi ý dịch vụ phù hợp cho kỳ nghỉ 2 đêm" }]
       },
       account: {
-        title: "Tài khoản giúp theo dõi đặt phòng, eKYC và lịch sử.",
-        body: "Khách có thể đăng nhập để xem đặt phòng của tôi, hồ sơ cá nhân, trạng thái eKYC, lịch sử đi và các hỗ trợ liên quan.",
+        title: "Tài khoản giúp theo dõi đặt phòng và lịch sử lưu trú.",
+        body: "Khách có thể đăng nhập để xem đặt phòng cá nhân, cập nhật hồ sơ, đặt dịch vụ bổ sung và nhận tư vấn trực tuyến.",
         bullets: ["Dùng đúng email/SĐT khi đặt phòng để hệ thống nhận diện hồ sơ.", "Cập nhật thông tin liên hệ để CSKH phản hồi nhanh.", "Nếu quên mật khẩu, liên hệ CSKH để hỗ trợ."],
         actions: [{ label: "Đăng nhập", href: "/auth/login", primary: true }, { label: "Đăng ký", href: "/auth/register" }]
       }
@@ -2348,7 +2348,7 @@ export class AIService {
     if (intent === "checkin" || /(check[- ]?in|nhan phong)/.test(text)) {
       return {
         topic: "checkin",
-        answer: "Bạn có thể nhận phòng khi booking đang ở trạng thái đã đặt. Lễ tân sẽ đối chiếu CCCD hoặc eKYC rồi cập nhật sang trạng thái đã check-in."
+        answer: "Bạn có thể nhận phòng khi booking đang ở trạng thái đã đặt. Lễ tân sẽ đối chiếu CCCD/Hộ chiếu và cập nhật sang trạng thái đã check-in."
       };
     }
 
@@ -2362,7 +2362,7 @@ export class AIService {
     if (intent === "ekyc" || /(ekyc|cccd|xac thuc)/.test(text)) {
       return {
         topic: "ekyc",
-        answer: "Khách có thể tải ảnh mặt trước, mặt sau giấy tờ và selfie. Nhân viên hoặc quản lý sẽ duyệt trên hàng đợi eKYC rồi đồng bộ trạng thái về hồ sơ khách."
+        answer: "Khách hàng cập nhật số CCCD/Hộ chiếu trong hồ sơ cá nhân và xuất trình giấy tờ tùy thân tại quầy Lễ tân khi nhận phòng."
       };
     }
 
@@ -2763,7 +2763,7 @@ export class AIService {
     const policyNotes = [
       "Đặt phòng online cần thanh toán cọc 50% qua VietQR/SePay để giữ phòng.",
       "Phòng được giữ tạm trong 10 phút trong lúc thanh toán.",
-      "Khách nên hoàn tất eKYC trước ngày nhận phòng để lễ tân check-in nhanh hơn.",
+      "Khách nên mang theo CCCD/Hộ chiếu trùng khớp thông tin đặt phòng để lễ tân check-in nhanh hơn.",
       "Mã khuyến mãi chỉ áp dụng khi còn hạn, đúng điều kiện tối thiểu và không rơi vào ngày chặn."
     ];
     const nextSteps: string[] = [];
@@ -2841,7 +2841,7 @@ export class AIService {
       { label: "So sánh giá/ưu đãi", status: topPick?.recommendation.deal.hasPromotion ? "done" : topPick ? "next" : "blocked" },
       { label: "Nhập thông tin khách", status: topPick && !requiredNextInputs.length ? "next" : "pending" },
       { label: "Cọc VietQR", status: topPick && !requiredNextInputs.length ? "pending" : "blocked" },
-      { label: "eKYC/check-in", status: "pending" }
+      { label: "Check-in nhận phòng", status: "pending" }
     ];
     const signalQualityBonus = profile.needQuality === "rich" ? 8 : profile.needQuality === "usable" ? 3 : -8;
     const customerAdvisorScore = topPick
@@ -2943,7 +2943,7 @@ export class AIService {
         criterion: "Vận hành",
         score: operationMatrixScore,
         verdict: operationMatrixScore >= 78 ? "Sẵn sàng xử lý" : operationMatrixScore >= 55 ? "Cần kiểm tra thêm" : "Chưa nên thu cọc",
-        detail: topPick ? "Đã xét trạng thái phòng, cọc VietQR, eKYC và điều kiện khuyến mãi." : "Chưa có phòng để chuyển sang nghiệp vụ đặt.",
+        detail: topPick ? "Đã xét trạng thái phòng, cọc VietQR và điều kiện khuyến mãi." : "Chưa có phòng để chuyển sang nghiệp vụ đặt.",
         tone: toTone(operationMatrixScore)
       }
     ];

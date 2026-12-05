@@ -1,16 +1,17 @@
 import type { Request, Response } from "express";
+import { resolveExportFormat, sendTabularReport } from "../../../shared/export/tabular-export";
 import { ZodError } from "zod";
 import { FeedbackService } from "../services/feedback.service";
 
 const feedbackService = new FeedbackService();
 
 export async function renderManageFeedback(req: Request, res: Response) {
-  const mode = resolveFeedbackMode(req.query.mode ?? req.path);
+  const mode = resolveFeedbackMode(req.query.phan_loai ?? req.query.mode ?? req.path);
   const filters = buildModeFilters(req.query, mode);
   const payload = await feedbackService.listFeedback(filters);
 
   return res.render("feedback/manage", {
-    title: mode === "advisory" ? "Trả lời tư vấn khách hàng" : "Quản lý phản hồi",
+    title: "Phản hồi & Tư vấn khách hàng",
     payload,
     mode,
     successMessage: req.query.success ? successText(req.query.success) : "",
@@ -19,14 +20,15 @@ export async function renderManageFeedback(req: Request, res: Response) {
 }
 
 export async function renderFeedbackManageDetail(req: Request, res: Response) {
-  const mode = resolveFeedbackMode(req.query.mode ?? req.path);
   const detail = await feedbackService.getFeedbackDetail(Number(req.params.id));
+  const isTicketAdvisory = detail.detail.loaiDichVu === "Tư vấn";
+  const mode = isTicketAdvisory ? "advisory" : "feedback";
   const listQuery = buildListQuery(req.query);
-  const baseListPath = mode === "advisory" ? "/feedback/advisory/manage" : "/feedback/manage";
+  const baseListPath = "/feedback/manage";
   const baseDetailPath = `${baseListPath}/${req.params.id}`;
 
   return res.render("feedback/detail", {
-    title: mode === "advisory" ? "Chi tiết tư vấn" : "Chi tiết phản hồi",
+    title: isTicketAdvisory ? "Chi tiết câu hỏi tư vấn" : "Chi tiết phản hồi khách hàng",
     detail,
     mode,
     returnListUrl: `${baseListPath}${listQuery}`,
@@ -37,7 +39,7 @@ export async function renderFeedbackManageDetail(req: Request, res: Response) {
 }
 
 export async function exportFeedbackReportCsv(req: Request, res: Response) {
-  const mode = resolveFeedbackMode(req.query.mode ?? req.path);
+  const mode = resolveFeedbackMode(req.query.phan_loai ?? req.query.mode ?? req.path);
   const filters = buildModeFilters({
     ...req.query,
     page: "1",
@@ -45,12 +47,45 @@ export async function exportFeedbackReportCsv(req: Request, res: Response) {
     id: ""
   }, mode);
   const payload = await feedbackService.listFeedback(filters);
-  const type = mode === "advisory" ? "tu-van" : "phan-hoi";
-  const timestamp = new Date().toISOString().slice(0, 10);
+  const type = mode === "advisory" ? "tu-van" : "phan-hoi-tu-van";
+  const format = resolveExportFormat(req.query.format, "csv");
 
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="cskh-${type}-${timestamp}.csv"`);
-  return res.send(feedbackReportToCsv(payload, mode));
+  if (format === "csv") {
+    const timestamp = new Date().toISOString().slice(0, 10);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="cskh-${type}-${timestamp}.csv"`);
+    return res.send(feedbackReportToCsv(payload, mode));
+  }
+
+  const summary = payload.summary || {};
+  return sendTabularReport(res, {
+    format,
+    filenameBase: mode === "advisory" ? "Bao-cao-tu-van-CSKH" : "Bao-cao-phan-hoi-va-tu-van-CSKH",
+    sheetName: mode === "advisory" ? "Tu van CSKH" : "Phan hoi va Tu van",
+    department: "Chăm sóc khách hàng",
+    title: mode === "advisory" ? "BÁO CÁO TIẾP NHẬN & TRẢ LỜI TƯ VẤN" : "BÁO CÁO PHẢN HỒI & TƯ VẤN KHÁCH HÀNG",
+    subtitle: `Tổng số phiếu: ${Number(summary.tong || 0).toLocaleString("vi-VN")}`,
+    generatedBy: req.session.user?.displayName || req.session.user?.username || "CSKH",
+    summaryItems: [
+      { label: "Tổng số phiếu", value: Number(summary.tong || 0) },
+      { label: "Chờ xử lý", value: Number(summary.chua_xu_ly || 0) },
+      { label: "Đang xử lý", value: Number(summary.dang_xu_ly || 0) },
+      { label: "Đã hoàn tất", value: Number(summary.da_xu_ly || 0) }
+    ],
+    headers: ["Mã", "Ngày gửi", "Khách hàng", "Số điện thoại", "Mảng / Chủ đề", "Đánh giá", "Cảm xúc", "Trạng thái", "Nội dung khách gửi", "Phản hồi gần nhất"],
+    rows: (payload.items || []).map((item: any) => [
+      item.id,
+      item.ngayTaoLabel,
+      item.tenKh || "Khách hàng",
+      item.sdt || item.email || "—",
+      mode === "advisory" ? (item.advisoryIntentLabel || item.loaiDichVu) : item.loaiDichVu,
+      item.danhGia ? `${item.danhGia} ★` : "—",
+      item.sentimentLabel || item.sentiment || "—",
+      item.statusLabel || item.trangThai,
+      item.noiDung || "",
+      item.noiDungTraLoiMoiNhat || "Chưa trả lời"
+    ])
+  });
 }
 
 export async function renderCreateFeedback(req: Request, res: Response) {
@@ -72,7 +107,7 @@ export async function renderBroadcastCenter(req: Request, res: Response) {
   const payload = await feedbackService.getBroadcastCenterPayload(req.query as Record<string, unknown>, selectedId);
 
   return res.render("feedback/broadcast", {
-    title: "Gửi tin nhắn hàng loạt",
+    title: "Gửi Email chăm sóc khách hàng",
     payload,
     successMessage: req.query.success ? broadcastSuccessText(req.query) : "",
     errorMessage: req.query.error ? errorText(req.query.error) : ""
@@ -136,6 +171,11 @@ export async function createBroadcastCampaignAction(req: Request, res: Response)
 
   try {
     const result = await feedbackService.createBroadcastCampaign(req.body, employeeId);
+    if (result.scheduled) {
+      return res.redirect(
+        `/feedback/broadcast/manage?success=scheduled&id=${result.id}&total=${result.recipientCount}&at=${encodeURIComponent(result.scheduledAtLabel || "")}`
+      );
+    }
     const sent = Number(result.deliveryOutcome?.sent || 0);
     const failed = Number(result.deliveryOutcome?.failed || 0);
     return res.redirect(`/feedback/broadcast/manage?success=1&id=${result.id}&sent=${sent}&failed=${failed}`);
@@ -143,7 +183,7 @@ export async function createBroadcastCampaignAction(req: Request, res: Response)
     const payload = await feedbackService.getBroadcastCenterPayload(req.body as Record<string, unknown>);
 
     return res.status(422).render("feedback/broadcast", {
-      title: "Gửi tin nhắn hàng loạt",
+      title: "Gửi Email chăm sóc khách hàng",
       payload,
       successMessage: "",
       errorMessage: extractErrorMessage(error)
@@ -151,13 +191,57 @@ export async function createBroadcastCampaignAction(req: Request, res: Response)
   }
 }
 
+export async function saveBroadcastAutoConfigAction(req: Request, res: Response) {
+  try {
+    const saved = await feedbackService.saveAutoMailConfig(req.body as Record<string, unknown>);
+    const state = saved.enabled ? "enabled" : "disabled";
+    return res.redirect(`/feedback/broadcast/manage?success=autoconfig&state=${state}&time=${encodeURIComponent(saved.runTime)}`);
+  } catch (error) {
+    return res.redirect(`/feedback/broadcast/manage?error=${encodeURIComponent(extractErrorMessage(error))}`);
+  }
+}
+
+export async function sendScheduledBroadcastNowAction(req: Request, res: Response) {
+  try {
+    const outcome = await feedbackService.sendScheduledCampaignNow(Number(req.params.id));
+    return res.redirect(`/feedback/broadcast/manage?success=1&id=${req.params.id}&sent=${outcome.sent}&failed=${outcome.failed}`);
+  } catch (error) {
+    return res.redirect(`/feedback/broadcast/manage?error=${encodeURIComponent(extractErrorMessage(error))}`);
+  }
+}
+
+export async function cancelScheduledBroadcastAction(req: Request, res: Response) {
+  try {
+    await feedbackService.cancelScheduledCampaign(Number(req.params.id));
+    return res.redirect("/feedback/broadcast/manage?success=cancelled");
+  } catch (error) {
+    return res.redirect(`/feedback/broadcast/manage?error=${encodeURIComponent(extractErrorMessage(error))}`);
+  }
+}
+
 function broadcastSuccessText(query: Request["query"]) {
+  const kind = String(query.success || "");
+  if (kind === "scheduled") {
+    const total = Number(query.total || 0);
+    const at = String(query.at || "").trim();
+    return `Đã hẹn lịch gửi tự động lúc ${at || "giờ cài đặt"} cho ${total.toLocaleString("vi-VN")} khách hàng. Đến đúng giờ hệ thống sẽ tự động gửi Gmail!`;
+  }
+  if (kind === "autoconfig") {
+    const state = String(query.state || "") === "enabled";
+    const time = String(query.time || "08:00");
+    return state
+      ? `Đã bật chế độ tự động gửi Email nhắc nhận phòng hằng ngày vào lúc ${time}.`
+      : "Đã tạm tắt chế độ tự động gửi Email nhắc nhận phòng hằng ngày.";
+  }
+  if (kind === "cancelled") {
+    return "Đã hủy lịch hẹn gửi Email thành công.";
+  }
   const sent = Number(query.sent || 0);
   const failed = Number(query.failed || 0);
   if (failed > 0) {
-    return `Chiến dịch đã được hệ thống xử lý tự động: gửi thành công ${sent.toLocaleString("vi-VN")} khách, lỗi ${failed.toLocaleString("vi-VN")} khách.`;
+    return `Đã gửi thành công tới ${sent.toLocaleString("vi-VN")} khách hàng qua hộp thư kết nối (có ${failed.toLocaleString("vi-VN")} địa chỉ lỗi không gửi được).`;
   }
-  return `Chiến dịch đã được hệ thống gửi tự động cho ${sent.toLocaleString("vi-VN")} khách.`;
+  return `Đã gửi thành công tới ${sent.toLocaleString("vi-VN")} khách hàng qua hộp thư Gmail kết nối!`;
 }
 
 export async function replyFeedbackAction(req: Request, res: Response) {
@@ -240,7 +324,7 @@ function withFlash(path: string, key: "success" | "error", value: string) {
 
 function buildListQuery(rawQuery: Request["query"]) {
   const params = new URLSearchParams();
-  const allowedKeys = ["keyword", "khach_hang", "trang_thai", "danh_gia", "loai_dich_vu", "tu_van_nhom", "sentiment", "uu_tien", "thang", "tu_ngay", "den_ngay", "page"];
+  const allowedKeys = ["keyword", "khach_hang", "phan_loai", "trang_thai", "danh_gia", "loai_dich_vu", "tu_van_nhom", "sentiment", "uu_tien", "thang", "tu_ngay", "den_ngay", "page"];
   for (const key of allowedKeys) {
     const value = rawQuery[key];
     if (typeof value !== "string" || !value || value === "all") continue;
@@ -267,7 +351,7 @@ function errorText(value: unknown) {
   return text || "Không thể xử lý phản hồi lúc này. Vui lòng thử lại.";
 }
 
-function feedbackReportToCsv(payload: any, mode: "feedback" | "advisory") {
+function feedbackReportToCsv(payload: any, mode: "all" | "feedback" | "advisory") {
   const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, "\"\"")}"`;
   const line = (values: unknown[]) => values.map(escape).join(",");
   const summary = payload.summary || {};
@@ -307,12 +391,14 @@ function feedbackReportToCsv(payload: any, mode: "feedback" | "advisory") {
   return `\uFEFF${lines.join("\n")}`;
 }
 
-function resolveFeedbackMode(rawValue: unknown) {
+function resolveFeedbackMode(rawValue: unknown): "all" | "feedback" | "advisory" {
   const value = String(rawValue || "").trim().toLowerCase();
-  return value === "advisory" || value.includes("/advisory/") ? "advisory" : "feedback";
+  if (value === "advisory" || value === "tu_van" || value.includes("/advisory/")) return "advisory";
+  if (value === "danh_gia") return "feedback";
+  return "all";
 }
 
-function advisoryFormSeed(mode: "feedback" | "advisory") {
+function advisoryFormSeed(mode: "all" | "feedback" | "advisory") {
   if (mode !== "advisory") {
     return {};
   }
@@ -323,7 +409,7 @@ function advisoryFormSeed(mode: "feedback" | "advisory") {
   };
 }
 
-function withModePayload(rawInput: Record<string, unknown>, mode: "feedback" | "advisory") {
+function withModePayload(rawInput: Record<string, unknown>, mode: "all" | "feedback" | "advisory") {
   if (mode !== "advisory") {
     return rawInput;
   }
@@ -336,7 +422,7 @@ function withModePayload(rawInput: Record<string, unknown>, mode: "feedback" | "
   };
 }
 
-function buildModeFilters(rawQuery: Request["query"], mode: "feedback" | "advisory") {
+function buildModeFilters(rawQuery: Request["query"], mode: "all" | "feedback" | "advisory") {
   const query = {
     ...rawQuery
   };
@@ -350,16 +436,26 @@ function buildModeFilters(rawQuery: Request["query"], mode: "feedback" | "adviso
     query.den_ngay = query.den_ngay || `${month}-${String(lastDay).padStart(2, "0")}`;
   }
 
-  if (mode !== "advisory") {
+  if (mode === "advisory") {
     return {
       ...query,
+      phan_loai: "tu_van",
+      loai_dich_vu: "Tư vấn"
+    };
+  }
+
+  if (mode === "feedback") {
+    return {
+      ...query,
+      phan_loai: "danh_gia",
       exclude_advisory: "1"
     };
   }
 
   return {
     ...query,
-    loai_dich_vu: "Tư vấn",
-    mode: "advisory"
+    phan_loai: typeof query.phan_loai === "string" && ["all", "danh_gia", "tu_van"].includes(query.phan_loai)
+      ? query.phan_loai
+      : "all"
   };
 }

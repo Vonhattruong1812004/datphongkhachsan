@@ -52,81 +52,88 @@
         </div>
       <% } %>
 
-      <section class="adm-card">
-        <form method="get" action="/accounting/reports">
-          <div class="adm-form-grid">
-            <div class="adm-field adm-field--3">
-              <label for="loai_baocao">Nội dung thống kê</label>
-              <select id="loai_baocao" name="loai_baocao">
-                <option value="tonghop" <%= reportType === "tonghop" ? "selected" : "" %>>Tổng hợp Thu – Chi – Lãi</option>
-                <option value="doanhthu" <%= reportType === "doanhthu" ? "selected" : "" %>>Chỉ xem Doanh thu</option>
-                <option value="chiphi" <%= reportType === "chiphi" ? "selected" : "" %>>Chỉ xem Chi phí</option>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="ky_han">Cách chọn kỳ</label>
-              <select id="ky_han" name="ky_han">
-                <option value="khoang" <%= filters.ky_han === "khoang" ? "selected" : "" %>>Khoảng ngày tự chọn</option>
-                <option value="thang" <%= filters.ky_han === "thang" ? "selected" : "" %>>Theo tháng</option>
-                <option value="ngay" <%= filters.ky_han === "ngay" ? "selected" : "" %>>Theo 1 ngày</option>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="tu_ngay">Từ ngày</label>
-              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="den_ngay">Đến ngày</label>
-              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
-            </div>
-
-            <div class="adm-field adm-field--4">
-              <label for="hotel_id">Cơ sở lưu trú</label>
-              <select id="hotel_id" name="hotel_id">
-                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở trong chuỗi</option>
-                <% hotelOptions.forEach((hotel) => { %>
-                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
-                  </option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="trang_thai">Trạng thái chứng từ</label>
-              <select id="trang_thai" name="trang_thai">
-                <% statusOptions.forEach((option) => { %>
-                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--5">
-              <label for="search">Tìm theo mã đơn, khách hàng hoặc phiếu chi</label>
-              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="VD: GD-782, Nguyễn Văn A, điện nước..." />
-            </div>
+      <section class="adm-card" style="padding:14px 18px">
+        <form method="get" action="/accounting/reports" class="adm-cfilter">
+          <div class="adm-cfilter__search">
+            <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="Tìm mã đơn, khách hàng hoặc phiếu chi (VD: GD-782, điện nước...)" aria-label="Tìm thống kê thu chi" />
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
-              <% presets.forEach((preset) => {
-                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
-              %>
-                <a
-                  class="adm-chip <%= active ? 'is-active' : '' %>"
-                  href="/accounting/reports?<%= makeQuery({ ky_han: 'khoang', tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
-                ><%= preset.label %></a>
-              <% }) %>
+          <select id="loai_baocao" name="loai_baocao" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Nội dung thống kê">
+            <option value="tonghop" <%= reportType === "tonghop" ? "selected" : "" %>>Tổng hợp Thu – Chi – Lãi</option>
+            <option value="doanhthu" <%= reportType === "doanhthu" ? "selected" : "" %>>Chỉ xem Doanh thu</option>
+            <option value="chiphi" <%= reportType === "chiphi" ? "selected" : "" %>>Chỉ xem Chi phí</option>
+          </select>
+
+          <select id="hotel_id" name="hotel_id" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Cơ sở lưu trú">
+            <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở</option>
+            <% hotelOptions.forEach((hotel) => { %>
+              <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                <%= fmtHotel(hotel.tenKhachSan) %>
+              </option>
+            <% }) %>
+          </select>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Kỳ &amp; Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel adm-cfilter__panel--wide">
+              <div class="adm-field">
+                <label>Chọn nhanh kỳ</label>
+                <div class="adm-cfilter__presets">
+                  <% presets.forEach((preset) => {
+                    const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+                  %>
+                    <a
+                      class="adm-chip <%= active ? 'is-active' : '' %>"
+                      href="/accounting/reports?<%= makeQuery({ ky_han: 'khoang', tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                    ><%= preset.label %></a>
+                  <% }) %>
+                </div>
+              </div>
+
+              <div class="adm-cfilter__grid2">
+                <div class="adm-field">
+                  <label for="ky_han">Cách chọn kỳ</label>
+                  <select id="ky_han" name="ky_han" data-cfilter-ignore>
+                    <option value="khoang" <%= filters.ky_han === "khoang" ? "selected" : "" %>>Khoảng ngày tự chọn</option>
+                    <option value="thang" <%= filters.ky_han === "thang" ? "selected" : "" %>>Theo tháng</option>
+                    <option value="ngay" <%= filters.ky_han === "ngay" ? "selected" : "" %>>Theo 1 ngày</option>
+                  </select>
+                </div>
+                <div class="adm-field">
+                  <label for="trang_thai">Trạng thái chứng từ</label>
+                  <select id="trang_thai" name="trang_thai">
+                    <% statusOptions.forEach((option) => { %>
+                      <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+                    <% }) %>
+                  </select>
+                </div>
+              </div>
+
+              <div class="adm-cfilter__grid2">
+                <div class="adm-field">
+                  <label for="tu_ngay">Từ ngày</label>
+                  <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" data-cfilter-ignore />
+                </div>
+                <div class="adm-field">
+                  <label for="den_ngay">Đến ngày</label>
+                  <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" data-cfilter-ignore />
+                </div>
+              </div>
+
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Xem thống kê</button>
+                <a class="adm-btn adm-btn--sm" href="/accounting/reports">Đặt lại</a>
+              </div>
             </div>
-            <div class="adm-row-actions">
-              <a class="adm-btn" href="/accounting/reports">Đặt lại mặc định</a>
-              <button class="adm-btn adm-btn--primary" type="submit">Xem thống kê</button>
-            </div>
-          </div>
+          </details>
+
+          <% if (filters.search || (filters.trang_thai && filters.trang_thai !== "all") || Number(filters.hotel_id || 0) > 0) { %>
+            <a class="adm-btn adm-cfilter__btn" href="/accounting/reports">Xóa lọc</a>
+          <% } %>
         </form>
       </section>
 

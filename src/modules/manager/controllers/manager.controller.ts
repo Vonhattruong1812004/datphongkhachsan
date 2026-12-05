@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { resolveExportFormat, sendTabularReport } from "../../../shared/export/tabular-export";
 import { ZodError } from "zod";
 import { HttpError } from "../../../shared/http/http-error";
 import { ManagerService } from "../services/manager.service";
@@ -49,103 +50,56 @@ export async function renderCustomerNew(req: Request, res: Response) {
   return renderCustomerFormPage(req, res, { mode: "create" });
 }
 
-export async function exportCustomersCsv(req: Request, res: Response) {
+export async function exportCustomersReport(req: Request, res: Response) {
   const rows = await managerService.exportCustomers(req.query);
-  const headers = [
-    "MaKH",
-    "HoTen",
-    "Email",
-    "SDT",
-    "CCCD",
-    "EKYC",
-    "GiaoDich",
-    "BookingMo",
-    "ChiTieu",
-    "PhanHoi",
-    "RatingTB"
-  ];
-  const csv = [
-    headers.join(","),
-    ...rows.map((row) => [
+  const format = resolveExportFormat(req.query.format, "excel");
+  return sendTabularReport(res, {
+    format,
+    filenameBase: "Bao-cao-khach-hang",
+    sheetName: "Khach hang",
+    department: "Quản lý cơ sở",
+    title: "BÁO CÁO DANH SÁCH HỒ SƠ KHÁCH HÀNG",
+    subtitle: `Tổng số hồ sơ: ${rows.length.toLocaleString("vi-VN")}`,
+    generatedBy: req.session.user?.displayName || req.session.user?.username || "Quản lý",
+    headers: ["Mã KH", "Họ tên khách hàng", "Số điện thoại", "Email", "CCCD / CMND", "Địa chỉ", "Tổng đơn", "Đơn đang mở", "Tổng chi tiêu (VNĐ)", "Đánh giá TB"],
+    rows: rows.map((row) => [
       row.id,
       row.tenKh,
-      row.email || "",
-      row.sdt || "",
-      row.cccd || "",
-      row.ekycMeta.label,
+      row.sdt || "—",
+      row.email || "—",
+      row.cccd || "—",
+      row.diaChi || "—",
       row.transactionCount,
       row.activeBookingCount,
-      row.totalSpent,
-      row.feedbackCount,
-      row.avgRatingFormatted
-    ].map(toCsvCell).join(","))
-  ].join("\n");
+      Number(row.totalSpent || 0),
+      row.avgRatingFormatted || "—"
+    ])
+  });
+}
 
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="manager-customers-${new Date().toISOString().slice(0, 10)}.csv"`);
-  return res.send(`\uFEFF${csv}`);
+export async function exportCustomersCsv(req: Request, res: Response) {
+  req.query.format = "csv";
+  return exportCustomersReport(req, res);
 }
 
 export async function exportCustomersExcel(req: Request, res: Response) {
-  const rows = await managerService.exportCustomers(req.query);
-  const headers = [
-    "MaKH",
-    "HoTen",
-    "Email",
-    "SDT",
-    "CCCD",
-    "EKYC",
-    "GiaoDich",
-    "BookingMo",
-    "ChiTieu",
-    "PhanHoi",
-    "RatingTB"
-  ];
-  const htmlRows = [
-    `<tr>${headers.map((header) => `<th>${escapeHtmlCell(header)}</th>`).join("")}</tr>`,
-    ...rows.map((row) => `<tr>${[
-      row.id,
-      row.tenKh,
-      row.email || "",
-      row.sdt || "",
-      row.cccd || "",
-      row.ekycMeta.label,
-      row.transactionCount,
-      row.activeBookingCount,
-      row.totalSpent,
-      row.feedbackCount,
-      row.avgRatingFormatted
-    ].map((value) => `<td>${escapeHtmlCell(value)}</td>`).join("")}</tr>`)
-  ].join("");
-  const workbook = `<!doctype html><html><head><meta charset="utf-8" /></head><body><table>${htmlRows}</table></body></html>`;
-
-  res.setHeader("Content-Type", "application/vnd.ms-excel; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="manager-customers-${new Date().toISOString().slice(0, 10)}.xls"`);
-  return res.send(`\uFEFF${workbook}`);
+  req.query.format = "excel";
+  return exportCustomersReport(req, res);
 }
 
-export async function exportRoomsCsv(_req: Request, res: Response) {
+export async function exportRoomsReport(req: Request, res: Response) {
   const rows = await managerService.listRooms();
-  const headers = [
-    "MaPhong",
-    "CoSo",
-    "SoPhong",
-    "LoaiPhong",
-    "DienTich",
-    "LoaiGiuong",
-    "View",
-    "Gia",
-    "SucChua",
-    "KhaiThac",
-    "Realtime",
-    "TinhTrang",
-    "GiaoDich",
-    "BookingMo",
-    "GhiChu"
-  ];
-  const csv = [
-    headers.join(","),
-    ...rows.map((row) => [
+  const format = resolveExportFormat(req.query.format, "excel");
+  return sendTabularReport(res, {
+    format,
+    filenameBase: "Bao-cao-danh-muc-phong",
+    sheetName: "Danh muc phong",
+    department: "Quản lý cơ sở",
+    title: "BÁO CÁO DANH MỤC QUỸ PHÒNG",
+    subtitle: `Tổng số phòng toàn chuỗi: ${rows.length.toLocaleString("vi-VN")}`,
+    generatedBy: req.session.user?.displayName || req.session.user?.username || "Quản lý",
+    headers: ["Mã phòng", "Cơ sở lưu trú", "Số phòng", "Hạng phòng", "Diện tích (m²)", "Loại giường", "Hướng nhìn", "Giá niêm yết (VNĐ)", "Sức chứa", "Trạng thái bán", "Tình trạng vật chất", "Tổng đơn đặt"],
+    rows: rows.map((row) => [
       row.id,
       row.hotelName,
       row.soPhong,
@@ -153,66 +107,23 @@ export async function exportRoomsCsv(_req: Request, res: Response) {
       row.dienTich,
       row.loaiGiuong,
       normalizeRoomView(row.viewPhong),
-      row.gia,
+      Number(row.gia || 0),
       row.soKhachToiDa,
       getRoomStatusLabel(row.trangThai),
-      getRoomRealtimeLabel(row.trangThaiRealtime),
       getRoomConditionLabel(row.tinhTrangPhong),
-      row.transactionCount,
-      row.activeBookingCount,
-      row.ghiChu || ""
-    ].map(toCsvCell).join(","))
-  ].join("\n");
-
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="manager-rooms-${new Date().toISOString().slice(0, 10)}.csv"`);
-  return res.send(`\uFEFF${csv}`);
+      row.transactionCount || 0
+    ])
+  });
 }
 
-export async function exportRoomsExcel(_req: Request, res: Response) {
-  const rows = await managerService.listRooms();
-  const headers = [
-    "MaPhong",
-    "CoSo",
-    "SoPhong",
-    "LoaiPhong",
-    "DienTich",
-    "LoaiGiuong",
-    "View",
-    "Gia",
-    "SucChua",
-    "KhaiThac",
-    "Realtime",
-    "TinhTrang",
-    "GiaoDich",
-    "BookingMo",
-    "GhiChu"
-  ];
-  const htmlRows = [
-    `<tr>${headers.map((header) => `<th>${escapeHtmlCell(header)}</th>`).join("")}</tr>`,
-    ...rows.map((row) => `<tr>${[
-      row.id,
-      row.hotelName,
-      row.soPhong,
-      row.loaiPhong,
-      row.dienTich,
-      row.loaiGiuong,
-      normalizeRoomView(row.viewPhong),
-      row.gia,
-      row.soKhachToiDa,
-      getRoomStatusLabel(row.trangThai),
-      getRoomRealtimeLabel(row.trangThaiRealtime),
-      getRoomConditionLabel(row.tinhTrangPhong),
-      row.transactionCount,
-      row.activeBookingCount,
-      row.ghiChu || ""
-    ].map((value) => `<td>${escapeHtmlCell(value)}</td>`).join("")}</tr>`)
-  ].join("");
-  const workbook = `<!doctype html><html><head><meta charset="utf-8" /></head><body><table>${htmlRows}</table></body></html>`;
+export async function exportRoomsCsv(req: Request, res: Response) {
+  req.query.format = "csv";
+  return exportRoomsReport(req, res);
+}
 
-  res.setHeader("Content-Type", "application/vnd.ms-excel; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="manager-rooms-${new Date().toISOString().slice(0, 10)}.xls"`);
-  return res.send(`\uFEFF${workbook}`);
+export async function exportRoomsExcel(req: Request, res: Response) {
+  req.query.format = "excel";
+  return exportRoomsReport(req, res);
 }
 
 export async function renderCustomerEdit(req: Request, res: Response) {

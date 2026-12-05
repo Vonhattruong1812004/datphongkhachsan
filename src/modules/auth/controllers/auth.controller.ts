@@ -76,3 +76,74 @@ export async function logout(req: Request, res: Response) {
     res.redirect("/");
   });
 }
+
+export async function renderProfilePage(req: Request, res: Response) {
+  const user = req.session.user;
+  if (!user) {
+    return res.redirect("/auth/login?next=/auth/profile");
+  }
+  if (Number(user.maVaiTro) === 7) {
+    return res.redirect("/customer/profile");
+  }
+
+  const profile = await authService.getStaffProfile(user.maTaiKhoan);
+  return res.render("auth/profile", {
+    title: "Thông tin cá nhân",
+    profile,
+    notice: {
+      success: typeof req.query.success === "string" ? req.query.success : "",
+      error: typeof req.query.error === "string" ? req.query.error : ""
+    }
+  });
+}
+
+export async function submitProfileUpdate(req: Request, res: Response) {
+  const user = req.session.user;
+  if (!user) {
+    return res.redirect("/auth/login?next=/auth/profile");
+  }
+  if (Number(user.maVaiTro) === 7) {
+    return res.redirect("/customer/profile");
+  }
+
+  try {
+    const updated = await authService.updateStaffProfile(user.maTaiKhoan, {
+      hoTen: String(req.body?.ho_ten || ""),
+      sdt: String(req.body?.sdt || ""),
+      email: String(req.body?.email || ""),
+      chucVu: String(req.body?.chuc_vu || "")
+    });
+    user.displayName = updated.hoTen;
+    user.phone = updated.sdt || null;
+    user.email = updated.email || null;
+    user.maNhanVien = updated.employeeId;
+    req.session.user = user;
+    await saveSession(req);
+    return res.redirect(`/auth/profile?success=${encodeURIComponent("Đã lưu cập nhật thông tin cá nhân thành công.")}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Không thể cập nhật thông tin cá nhân.";
+    return res.redirect(`/auth/profile?error=${encodeURIComponent(message)}`);
+  }
+}
+
+export async function submitPasswordUpdate(req: Request, res: Response) {
+  const user = req.session.user;
+  if (!user) {
+    return res.redirect("/auth/login?next=/auth/profile");
+  }
+  if (Number(user.maVaiTro) === 7) {
+    return res.redirect("/customer/profile");
+  }
+
+  try {
+    await authService.changeAccountPassword(user.maTaiKhoan, {
+      currentPassword: String(req.body?.current_password || ""),
+      newPassword: String(req.body?.new_password || ""),
+      confirmPassword: String(req.body?.confirm_password || "")
+    });
+    return res.redirect(`/auth/profile?success=${encodeURIComponent("Đã đổi mật khẩu đăng nhập thành công.")}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Không thể đổi mật khẩu.";
+    return res.redirect(`/auth/profile?error=${encodeURIComponent(message)}`);
+  }
+}

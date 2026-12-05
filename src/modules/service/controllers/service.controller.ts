@@ -265,18 +265,30 @@ export async function renderServicePage(req: Request, res: Response) {
 }
 
 export async function renderCatalogManagePage(req: Request, res: Response) {
+  if (req.session.user?.maVaiTro === ROLE.DICH_VU) {
+    return res.redirect("/dashboard/dichvu");
+  }
   return renderCatalogState(req, res);
 }
 
 export async function renderCatalogCreatePage(req: Request, res: Response) {
+  if (req.session.user?.maVaiTro === ROLE.DICH_VU) {
+    return res.redirect("/dashboard/dichvu");
+  }
   return renderCatalogFormState(req, res);
 }
 
 export async function renderCatalogEditPage(req: Request, res: Response) {
+  if (req.session.user?.maVaiTro === ROLE.DICH_VU) {
+    return res.redirect("/dashboard/dichvu");
+  }
   return renderCatalogFormState(req, res);
 }
 
 export async function renderCatalogDetailPage(req: Request, res: Response) {
+  if (req.session.user?.maVaiTro === ROLE.DICH_VU) {
+    return res.redirect("/dashboard/dichvu");
+  }
   return renderCatalogDetailState(req, res);
 }
 
@@ -284,8 +296,8 @@ export async function renderRoomInspectionPage(req: Request, res: Response) {
   return renderInspectionState(req, res);
 }
 
-export async function renderRoomBoardLivePage(req: Request, res: Response) {
-  return renderRoomBoardState(req, res);
+export async function renderRoomBoardLivePage(_req: Request, res: Response) {
+  return res.redirect("/service/room-inspection");
 }
 
 export async function serviceCatalogApi(_req: Request, res: Response) {

@@ -4,12 +4,10 @@
   const backups = payload?.backups || [];
   const autoConfig = payload?.autoBackupConfig || {};
   const hotelSummary = payload?.hotelSummary || {};
-  const selectedBackup = payload?.selectedBackupInfo || null;
+  const selectedBackup = payload?.selectedBackupInfo || backups[0] || null;
+  const selectedName = selectedBackup?.name || "";
   const totalSize = backups.reduce((sum, item) => sum + Number(item.size || 0), 0);
-  const latestBackup = backups[0] || null;
   const autoOn = Boolean(autoConfig.enabled);
-  const safetyScore = Math.min(100, (backups.length ? 55 : 0) + (autoOn ? 30 : 0) + (Number(hotelSummary.count || 0) ? 15 : 0));
-  const safetyLabel = safetyScore >= 80 ? "Đảm bảo an toàn" : (safetyScore >= 50 ? "Đã có bản lưu" : "Chưa có bản lưu");
 
   const formatSize = (bytes) => {
     const value = Number(bytes || 0);
@@ -17,15 +15,75 @@
     return `${(value / 1024).toFixed(1)} KB`;
   };
 
-  const typeText = (type) => type === "hom_nay" ? "Phát sinh hôm nay" : (type === "chon_ngay" ? "Theo ngày chọn" : "Toàn bộ hệ thống");
-  const scopeText = (scope) => (!scope || scope === "multi_hotel_system_wide") ? "Toàn hệ thống" : scope;
-  const isRestorable = (item) => item && (!item.backupType || item.backupType === "toan_bo");
+  const typeText = (type, name = "") => {
+    if (String(name).startsWith("daily_auto/")) return "Sao lưu tự động theo lịch";
+    if (String(name).startsWith("pre_restore/")) return "Dự phòng trước khôi phục";
+    return type === "hom_nay" ? "Phát sinh hôm nay" : (type === "chon_ngay" ? "Theo ngày chọn" : "Toàn bộ hệ thống");
+  };
+  const isDailyAuto = (item) => Boolean(item && String(item.name || "").startsWith("daily_auto/"));
+  const isRestorable = (item) => Boolean(item && (!item.backupType || item.backupType === "toan_bo"));
+  const restorableCount = backups.filter((b) => isRestorable(b)).length;
+  const dailyAutoCount = backups.filter((b) => isDailyAuto(b)).length;
+  const retentionDays = Number(autoConfig.retention_days || 10);
+  const currentFreq = autoConfig.frequency || (autoOn ? "daily" : "manual");
+  const scheduleTime = autoConfig.schedule_time || "02:00";
+  const dayOfWeek = Number.isInteger(autoConfig.day_of_week) ? Number(autoConfig.day_of_week) : 1;
+  const dayOfMonth = Number.isInteger(autoConfig.day_of_month) ? Number(autoConfig.day_of_month) : 1;
+  const dowLabels = [
+    { val: 1, label: "Thứ Hai" },
+    { val: 2, label: "Thứ Ba" },
+    { val: 3, label: "Thứ Tư" },
+    { val: 4, label: "Thứ Năm" },
+    { val: 5, label: "Thứ Sáu" },
+    { val: 6, label: "Thứ Bảy" },
+    { val: 0, label: "Chủ Nhật" }
+  ];
+  const freqSummaryMap = {
+    daily: `Hằng ngày lúc ${scheduleTime}`,
+    every_3_days: `3 ngày / lần lúc ${scheduleTime}`,
+    weekly: `Hằng tuần (${dowLabels.find((d) => d.val === dayOfWeek)?.label || "Thứ Hai"}) lúc ${scheduleTime}`,
+    monthly: `Hằng tháng (Ngày ${dayOfMonth}) lúc ${scheduleTime}`,
+    manual: "Đang tắt (Chỉ sao lưu thủ công)"
+  };
+  const scheduleSummaryText = freqSummaryMap[currentFreq] || freqSummaryMap.daily;
+  const selectedRestorable = isRestorable(selectedBackup);
 %>
 <style>
+  .adm-bk-equal {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  .adm-bk-equal > .adm-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
   .adm-bk-form-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    gap: 12px;
+  }
+  .adm-bk-auto-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fbff;
+    margin-bottom: 14px;
+  }
+  .adm-bk-selected-row td {
+    background: #eff6ff !important;
+  }
+  @media (max-width: 1080px) {
+    .adm-bk-equal {
+      grid-template-columns: 1fr;
+    }
   }
   @media (max-width: 720px) {
     .adm-bk-form-grid {
@@ -39,30 +97,11 @@
     <%- include("../partials/admin-uc-sidebar", { activeHref: "/admin/backups" }) %>
 
     <div class="adm-main">
-      <nav class="adm-subtabs" aria-label="Chuyển đổi giữa Sao lưu và Phục hồi">
-        <a class="adm-subtab is-active" href="/admin/backups" aria-current="page">UC 03 · Sao lưu dữ liệu</a>
-        <a class="adm-subtab" href="/admin/restore">UC 04 · Phục hồi dữ liệu</a>
-      </nav>
-
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> UC 03 · An toàn dữ liệu</span>
-          <h1>Sao lưu dữ liệu hệ thống</h1>
-          <p>Tạo tệp sao lưu cơ sở dữ liệu (`.sql`) có ghi nhận đầy đủ thời gian, người tạo và phạm vi cơ sở; đồng thời quản lý chế độ tự động sao lưu định kỳ.</p>
-          <div class="adm-toolbar">
-            <a class="adm-btn adm-btn--primary" href="#manual-backup">+ Tạo bản sao lưu mới</a>
-            <a class="adm-btn" href="/admin/restore">Sang trang Phục hồi dữ liệu →</a>
-            <a class="adm-btn adm-btn--ghost" href="/api/admin/backups">Dữ liệu API</a>
-          </div>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-score-pill" aria-label="Mức an toàn dữ liệu">
-            <strong><%= safetyScore %>/100</strong>
-            <div>
-              <b><%= safetyLabel %></b>
-              <small><%= latestBackup ? `Mới nhất: ${latestBackup.createdAt || latestBackup.name}` : "Chưa có tệp sao lưu" %></small>
-            </div>
-          </div>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Quản trị hệ thống</span>
+          <h1>Sao lưu &amp; Phục hồi dữ liệu</h1>
+          <p>Quản lý trọn gói việc tạo tệp sao lưu (`.sql`), thiết lập tự động sao lưu và khôi phục an toàn cơ sở dữ liệu trên cùng một màn hình.</p>
         </div>
       </header>
 
@@ -81,19 +120,19 @@
 
       <section class="adm-kpis" aria-label="Thông số kho sao lưu">
         <article class="adm-kpi <%= backups.length ? 'is-ok' : 'is-danger' %>">
-          <span class="adm-kpi__label">Số tệp đang lưu trữ</span>
+          <span class="adm-kpi__label">Tổng tệp trong kho</span>
           <strong class="adm-kpi__value"><%= backups.length %></strong>
           <p class="adm-kpi__note">Lưu trong thư mục `storage/backups`</p>
         </article>
-        <article class="adm-kpi is-info">
-          <span class="adm-kpi__label">Số cơ sở được bảo vệ</span>
-          <strong class="adm-kpi__value"><%= Number(hotelSummary.count || 0).toLocaleString("vi-VN") %></strong>
-          <p class="adm-kpi__note">Bao gồm toàn bộ phòng &amp; giao dịch</p>
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Tệp khôi phục được</span>
+          <strong class="adm-kpi__value"><%= restorableCount %></strong>
+          <p class="adm-kpi__note">Bản lưu toàn bộ <%= Number(hotelSummary.count || 0) %> cơ sở</p>
         </article>
         <article class="adm-kpi <%= autoOn ? 'is-ok' : 'is-warn' %>">
-          <span class="adm-kpi__label">Tự động sao lưu</span>
-          <strong class="adm-kpi__value"><%= autoOn ? "Đang bật" : "Đang tắt" %></strong>
-          <p class="adm-kpi__note"><%= autoOn ? "Tự lưu khi có tác vụ quan trọng" : "Đang tạo bản lưu thủ công" %></p>
+          <span class="adm-kpi__label">Lịch sao lưu tự động</span>
+          <strong class="adm-kpi__value" style="font-size:18px"><%= autoOn ? scheduleSummaryText.split(" lúc ")[0] : "Đang tắt" %></strong>
+          <p class="adm-kpi__note"><%= autoOn ? `Giờ chạy: ${scheduleTime} · Giữ ${retentionDays} bản` : "Đang tắt chế độ tự động" %></p>
         </article>
         <article class="adm-kpi is-info">
           <span class="adm-kpi__label">Tổng dung lượng kho</span>
@@ -102,121 +141,208 @@
         </article>
       </section>
 
-      <div class="adm-split">
-        <section class="adm-card" aria-label="Cấu hình tự động sao lưu">
+      <!-- 2 Khối thao tác cân bằng chiều cao: Trái (Sao lưu) | Phải (Phục hồi) -->
+      <div class="adm-bk-equal">
+        <section class="adm-card" id="manual-backup" aria-label="Sao lưu dữ liệu">
           <div class="adm-card__head">
             <div>
-              <h2>Chế độ tự động sao lưu</h2>
-              <p>Bật để hệ thống tự động tạo bản lưu dự phòng khi chạy các nghiệp vụ quan trọng.</p>
+              <h2>1. Thiết lập lịch sao lưu tự động &amp; Tạo bản lưu mới</h2>
+              <p>Chủ động đặt lịch tự động (theo ngày, 3 ngày, tuần hoặc tháng) hoặc bấm tạo bản sao lưu thủ công bất kỳ lúc nào.</p>
             </div>
           </div>
 
-          <form method="post" action="/admin/backups/config" style="display:grid;gap:14px">
-            <div class="adm-field" style="grid-column:auto">
-              <label for="mode">Trạng thái tự động sao lưu</label>
-              <select id="mode" name="mode">
-                <option value="auto" <%= autoOn ? "selected" : "" %>>Bật tự động sao lưu</option>
-                <option value="manual" <%= !autoOn ? "selected" : "" %>>Tắt (chỉ sao lưu thủ công khi cần)</option>
-              </select>
+          <form method="post" action="/admin/backups/config" class="adm-bk-auto-bar" style="display:grid;gap:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div>
+                <strong style="display:block;font-size:13.5px;color:#0f172a">Cài đặt lịch sao lưu tự động</strong>
+                <span style="font-size:12px;color:#475569">
+                  <% if (autoOn && autoConfig.next_run_label) { %>
+                    Lịch hiện tại: <strong><%= scheduleSummaryText %></strong> · Chạy kế tiếp: <strong style="color:#0057d9"><%= autoConfig.next_run_label %></strong>
+                  <% } else { %>
+                    Đang tắt tự động · Chỉ tạo bản sao lưu khi Quản trị viên bấm thủ công
+                  <% } %>
+                </span>
+              </div>
             </div>
 
-            <dl class="adm-dl">
-              <dt>Thư mục lưu</dt>
-              <dd>storage/backups</dd>
-              <dt>Cập nhật lúc</dt>
-              <dd><%= autoConfig.updated_at || "Chưa ghi nhận" %> (<%= autoConfig.updated_by || "hệ thống" %>)</dd>
-              <dt>Lần tự lưu gần nhất</dt>
-              <dd><%= autoConfig.last_backup || "Chưa phát sinh" %></dd>
-            </dl>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <select id="bkFreqSelect" name="frequency" class="adm-cfilter__select" style="min-width:175px;flex:1 1 175px" aria-label="Chu kỳ sao lưu tự động">
+                <option value="daily" <%= currentFreq === "daily" ? "selected" : "" %>>Tự động: Hằng ngày</option>
+                <option value="every_3_days" <%= currentFreq === "every_3_days" ? "selected" : "" %>>Tự động: 3 ngày / lần</option>
+                <option value="weekly" <%= currentFreq === "weekly" ? "selected" : "" %>>Tự động: 1 tuần / lần</option>
+                <option value="monthly" <%= currentFreq === "monthly" ? "selected" : "" %>>Tự động: 1 tháng / lần</option>
+                <option value="manual" <%= currentFreq === "manual" ? "selected" : "" %>>Tắt (Chỉ lưu thủ công)</option>
+              </select>
 
-            <div>
-              <button class="adm-btn adm-btn--primary" type="submit">Lưu chế độ sao lưu</button>
+              <div id="bkDowWrap" style="<%= currentFreq === 'weekly' ? '' : 'display:none' %>">
+                <select name="day_of_week" class="adm-cfilter__select" style="min-width:128px" aria-label="Chọn thứ trong tuần">
+                  <% dowLabels.forEach((d) => { %>
+                    <option value="<%= d.val %>" <%= dayOfWeek === d.val ? "selected" : "" %>><%= d.label %></option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div id="bkDomWrap" style="<%= currentFreq === 'monthly' ? '' : 'display:none' %>">
+                <select name="day_of_month" class="adm-cfilter__select" style="min-width:125px" aria-label="Chọn ngày trong tháng">
+                  <% for (let dom = 1; dom <= 28; dom += 1) { %>
+                    <option value="<%= dom %>" <%= dayOfMonth === dom ? "selected" : "" %>>Ngày <%= dom %></option>
+                  <% } %>
+                </select>
+              </div>
+
+              <div id="bkTimeWrap" style="<%= currentFreq === 'manual' ? 'display:none' : '' %>">
+                <input
+                  type="time"
+                  name="schedule_time"
+                  value="<%= scheduleTime %>"
+                  aria-label="Giờ thực hiện sao lưu"
+                  style="height:40px;min-height:40px;padding:0 10px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;font-size:13.5px;font-weight:700;color:#0f172a;width:118px"
+                />
+              </div>
+
+              <div id="bkRetainWrap" style="<%= currentFreq === 'manual' ? 'display:none' : '' %>">
+                <select id="retention_days" name="retention_days" class="adm-cfilter__select" style="min-width:125px" aria-label="Số bản lưu giữ">
+                  <% [5, 10, 14, 30].forEach((d) => { %>
+                    <option value="<%= d %>" <%= retentionDays === d ? "selected" : "" %>>Giữ <%= d %> bản</option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <button class="adm-btn adm-btn--sm adm-btn--primary" type="submit" style="height:40px">Lưu lịch</button>
             </div>
           </form>
-        </section>
 
-        <section class="adm-card" id="manual-backup" aria-label="Tạo bản sao lưu thủ công">
-          <div class="adm-card__head">
-            <div>
-              <h2>Tạo bản sao lưu mới ngay</h2>
-              <p>Nên chọn “Toàn bộ hệ thống” trước khi nâng cấp phần mềm hoặc chỉnh sửa dữ liệu lớn.</p>
-            </div>
-          </div>
-
-          <form method="post" action="/admin/backups" id="backupCreateForm" novalidate style="display:grid;gap:14px">
+          <form method="post" action="/admin/backups" id="backupCreateForm" novalidate style="display:flex;flex-direction:column;gap:12px;flex:1">
             <div class="adm-bk-form-grid">
               <div class="adm-field" style="grid-column:auto" data-field="ten_file">
                 <label for="ten_file">Tên gợi nhớ cho tệp *</label>
                 <input id="ten_file" name="ten_file" value="bento_backup" autocomplete="off" required />
-                <span class="adm-field-invalid-hint">Chỉ dùng chữ cái không dấu, số, gạch dưới (_) hoặc gạch ngang (-).</span>
+                <span class="adm-field-invalid-hint">Chỉ dùng chữ không dấu, số, `_` hoặc `-`.</span>
               </div>
 
               <div class="adm-field" style="grid-column:auto" data-field="thu_muc">
-                <label for="thu_muc">Thư mục con (không bắt buộc)</label>
+                <label for="thu_muc">Thư mục con (tùy chọn)</label>
                 <input id="thu_muc" name="thu_muc" placeholder="VD: truoc_nang_cap" autocomplete="off" />
-                <span class="adm-field-invalid-hint">Chỉ dùng chữ không dấu, số, gạch dưới hoặc gạch ngang.</span>
+                <span class="adm-field-invalid-hint">Chỉ dùng chữ không dấu, số, `_` hoặc `-`.</span>
               </div>
 
               <div class="adm-field" style="grid-column:auto">
-                <label for="hinh_thuc">Phạm vi dữ liệu cần lưu</label>
+                <label for="hinh_thuc">Phạm vi dữ liệu lưu</label>
                 <select id="hinh_thuc" name="hinh_thuc">
-                  <option value="toan_bo">Toàn bộ hệ thống (dùng để khôi phục)</option>
-                  <option value="hom_nay">Dữ liệu phát sinh hôm nay (để đối soát)</option>
-                  <option value="chon_ngay">Dữ liệu theo ngày chọn (để đối soát)</option>
+                  <option value="toan_bo">Toàn bộ hệ thống (dùng khôi phục)</option>
+                  <option value="hom_nay">Phát sinh hôm nay (đối soát)</option>
+                  <option value="chon_ngay">Theo ngày chọn (đối soát)</option>
                 </select>
               </div>
 
               <div class="adm-field" style="grid-column:auto" data-field="ngay_chon">
-                <label for="ngay_chon">Ngày đối soát (nếu chọn theo ngày)</label>
+                <label for="ngay_chon">Ngày đối soát</label>
                 <input id="ngay_chon" type="date" name="ngay_chon" />
-                <span class="adm-field-invalid-hint">Vui lòng chọn ngày cần trích xuất dữ liệu.</span>
+                <span class="adm-field-invalid-hint">Vui lòng chọn ngày cần trích xuất.</span>
               </div>
             </div>
 
-            <div class="adm-alert adm-alert--ok" style="padding:10px 14px">
-              <p><strong>Lưu ý:</strong> Chỉ bản lưu <strong>Toàn bộ hệ thống</strong> mới dùng để phục hồi lại CSDL. Các bản trích xuất theo ngày chỉ dùng để kiểm tra hoặc đối soát số liệu.</p>
+            <div style="margin-top:auto;padding-top:8px">
+              <button class="adm-btn adm-btn--primary" type="submit">+ Tạo tệp sao lưu ngay</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="adm-card" id="restore-panel" aria-label="Phục hồi dữ liệu">
+          <div class="adm-card__head">
+            <div>
+              <h2>2. Phục hồi dữ liệu từ bản sao lưu</h2>
+              <p>Hệ thống luôn tự động tạo 1 bản lưu dự phòng (`pre_restore`) trước khi khôi phục.</p>
+            </div>
+          </div>
+
+          <form
+            method="post"
+            action="/admin/restore"
+            id="restoreForm"
+            data-bento-confirm="Xác nhận khôi phục dữ liệu từ tệp sao lưu đã chọn? Hệ thống sẽ tự tạo bản dự phòng trước khi ghi đè."
+            style="display:flex;flex-direction:column;gap:12px;flex:1"
+          >
+            <div class="adm-field" style="grid-column:auto">
+              <label for="backup_file">Chọn tệp sao lưu cần khôi phục *</label>
+              <select id="backup_file" name="backup_file" required>
+                <option value="">-- Chọn một tệp sao lưu (.sql) --</option>
+                <% backups.forEach((item) => { %>
+                  <option
+                    value="<%= item.name %>"
+                    data-type-label="<%= typeText(item.backupType, item.name) %>"
+                    data-created="<%= item.createdAt || 'Bản khởi tạo hệ thống' %>"
+                    data-size="<%= formatSize(item.size) %>"
+                    data-restorable="<%= isRestorable(item) ? 'true' : 'false' %>"
+                    <%= selectedName === item.name ? "selected" : "" %>
+                  >
+                    <%= item.name %> · <%= typeText(item.backupType, item.name) %> (<%= formatSize(item.size) %>)
+                  </option>
+                <% }) %>
+              </select>
             </div>
 
-            <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <button class="adm-btn adm-btn--primary" type="submit">Tạo tệp sao lưu ngay</button>
-              <a class="adm-btn" href="/admin/restore">Chuyển sang Phục hồi dữ liệu</a>
+            <dl class="adm-dl" id="restorePreviewBox" style="padding:12px 14px;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;margin:0">
+              <dt>Tệp đang chọn</dt>
+              <dd id="rpName"><strong><%= selectedBackup ? selectedBackup.name : "Chưa chọn tệp" %></strong></dd>
+              <dt>Loại &amp; Dung lượng</dt>
+              <dd id="rpMeta"><%= selectedBackup ? `${typeText(selectedBackup.backupType, selectedBackup.name)} · ${formatSize(selectedBackup.size)}` : "—" %></dd>
+              <dt>Thời điểm tạo</dt>
+              <dd id="rpCreated"><%= selectedBackup ? (selectedBackup.createdAt || "Bản khởi tạo hệ thống") : "—" %></dd>
+              <dt>Điều kiện</dt>
+              <dd id="rpStatus">
+                <% if (!selectedBackup) { %>
+                  <span class="adm-badge adm-badge--neutral">Vui lòng chọn tệp</span>
+                <% } else if (selectedRestorable) { %>
+                  <span class="adm-badge adm-badge--ok">✓ Hợp lệ — Có thể khôi phục</span>
+                <% } else { %>
+                  <span class="adm-badge adm-badge--danger">Chỉ đối soát — Không dùng khôi phục</span>
+                <% } %>
+              </dd>
+            </dl>
+
+            <label class="adm-check-row" for="restoreConfirm">
+              <input id="restoreConfirm" type="checkbox" />
+              <span>Tôi đã kiểm tra đúng tệp sao lưu ở trên và đồng ý thực hiện phục hồi dữ liệu.</span>
+            </label>
+
+            <div style="margin-top:auto;padding-top:4px">
+              <button
+                class="adm-btn adm-btn--danger-solid"
+                id="restoreSubmit"
+                type="submit"
+                disabled
+              >Thực hiện phục hồi ngay</button>
             </div>
           </form>
         </section>
       </div>
 
-      <% if (selectedBackup) { %>
-        <section class="adm-card" aria-label="Thông tin chi tiết bản sao lưu đang xem">
-          <div class="adm-card__head">
-            <div>
-              <h2>Thông tin chi tiết tệp đang xem: <%= selectedBackup.name %></h2>
-            </div>
-            <% if (isRestorable(selectedBackup)) { %>
-              <a class="adm-btn adm-btn--primary adm-btn--sm" href="/admin/restore?file=<%= encodeURIComponent(selectedBackup.name) %>">Đưa sang trang Phục hồi →</a>
-            <% } %>
-          </div>
-          <dl class="adm-dl">
-            <dt>Tên tệp SQL</dt><dd><%= selectedBackup.name %></dd>
-            <dt>Phạm vi lưu</dt><dd><%= typeText(selectedBackup.backupType) %> (<%= scopeText(selectedBackup.backupScope) %>)</dd>
-            <dt>Thời điểm tạo</dt><dd><%= selectedBackup.createdAt || "Bản lưu gốc ban đầu" %></dd>
-            <dt>Kích thước</dt><dd><%= formatSize(selectedBackup.size) %></dd>
-            <dt>Khả năng phục hồi</dt><dd><%= isRestorable(selectedBackup) ? "✓ Được phép dùng để phục hồi toàn hệ thống" : "Chỉ dùng để xem / đối soát" %></dd>
-          </dl>
-        </section>
-      <% } %>
-
+      <!-- 3. Bảng danh sách kho bản sao lưu với bộ lọc gọn 1 hàng -->
       <section class="adm-card" aria-label="Danh sách tệp sao lưu hiện có">
         <div class="adm-card__head">
           <div>
             <h2>Kho bản sao lưu hiện có (<%= backups.length %> tệp)</h2>
-            <p>Sắp xếp từ bản mới nhất trở xuống. Bấm “Chọn khôi phục” để chuyển sang bước xác nhận phục hồi.</p>
+            <p>Sắp xếp từ bản mới nhất trở xuống. Bấm <strong>Chọn khôi phục ↑</strong> để nạp nhanh tệp lên khung phục hồi phía trên.</p>
           </div>
+        </div>
+
+        <div class="adm-cfilter adm-cfilter--in-card">
+          <div class="adm-cfilter__search">
+            <input id="bkSearchInput" type="search" placeholder="Tìm nhanh theo tên tệp sao lưu hoặc ngày tạo..." aria-label="Tìm tệp sao lưu" />
+          </div>
+          <select id="bkTypeFilter" class="adm-cfilter__select" aria-label="Lọc loại bản lưu">
+            <option value="all">Loại: Tất cả (<%= backups.length %>)</option>
+            <option value="daily">Bản tự động theo lịch (<%= dailyAutoCount %>)</option>
+            <option value="restorable">Tất cả tệp khôi phục được (<%= restorableCount %>)</option>
+            <option value="audit">Bản trích xuất đối soát</option>
+          </select>
         </div>
 
         <% if (!backups.length) { %>
           <div class="adm-empty">
             <strong>Chưa có tệp sao lưu nào trong kho</strong>
-            <p>Hãy tạo bản sao lưu đầu tiên ở khung phía trên để bảo vệ dữ liệu hệ thống.</p>
+            <p>Hãy bấm <strong>+ Tạo tệp sao lưu ngay</strong> ở khung bên trái phía trên để bảo vệ dữ liệu hệ thống.</p>
           </div>
         <% } else { %>
           <div class="adm-table-wrap">
@@ -227,29 +353,53 @@
                   <th>Loại bản lưu</th>
                   <th>Thời điểm tạo</th>
                   <th>Dung lượng</th>
-                  <th>Trạng thái khôi phục</th>
+                  <th>Trạng thái</th>
                   <th style="text-align:right">Thao tác</th>
                 </tr>
               </thead>
-              <tbody>
-                <% backups.forEach((item) => { %>
-                  <tr>
-                    <td><strong><%= item.name %></strong></td>
-                    <td><%= typeText(item.backupType) %></td>
+              <tbody id="bkTableBody">
+                <% backups.forEach((item) => {
+                  const restorable = isRestorable(item);
+                  const daily = isDailyAuto(item);
+                  const isCurrent = selectedName === item.name;
+                %>
+                  <tr
+                    class="<%= isCurrent ? 'adm-bk-selected-row' : '' %>"
+                    data-bk-row
+                    data-bk-name="<%= item.name %>"
+                    data-bk-daily="<%= daily ? '1' : '0' %>"
+                    data-bk-restorable="<%= restorable ? 'restorable' : 'audit' %>"
+                    data-bk-search="<%= `${item.name} ${item.createdAt || ''} ${typeText(item.backupType, item.name)}`.toLowerCase() %>"
+                  >
+                    <td>
+                      <strong><%= item.name %></strong>
+                      <% if (daily) { %><span class="adm-badge adm-badge--info" style="margin-left:6px">Tự động theo lịch</span><% } %>
+                    </td>
+                    <td><%= typeText(item.backupType, item.name) %></td>
                     <td><%= item.createdAt || "Bản khởi tạo" %></td>
                     <td><%= formatSize(item.size) %></td>
                     <td>
-                      <% if (isRestorable(item)) { %>
+                      <% if (restorable) { %>
                         <span class="adm-badge adm-badge--ok">✓ Khôi phục được</span>
                       <% } else { %>
                         <span class="adm-badge adm-badge--neutral">Chỉ đối soát</span>
                       <% } %>
                     </td>
-                    <td>
+                    <td style="text-align:right">
                       <div class="adm-row-actions">
-                        <a class="adm-btn adm-btn--sm" href="/admin/backups?file=<%= encodeURIComponent(item.name) %>">Xem chi tiết</a>
-                        <% if (isRestorable(item)) { %>
-                          <a class="adm-btn adm-btn--primary adm-btn--sm" href="/admin/restore?file=<%= encodeURIComponent(item.name) %>">Chọn khôi phục →</a>
+                        <a class="adm-btn adm-btn--sm" href="/admin/backups/download?file=<%= encodeURIComponent(item.name) %>">Tải .sql</a>
+                        <% if (restorable) { %>
+                          <button
+                            class="adm-btn adm-btn--primary adm-btn--sm"
+                            type="button"
+                            data-pick-restore="<%= item.name %>"
+                          >Chọn khôi phục ↑</button>
+                        <% } else { %>
+                          <button
+                            class="adm-btn adm-btn--sm"
+                            type="button"
+                            data-pick-restore="<%= item.name %>"
+                          >Xem thông tin</button>
                         <% } %>
                       </div>
                     </td>
@@ -266,6 +416,7 @@
 
 <script>
   (() => {
+    // 1. Validate backup create form
     const form = document.getElementById("backupCreateForm");
     const fileInput = document.getElementById("ten_file");
     const dirInput = document.getElementById("thu_muc");
@@ -298,6 +449,94 @@
       setInvalid("ngay_chon", !dateOk);
       if (!fileOk || !dirOk || !dateOk) event.preventDefault();
     });
+
+    // 2. Live restore preview & safety lock
+    const restoreSelect = document.getElementById("backup_file");
+    const confirmBox = document.getElementById("restoreConfirm");
+    const restoreSubmit = document.getElementById("restoreSubmit");
+    const rpName = document.getElementById("rpName");
+    const rpMeta = document.getElementById("rpMeta");
+    const rpCreated = document.getElementById("rpCreated");
+    const rpStatus = document.getElementById("rpStatus");
+    const bkRows = Array.from(document.querySelectorAll("[data-bk-row]"));
+
+    const syncRestoreState = () => {
+      if (!restoreSelect || !restoreSubmit || !confirmBox) return;
+      const opt = restoreSelect.selectedOptions[0];
+      const hasFile = Boolean(restoreSelect.value && opt);
+      const restorable = hasFile && opt.getAttribute("data-restorable") === "true";
+
+      if (rpName) rpName.innerHTML = hasFile ? `<strong>${restoreSelect.value}</strong>` : "<strong>Chưa chọn tệp</strong>";
+      if (rpMeta) rpMeta.textContent = hasFile ? `${opt.getAttribute("data-type-label") || ""} · ${opt.getAttribute("data-size") || ""}` : "—";
+      if (rpCreated) rpCreated.textContent = hasFile ? (opt.getAttribute("data-created") || "") : "—";
+      if (rpStatus) {
+        rpStatus.innerHTML = !hasFile
+          ? '<span class="adm-badge adm-badge--neutral">Vui lòng chọn tệp</span>'
+          : restorable
+            ? '<span class="adm-badge adm-badge--ok">✓ Hợp lệ — Có thể khôi phục</span>'
+            : '<span class="adm-badge adm-badge--danger">Chỉ đối soát — Không dùng khôi phục</span>';
+      }
+
+      bkRows.forEach((r) => {
+        r.classList.toggle("adm-bk-selected-row", r.getAttribute("data-bk-name") === restoreSelect.value);
+      });
+
+      restoreSubmit.disabled = !hasFile || !restorable || !confirmBox.checked;
+    };
+
+    restoreSelect?.addEventListener("change", () => {
+      if (confirmBox) confirmBox.checked = false;
+      syncRestoreState();
+    });
+    confirmBox?.addEventListener("change", syncRestoreState);
+    syncRestoreState();
+
+    document.querySelectorAll("[data-pick-restore]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const name = btn.getAttribute("data-pick-restore") || "";
+        if (!restoreSelect || !name) return;
+        restoreSelect.value = name;
+        if (confirmBox) confirmBox.checked = false;
+        syncRestoreState();
+        document.getElementById("restore-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    // 3. Compact client filter on backup list
+    const bkSearch = document.getElementById("bkSearchInput");
+    const bkType = document.getElementById("bkTypeFilter");
+    const filterBackups = () => {
+      const kw = String(bkSearch?.value || "").trim().toLowerCase();
+      const mode = String(bkType?.value || "all");
+      bkRows.forEach((row) => {
+        const matchKw = !kw || String(row.getAttribute("data-bk-search") || "").includes(kw);
+        const matchType =
+          mode === "all"
+            ? true
+            : mode === "daily"
+              ? row.getAttribute("data-bk-daily") === "1"
+              : row.getAttribute("data-bk-restorable") === mode;
+        row.style.display = matchKw && matchType ? "" : "none";
+      });
+    };
+    bkSearch?.addEventListener("input", filterBackups);
+    bkType?.addEventListener("change", filterBackups);
+
+    // 4. Toggle schedule controls dynamically based on chosen frequency
+    const freqSelect = document.getElementById("bkFreqSelect");
+    const dowWrap = document.getElementById("bkDowWrap");
+    const domWrap = document.getElementById("bkDomWrap");
+    const timeWrap = document.getElementById("bkTimeWrap");
+    const retainWrap = document.getElementById("bkRetainWrap");
+    const syncFreqUi = () => {
+      const f = freqSelect?.value || "daily";
+      if (dowWrap) dowWrap.style.display = f === "weekly" ? "" : "none";
+      if (domWrap) domWrap.style.display = f === "monthly" ? "" : "none";
+      if (timeWrap) timeWrap.style.display = f === "manual" ? "none" : "";
+      if (retainWrap) retainWrap.style.display = f === "manual" ? "none" : "";
+    };
+    freqSelect?.addEventListener("change", syncFreqUi);
+    syncFreqUi();
   })();
 </script>
 <%- include("../partials/footer") %>

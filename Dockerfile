@@ -28,7 +28,7 @@ COPY --from=build /app/src/views ./src/views
 COPY --from=build /app/src/db ./src/db
 COPY --from=build /app/uploads ./uploads
 
-RUN mkdir -p uploads/phong uploads/ekyc uploads/dichvu uploads/phanhoi storage/backups \
+RUN mkdir -p uploads/phong uploads/ekyc uploads/dichvu uploads/phanhoi storage/backups storage/mail-outbox \
   && chown -R node:node /app
 
 USER node

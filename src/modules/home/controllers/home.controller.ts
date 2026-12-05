@@ -11,7 +11,7 @@ const ROLE_MENU: Record<number, { label: string; href: string }> = {
   4: { label: "Trang dịch vụ", href: "/dashboard/dichvu" },
   5: { label: "Trang CSKH", href: "/dashboard/cskh" },
   6: { label: "Trang quản lý", href: "/dashboard/quanly" },
-  7: { label: "Trang khách hàng", href: "/customer/dashboard" }
+  7: { label: "Đơn đặt phòng của tôi", href: "/customer/bookings" }
 };
 
 export async function renderHome(req: Request, res: Response) {
@@ -63,6 +63,17 @@ export async function renderPromotions(_req: Request, res: Response) {
     title: "Ưu đãi & Khuyến mãi - Bento Booking",
     activePromotions,
     upcomingPromotions
+  });
+}
+
+export async function renderAbout(req: Request, res: Response) {
+  const user = req.session.user;
+  const home = await service.getHomePageData();
+
+  return res.render("home/about", {
+    title: "Giới thiệu - Bento Booking",
+    user,
+    home
   });
 }
 

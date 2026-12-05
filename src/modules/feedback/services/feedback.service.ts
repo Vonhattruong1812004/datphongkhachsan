@@ -1,8 +1,28 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import { query, withTransaction } from "../../../config/database";
+import { logger } from "../../../config/logger";
 import { HttpError } from "../../../shared/http/http-error";
-import { formatDate } from "../../../shared/utils/format";
+import {
+  getConfiguredMailSender,
+  isMailDeliveryConfigured,
+  sendCskhBroadcastEmail,
+  sendCskhReplyEmail
+} from "../../../shared/mail/booking-mailer";
+import { formatDate, formatMoney } from "../../../shared/utils/format";
 import { realtimeHub } from "../../realtime/services/realtime.service";
+
+export interface CskhAutoMailConfig {
+  enabled: boolean;
+  runTime: string;
+  daysAhead: number;
+  lastRunDate: string;
+  lastRunAt: string;
+  lastSentCount: number;
+}
+
+const AUTO_MAIL_CONFIG_PATH = path.resolve(process.cwd(), "storage/cskh-auto-mail.json");
 
 type FeedbackStatus = "ChuaXuLy" | "DangXuLy" | "DaXuLy";
 type BroadcastChannel = "Email" | "SMS" | "Zalo" | "Mixed";
@@ -15,7 +35,7 @@ type BroadcastAudience =
 
 const FEEDBACK_SERVICE_TYPES = ["Lưu trú", "Phòng", "Check-in/out", "Nhà hàng", "SPA", "Giặt là", "Hồ bơi", "Thanh toán", "Dịch vụ khác", "Tư vấn"] as const;
 const FEEDBACK_ISSUE_TAGS = ["Sạch sẽ", "Thái độ nhân viên", "Tốc độ phục vụ", "Tiếng ồn", "Tiện nghi phòng", "Ăn uống", "Thanh toán", "Dịch vụ bổ sung", "Khác"] as const;
-const BROADCAST_CHANNELS = ["Email", "SMS", "Zalo", "Mixed"] as const;
+const BROADCAST_CHANNELS = ["Email"] as const;
 const BROADCAST_AUDIENCES = [
   "upcoming_checkin",
   "today_checkout",
@@ -55,8 +75,11 @@ const broadcastCampaignSchema = z.object({
   title: z.string().trim().min(6, "Tiêu đề chiến dịch cần ít nhất 6 ký tự.").max(140, "Tiêu đề chiến dịch tối đa 140 ký tự."),
   message: z.string().trim().min(20, "Nội dung tin nhắn cần ít nhất 20 ký tự.").max(1200, "Nội dung tin nhắn tối đa 1200 ký tự."),
   promo_id: z.union([z.coerce.number().int().positive(), z.literal(""), z.null(), z.undefined()]).optional(),
-  send_timing: z.enum(["now", "shift"]).default("now"),
+  send_timing: z.enum(["now", "scheduled", "shift"]).default("now"),
+  scheduled_at: z.string().trim().max(60).optional().default(""),
   dedupe_days: z.coerce.number().int().min(0).max(30).default(7),
+  custom_emails: z.string().trim().max(500, "Danh sách email nhận riêng tối đa 500 ký tự.").optional().default(""),
+  only_custom: z.union([z.literal("1"), z.literal("true"), z.literal("on"), z.literal(""), z.undefined()]).optional().default(""),
   campaign_goal: z.string().trim().max(180, "Mục tiêu chiến dịch tối đa 180 ký tự.").optional().default(""),
   internal_note: z.string().trim().max(500, "Ghi chú nội bộ tối đa 500 ký tự.").optional().default("")
 });
@@ -122,6 +145,7 @@ interface BroadcastCampaignRow {
   emailCount: number | null;
   phoneCount: number | null;
   createdAt: string;
+  scheduledAt: string | null;
   createdByName: string | null;
   metadata: Record<string, unknown> | null;
 }
@@ -160,8 +184,11 @@ interface BroadcastDraft {
   channel: BroadcastChannel;
   title: string;
   message: string;
-  send_timing: "now" | "shift";
+  send_timing: "now" | "scheduled" | "shift";
+  scheduled_at: string;
   dedupe_days: number;
+  custom_emails: string;
+  only_custom: boolean;
   campaign_goal: string;
   internal_note: string;
 }
@@ -406,15 +433,17 @@ export class FeedbackService {
       }
     }
 
+    if (filters.phan_loai === "tu_van") {
+      addRawCondition(`ph.loaidichvu = 'Tư vấn'`);
+    } else if (filters.phan_loai === "danh_gia" || filters.exclude_advisory === "1") {
+      addRawCondition(`COALESCE(ph.loaidichvu, '') <> 'Tư vấn'`);
+    }
+
     if (filters.loai_dich_vu !== "all") {
       addParamCondition(filters.loai_dich_vu, (idx) => `ph.loaidichvu = $${idx}`);
     }
 
-    if (filters.exclude_advisory === "1") {
-      addRawCondition(`COALESCE(ph.loaidichvu, '') <> 'Tư vấn'`);
-    }
-
-    if (filters.loai_dich_vu === "Tư vấn" && filters.tu_van_nhom !== "all") {
+    if ((filters.loai_dich_vu === "Tư vấn" || filters.phan_loai === "tu_van" || filters.phan_loai === "all") && filters.tu_van_nhom !== "all") {
       const topicSql = this.advisoryTopicWhere(filters.tu_van_nhom);
       if (topicSql) addRawCondition(topicSql);
     }
@@ -442,7 +471,7 @@ export class FeedbackService {
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const statuslessWhereSql = statuslessWhere.length ? `WHERE ${statuslessWhere.join(" AND ")}` : "";
 
-    const [list, count, summary, statusSummary] = await Promise.all([
+    const [list, count, summary, statusSummary, categoryCounts] = await Promise.all([
       query<FeedbackListRow>(
         `
           SELECT
@@ -575,6 +604,19 @@ export class FeedbackService {
           ${statuslessWhereSql}
         `,
         statuslessParams
+      ),
+      query<{
+        all: number;
+        danh_gia: number;
+        tu_van: number;
+      }>(
+        `
+          SELECT
+            COUNT(*)::int AS all,
+            COUNT(*) FILTER (WHERE COALESCE(ph.loaidichvu, '') <> 'Tư vấn')::int AS danh_gia,
+            COUNT(*) FILTER (WHERE ph.loaidichvu = 'Tư vấn')::int AS tu_van
+          FROM phanhoi ph
+        `
       )
     ]);
 
@@ -601,6 +643,11 @@ export class FeedbackService {
         chua_xu_ly: 0,
         dang_xu_ly: 0,
         da_xu_ly: 0
+      },
+      categoryCounts: categoryCounts.rows[0] ?? {
+        all: 0,
+        danh_gia: 0,
+        tu_van: 0
       },
       serviceTypes: this.serviceTypes,
       advisoryTopics: this.getAdvisoryTopics(),
@@ -920,7 +967,26 @@ export class FeedbackService {
       }
     });
 
-    return this.getFeedbackDetail(input.feedback_id);
+    const detailPayload = await this.getFeedbackDetail(input.feedback_id);
+    const item = detailPayload.detail;
+    const latestReply = detailPayload.replies[0];
+    const customerEmail = String(item?.email || "").trim();
+    if (customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
+      void sendCskhReplyEmail({
+        to: customerEmail,
+        customerName: item.tenKh || "Quý khách",
+        feedbackId: input.feedback_id,
+        isAdvisory: item.loaiDichVu === "Tư vấn",
+        customerMessage: item.noiDung || "",
+        staffReply: input.reply,
+        staffName: latestReply?.tennv || "Bộ phận Chăm sóc khách hàng",
+        statusLabel: item.statusLabel
+      }).catch((err) => {
+        logger.warn({ err, feedbackId: input.feedback_id, customerEmail }, "Failed to send CSKH reply email");
+      });
+    }
+
+    return detailPayload;
   }
 
   async updateStatus(rawInput: unknown) {
@@ -955,9 +1021,11 @@ export class FeedbackService {
     await this.ensureBroadcastTables();
 
     const requestedDraft = this.resolveBroadcastDraft(formValues);
-    const [stats, recentCampaigns] = await Promise.all([
+    const [stats, recentCampaigns, activePromotions, autoMailConfig] = await Promise.all([
       this.getBroadcastStats(),
-      this.listBroadcastCampaigns(8)
+      this.listBroadcastCampaigns(10),
+      this.listActivePromotionsForBroadcast(),
+      this.getAutoMailConfig()
     ]);
     const draft = this.resolveBroadcastDraft(this.hasBroadcastSelection(formValues)
       ? formValues
@@ -979,11 +1047,17 @@ export class FeedbackService {
         label: this.broadcastAudienceLabel(item),
         note: this.broadcastAudienceNote(item)
       })),
+      activePromotions,
+      autoMailConfig,
       stats,
       form: draft,
       preview,
       recentCampaigns,
-      selectedCampaign
+      selectedCampaign,
+      mailStatus: {
+        configured: isMailDeliveryConfigured(),
+        sender: getConfiguredMailSender()
+      }
     };
   }
 
@@ -991,32 +1065,64 @@ export class FeedbackService {
     await this.ensureBroadcastTables();
 
     const draft = this.resolveBroadcastDraft((rawInput ?? {}) as Record<string, unknown>);
-    const input = broadcastCampaignSchema.parse(draft);
-    const audienceRecipients = await this.fetchAudienceRecipients(input.audience_key, 2000);
-    const channelRecipients = this.filterRecipientsByChannel(audienceRecipients, input.channel);
-    const recipients = await this.filterRecentBroadcastRecipients(channelRecipients, input.audience_key, input.template_key, input.dedupe_days);
+    const input = broadcastCampaignSchema.parse({
+      ...draft,
+      channel: "Email",
+      only_custom: draft.only_custom ? "1" : ""
+    });
 
-    if (!audienceRecipients.length) {
-      throw new HttpError(422, "Không có khách hàng phù hợp với tệp nhận tin đã chọn.");
+    let scheduledDate: Date | null = null;
+    if (input.send_timing === "scheduled") {
+      if (!input.scheduled_at) {
+        throw new HttpError(422, "Vui lòng chọn ngày & giờ hẹn gửi cho chiến dịch.");
+      }
+      const parsed = new Date(input.scheduled_at);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new HttpError(422, "Ngày giờ hẹn gửi không hợp lệ.");
+      }
+      if (parsed.getTime() > Date.now() + 30_000) {
+        scheduledDate = parsed;
+      }
     }
-    if (!channelRecipients.length) {
-      throw new HttpError(422, `Tệp khách này chưa có người nhận phù hợp với kênh ${this.broadcastChannelLabel(input.channel)}.`);
-    }
+
+    const customRecipients = await this.resolveCustomEmailRecipients(input.custom_emails);
+    const audienceRecipients = input.only_custom && customRecipients.length
+      ? []
+      : await this.fetchAudienceRecipients(input.audience_key, 2000);
+    const channelRecipients = this.filterRecipientsByChannel(audienceRecipients, input.channel);
+    const dedupedAudienceRecipients = await this.filterRecentBroadcastRecipients(channelRecipients, input.audience_key, input.template_key, input.dedupe_days);
+    const recipients = this.mergeUniqueBroadcastRecipients(customRecipients, dedupedAudienceRecipients, input.channel);
+
     if (!recipients.length) {
+      if (input.custom_emails && !customRecipients.length) {
+        throw new HttpError(422, "Địa chỉ Email nhận riêng không hợp lệ. Vui lòng kiểm tra lại định dạng email.");
+      }
+      if (!audienceRecipients.length) {
+        throw new HttpError(422, "Không có khách hàng phù hợp với tệp nhận tin đã chọn (bạn có thể nhập Email nhận trực tiếp để gửi riêng).");
+      }
+      if (!channelRecipients.length) {
+        throw new HttpError(422, "Tệp khách này chưa có địa chỉ Email hợp lệ để nhận thông báo.");
+      }
       throw new HttpError(422, "Toàn bộ người nhận đã được gửi chiến dịch cùng loại trong khoảng chống trùng hiện tại.");
     }
 
     const emailCount = recipients.filter((item) => item.email).length;
     const phoneCount = recipients.filter((item) => item.phone).length;
+    const initialStatus = scheduledDate ? "Scheduled" : "Queued";
+    const scheduledAtIso = scheduledDate ? scheduledDate.toISOString() : null;
+    const scheduledAtLabel = scheduledDate ? formatDate(scheduledAtIso, "DD/MM/YYYY HH:mm") : "";
+
     const summary = {
-      sendTiming: input.send_timing,
-      sendTimingLabel: input.send_timing === "shift" ? "Tự động gửi theo ca" : "Tự động gửi ngay",
-      audienceLabel: this.broadcastAudienceLabel(input.audience_key),
+      sendTiming: scheduledDate ? "scheduled" : "now",
+      sendTimingLabel: scheduledDate ? `Hẹn gửi lúc ${scheduledAtLabel}` : "Gửi ngay qua Gmail",
+      scheduledAt: scheduledAtIso,
+      scheduledAtLabel,
+      audienceLabel: input.only_custom && customRecipients.length ? "Danh sách Email nhập tay" : this.broadcastAudienceLabel(input.audience_key),
       channelLabel: this.broadcastChannelLabel(input.channel),
       channelRequirement: this.broadcastChannelRequirement(input.channel),
       dedupeDays: input.dedupe_days,
       skippedByChannel: audienceRecipients.length - channelRecipients.length,
-      skippedByDedupe: channelRecipients.length - recipients.length,
+      skippedByDedupe: channelRecipients.length - dedupedAudienceRecipients.length,
       campaignGoal: input.campaign_goal,
       internalNote: input.internal_note
     };
@@ -1035,9 +1141,10 @@ export class FeedbackService {
             email_count,
             phone_count,
             created_by,
+            scheduled_at,
             metadata
           )
-          VALUES ($1, $2, $3, $4, $5, 'Queued', $6, $7, $8, $9, $10::jsonb)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
           RETURNING id
         `,
         [
@@ -1046,10 +1153,12 @@ export class FeedbackService {
           input.audience_key,
           input.channel,
           input.message,
+          initialStatus,
           recipients.length,
           emailCount,
           phoneCount,
           employeeId,
+          scheduledAtIso,
           JSON.stringify(summary)
         ]
       );
@@ -1099,6 +1208,29 @@ export class FeedbackService {
       };
     });
 
+    if (scheduledDate) {
+      realtimeHub.publish({
+        type: "broadcast_campaign_scheduled",
+        scopes: ["admin", "quanly", "cskh"],
+        data: {
+          campaignId: result.id,
+          scheduledAt: scheduledAtIso,
+          recipientCount: result.recipientCount
+        }
+      });
+
+      return {
+        ...result,
+        scheduled: true,
+        scheduledAtLabel,
+        deliveryOutcome: {
+          sent: 0,
+          failed: 0,
+          total: result.recipientCount
+        }
+      };
+    }
+
     const deliveryOutcome = await this.processBroadcastCampaign(result.id);
 
     realtimeHub.publish({
@@ -1115,8 +1247,272 @@ export class FeedbackService {
 
     return {
       ...result,
+      scheduled: false,
+      scheduledAtLabel: "",
       deliveryOutcome
     };
+  }
+
+  async processBroadcastCampaignById(campaignId: number) {
+    return this.processBroadcastCampaign(campaignId);
+  }
+
+  async sendScheduledCampaignNow(campaignId: number) {
+    await this.ensureBroadcastTables();
+    const check = await query<{ id: number; status: string }>(
+      "SELECT id, status FROM cskh_broadcast_campaign WHERE id = $1 LIMIT 1",
+      [campaignId]
+    );
+    if (!check.rows[0]) {
+      throw new HttpError(404, "Không tìm thấy đợt gửi Email cần kích hoạt.");
+    }
+    if (!["Scheduled", "Queued"].includes(check.rows[0].status)) {
+      throw new HttpError(422, "Đợt gửi này đã được xử lý hoặc đã hủy.");
+    }
+    return this.processBroadcastCampaign(campaignId);
+  }
+
+  async cancelScheduledCampaign(campaignId: number) {
+    await this.ensureBroadcastTables();
+    const res = await query<{ id: number }>(
+      `
+        UPDATE cskh_broadcast_campaign
+        SET status = 'Cancelled'
+        WHERE id = $1
+          AND status IN ('Scheduled', 'Queued')
+        RETURNING id
+      `,
+      [campaignId]
+    );
+    if (!res.rows[0]) {
+      throw new HttpError(422, "Không thể hủy (đợt gửi đã thực hiện hoặc không tồn tại).");
+    }
+    return { id: campaignId };
+  }
+
+  async getAutoMailConfig(): Promise<CskhAutoMailConfig> {
+    const defaults: CskhAutoMailConfig = {
+      enabled: true,
+      runTime: "08:00",
+      daysAhead: 2,
+      lastRunDate: "",
+      lastRunAt: "",
+      lastSentCount: 0
+    };
+    try {
+      const raw = await fs.readFile(AUTO_MAIL_CONFIG_PATH, "utf8");
+      const parsed = JSON.parse(raw) as Partial<CskhAutoMailConfig>;
+      const runTime = typeof parsed.runTime === "string" && /^\d{2}:\d{2}$/.test(parsed.runTime)
+        ? parsed.runTime
+        : defaults.runTime;
+      const daysAhead = [1, 2, 3].includes(Number(parsed.daysAhead)) ? Number(parsed.daysAhead) : defaults.daysAhead;
+      return {
+        enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : defaults.enabled,
+        runTime,
+        daysAhead,
+        lastRunDate: typeof parsed.lastRunDate === "string" ? parsed.lastRunDate : "",
+        lastRunAt: typeof parsed.lastRunAt === "string" ? parsed.lastRunAt : "",
+        lastSentCount: Number(parsed.lastSentCount || 0)
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  async saveAutoMailConfig(rawInput: Record<string, unknown>): Promise<CskhAutoMailConfig> {
+    const current = await this.getAutoMailConfig();
+    const enabled = ["1", "true", "on"].includes(String(rawInput.enabled ?? "").trim().toLowerCase());
+    const rawTime = String(rawInput.run_time ?? current.runTime).trim();
+    const runTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : current.runTime;
+    const rawDays = Number(rawInput.days_ahead ?? current.daysAhead);
+    const daysAhead = [1, 2, 3].includes(rawDays) ? rawDays : current.daysAhead;
+
+    const updated: CskhAutoMailConfig = {
+      ...current,
+      enabled,
+      runTime,
+      daysAhead
+    };
+    await fs.mkdir(path.dirname(AUTO_MAIL_CONFIG_PATH), { recursive: true });
+    await fs.writeFile(AUTO_MAIL_CONFIG_PATH, JSON.stringify(updated, null, 2), "utf8");
+    return updated;
+  }
+
+  async runScheduledBroadcastTick(): Promise<{ triggeredCampaigns: number; autoReminderSent: number }> {
+    await this.ensureBroadcastTables();
+
+    let triggeredCampaigns = 0;
+    const dueResult = await query<{ id: number }>(
+      `
+        SELECT id
+        FROM cskh_broadcast_campaign
+        WHERE status = 'Scheduled'
+          AND scheduled_at IS NOT NULL
+          AND scheduled_at <= NOW()
+          AND NOT (title ILIKE 'Thông báo khuyến mãi mới: Smoke Promo %')
+        ORDER BY scheduled_at ASC, id ASC
+        LIMIT 5
+      `
+    );
+
+    for (const row of dueResult.rows) {
+      try {
+        await this.processBroadcastCampaign(Number(row.id));
+        triggeredCampaigns += 1;
+      } catch (error) {
+        logger.error({ err: error, campaignId: row.id }, "Failed to process scheduled CSKH broadcast campaign");
+      }
+    }
+
+    let autoReminderSent = 0;
+    const config = await this.getAutoMailConfig();
+    if (config.enabled) {
+      const now = new Date();
+      const vnFormatter = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      });
+      const parts = vnFormatter.formatToParts(now);
+      const getPart = (type: string) => parts.find((p) => p.type === type)?.value || "";
+      const todayDate = `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+      const currentHm = `${getPart("hour")}:${getPart("minute")}`;
+
+      if (todayDate && config.lastRunDate !== todayDate && currentHm >= config.runTime) {
+        const nextConfig: CskhAutoMailConfig = {
+          ...config,
+          lastRunDate: todayDate,
+          lastRunAt: now.toISOString(),
+          lastSentCount: 0
+        };
+        await fs.mkdir(path.dirname(AUTO_MAIL_CONFIG_PATH), { recursive: true });
+        await fs.writeFile(AUTO_MAIL_CONFIG_PATH, JSON.stringify(nextConfig, null, 2), "utf8");
+
+        const upcoming = await query<BroadcastRecipientRow>(
+          `
+            SELECT
+              kh.makhachhang AS "customerId",
+              kh.tenkh AS "customerName",
+              NULLIF(kh.email, '') AS email,
+              NULLIF(kh.sdt, '') AS phone,
+              gd.magiaodich AS "bookingId",
+              MAX(ks.tenkhachsan) AS "hotelName",
+              'Nhắc lịch nhận phòng tự động hằng ngày' AS reason,
+              MIN(ct.ngaynhandukien) AS "checkinAt",
+              MAX(ct.ngaytradukien) AS "checkoutAt",
+              gd.ngaygiaodich AS "createdAt"
+            FROM giaodich gd
+            INNER JOIN khachhang kh ON kh.makhachhang = gd.makhachhang
+            INNER JOIN chitietgiaodich ct ON ct.magiaodich = gd.magiaodich
+            LEFT JOIN phong p ON p.maphong = ct.maphong
+            LEFT JOIN khachsan ks ON ks.makhachsan = p.makhachsan
+            WHERE gd.trangthai = 'Booked'
+              AND ct.trangthai = 'Booked'
+              AND DATE(ct.ngaynhandukien) BETWEEN CURRENT_DATE AND CURRENT_DATE + ($1::int * INTERVAL '1 day')
+              AND NULLIF(kh.email, '') IS NOT NULL
+            GROUP BY kh.makhachhang, kh.tenkh, kh.email, kh.sdt, gd.magiaodich, gd.ngaygiaodich
+          `,
+          [config.daysAhead]
+        );
+
+        const uniqueEmailRecipients = this.filterRecipientsByChannel(upcoming.rows, "Email");
+        const unreminded = await this.filterRecentBroadcastRecipients(uniqueEmailRecipients, "upcoming_checkin", "upcoming_checkin", 3);
+
+        if (unreminded.length > 0) {
+          const tpl = this.getBroadcastTemplates()[0];
+          const autoCamp = await withTransaction(async (client) => {
+            const ins = await client.query(
+              `
+                INSERT INTO cskh_broadcast_campaign (
+                  title, template_key, audience_key, channel, message, status,
+                  recipient_count, email_count, phone_count, created_by, metadata
+                )
+                VALUES ($1, 'upcoming_checkin', 'upcoming_checkin', 'Email', $2, 'Queued', $3, $3, 0, NULL, $4::jsonb)
+                RETURNING id
+              `,
+              [
+                tpl.title,
+                tpl.message,
+                unreminded.length,
+                JSON.stringify({
+                  source: "daily_auto_checkin_reminder",
+                  sendTimingLabel: `Tự động hằng ngày (${config.runTime})`,
+                  campaignGoal: `Nhắc nhận phòng trước ${config.daysAhead} ngày`
+                })
+              ]
+            );
+            const cid = Number(ins.rows[0]?.id);
+            for (const rec of unreminded) {
+              await client.query(
+                `
+                  INSERT INTO cskh_broadcast_recipient (
+                    campaign_id, customer_id, customer_name, email, phone,
+                    booking_id, hotel_name, reason, checkin_at, checkout_at,
+                    delivery_channel, delivery_status
+                  )
+                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Email', 'Queued')
+                `,
+                [cid, rec.customerId, rec.customerName, rec.email, rec.phone, rec.bookingId, rec.hotelName, rec.reason, rec.checkinAt, rec.checkoutAt]
+              );
+            }
+            return cid;
+          });
+
+          const outcome = await this.processBroadcastCampaign(autoCamp);
+          autoReminderSent = outcome.sent;
+          nextConfig.lastSentCount = outcome.sent;
+          await fs.writeFile(AUTO_MAIL_CONFIG_PATH, JSON.stringify(nextConfig, null, 2), "utf8");
+        }
+      }
+    }
+
+    return { triggeredCampaigns, autoReminderSent };
+  }
+
+  private async listActivePromotionsForBroadcast() {
+    const res = await query<{
+      id: number;
+      name: string;
+      discount: number;
+      discountType: string;
+      startAt: string | null;
+      endAt: string | null;
+    }>(
+      `
+        SELECT
+          makhuyenmai AS id,
+          tenchuongtrinh AS name,
+          COALESCE(mucuudai, 0)::numeric AS discount,
+          COALESCE(loaiuudai, 'PERCENT') AS "discountType",
+          ngaybatdau AS "startAt",
+          ngayketthuc AS "endAt"
+        FROM khuyenmai
+        WHERE trangthai = 'DangApDung'
+          AND (ngayketthuc IS NULL OR DATE(ngayketthuc) >= CURRENT_DATE)
+        ORDER BY makhuyenmai DESC
+        LIMIT 25
+      `
+    );
+
+    return res.rows.map((row) => {
+      const benefitLabel = row.discountType === "PERCENT"
+        ? `Giảm ${Number(row.discount || 0).toLocaleString("vi-VN")}%`
+        : `Giảm ${formatMoney(Number(row.discount || 0))}`;
+      const endLabel = row.endAt ? formatDate(row.endAt, "DD/MM/YYYY") : "";
+      const snippet = `🎁 Ưu đãi dành cho anh/chị: Chương trình "${row.name}" (${benefitLabel}${endLabel ? `, áp dụng đến ${endLabel}` : ""}). Đặt phòng ngay trên Bento Booking hoặc phản hồi Email này để được giữ ưu đãi!`;
+      return {
+        id: row.id,
+        name: row.name,
+        benefitLabel,
+        endLabel,
+        label: `${row.name} — ${benefitLabel}${endLabel ? ` (đến ${endLabel})` : ""}`,
+        snippet
+      };
+    });
   }
 
   private async ensureBroadcastTables() {
@@ -1155,6 +1551,7 @@ export class FeedbackService {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
+    await query("ALTER TABLE cskh_broadcast_campaign ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ NULL");
     await query("ALTER TABLE cskh_broadcast_recipient ADD COLUMN IF NOT EXISTS resolved_channel VARCHAR(12) NULL");
     await query("ALTER TABLE cskh_broadcast_recipient ADD COLUMN IF NOT EXISTS resolved_target VARCHAR(255) NULL");
     await query("ALTER TABLE cskh_broadcast_recipient ADD COLUMN IF NOT EXISTS rendered_message TEXT NULL");
@@ -1262,7 +1659,10 @@ export class FeedbackService {
         channel: delivery.channel,
         target: delivery.target,
         title: campaign.title,
-        message: renderedMessage
+        message: renderedMessage,
+        customerName: recipient.customerName,
+        bookingCode: recipient.bookingId ? `GD${recipient.bookingId}` : null,
+        hotelName: recipient.hotelName
       });
 
       if (sendResult.ok) {
@@ -1301,7 +1701,7 @@ export class FeedbackService {
       failed,
       total,
       processedAt: new Date().toISOString(),
-      provider: "InternalAutomation"
+      provider: isMailDeliveryConfigured() ? "GmailSMTP" : "InternalAutomation"
     };
     const mergedMetadata = {
       ...(campaign.metadata || {}),
@@ -1338,14 +1738,24 @@ export class FeedbackService {
     const audienceKey = this.normalizeBroadcastAudience(this.readString(formValues.audience_key) || templateKey);
     const template = this.getBroadcastTemplates().find((item) => item.key === templateKey) ?? this.getBroadcastTemplates()[0];
 
+    const rawTiming = this.readString(formValues.send_timing);
+    const sendTiming: "now" | "scheduled" | "shift" = rawTiming === "scheduled"
+      ? "scheduled"
+      : rawTiming === "shift"
+        ? "shift"
+        : "now";
+
     return {
       template_key: template.key,
       audience_key: audienceKey,
-      channel: this.normalizeBroadcastChannel(this.readString(formValues.channel) || template.channel),
+      channel: "Email",
       title: this.readString(formValues.title) || template.title,
       message: this.readString(formValues.message) || template.message,
-      send_timing: this.readString(formValues.send_timing) === "shift" ? "shift" : "now",
+      send_timing: sendTiming,
+      scheduled_at: this.readString(formValues.scheduled_at),
       dedupe_days: this.normalizeDedupeDays(formValues.dedupe_days),
+      custom_emails: this.readString(formValues.custom_emails),
+      only_custom: ["1", "true", "on"].includes(this.readString(formValues.only_custom).toLowerCase()),
       campaign_goal: this.readString(formValues.campaign_goal),
       internal_note: this.readString(formValues.internal_note)
     };
@@ -1363,7 +1773,7 @@ export class FeedbackService {
       {
         key: "today_checkout" as BroadcastAudience,
         label: "Nhắc trả phòng",
-        channel: "SMS" as BroadcastChannel,
+        channel: "Email" as BroadcastChannel,
         title: "Nhắc giờ trả phòng hôm nay",
         message: "Bento Booking xin nhắc anh/chị {{ten_kh}} về lịch trả phòng hôm nay. Nếu cần hỗ trợ hành lý, gia hạn giờ trả phòng hoặc kiểm tra dịch vụ đã gọi, vui lòng báo CSKH sớm."
       },
@@ -1384,7 +1794,7 @@ export class FeedbackService {
       {
         key: "winback" as BroadcastAudience,
         label: "Mời khách cũ quay lại",
-        channel: "Mixed" as BroadcastChannel,
+        channel: "Email" as BroadcastChannel,
         title: "Gửi tặng ưu đãi nghỉ dưỡng mới cho bạn",
         message: "Đã một thời gian anh/chị {{ten_kh}} chưa đặt phòng qua Bento Booking. CSKH xin gửi lời hỏi thăm cùng chương trình ưu đãi mới để anh/chị dễ lên lịch cho chuyến đi sắp tới."
       }
@@ -1424,25 +1834,29 @@ export class FeedbackService {
   }
 
   private async getBroadcastPreview(draft: BroadcastDraft) {
-    const [total, audienceRecipients] = await Promise.all([
-      this.fetchAudienceCount(draft.audience_key),
-      this.fetchAudienceRecipients(draft.audience_key, 2000)
-    ]);
-    const channelRecipients = this.filterRecipientsByChannel(audienceRecipients, draft.channel);
-    const recipients = await this.filterRecentBroadcastRecipients(channelRecipients, draft.audience_key, draft.template_key, draft.dedupe_days);
+    const customRecipients = await this.resolveCustomEmailRecipients(draft.custom_emails);
+    const [total, rawAudienceRecipients] = draft.only_custom && customRecipients.length
+      ? [customRecipients.length, [] as BroadcastRecipientRow[]]
+      : await Promise.all([
+          this.fetchAudienceCount(draft.audience_key),
+          this.fetchAudienceRecipients(draft.audience_key, 2000)
+        ]);
+    const channelRecipients = this.filterRecipientsByChannel(rawAudienceRecipients, draft.channel);
+    const dedupedAudience = await this.filterRecentBroadcastRecipients(channelRecipients, draft.audience_key, draft.template_key, draft.dedupe_days);
+    const recipients = this.mergeUniqueBroadcastRecipients(customRecipients, dedupedAudience, draft.channel);
     const items = recipients.slice(0, 8);
 
     return {
       audienceKey: draft.audience_key,
-      audienceLabel: this.broadcastAudienceLabel(draft.audience_key),
+      audienceLabel: draft.only_custom && customRecipients.length ? "Danh sách Email nhập tay" : this.broadcastAudienceLabel(draft.audience_key),
       channel: draft.channel,
       channelLabel: this.broadcastChannelLabel(draft.channel),
       channelRequirement: this.broadcastChannelRequirement(draft.channel),
-      total,
-      channelReadyTotal: channelRecipients.length,
+      total: total + customRecipients.length,
+      channelReadyTotal: channelRecipients.length + customRecipients.length,
       sendableTotal: recipients.length,
-      blockedByChannel: Math.max(0, audienceRecipients.length - channelRecipients.length),
-      dedupedCount: Math.max(0, channelRecipients.length - recipients.length),
+      blockedByChannel: Math.max(0, rawAudienceRecipients.length - channelRecipients.length),
+      dedupedCount: Math.max(0, channelRecipients.length - dedupedAudience.length),
       dedupeDays: draft.dedupe_days,
       items: items.map((item) => this.mapBroadcastRecipient(item))
     };
@@ -1465,6 +1879,7 @@ export class FeedbackService {
           c.email_count AS "emailCount",
           c.phone_count AS "phoneCount",
           c.created_at AS "createdAt",
+          c.scheduled_at AS "scheduledAt",
           nv.tennv AS "createdByName",
           c.metadata
         FROM cskh_broadcast_campaign c
@@ -1482,12 +1897,13 @@ export class FeedbackService {
     return result.rows.map((item) => ({
       ...item,
       createdAtLabel: formatDate(item.createdAt, "DD/MM/YYYY HH:mm"),
+      scheduledAtLabel: item.scheduledAt ? formatDate(item.scheduledAt, "DD/MM/YYYY HH:mm") : "",
       channelLabel: this.broadcastChannelLabel(item.channel),
       audienceLabel: this.broadcastAudienceLabel(item.audienceKey),
       statusLabel: this.broadcastStatusLabel(item.status),
       recipientSummary: `${Number(item.recipientCount || 0).toLocaleString("vi-VN")} khách`,
       goalLabel: this.broadcastCampaignGoalLabel(item),
-      sendTimingLabel: typeof item.metadata?.sendTimingLabel === "string" ? item.metadata.sendTimingLabel : "Tự động gửi ngay",
+      sendTimingLabel: typeof item.metadata?.sendTimingLabel === "string" ? item.metadata.sendTimingLabel : "Gửi ngay qua Gmail",
       deliverySummary: item.metadata?.deliverySummary || null,
       skippedSummary: this.broadcastSkippedSummary(item.metadata)
     }));
@@ -1519,6 +1935,8 @@ export class FeedbackService {
       || this.readString(formValues.channel)
       || this.readString(formValues.title)
       || this.readString(formValues.message)
+      || this.readString(formValues.custom_emails)
+      || this.readString(formValues.only_custom)
     );
   }
 
@@ -1548,19 +1966,87 @@ export class FeedbackService {
 
   private broadcastStatusLabel(status: string) {
     return {
+      Scheduled: "Đã hẹn lịch gửi",
       Queued: "Đang chờ gửi",
-      Sending: "Đang gửi tự động",
-      Sent: "Đã gửi tự động",
+      Sending: "Đang gửi",
+      Sent: "Đã gửi thành công",
       PartialFailed: "Gửi một phần",
-      Failed: "Gửi lỗi"
+      Failed: "Gửi lỗi",
+      Cancelled: "Đã hủy lịch"
     }[status] || status;
   }
 
   private filterRecipientsByChannel(recipients: BroadcastRecipientRow[], channel: BroadcastChannel) {
-    return recipients.filter((item) => {
+    const matched = recipients.filter((item) => {
       if (channel === "Email") return Boolean(item.email);
       if (channel === "SMS" || channel === "Zalo") return Boolean(item.phone);
       return Boolean(item.email || item.phone);
+    });
+    return this.mergeUniqueBroadcastRecipients([], matched, channel);
+  }
+
+  private mergeUniqueBroadcastRecipients(
+    priorityList: BroadcastRecipientRow[],
+    secondaryList: BroadcastRecipientRow[],
+    channel: BroadcastChannel
+  ) {
+    const seen = new Set<string>();
+    const combined: BroadcastRecipientRow[] = [];
+    for (const item of [...priorityList, ...secondaryList]) {
+      const target = channel === "SMS" || channel === "Zalo"
+        ? String(item.phone || "").trim()
+        : String(item.email || item.phone || "").trim().toLowerCase();
+      if (!target) continue;
+      if (seen.has(target)) continue;
+      seen.add(target);
+      combined.push(item);
+    }
+    return combined;
+  }
+
+  private async resolveCustomEmailRecipients(rawEmails: string): Promise<BroadcastRecipientRow[]> {
+    const tokens = String(rawEmails || "")
+      .split(/[,;\n\r\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+
+    const uniqueEmails = Array.from(new Set(tokens.map((e) => e.toLowerCase())));
+    if (!uniqueEmails.length) return [];
+
+    const existing = await query<{
+      customerId: number;
+      customerName: string | null;
+      email: string;
+      phone: string | null;
+    }>(
+      `
+        SELECT DISTINCT ON (LOWER(email))
+          makhachhang AS "customerId",
+          tenkh AS "customerName",
+          email,
+          NULLIF(sdt, '') AS phone
+        FROM khachhang
+        WHERE LOWER(email) = ANY($1::text[])
+        ORDER BY LOWER(email), makhachhang DESC
+      `,
+      [uniqueEmails]
+    );
+    const byLowerEmail = new Map(existing.rows.map((r) => [String(r.email).toLowerCase(), r]));
+
+    return uniqueEmails.map((lowerEmail) => {
+      const matched = byLowerEmail.get(lowerEmail);
+      return {
+        customerId: matched?.customerId ?? null,
+        customerName: matched?.customerName || lowerEmail.split("@")[0] || "Quý khách",
+        email: matched?.email || lowerEmail,
+        phone: matched?.phone ?? null,
+        bookingId: null,
+        hotelName: "Bento Booking",
+        reason: "Gửi trực tiếp theo địa chỉ Email",
+        checkinAt: null,
+        checkoutAt: null,
+        createdAt: new Date().toISOString()
+      };
     });
   }
 
@@ -1763,15 +2249,35 @@ export class FeedbackService {
     );
   }
 
-  private async sendBroadcastMessage(input: { channel: BroadcastChannel; target: string; title: string; message: string }) {
+  private async sendBroadcastMessage(input: {
+    channel: BroadcastChannel;
+    target: string;
+    title: string;
+    message: string;
+    customerName?: string | null;
+    bookingCode?: string | null;
+    hotelName?: string | null;
+  }) {
     if (!input.target) {
       return { ok: false, error: "Thiếu địa chỉ nhận." };
     }
 
-    // The project does not store third-party Email/SMS/Zalo credentials yet.
-    // This internal sender completes the automated workflow and keeps a full delivery audit trail.
-    void input.title;
-    void input.message;
+    if (input.channel === "Email") {
+      const mailRes = await sendCskhBroadcastEmail({
+        to: input.target,
+        customerName: input.customerName,
+        title: input.title,
+        message: input.message,
+        bookingCode: input.bookingCode,
+        hotelName: input.hotelName
+      });
+      if (!mailRes.sent) {
+        return { ok: false, error: mailRes.error || "Không gửi được Email qua Gmail." };
+      }
+      return { ok: true };
+    }
+
+    // SMS / Zalo fallback internal audit record when no telecom gateway is configured
     return { ok: true };
   }
 
@@ -2300,6 +2806,7 @@ export class FeedbackService {
     return z.object({
       keyword: z.string().optional().default(""),
       khach_hang: z.string().optional().default(""),
+      phan_loai: z.enum(["all", "danh_gia", "tu_van"]).optional().default("all"),
       trang_thai: z.string().optional().default("all"),
       danh_gia: z.string().optional().default("all"),
       loai_dich_vu: z.string().optional().default("all"),

@@ -104,14 +104,15 @@ export function createApp() {
 
     return next();
   });
-  app.use(express.static(path.resolve(appRoot, "public")));
-  app.use("/uploads/phong", express.static(path.resolve(appRoot, "uploads/phong")));
+  const staticCacheOpts = { maxAge: "1h" };
+  app.use(express.static(path.resolve(appRoot, "public"), staticCacheOpts));
+  app.use("/uploads/phong", express.static(path.resolve(appRoot, "uploads/phong"), staticCacheOpts));
   app.use("/uploads/ekyc", asyncHandler(serveEkycFile));
-  app.use("/uploads/dichvu", express.static(path.resolve(appRoot, "uploads/dichvu")));
-  app.use("/uploads/dichvu", express.static(path.resolve(legacyRoot, "public/uploads/dichvu")));
+  app.use("/uploads/dichvu", express.static(path.resolve(appRoot, "uploads/dichvu"), staticCacheOpts));
+  app.use("/uploads/dichvu", express.static(path.resolve(legacyRoot, "public/uploads/dichvu"), staticCacheOpts));
   // Never mount the entire uploads root: encoded paths could bypass private-file guards.
-  app.use("/uploads/phanhoi", express.static(path.resolve(appRoot, "uploads/phanhoi")));
-  app.use("/uploads/destinations", express.static(path.resolve(appRoot, "uploads/destinations")));
+  app.use("/uploads/phanhoi", express.static(path.resolve(appRoot, "uploads/phanhoi"), staticCacheOpts));
+  app.use("/uploads/destinations", express.static(path.resolve(appRoot, "uploads/destinations"), staticCacheOpts));
   // Dynamic pages can contain customer records, credentials or CSRF tokens.
   app.use((_req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");

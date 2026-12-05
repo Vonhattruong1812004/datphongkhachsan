@@ -37,16 +37,7 @@ export async function updateUserStatusApi(req: Request, res: Response) {
 }
 
 export async function renderDiagnosticsPage(_req: Request, res: Response) {
-  const [runtime, system] = await Promise.all([
-    adminService.runtimeDiagnostics(),
-    adminService.systemReadiness()
-  ]);
-
-  return res.render("admin/diagnostics", {
-    title: "Tổng quan sức khỏe hệ thống",
-    runtime,
-    system
-  });
+  return res.redirect("/dashboard/admin");
 }
 
 export async function runtimeDiagnosticsApi(_req: Request, res: Response) {
@@ -60,43 +51,23 @@ export async function systemDiagnosticsApi(_req: Request, res: Response) {
 }
 
 export async function renderRuntimeHealthPage(_req: Request, res: Response) {
-  const payload = await adminService.runtimeDiagnostics();
-  return res.render("admin/runtime-health", {
-    title: "Kiểm tra hạ tầng & máy chủ",
-    payload
-  });
+  return res.redirect("/dashboard/admin");
 }
 
 export async function renderSystemReadinessPage(_req: Request, res: Response) {
-  const payload = await adminService.systemReadiness();
-  return res.render("admin/system-readiness", {
-    title: "Độ sẵn sàng các phân hệ",
-    payload
-  });
+  return res.redirect("/dashboard/admin");
 }
 
 export async function renderMobileReadinessPage(_req: Request, res: Response) {
-  const payload = await adminService.mobileReadiness();
-  return res.render("admin/mobile-readiness", {
-    title: "Giao diện điện thoại & Web App",
-    payload
-  });
+  return res.redirect("/dashboard/admin");
 }
 
 export async function renderAiDiagnosticsPage(_req: Request, res: Response) {
-  const payload = await adminService.aiDiagnostics();
-  return res.render("admin/ai-diagnostics", {
-    title: "Giám sát trợ lý tư vấn & gợi ý",
-    payload
-  });
+  return res.redirect("/dashboard/admin");
 }
 
 export async function renderMultiHotelDiagnosticsPage(_req: Request, res: Response) {
-  const payload = await adminService.multiHotelDiagnostics();
-  return res.render("admin/multi-hotel-diagnostics", {
-    title: "Giám sát dữ liệu đa cơ sở",
-    payload
-  });
+  return res.redirect("/dashboard/admin");
 }
 
 export async function mobileReadinessApi(_req: Request, res: Response) {
@@ -117,7 +88,7 @@ export async function multiHotelDiagnosticsApi(_req: Request, res: Response) {
 export async function renderBackupsPage(req: Request, res: Response) {
   const payload = await adminService.getBackupDashboard(typeof req.query.file === "string" ? req.query.file : "");
   return res.render("admin/backups", {
-    title: "Sao lưu dữ liệu hệ thống",
+    title: "Sao lưu & Phục hồi dữ liệu",
     payload,
     success: typeof req.query.success === "string" ? req.query.success : "",
     error: typeof req.query.error === "string" ? req.query.error : ""
@@ -125,18 +96,24 @@ export async function renderBackupsPage(req: Request, res: Response) {
 }
 
 export async function renderRestorePage(req: Request, res: Response) {
-  const payload = await adminService.getBackupDashboard(typeof req.query.file === "string" ? req.query.file : "");
-  return res.render("admin/restore", {
-    title: "Phục hồi dữ liệu hệ thống",
-    payload,
-    success: typeof req.query.success === "string" ? req.query.success : "",
-    error: typeof req.query.error === "string" ? req.query.error : ""
-  });
+  const qs = new URLSearchParams(req.query as Record<string, string>).toString();
+  return res.redirect(qs ? `/admin/backups?${qs}#restore-panel` : "/admin/backups#restore-panel");
+}
+
+export async function downloadBackupFile(req: Request, res: Response) {
+  const rawFile = typeof req.query.file === "string" ? req.query.file : "";
+  const { filePath, downloadName } = adminService.resolveDownloadBackupFile(rawFile);
+  return res.download(filePath, downloadName);
 }
 
 export async function saveBackupConfigAction(req: Request, res: Response) {
-  await adminService.saveAutoBackupMode(req.body, req.session.user?.username ?? "admin");
-  return res.redirect("/admin/backups?success=Đã%20lưu%20cấu%20hình%20sao%20lưu%20tự%20động.");
+  const actor = req.session.user?.username ?? "admin";
+  const nextCfg = adminService.saveAutoBackupMode(req.body, actor);
+  if (nextCfg.enabled && nextCfg.next_run_label) {
+    const msg = encodeURIComponent(`Đã lưu lịch sao lưu tự động. Lần chạy kế tiếp: ${nextCfg.next_run_label}.`);
+    return res.redirect(`/admin/backups?success=${msg}`);
+  }
+  return res.redirect("/admin/backups?success=Đã%20chuyển%20sang%20chế%20độ%20chỉ%20sao%20lưu%20thủ%20công.");
 }
 
 export async function createBackupAction(req: Request, res: Response) {
@@ -148,10 +125,10 @@ export async function createBackupAction(req: Request, res: Response) {
 export async function restoreBackupAction(req: Request, res: Response) {
   const payload = await adminService.restoreBackup(req.body, req.session.user?.username ?? "admin");
   const preBackupName = payload.preRestoreBackup?.relativeName
-    ? ` Hệ thống đã tự tạo backup an toàn trước phục hồi: ${payload.preRestoreBackup.relativeName}.`
+    ? ` Hệ thống đã tự tạo bản sao lưu dự phòng trước khi khôi phục: ${payload.preRestoreBackup.relativeName}.`
     : "";
-  const success = encodeURIComponent(`Phục hồi thành công từ file ${payload.fileName}.${preBackupName}`);
-  return res.redirect(`/admin/restore?success=${success}&file=${encodeURIComponent(payload.fileName)}`);
+  const success = encodeURIComponent(`Phục hồi dữ liệu thành công từ tệp ${payload.fileName}.${preBackupName}`);
+  return res.redirect(`/admin/backups?success=${success}&file=${encodeURIComponent(payload.fileName)}`);
 }
 
 export async function backupsApi(req: Request, res: Response) {

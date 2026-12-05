@@ -59,15 +59,9 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Tất toán &amp; Trả phòng từng phòng</span>
-          <h1>Trả phòng &amp; Thu tiền tất toán</h1>
-          <p>Tra cứu đơn đang lưu trú, chọn từng phòng khách muốn trả, kiểm tra tiền phòng + dịch vụ + tiền cọc đã trừ, cập nhật tình trạng phòng và xác nhận thu tiền.</p>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn" href="/service?from=frontdesk">Thêm dịch vụ phát sinh</a>
-            <a class="adm-btn" href="/dashboard/letan">Về bảng điều hành</a>
-          </div>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Quầy Lễ tân</span>
+          <h1>Thực hiện Check-out</h1>
+          <p>Tra cứu Booking đang lưu trú, chọn từng phòng cần Check-out, kiểm tra tiền phòng + dịch vụ phát sinh − tiền cọc, cập nhật tình trạng phòng và tất toán hóa đơn.</p>
         </div>
       </header>
 
@@ -295,7 +289,7 @@
                 </div>
 
                 <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
-                  <button class="adm-btn adm-btn--danger" type="submit" name="btn_action" value="cancel" onclick="return confirm('Bạn muốn hủy thao tác trả phòng đang mở?');">Hủy thao tác</button>
+                  <button class="adm-btn adm-btn--danger" type="submit" name="btn_action" value="cancel" data-bento-confirm="Bạn muốn hủy thao tác trả phòng đang mở?">Hủy thao tác</button>
                   <button class="adm-btn adm-btn--ok" type="submit" name="btn_action" value="checkout">✓ Hoàn tất trả phòng này</button>
                 </div>
               </form>
@@ -485,8 +479,15 @@ document.addEventListener("DOMContentLoaded", function () {
       alert('Vui lòng chọn "Đã thu đủ số tiền còn lại" trước khi hoàn tất trả phòng.');
       return;
     }
-    if (!confirm("Xác nhận đã thu đủ tiền và hoàn tất trả phòng này?")) {
+    if (formCheckout.dataset.bentoConfirmed !== "1") {
       event.preventDefault();
+      const submitter = event.submitter;
+      window.bentoConfirm("Xác nhận đã thu đủ tiền và hoàn tất trả phòng này?", function () {
+        formCheckout.dataset.bentoConfirmed = "1";
+        if (submitter) formCheckout.requestSubmit(submitter);
+        else formCheckout.requestSubmit();
+        window.setTimeout(function () { delete formCheckout.dataset.bentoConfirmed; }, 0);
+      });
     }
   });
 });

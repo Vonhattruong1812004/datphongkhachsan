@@ -7,6 +7,7 @@ import { ROLE } from "../../../shared/constants/roles";
 import { asyncHandler } from "../../../shared/http/async-handler";
 import { validateCsrfToken } from "../../../shared/http/csrf";
 import {
+  cancelScheduledBroadcastAction,
   createBroadcastCampaignAction,
   createFeedbackAction,
   createFeedbackApi,
@@ -19,6 +20,8 @@ import {
   renderManageFeedback,
   replyFeedbackAction,
   replyFeedbackApi,
+  saveBroadcastAutoConfigAction,
+  sendScheduledBroadcastNowAction,
   updateFeedbackStatusAction,
   updateFeedbackStatusApi
 } from "../controllers/feedback.controller";
@@ -63,11 +66,25 @@ feedbackRouter.post("/", requireRole([ROLE.KHACH_HANG]), feedbackUpload.single("
 feedbackRouter.get("/manage", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(renderManageFeedback));
 feedbackRouter.get("/manage/export.csv", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(exportFeedbackReportCsv));
 feedbackRouter.get("/manage/:id", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(renderFeedbackManageDetail));
-feedbackRouter.get("/advisory/manage", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(renderManageFeedback));
+feedbackRouter.get("/advisory/manage", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), (req, res) => {
+  const params = new URLSearchParams();
+  params.set("phan_loai", "tu_van");
+  for (const [k, v] of Object.entries(req.query)) {
+    if (typeof v === "string" && v && k !== "phan_loai" && k !== "mode") {
+      params.set(k, v);
+    }
+  }
+  res.redirect(`/feedback/manage?${params.toString()}`);
+});
 feedbackRouter.get("/advisory/manage/export.csv", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(exportFeedbackReportCsv));
-feedbackRouter.get("/advisory/manage/:id", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(renderFeedbackManageDetail));
+feedbackRouter.get("/advisory/manage/:id", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), (req, res) => {
+  res.redirect(`/feedback/manage/${encodeURIComponent(String(req.params.id || ""))}`);
+});
 feedbackRouter.get("/broadcast/manage", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(renderBroadcastCenter));
 feedbackRouter.post("/broadcast/send", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(createBroadcastCampaignAction));
+feedbackRouter.post("/broadcast/auto-config", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(saveBroadcastAutoConfigAction));
+feedbackRouter.post("/broadcast/:id/send-now", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(sendScheduledBroadcastNowAction));
+feedbackRouter.post("/broadcast/:id/cancel", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(cancelScheduledBroadcastAction));
 feedbackRouter.post("/:id/reply", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(replyFeedbackAction));
 feedbackRouter.post("/:id/status", requireRole([ROLE.ADMIN, ROLE.QUAN_LY, ROLE.CSKH]), asyncHandler(updateFeedbackStatusAction));
 

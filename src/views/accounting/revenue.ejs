@@ -17,6 +17,8 @@
   const totalRecords = Number(payload.totalRecords || 0);
   const makeQuery = (overrides = {}) => new URLSearchParams({ ...filters, ...overrides }).toString();
   const csvQuery = makeQuery({ format: "csv" });
+  const excelQuery = makeQuery({ format: "excel" });
+  const pdfQuery = makeQuery({ format: "pdf" });
 
   const pages = [];
   const firstPage = Math.max(1, page - 2);
@@ -39,14 +41,20 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Sổ cái doanh thu lưu trú &amp; dịch vụ</span>
-          <h1>Sổ doanh thu đặt phòng</h1>
-          <p>Tra cứu chi tiết nguồn tiền từ đặt phòng, dịch vụ đi kèm, phụ thu và bồi thường; tách rõ phần khách đã đóng và phần còn nợ chưa thu.</p>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Kế toán</span>
+          <h1>Theo dõi doanh thu &amp; công nợ</h1>
+          <p>Theo dõi tập trung toàn bộ hóa đơn đặt phòng, dịch vụ đi kèm, số tiền thực thu và các khoản khách còn nợ chưa tất toán.</p>
         </div>
         <div class="adm-header__meta">
           <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn adm-btn--primary" href="/api/accounting/revenue?<%= csvQuery %>">Xuất sổ CSV</a>
-            <a class="adm-btn" href="/accounting/debts">Mở sổ công nợ</a>
+            <details class="adm-export-dropdown">
+              <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+              <div class="adm-export-dropdown__menu">
+                <a href="/api/accounting/revenue?<%= excelQuery %>">Xuất file Excel (.xlsx)</a>
+                <a href="/api/accounting/revenue?<%= pdfQuery %>" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+                <a href="/api/accounting/revenue?<%= csvQuery %>">Xuất file CSV (.csv)</a>
+              </div>
+            </details>
           </div>
         </div>
       </header>
@@ -72,17 +80,17 @@
           <p class="adm-kpi__note"><%= totalRecords %> đơn đặt phòng hợp lệ trong kỳ</p>
         </article>
 
-        <article class="adm-kpi is-ok">
+        <a class="adm-kpi adm-kpi--link is-ok <%= filters.trang_thai === 'Paid' ? 'is-selected' : '' %>" href="/accounting/revenue?<%= makeQuery({ page: 1, trang_thai: 'Paid' }) %>">
           <span class="adm-kpi__label">Tiền đã thu thực tế</span>
           <strong class="adm-kpi__value"><%= fmtMoney(summary.paidRevenue || 0) %></strong>
           <p class="adm-kpi__note">Tỷ lệ đã thu: <%= summary.paidCoverageFormatted || "0%" %></p>
-        </article>
+        </a>
 
-        <article class="adm-kpi <%= Number(summary.outstandingRevenue || 0) > 0 ? 'is-warn' : 'is-ok' %>">
-          <span class="adm-kpi__label">Còn phải thu khách</span>
+        <a class="adm-kpi adm-kpi--link <%= Number(summary.outstandingRevenue || 0) > 0 ? 'is-warn' : 'is-ok' %> <%= filters.trang_thai === 'cong_no' ? 'is-selected' : '' %>" href="/accounting/revenue?<%= makeQuery({ page: 1, trang_thai: 'cong_no' }) %>">
+          <span class="adm-kpi__label">Còn phải thu (Công nợ)</span>
           <strong class="adm-kpi__value"><%= fmtMoney(summary.outstandingRevenue || 0) %></strong>
-          <p class="adm-kpi__note">Đơn đang lưu trú hoặc trả phòng từng phần</p>
-        </article>
+          <p class="adm-kpi__note">Bấm để lọc riêng các đơn còn nợ</p>
+        </a>
 
         <article class="adm-kpi is-info">
           <span class="adm-kpi__label">Tiền phòng &amp; Dịch vụ</span>
@@ -92,83 +100,90 @@
       </section>
 
       <section class="adm-card">
-        <form method="get" action="/accounting/revenue">
-          <input type="hidden" name="page" value="1" />
-          <div class="adm-form-grid">
-            <div class="adm-field adm-field--3">
-              <label for="tu_ngay">Từ ngày</label>
-              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="den_ngay">Đến ngày</label>
-              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="trang_thai">Trạng thái đơn</label>
-              <select id="trang_thai" name="trang_thai">
-                <% statusOptions.forEach((option) => { %>
-                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--3">
-              <label for="limit">Số dòng / trang</label>
-              <select id="limit" name="limit">
-                <% [15, 25, 50, 100].forEach((lim) => { %>
-                  <option value="<%= lim %>" <%= Number(filters.limit) === lim ? "selected" : "" %>><%= lim %> dòng</option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--5">
-              <label for="hotel_id">Cơ sở lưu trú</label>
-              <select id="hotel_id" name="hotel_id">
-                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở trong chuỗi</option>
-                <% hotelOptions.forEach((hotel) => { %>
-                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
-                  </option>
-                <% }) %>
-              </select>
-            </div>
-
-            <div class="adm-field adm-field--7">
-              <label for="search">Tìm theo mã đơn, mã đặt chỗ, họ tên khách, SĐT hoặc email</label>
-              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="Nhập mã đơn, tên khách hoặc số điện thoại..." />
-            </div>
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
-              <% presets.forEach((preset) => {
-                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
-              %>
-                <a
-                  class="adm-chip <%= active ? 'is-active' : '' %>"
-                  href="/accounting/revenue?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
-                ><%= preset.label %></a>
-              <% }) %>
-            </div>
-            <div class="adm-row-actions">
-              <a class="adm-btn" href="/accounting/revenue">Đặt lại</a>
-              <button class="adm-btn adm-btn--primary" type="submit">Lọc sổ doanh thu</button>
-            </div>
-          </div>
-        </form>
-      </section>
-
-      <section class="adm-card">
         <div class="adm-card__head">
           <div>
-            <h2>Danh sách giao dịch doanh thu (<%= totalRecords %>)</h2>
-            <p>Dữ liệu kế toán chỉ đọc từ nghiệp vụ đặt phòng và trả phòng thực tế để bảo toàn tính toàn vẹn chứng từ.</p>
+            <h2>Danh sách hóa đơn doanh thu &amp; công nợ (<%= totalRecords %>)</h2>
+            <p>Chọn <strong>Còn công nợ phải thu</strong> trong hộp trạng thái bên dưới để lọc nhanh các đơn khách chưa tất toán đủ.</p>
           </div>
           <span class="adm-badge adm-badge--neutral">Trang <%= page %> / <%= totalPages %></span>
         </div>
+
+        <form method="get" action="/accounting/revenue" class="adm-cfilter adm-cfilter--in-card">
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-cfilter__search">
+            <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="Tìm mã đơn, mã đặt chỗ, họ tên khách, SĐT hoặc email..." aria-label="Tìm giao dịch doanh thu" />
+          </div>
+
+          <select id="trang_thai" name="trang_thai" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Trạng thái đơn">
+            <% statusOptions.forEach((option) => { %>
+              <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+            <% }) %>
+          </select>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Kỳ &amp; Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel adm-cfilter__panel--wide">
+              <div class="adm-field">
+                <label>Chọn nhanh kỳ</label>
+                <div class="adm-cfilter__presets">
+                  <% presets.forEach((preset) => {
+                    const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+                  %>
+                    <a
+                      class="adm-chip <%= active ? 'is-active' : '' %>"
+                      href="/accounting/revenue?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                    ><%= preset.label %></a>
+                  <% }) %>
+                </div>
+              </div>
+
+              <div class="adm-cfilter__grid2">
+                <div class="adm-field">
+                  <label for="tu_ngay">Từ ngày</label>
+                  <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" data-cfilter-ignore />
+                </div>
+                <div class="adm-field">
+                  <label for="den_ngay">Đến ngày</label>
+                  <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" data-cfilter-ignore />
+                </div>
+              </div>
+
+              <div class="adm-field">
+                <label for="hotel_id">Cơ sở lưu trú</label>
+                <select id="hotel_id" name="hotel_id">
+                  <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở trong chuỗi</option>
+                  <% hotelOptions.forEach((hotel) => { %>
+                    <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                      <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field">
+                <label for="limit">Số dòng / trang</label>
+                <select id="limit" name="limit" data-cfilter-ignore>
+                  <% [15, 25, 50, 100].forEach((lim) => { %>
+                    <option value="<%= lim %>" <%= Number(filters.limit) === lim ? "selected" : "" %>><%= lim %> dòng / trang</option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="/accounting/revenue">Đặt lại</a>
+              </div>
+            </div>
+          </details>
+
+          <% if (filters.search || (filters.trang_thai && filters.trang_thai !== "all") || Number(filters.hotel_id || 0) > 0) { %>
+            <a class="adm-btn adm-cfilter__btn" href="/accounting/revenue">Xóa lọc</a>
+          <% } %>
+        </form>
 
         <% if (!payload.hasData) { %>
           <div class="adm-empty">

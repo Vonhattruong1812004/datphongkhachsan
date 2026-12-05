@@ -17,8 +17,10 @@ import {
   deleteRoomApi,
   exportCustomersCsv,
   exportCustomersExcel,
+  exportCustomersReport,
   exportRoomsCsv,
   exportRoomsExcel,
+  exportRoomsReport,
   promotionsApi,
   renderCustomerDetail,
   renderCustomerEdit,
@@ -74,20 +76,22 @@ managerRouter.get("/", requireRole([ROLE.QUAN_LY]), asyncHandler(renderManagerHo
 managerRouter.get("/customers", requireRole([ROLE.QUAN_LY]), asyncHandler(renderCustomers));
 managerRouter.get("/rooms", requireRole([ROLE.QUAN_LY]), asyncHandler(renderRooms));
 managerRouter.get("/rooms/new", requireRole([ROLE.QUAN_LY]), asyncHandler(renderRoomNew));
+managerRouter.get("/rooms/export", requireRole([ROLE.QUAN_LY]), asyncHandler(exportRoomsReport));
 managerRouter.get("/rooms/export.csv", requireRole([ROLE.QUAN_LY]), asyncHandler(exportRoomsCsv));
 managerRouter.get("/rooms/export.xls", requireRole([ROLE.QUAN_LY]), asyncHandler(exportRoomsExcel));
 managerRouter.get("/rooms/:id/edit", requireRole([ROLE.QUAN_LY]), asyncHandler(renderRoomEdit));
 managerRouter.get("/refunds", requireRole([ROLE.QUAN_LY]), asyncHandler(renderRefundApprovals));
-managerRouter.get("/promotions", requireRole([ROLE.QUAN_LY, ROLE.CSKH, ROLE.ADMIN]), asyncHandler(renderPromotions));
+managerRouter.get("/promotions", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderPromotions));
 managerRouter.get("/customers/new", requireRole([ROLE.QUAN_LY]), asyncHandler(renderCustomerNew));
+managerRouter.get("/customers/export", requireRole([ROLE.QUAN_LY]), asyncHandler(exportCustomersReport));
 managerRouter.get("/customers/export.csv", requireRole([ROLE.QUAN_LY]), asyncHandler(exportCustomersCsv));
 managerRouter.get("/customers/export.xls", requireRole([ROLE.QUAN_LY]), asyncHandler(exportCustomersExcel));
 managerRouter.get("/customers/:id/edit", requireRole([ROLE.QUAN_LY]), asyncHandler(renderCustomerEdit));
 managerRouter.get("/customers/:id", requireRole([ROLE.QUAN_LY]), asyncHandler(renderCustomerDetail));
 managerRouter.post("/customers", requireRole([ROLE.QUAN_LY]), asyncHandler(saveCustomerAction));
 managerRouter.post("/customers/:id/delete", requireRole([ROLE.QUAN_LY]), asyncHandler(deleteCustomerAction));
-managerRouter.post("/promotions", requireRole([ROLE.QUAN_LY, ROLE.CSKH, ROLE.ADMIN]), asyncHandler(savePromotionAction));
-managerRouter.post("/promotions/:id/delete", requireRole([ROLE.QUAN_LY, ROLE.CSKH, ROLE.ADMIN]), asyncHandler(deletePromotionAction));
+managerRouter.post("/promotions", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(savePromotionAction));
+managerRouter.post("/promotions/:id/delete", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(deletePromotionAction));
 managerRouter.post("/refunds/review", requireRole([ROLE.QUAN_LY]), asyncHandler(reviewRefundAction));
 managerRouter.post("/rooms", requireRole([ROLE.QUAN_LY]), upload.single("hinh_anh_file"), validateCsrfToken, asyncHandler(saveRoomAction));
 managerRouter.post("/rooms/:id/delete", requireRole([ROLE.QUAN_LY]), validateCsrfToken, asyncHandler(deleteRoomAction));
@@ -97,8 +101,8 @@ managerApiRouter.get("/customers/:id", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), 
 managerApiRouter.post("/customers", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(saveCustomerApi));
 managerApiRouter.post("/customers/:id/delete", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(deleteCustomerApi));
 managerApiRouter.get("/promotions", requireRole([ROLE.QUAN_LY, ROLE.CSKH, ROLE.ADMIN]), asyncHandler(promotionsApi));
-managerApiRouter.post("/promotions", requireRole([ROLE.QUAN_LY, ROLE.CSKH, ROLE.ADMIN]), asyncHandler(savePromotionApi));
-managerApiRouter.post("/promotions/:id/delete", requireRole([ROLE.QUAN_LY, ROLE.CSKH, ROLE.ADMIN]), asyncHandler(deletePromotionApi));
+managerApiRouter.post("/promotions", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(savePromotionApi));
+managerApiRouter.post("/promotions/:id/delete", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(deletePromotionApi));
 managerApiRouter.get("/refunds", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(refundApprovalsApi));
 managerApiRouter.post("/refunds/review", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(reviewRefundApi));
 managerApiRouter.get("/rooms", requireRole([ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(roomsApi));

@@ -48,16 +48,17 @@
     <div class="adm-shell__main">
       <header class="adm-header">
         <div class="adm-header__lead">
-          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở · Hồ sơ khách hàng</span>
-          <h1>Quản lý hồ sơ khách hàng</h1>
-          <p>Tra cứu nhanh theo số CCCD, số điện thoại hoặc họ tên; kiểm tra trạng thái xác thực giấy tờ và lịch sử chi tiêu của từng khách.</p>
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở</span>
+          <h1>Quản lý khách hàng</h1>
+          <p>Tra cứu nhanh theo số CCCD, số điện thoại hoặc họ tên; theo dõi thông tin liên hệ và lịch sử chi tiêu của từng khách hàng.</p>
         </div>
         <div class="adm-header__actions">
-          <details class="adm-io-dropdown">
-            <summary class="adm-btn">Xuất danh sách ▾</summary>
-            <div class="adm-io-menu">
-              <a href="/manager/customers/export.csv?<%= makeQuery({ page: undefined }) %>" data-crm-csv-link>Tải bảng CSV (.csv)</a>
-              <a href="/manager/customers/export.xls?<%= makeQuery({ page: undefined }) %>" data-crm-excel-link>Tải bảng Excel (.xls)</a>
+          <details class="adm-export-dropdown adm-export-dropdown--outline">
+            <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+            <div class="adm-export-dropdown__menu">
+              <a href="/manager/customers/export?<%= makeQuery({ page: undefined, format: 'excel' }) %>" data-crm-excel-link>Xuất file Excel (.xlsx)</a>
+              <a href="/manager/customers/export?<%= makeQuery({ page: undefined, format: 'pdf' }) %>" target="_blank" rel="noopener" data-crm-pdf-link>Xuất file PDF / Bản in</a>
+              <a href="/manager/customers/export?<%= makeQuery({ page: undefined, format: 'csv' }) %>" data-crm-csv-link>Xuất file CSV (.csv)</a>
             </div>
           </details>
           <a class="adm-btn adm-btn--primary" href="/manager/customers/new">+ Thêm khách hàng mới</a>
@@ -71,44 +72,6 @@
         <div class="adm-alert adm-alert--ok" role="status"><strong>Thành công</strong><p><%= success %></p></div>
       <% } %>
 
-      <section class="adm-card">
-        <form method="get" action="/manager/customers" id="crmFilterForm" data-no-loading>
-          <input type="hidden" name="page" value="1" />
-          <div class="adm-form-grid">
-            <div class="adm-field adm-field--3">
-              <label for="cccd">Số CCCD / CMND chính xác</label>
-              <input id="cccd" name="cccd" value="<%= filters.cccd || "" %>" placeholder="VD: 079204001234" />
-            </div>
-            <div class="adm-field adm-field--3">
-              <label for="keyword">Tìm theo tên, SĐT, email</label>
-              <input id="keyword" name="keyword" value="<%= filters.keyword || "" %>" placeholder="Nhập tên khách, SĐT hoặc email..." />
-            </div>
-            <div class="adm-field adm-field--2">
-              <label for="trang_thai_ekyc">Giấy tờ CCCD</label>
-              <select id="trang_thai_ekyc" name="trang_thai_ekyc">
-                <% (payload.ekycOptions || []).forEach((option) => { %>
-                  <option value="<%= option.value %>" <%= filters.trang_thai_ekyc === option.value ? "selected" : "" %>><%= cleanEkycOptionLabel(option.label) %></option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--2">
-              <label for="limit">Số dòng / trang</label>
-              <select id="limit" name="limit">
-                <% [10, 15, 25, 50].forEach((limit) => { %>
-                  <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> hồ sơ</option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--2" style="justify-content:flex-end">
-              <div style="display:flex;gap:8px">
-                <button class="adm-btn adm-btn--primary" type="submit" style="flex:1">Tìm kiếm</button>
-                <a class="adm-btn" href="/manager/customers" title="Xóa bộ lọc">Đặt lại</a>
-              </div>
-            </div>
-          </div>
-        </form>
-      </section>
-
       <section class="adm-card" data-crm-table-panel>
         <div class="adm-card__head">
           <div>
@@ -118,13 +81,50 @@
           <span class="adm-badge adm-badge--info" data-crm-live-state>Tự động lọc nhanh khi gõ</span>
         </div>
 
+        <form method="get" action="/manager/customers" id="crmFilterForm" class="adm-cfilter adm-cfilter--in-card" data-no-loading>
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-cfilter__search">
+            <input id="keyword" name="keyword" value="<%= filters.keyword || "" %>" placeholder="Tìm theo tên khách, SĐT hoặc email..." aria-label="Tìm theo tên, SĐT, email" />
+          </div>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel">
+              <div class="adm-field">
+                <label for="cccd">Số CCCD / CMND chính xác</label>
+                <input id="cccd" name="cccd" value="<%= filters.cccd || "" %>" placeholder="VD: 079204001234" />
+              </div>
+              <div class="adm-field">
+                <label for="limit">Số dòng / trang</label>
+                <select id="limit" name="limit" data-cfilter-ignore>
+                  <% [10, 15, 25, 50].forEach((limit) => { %>
+                    <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> hồ sơ / trang</option>
+                  <% }) %>
+                </select>
+              </div>
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" data-cfilter-close style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="/manager/customers">Đặt lại</a>
+              </div>
+            </div>
+          </details>
+
+          <% if (filters.keyword || filters.cccd) { %>
+            <a class="adm-btn adm-cfilter__btn" href="/manager/customers">Xóa lọc</a>
+          <% } %>
+        </form>
+
         <div class="adm-table-wrap">
           <table class="adm-table">
             <thead>
               <tr>
                 <th>Khách hàng</th>
                 <th>Số điện thoại &amp; Email</th>
-                <th>Giấy tờ CCCD</th>
+                <th>Số CCCD / CMND</th>
                 <th>Lịch sử đặt phòng</th>
                 <th>Tổng chi tiêu</th>
                 <th style="text-align:right">Thao tác</th>
@@ -147,13 +147,11 @@
                   </td>
                   <td>
                     <strong><%= item.sdt || "Chưa có SĐT" %></strong>
-                    <div class="adm-cell-sub"><%= item.email || "Chưa có email" %> · CCCD: <%= item.cccd || "Chưa cập nhật" %></div>
+                    <div class="adm-cell-sub"><%= item.email || "Chưa có email" %></div>
                   </td>
                   <td>
-                    <span class="adm-badge <%= toneToBadge(item.ekycMeta?.tone) %>"><%= item.ekycMeta?.label || "Chưa xác thực" %></span>
-                    <% if (item.ekycMeta?.hint) { %>
-                      <div class="adm-cell-sub"><%= String(item.ekycMeta.hint).replace(/check-in/gi, "nhận phòng").replace(/eKYC/gi, "giấy tờ") %></div>
-                    <% } %>
+                    <strong><%= item.cccd || "Chưa cập nhật" %></strong>
+                    <div class="adm-cell-sub"><%= item.diaChi || "—" %></div>
                   </td>
                   <td>
                     <strong><%= item.transactionCount %> đơn đặt</strong>
@@ -167,7 +165,7 @@
                       <a class="adm-btn adm-btn--sm" href="/manager/customers/<%= item.id %>">Chi tiết</a>
                       <a class="adm-btn adm-btn--primary adm-btn--sm" href="/manager/customers/<%= item.id %>/edit">Sửa</a>
                       <% if (item.canDelete) { %>
-                        <form method="post" action="/manager/customers/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Xóa hồ sơ khách hàng này?');">
+                        <form method="post" action="/manager/customers/<%= item.id %>/delete" style="display:inline" data-bento-confirm="Xóa hồ sơ khách hàng này?">
                           <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
                           <button class="adm-btn adm-btn--danger adm-btn--sm" type="submit">Xóa</button>
                         </form>
@@ -234,6 +232,7 @@
     const liveState = document.querySelector("[data-crm-live-state]");
     const csvLink = document.querySelector("[data-crm-csv-link]");
     const excelLink = document.querySelector("[data-crm-excel-link]");
+    const pdfLink = document.querySelector("[data-crm-pdf-link]");
     let liveTimer = null;
 
     const toneMap = {
@@ -329,7 +328,7 @@
       const lastLabel = String(item.lastBookingLabel || "Chưa đặt phòng").replace(/booking/gi, "đơn đặt");
       const spentLabel = String(item.totalSpentFormatted || "0 đ").replace(/\s*VND$/i, " đ");
       const deleteHtml = item.canDelete
-        ? `<form method="post" action="/manager/customers/${Number(item.id)}/delete" style="display:inline" onsubmit="return confirm('Xóa hồ sơ khách hàng này?');">
+        ? `<form method="post" action="/manager/customers/${Number(item.id)}/delete" style="display:inline" data-bento-confirm="Xóa hồ sơ khách hàng này?">
              <input type="hidden" name="_csrf" value="${escapeAttr(csrfTokenValue)}" />
              <button class="adm-btn adm-btn--danger adm-btn--sm" type="submit">Xóa</button>
            </form>`
@@ -348,11 +347,11 @@
           </td>
           <td>
             <strong>${escapeHtml(item.sdt || "Chưa có SĐT")}</strong>
-            <div class="adm-cell-sub">${escapeHtml(item.email || "Chưa có email")} · CCCD: ${escapeHtml(item.cccd || "Chưa cập nhật")}</div>
+            <div class="adm-cell-sub">${escapeHtml(item.email || "Chưa có email")}</div>
           </td>
           <td>
-            <span class="adm-badge ${badgeCls}">${escapeHtml(item.ekycMeta?.label || "Chưa xác thực")}</span>
-            ${hintText ? `<div class="adm-cell-sub">${escapeHtml(hintText)}</div>` : ""}
+            <strong>${escapeHtml(item.cccd || "Chưa cập nhật")}</strong>
+            <div class="adm-cell-sub">${escapeHtml(item.diaChi || "—")}</div>
           </td>
           <td>
             <strong>${Number(item.transactionCount || 0)} đơn đặt</strong>
@@ -392,8 +391,9 @@
     function updateLinks(query) {
       const params = new URLSearchParams(query);
       params.delete("page");
-      if (csvLink) csvLink.href = `/manager/customers/export.csv?${params.toString()}`;
-      if (excelLink) excelLink.href = `/manager/customers/export.xls?${params.toString()}`;
+      if (csvLink) csvLink.href = `/manager/customers/export?${params.toString()}${params.toString() ? "&" : ""}format=csv`;
+      if (excelLink) excelLink.href = `/manager/customers/export?${params.toString()}${params.toString() ? "&" : ""}format=excel`;
+      if (pdfLink) pdfLink.href = `/manager/customers/export?${params.toString()}${params.toString() ? "&" : ""}format=pdf`;
     }
 
     function setLiveState(message) {

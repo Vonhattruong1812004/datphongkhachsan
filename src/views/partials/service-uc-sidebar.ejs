@@ -13,59 +13,34 @@
     if (cleanTarget === "/service") {
       return cleanActive === "/service";
     }
-    if (cleanTarget === "/service/manage") {
-      if (cleanActive === "/service/manage/new") return false;
-      return cleanActive === "/service/manage"
-        || cleanActive.startsWith("/service/manage/")
-        || cleanActive.startsWith("/service/catalog");
+    if (cleanTarget === "/service/room-inspection") {
+      return cleanActive.startsWith("/service/room-inspection") || cleanActive.startsWith("/service/room-board-live");
     }
     return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
   };
 
-  const svcGroups = [
-    {
-      label: "Ca trực & Sơ đồ phòng",
-      items: [
-        { href: "/dashboard/dichvu", label: "Bảng điều hành ca Dịch vụ" },
-        { href: "/service/room-board-live", label: "Sơ đồ trạng thái phòng" }
-      ]
-    },
-    {
-      label: "Buồng phòng & Phục vụ",
-      items: [
-        { href: "/service/room-inspection", label: "Kiểm phòng & Báo dọn xong" },
-        { href: "/service", label: "Phiếu phục vụ dịch vụ phòng" }
-      ]
-    },
-    {
-      label: "Danh mục bán thêm",
-      items: [
-        { href: "/service/manage", label: "Quản lý danh mục dịch vụ" },
-        { href: "/service/manage/new", label: "+ Thêm dịch vụ mới" }
-      ]
-    }
+  const svcItems = [
+    { href: "/dashboard/dichvu", label: "Xem tổng quan dịch vụ" },
+    { href: "/service/room-inspection", label: "Kiểm tra & dọn phòng" },
+    { href: "/service", label: "Thêm dịch vụ phát sinh" }
   ];
 %>
-<aside class="adm-sidebar adm-sidebar--service" aria-label="Menu nghiệp vụ Dịch vụ và Buồng phòng">
+<aside class="adm-sidebar adm-sidebar--service" aria-label="Menu nghiệp vụ Nhân viên dịch vụ">
   <div class="adm-sidebar__brand">
-    <div class="adm-sidebar__icon adm-sidebar__icon--service" aria-hidden="true">DV</div>
+    <div class="adm-sidebar__icon adm-sidebar__icon--service" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v11m18-7v7M3 14h18M7 14v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3"/></svg>
+    </div>
     <div>
-      <strong>Dịch vụ &amp; Buồng phòng</strong>
-      <span>Vai trò 4 · Phục vụ &amp; Vệ sinh phòng</span>
+      <strong>Nhân viên dịch vụ</strong>
     </div>
   </div>
-  <div class="adm-sidebar__groups">
-    <% svcGroups.forEach((group) => { %>
-      <div class="adm-sidebar__group">
-        <div class="adm-sidebar__group-label"><%= group.label %></div>
-        <% group.items.forEach((item) => { %>
-          <a
-            class="adm-sidebar__link <%= isSvcActive(item.href) ? 'is-active' : '' %>"
-            href="<%= item.href %>"
-            <%- isSvcActive(item.href) ? 'aria-current="page"' : '' %>
-          ><%= item.label %></a>
-        <% }) %>
-      </div>
+  <nav class="adm-sidebar__groups" aria-label="Danh sách chức năng Nhân viên dịch vụ">
+    <% svcItems.forEach((item) => { %>
+      <a
+        class="adm-sidebar__link <%= isSvcActive(item.href) ? 'is-active' : '' %>"
+        href="<%= item.href %>"
+        <%- isSvcActive(item.href) ? 'aria-current="page"' : '' %>
+      ><%= item.label %></a>
     <% }) %>
-  </div>
+  </nav>
 </aside>

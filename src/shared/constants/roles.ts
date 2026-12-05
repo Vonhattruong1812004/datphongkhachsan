@@ -27,5 +27,5 @@ export const ROLE_REDIRECTS: Record<number, string> = {
   [ROLE.DICH_VU]: "/dashboard/dichvu",
   [ROLE.CSKH]: "/dashboard/cskh",
   [ROLE.QUAN_LY]: "/dashboard/quanly",
-  [ROLE.KHACH_HANG]: "/customer/dashboard"
+  [ROLE.KHACH_HANG]: "/"
 };

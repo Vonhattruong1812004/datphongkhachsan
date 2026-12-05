@@ -6,13 +6,14 @@
   const items = data.items || [];
   const summary = data.summary || {};
   const statusSummary = data.statusSummary || summary;
+  const categoryCounts = data.categoryCounts || { all: 0, danh_gia: 0, tu_van: 0 };
   const allServiceTypes = data.serviceTypes || ["Lưu trú", "Nhà hàng", "SPA", "Giặt ủi", "Dịch vụ khác"];
   const serviceTypes = allServiceTypes.filter((type) => type !== "Tư vấn");
   const advisoryTopics = data.advisoryTopics || [];
   const success = typeof successMessage !== "undefined" ? successMessage : "";
   const error = typeof errorMessage !== "undefined" ? errorMessage : "";
-  const pageMode = typeof mode !== "undefined" && mode ? mode : "feedback";
-  const advisoryMode = pageMode === "advisory";
+  const currentPhanLoai = String(filters.phan_loai || "all");
+  const advisoryMode = currentPhanLoai === "tu_van";
   const viewerRoleId = Number(currentUser?.maVaiTro || 0);
   const hasSidebar = viewerRoleId === 5 || viewerRoleId === 6 || viewerRoleId === 1;
 
@@ -20,8 +21,8 @@
   const totalRows = Number(data.totalRows || 0);
   const currentPage = Number(data.page || 1);
   const totalPages = Math.max(1, Number(data.totalPages || 1));
-  const baseManagePath = advisoryMode ? "/feedback/advisory/manage" : "/feedback/manage";
-  const filterKeys = ["keyword", "khach_hang", "trang_thai", "danh_gia", "loai_dich_vu", "tu_van_nhom", "sentiment", "uu_tien", "thang", "tu_ngay", "den_ngay", "page", "id"];
+  const baseManagePath = "/feedback/manage";
+  const filterKeys = ["keyword", "khach_hang", "phan_loai", "trang_thai", "danh_gia", "loai_dich_vu", "tu_van_nhom", "sentiment", "uu_tien", "thang", "tu_ngay", "den_ngay", "page", "id"];
 
   function numberText(value) {
     return Number(value || 0).toLocaleString("vi-VN");
@@ -43,7 +44,11 @@
     return params.length ? `?${params.join("&")}` : "";
   }
 
-  const exportHref = `${baseManagePath}/export.csv${buildQuery({ page: "", id: "" })}`;
+  const baseExportQs = buildQuery({ page: "", id: "" });
+  const joinExportFmt = (fmt) => `${baseManagePath}/export.csv${baseExportQs ? `${baseExportQs}&format=${fmt}` : `?format=${fmt}`}`;
+  const exportExcelHref = joinExportFmt("excel");
+  const exportPdfHref = joinExportFmt("pdf");
+  const exportCsvHref = joinExportFmt("csv");
 
   const statuses = [
     { value: "all", label: "Tất cả trạng thái" },
@@ -103,21 +108,21 @@
         <div class="adm-header__copy">
           <span class="adm-kicker">
             <span class="adm-kicker__dot"></span>
-            <%= advisoryMode ? "Hỏi đáp trước & trong kỳ nghỉ" : "Lắng nghe đánh giá sau lưu trú" %>
+            Chăm sóc khách hàng
           </span>
-          <h1><%= advisoryMode ? "Giải đáp hỏi đáp & Tư vấn khách hàng" : "Xử lý phản hồi & Đánh giá lưu trú" %></h1>
-          <p>
-            <%= advisoryMode
-              ? "Tiếp nhận câu hỏi của khách về phòng trống, giá ưu đãi, giấy tờ CCCD hoặc thủ tục đổi lịch và phản hồi rõ ràng."
-              : "Theo dõi đánh giá sao của khách sau lưu trú, ưu tiên xin lỗi và giải quyết ngay các phản hồi chưa hài lòng." %>
-          </p>
+          <h1><%= viewerRoleId === 6 ? "Quản lý phản hồi & tư vấn" : "Trả lời phản hồi & tư vấn" %></h1>
+          <p>Tiếp nhận đánh giá sau lưu trú và câu hỏi tư vấn đặt phòng trên cùng một hộp thư, gửi câu trả lời trực tiếp qua hệ thống &amp; Email khách hàng.</p>
         </div>
         <div class="adm-header__meta">
           <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn" href="<%= exportHref %>">Xuất file Excel / CSV</a>
-            <a class="adm-btn adm-btn--primary" href="<%= advisoryMode ? '/feedback/manage' : '/feedback/advisory/manage' %>">
-              <%= advisoryMode ? "Chuyển sang Phản hồi lưu trú" : "Chuyển sang Hỏi đáp tư vấn" %>
-            </a>
+            <details class="adm-export-dropdown">
+              <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+              <div class="adm-export-dropdown__menu">
+                <a href="<%= exportExcelHref %>">Xuất file Excel (.xlsx)</a>
+                <a href="<%= exportPdfHref %>" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+                <a href="<%= exportCsvHref %>">Xuất file CSV (.csv)</a>
+              </div>
+            </details>
           </div>
         </div>
       </header>
@@ -153,101 +158,108 @@
       </section>
 
       <section class="adm-card">
-        <form method="get" action="<%= baseManagePath %>" class="adm-form-grid">
-          <div class="adm-field adm-field--4">
-            <label for="fb_keyword">Tìm theo nội dung</label>
-            <input id="fb_keyword" name="keyword" value="<%= filters.keyword || '' %>" placeholder="<%= advisoryMode ? 'VD: nhận phòng sớm, đổi lịch, hoàn cọc...' : 'VD: nhà hàng, phòng sạch, nhân viên...' %>" />
-          </div>
-
-          <div class="adm-field adm-field--4">
-            <label for="fb_customer">Tên / SĐT / Email khách</label>
-            <input id="fb_customer" name="khach_hang" value="<%= filters.khach_hang || '' %>" placeholder="VD: Võ Nhật Trường, 0333204860..." />
-          </div>
-
-          <div class="adm-field adm-field--4">
-            <label for="fb_priority">Mức độ ưu tiên</label>
-            <select id="fb_priority" name="uu_tien">
-              <% priorities.forEach((item) => { %>
-                <option value="<%= item.value %>" <%= selectedAttr(filters.uu_tien, item.value) %>><%= item.label %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <% if (advisoryMode) { %>
-            <input type="hidden" name="loai_dich_vu" value="Tư vấn" />
-            <input type="hidden" name="danh_gia" value="all" />
-            <input type="hidden" name="sentiment" value="all" />
-            <div class="adm-field adm-field--4">
-              <label for="fb_topic">Chủ đề khách hỏi</label>
-              <select id="fb_topic" name="tu_van_nhom">
-                <% advisoryTopics.forEach((item) => { %>
-                  <option value="<%= item.value %>" <%= selectedAttr(filters.tu_van_nhom, item.value) %>><%= item.label %></option>
-                <% }) %>
-              </select>
-            </div>
-          <% } else { %>
-            <div class="adm-field adm-field--3">
-              <label for="fb_service">Mảng dịch vụ</label>
-              <select id="fb_service" name="loai_dich_vu">
-                <option value="all" <%= selectedAttr(filters.loai_dich_vu, "all") %>>Tất cả dịch vụ</option>
-                <% serviceTypes.forEach((type) => { %>
-                  <option value="<%= type %>" <%= selectedAttr(filters.loai_dich_vu, type) %>><%= type %></option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--3">
-              <label for="fb_rating">Số sao đánh giá</label>
-              <select id="fb_rating" name="danh_gia">
-                <% ratings.forEach((item) => { %>
-                  <option value="<%= item.value %>" <%= selectedAttr(filters.danh_gia, item.value) %>><%= item.label %></option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="adm-field adm-field--3">
-              <label for="fb_sentiment">Sắc thái cảm xúc</label>
-              <select id="fb_sentiment" name="sentiment">
-                <% sentiments.forEach((item) => { %>
-                  <option value="<%= item.value %>" <%= selectedAttr(filters.sentiment, item.value) %>><%= item.label %></option>
-                <% }) %>
-              </select>
-            </div>
-          <% } %>
-
-          <div class="adm-field adm-field--3">
-            <label for="fb_status">Trạng thái xử lý</label>
-            <select id="fb_status" name="trang_thai">
-              <% statuses.forEach((item) => { %>
-                <option value="<%= item.value %>" <%= selectedAttr(filters.trang_thai, item.value) %>><%= item.label %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="adm-field <%= advisoryMode ? 'adm-field--5' : 'adm-field--12' %>" style="flex-direction:row;align-items:flex-end;justify-content:flex-end;gap:8px">
-            <a class="adm-btn" href="<%= baseManagePath %>">Đặt lại bộ lọc</a>
-            <button class="adm-btn adm-btn--primary" type="submit">Lọc danh sách</button>
-          </div>
-        </form>
-
-        <div class="adm-chips" aria-label="Lọc nhanh theo trạng thái">
-          <% statusTabs.forEach((tab) => { %>
-            <a
-              class="adm-chip <%= String(filters.trang_thai || 'all') === String(tab.value) ? 'is-active' : '' %>"
-              href="<%= baseManagePath %><%= buildQuery({ trang_thai: tab.value, page: 1, id: '' }) %>"
-            >
-              <span><%= tab.label %></span>
-              <strong>(<%= numberText(tab.count) %>)</strong>
-            </a>
-          <% }) %>
-        </div>
-      </section>
-
-      <section class="adm-card">
         <div class="adm-card__head">
           <div>
-            <h2><%= advisoryMode ? `Danh sách câu hỏi tư vấn (${numberText(totalRows)})` : `Danh sách phản hồi khách hàng (${numberText(totalRows)})` %></h2>
-            <p>Bấm <strong>Xem &amp; Trả lời</strong> ở từng dòng để đọc trọn vẹn nội dung và gửi phản hồi cho khách.</p>
+            <h2>Danh sách phản hồi &amp; câu hỏi tư vấn (<%= numberText(totalRows) %>)</h2>
+            <p>Bấm <strong>Xem &amp; Trả lời</strong> ở từng dòng để đọc chi tiết và gửi phản hồi (đồng thời thông báo qua Email cho khách).</p>
           </div>
         </div>
+
+        <form method="get" action="<%= baseManagePath %>" class="adm-cfilter adm-cfilter--in-card">
+          <div class="adm-cfilter__search">
+            <input id="fb_keyword" name="keyword" value="<%= filters.keyword || '' %>" placeholder="Tìm theo nội dung đánh giá hoặc câu hỏi tư vấn của khách..." aria-label="Tìm theo nội dung" />
+          </div>
+
+          <select id="fb_phan_loai" name="phan_loai" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Phân loại phiếu">
+            <option value="all" <%= selectedAttr(currentPhanLoai, "all") %>>Tất cả phiếu (<%= numberText(categoryCounts.all) %>)</option>
+            <option value="danh_gia" <%= selectedAttr(currentPhanLoai, "danh_gia") %>>Đánh giá lưu trú (<%= numberText(categoryCounts.danh_gia) %>)</option>
+            <option value="tu_van" <%= selectedAttr(currentPhanLoai, "tu_van") %>>Câu hỏi tư vấn (<%= numberText(categoryCounts.tu_van) %>)</option>
+          </select>
+
+          <select id="fb_status" name="trang_thai" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Trạng thái xử lý">
+            <% statuses.forEach((item) => { %>
+              <option value="<%= item.value %>" <%= selectedAttr(filters.trang_thai, item.value) %>><%= item.label %></option>
+            <% }) %>
+          </select>
+
+          <select id="fb_priority" name="uu_tien" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Mức độ ưu tiên">
+            <% priorities.forEach((item) => { %>
+              <option value="<%= item.value %>" <%= selectedAttr(filters.uu_tien, item.value) %>><%= item.label %></option>
+            <% }) %>
+          </select>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel adm-cfilter__panel--wide">
+              <div class="adm-field">
+                <label for="fb_customer">Tên / SĐT / Email khách hàng</label>
+                <input id="fb_customer" name="khach_hang" value="<%= filters.khach_hang || '' %>" placeholder="VD: Võ Nhật Trường, 0333204860..." />
+              </div>
+
+              <% if (advisoryMode) { %>
+                <div class="adm-field">
+                  <label for="fb_topic">Chủ đề khách hỏi</label>
+                  <select id="fb_topic" name="tu_van_nhom">
+                    <% advisoryTopics.forEach((item) => { %>
+                      <option value="<%= item.value %>" <%= selectedAttr(filters.tu_van_nhom, item.value) %>><%= item.label %></option>
+                    <% }) %>
+                  </select>
+                </div>
+              <% } else { %>
+                <div class="adm-cfilter__grid2">
+                  <div class="adm-field">
+                    <label for="fb_service">Mảng dịch vụ</label>
+                    <select id="fb_service" name="loai_dich_vu">
+                      <option value="all" <%= selectedAttr(filters.loai_dich_vu, "all") %>>Tất cả dịch vụ</option>
+                      <% serviceTypes.forEach((type) => { %>
+                        <option value="<%= type %>" <%= selectedAttr(filters.loai_dich_vu, type) %>><%= type %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="adm-field">
+                    <label for="fb_topic">Chủ đề tư vấn</label>
+                    <select id="fb_topic" name="tu_van_nhom">
+                      <% advisoryTopics.forEach((item) => { %>
+                        <option value="<%= item.value %>" <%= selectedAttr(filters.tu_van_nhom, item.value) %>><%= item.label %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                </div>
+                <div class="adm-cfilter__grid2">
+                  <div class="adm-field">
+                    <label for="fb_rating">Số sao đánh giá</label>
+                    <select id="fb_rating" name="danh_gia">
+                      <% ratings.forEach((item) => { %>
+                        <option value="<%= item.value %>" <%= selectedAttr(filters.danh_gia, item.value) %>><%= item.label %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="adm-field">
+                    <label for="fb_sentiment">Sắc thái cảm xúc</label>
+                    <select id="fb_sentiment" name="sentiment">
+                      <% sentiments.forEach((item) => { %>
+                        <option value="<%= item.value %>" <%= selectedAttr(filters.sentiment, item.value) %>><%= item.label %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                </div>
+              <% } %>
+
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="<%= baseManagePath %>">Đặt lại</a>
+              </div>
+            </div>
+          </details>
+
+          <% if (filters.keyword || filters.khach_hang || (currentPhanLoai !== "all") || (filters.trang_thai && filters.trang_thai !== "all") || (filters.uu_tien && filters.uu_tien !== "all") || (filters.loai_dich_vu && filters.loai_dich_vu !== "all") || (filters.danh_gia && filters.danh_gia !== "all") || (filters.sentiment && filters.sentiment !== "all") || (filters.tu_van_nhom && filters.tu_van_nhom !== "all")) { %>
+            <a class="adm-btn adm-cfilter__btn" href="<%= baseManagePath %>">Xóa lọc</a>
+          <% } %>
+        </form>
 
         <% if (!items.length) { %>
           <div class="adm-empty">
@@ -263,8 +275,8 @@
                 <tr>
                   <th>Mã</th>
                   <th>Khách hàng</th>
-                  <th><%= advisoryMode ? "Chủ đề hỏi" : "Mảng dịch vụ" %></th>
-                  <th><%= advisoryMode ? "Phản hồi" : "Đánh giá" %></th>
+                  <th>Phân loại &amp; Mảng</th>
+                  <th>Đánh giá / Trao đổi</th>
                   <th>Ưu tiên</th>
                   <th>Trạng thái</th>
                   <th>Nội dung khách gửi</th>
@@ -274,6 +286,7 @@
               <tbody>
                 <% items.forEach((item) => {
                   const detailHref = `${baseManagePath}/${item.id}${buildQuery({ id: "" })}`;
+                  const rowIsAdvisory = item.loaiDichVu === "Tư vấn";
                 %>
                   <tr data-href="<%= detailHref %>">
                     <td><strong style="color:#0052cc">#<%= item.id %></strong></td>
@@ -282,11 +295,16 @@
                       <span class="adm-cell-sub"><%= item.sdt || item.email || "Chưa có liên hệ" %></span>
                     </td>
                     <td>
-                      <strong><%= advisoryMode ? (item.advisoryIntentLabel || "Tư vấn chung") : (item.loaiDichVu || "Lưu trú") %></strong>
-                      <span class="adm-cell-sub"><%= item.ngayTaoLabel || "" %></span>
+                      <% if (rowIsAdvisory) { %>
+                        <span class="adm-badge adm-badge--info" style="margin-bottom:3px">Câu hỏi tư vấn</span>
+                        <span class="adm-cell-sub"><%= item.advisoryIntentLabel || "Tư vấn chung" %> · <%= item.ngayTaoLabel || "" %></span>
+                      <% } else { %>
+                        <strong><%= item.loaiDichVu || "Lưu trú" %></strong>
+                        <span class="adm-cell-sub"><%= item.ngayTaoLabel || "" %></span>
+                      <% } %>
                     </td>
                     <td>
-                      <% if (advisoryMode) { %>
+                      <% if (rowIsAdvisory) { %>
                         <span class="adm-badge adm-badge--neutral"><%= Number(item.replyCount || 0) %> lượt trả lời</span>
                         <span class="adm-cell-sub"><%= item.slaLabel || "" %></span>
                       <% } else { %>

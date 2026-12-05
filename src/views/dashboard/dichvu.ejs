@@ -1,15 +1,14 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
 <%
-  const staffName = (typeof currentUser !== "undefined" && currentUser ? (currentUser.displayName || currentUser.username) : "") || "Nhân viên dịch vụ";
   const overview = stats?.overview || {};
   const svcData = typeof serviceOverview !== "undefined" && serviceOverview ? serviceOverview : {};
   const roomFeed = svcData.roomFeed || { summary: {}, items: [] };
   const feedItems = Array.isArray(roomFeed.items) ? roomFeed.items : [];
   const recentOrders = Array.isArray(svcData.recentOrders) ? svcData.recentOrders : [];
   const openOrders = recentOrders.filter((item) => item.canUpdateStatus);
-  const recentHistory = Array.isArray(svcData.inspectionHistory) ? svcData.inspectionHistory : [];
-  const catalogStats = svcData.catalogStats || {};
+  const rawHistory = Array.isArray(svcData.inspectionHistory) ? svcData.inspectionHistory : [];
+  const recentHistory = rawHistory.filter((item) => !/smoke\s+inspection/i.test(String(item.note || "")));
 
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
@@ -18,10 +17,6 @@
     return str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
   };
 
-  const generatedAtLabel = stats?.generatedAt
-    ? new Date(stats.generatedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
-    : new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-
   const roomTotal = Number(roomFeed.summary?.total ?? overview.totalRooms ?? 0);
   const stayedRooms = Number(roomFeed.summary?.stayed ?? overview.stayedRooms ?? 0);
   const bookedRooms = Number(roomFeed.summary?.booked ?? 0);
@@ -29,12 +24,10 @@
   const maintenanceRooms = Number(roomFeed.summary?.maintenance ?? overview.maintenanceRooms ?? 0);
   const availableRooms = Number(roomFeed.summary?.available ?? overview.availableRooms ?? 0);
   const attentionRooms = cleaningRooms + maintenanceRooms;
-  const activeServiceTotal = Number(catalogStats.active ?? overview.totalServices ?? 0);
-  const openOrderCount = Number(catalogStats.openOrders ?? openOrders.length ?? 0);
 
   const urgentRooms = feedItems
     .filter((item) => item.trangThaiRealtime === "Maintenance" || item.trangThaiRealtime === "Cleaning")
-    .slice(0, 6);
+    .slice(0, 10);
 
   const formatTimeVi = (value) => {
     if (!value) return "—";
@@ -64,6 +57,29 @@
       .trim();
   };
 %>
+<style>
+  .svc-equal-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  .svc-equal-cols > .adm-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .svc-scroll-table {
+    max-height: 360px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  @media (max-width: 1080px) {
+    .svc-equal-cols {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
 
 <main class="adm-page adm-page--service" id="main-content">
   <div class="adm-shell">
@@ -72,16 +88,18 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 4 · Dịch vụ &amp; Buồng phòng</span>
-          <h1>Bảng điều hành ca Dịch vụ &amp; Buồng phòng</h1>
-          <p>Xin chào <strong><%= staffName %></strong>. Ưu tiên dọn các phòng vừa trả, kiểm tra phòng bảo trì và giao nhanh các phiếu dịch vụ khách đang gọi trong ca.</p>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Dịch vụ &amp; Buồng phòng</span>
+          <h1>Tổng quan Dịch vụ</h1>
         </div>
         <div class="adm-header__meta">
-          <span class="adm-live-pill"><span class="adm-live-pill__dot"></span> Cập nhật lúc <%= generatedAtLabel %></span>
-          <div class="adm-toolbar">
-            <a class="adm-btn" href="/service/room-board-live">Mở sơ đồ phòng</a>
-            <a class="adm-btn adm-btn--primary" href="/service/room-inspection">Kiểm phòng &amp; Báo dọn xong</a>
-          </div>
+          <details class="adm-export-dropdown">
+            <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+            <div class="adm-export-dropdown__menu">
+              <a href="/dashboard/dichvu/export?format=excel">Xuất file Excel (.xlsx)</a>
+              <a href="/dashboard/dichvu/export?format=pdf" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+              <a href="/dashboard/dichvu/export?format=csv">Xuất file CSV (.csv)</a>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -92,46 +110,48 @@
         <div class="adm-alert adm-alert--ok" role="status"><strong>Hoàn tất:</strong> <%= notice.success %></div>
       <% } %>
 
+      <!-- 1. 4 Chỉ số ca trực Dịch vụ & Buồng phòng -->
       <section class="adm-kpis" aria-label="Chỉ số vận hành ca trực">
-        <a class="adm-kpi adm-kpi--link <%= attentionRooms > 0 ? 'adm-kpi--warn' : 'adm-kpi--ok' %>" href="/service/room-inspection?status=cleaning">
+        <a class="adm-kpi adm-kpi--link <%= attentionRooms > 0 ? 'adm-kpi--warn' : 'adm-kpi--ok' %>" href="/service/room-inspection?status=Cleaning">
           <span class="adm-kpi__label">Phòng cần dọn / bảo trì</span>
           <strong class="adm-kpi__value"><%= attentionRooms %></strong>
           <span class="adm-kpi__sub"><%= cleaningRooms %> cần vệ sinh · <%= maintenanceRooms %> bảo trì</span>
         </a>
-        <a class="adm-kpi adm-kpi--link <%= openOrderCount > 0 ? 'adm-kpi--info' : '' %>" href="/service#recent-orders">
+        <a class="adm-kpi adm-kpi--link <%= openOrders.length > 0 ? 'adm-kpi--info' : 'adm-kpi--ok' %>" href="/service#recent-orders">
           <span class="adm-kpi__label">Phiếu dịch vụ chờ giao</span>
           <strong class="adm-kpi__value"><%= openOrders.length %></strong>
-          <span class="adm-kpi__sub">Khách đang ở chờ phục vụ (<%= openOrderCount %> phiếu mở)</span>
+          <span class="adm-kpi__sub">Tổng <%= recentOrders.length %> phiếu dịch vụ gần đây</span>
         </a>
-        <a class="adm-kpi adm-kpi--link" href="/service/room-board-live">
-          <span class="adm-kpi__label">Tình hình phòng hôm nay</span>
+        <a class="adm-kpi adm-kpi--link adm-kpi--ok" href="/service/room-inspection?status=Available">
+          <span class="adm-kpi__label">Phòng trống sạch sẵn sàng</span>
           <strong class="adm-kpi__value"><%= availableRooms %> <small style="font-size:14px;font-weight:700;color:#64748b">/ <%= roomTotal %></small></strong>
           <span class="adm-kpi__sub"><%= stayedRooms %> đang ở · <%= bookedRooms %> đã đặt trước</span>
         </a>
-        <a class="adm-kpi adm-kpi--link adm-kpi--ok" href="/service/manage">
-          <span class="adm-kpi__label">Dịch vụ đang mở bán</span>
-          <strong class="adm-kpi__value"><%= activeServiceTotal %></strong>
-          <span class="adm-kpi__sub">Tổng danh mục: <%= Number(catalogStats.total || activeServiceTotal) %> dịch vụ</span>
+        <a class="adm-kpi adm-kpi--link" href="#svc-history-card">
+          <span class="adm-kpi__label">Lượt kiểm phòng gần đây</span>
+          <strong class="adm-kpi__value"><%= recentHistory.length %></strong>
+          <span class="adm-kpi__sub">Nhật ký dọn buồng &amp; cập nhật trạng thái</span>
         </a>
       </section>
 
-      <div class="adm-grid-2">
+      <!-- 2. Hai bảng công việc trọng tâm cân bằng chiều cao -->
+      <div class="svc-equal-cols">
         <section class="adm-card">
           <div class="adm-card__head">
             <div>
               <h2>Phòng cần dọn vệ sinh &amp; bảo trì ngay (<%= attentionRooms %>)</h2>
-              <p>Bấm <strong>Kiểm phòng</strong> để cập nhật kết quả sau khi dọn sạch hoặc sửa chữa xong.</p>
+              <p>Bấm <strong>Kiểm phòng</strong> để xác nhận đã dọn sạch mở bán lại hoặc báo bảo trì.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/service/room-inspection">Xem tất cả</a>
+            <a class="adm-btn adm-btn--sm" href="/service/room-inspection">Mở kiểm phòng</a>
           </div>
 
           <% if (!urgentRooms.length) { %>
-            <div class="adm-empty">
+            <div class="adm-empty" style="flex:1;display:flex;flex-direction:column;justify-content:center">
               <strong>Tất cả phòng đều sạch sẽ và sẵn sàng</strong>
-              Hiện không có phòng nào chờ dọn vệ sinh hoặc đang báo bảo trì.
+              <span>Hiện không có phòng nào chờ dọn vệ sinh hoặc đang báo bảo trì.</span>
             </div>
           <% } else { %>
-            <div class="adm-table-wrap">
+            <div class="adm-table-wrap svc-scroll-table">
               <table class="adm-table adm-table--compact">
                 <thead>
                   <tr>
@@ -172,18 +192,18 @@
           <div class="adm-card__head">
             <div>
               <h2>Phiếu dịch vụ khách đang gọi (<%= openOrders.length %>)</h2>
-              <p>Xác nhận ngay khi đã mang đồ ăn, nước uống hoặc khăn sang phòng cho khách.</p>
+              <p>Xác nhận ngay khi đã giao đồ ăn, nước uống hoặc tiện ích sang phòng khách.</p>
             </div>
-            <a class="adm-btn adm-btn--sm" href="/service">Mở sổ phục vụ</a>
+            <a class="adm-btn adm-btn--sm" href="/service">Thêm dịch vụ</a>
           </div>
 
           <% if (!openOrders.length) { %>
-            <div class="adm-empty">
+            <div class="adm-empty" style="flex:1;display:flex;flex-direction:column;justify-content:center">
               <strong>Chưa có phiếu dịch vụ mới chờ giao</strong>
-              Các phòng đang lưu trú hiện chưa phát sinh yêu cầu dịch vụ mới. Bạn có thể mở <a href="/service">Phiếu phục vụ dịch vụ phòng</a> để ghi nhận thêm khi khách gọi.
+              <span>Các phòng đang lưu trú hiện chưa phát sinh yêu cầu mới.</span>
             </div>
           <% } else { %>
-            <div class="adm-table-wrap">
+            <div class="adm-table-wrap svc-scroll-table">
               <table class="adm-table adm-table--compact">
                 <thead>
                   <tr>
@@ -194,7 +214,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <% openOrders.slice(0, 6).forEach((order) => { %>
+                  <% openOrders.slice(0, 10).forEach((order) => { %>
                     <tr>
                       <td>
                         <strong>P<%= order.roomNumber || "—" %></strong>
@@ -228,71 +248,42 @@
         </section>
       </div>
 
-      <div class="adm-grid-2">
-        <section class="adm-card">
-          <div class="adm-card__head">
-            <div>
-              <h2>Chọn nhanh công việc trong ca</h2>
-              <p>Tất cả nghiệp vụ của Nhân viên Dịch vụ &amp; Buồng phòng được gom gọn theo đúng quy trình làm việc.</p>
-            </div>
+      <!-- 3. Nhật ký kiểm phòng gần đây -->
+      <section class="adm-card" id="svc-history-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Nhật ký kiểm phòng &amp; dọn buồng gần đây</h2>
+            <p>Các lượt cập nhật vệ sinh và tình trạng phòng mới nhất trong ca làm việc.</p>
           </div>
+        </div>
 
-          <div class="adm-uc-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-            <a class="adm-uc-tile" href="/service/room-inspection">
-              <span class="adm-badge adm-badge--warn" style="width:max-content">Buồng phòng</span>
-              <strong>Kiểm phòng &amp; Báo dọn xong</strong>
-              <span>Xác nhận phòng đã dọn sạch để mở bán lại, hoặc báo hư hỏng sang bảo trì.</span>
-            </a>
-            <a class="adm-uc-tile" href="/service/room-board-live">
-              <span class="adm-badge adm-badge--info" style="width:max-content">Trực tiếp</span>
-              <strong>Sơ đồ trạng thái phòng</strong>
-              <span>Xem nhanh 5 cột phòng Bảo trì, Cần vệ sinh, Đã đặt, Đang ở và Sẵn sàng.</span>
-            </a>
-            <a class="adm-uc-tile" href="/service">
-              <span class="adm-badge adm-badge--ok" style="width:max-content">Phục vụ khách</span>
-              <strong>Phiếu phục vụ dịch vụ phòng</strong>
-              <span>Nhận phiếu, đánh dấu đã giao cho khách hoặc ghi thêm món khách gọi trực tiếp.</span>
-            </a>
-            <a class="adm-uc-tile" href="/service/manage">
-              <span class="adm-badge adm-badge--neutral" style="width:max-content">Danh mục</span>
-              <strong>Quản lý danh mục dịch vụ</strong>
-              <span>Thêm dịch vụ mới, cập nhật giá bán, hình ảnh, nhập từ Excel hoặc tạm ngưng bán.</span>
-            </a>
+        <% if (!recentHistory.length) { %>
+          <div class="adm-empty">Chưa có lịch sử kiểm phòng nào gần đây.</div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table adm-table--compact">
+              <thead>
+                <tr>
+                  <th>Phòng &amp; Cơ sở</th>
+                  <th>Chuyển đổi trạng thái</th>
+                  <th>Ghi chú kiểm tra</th>
+                  <th style="text-align:right">Thời điểm</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% recentHistory.slice(0, 8).forEach((log) => { %>
+                  <tr>
+                    <td><strong>Phòng P<%= log.roomNumber %></strong> · <%= fmtHotel(log.hotelName) %></td>
+                    <td><%= translateRoomState(log.fromStatus) %> → <strong><%= translateRoomState(log.toStatus) %></strong></td>
+                    <td><%= log.note ? cleanInspectionNote(log.note) : "—" %></td>
+                    <td style="text-align:right;white-space:nowrap;color:#64748b;font-weight:700"><%= formatTimeVi(log.happenedAt) %></td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
           </div>
-        </section>
-
-        <section class="adm-card">
-          <div class="adm-card__head">
-            <div>
-              <h2>Nhật ký kiểm phòng gần đây</h2>
-              <p>Các lượt cập nhật vệ sinh và tình trạng phòng mới nhất trong hệ thống.</p>
-            </div>
-            <a class="adm-btn adm-btn--sm" href="/service/room-inspection">Cập nhật thêm</a>
-          </div>
-
-          <% if (!recentHistory.length) { %>
-            <div class="adm-empty">Chưa có lịch sử kiểm phòng nào gần đây.</div>
-          <% } else { %>
-            <div class="adm-timeline">
-              <% recentHistory.slice(0, 5).forEach((log) => { %>
-                <div class="adm-timeline__item is-done">
-                  <span class="adm-timeline__dot">✓</span>
-                  <div>
-                    <strong>Phòng P<%= log.roomNumber %> · <%= fmtHotel(log.hotelName) %></strong>
-                    <small>
-                      <%= translateRoomState(log.fromStatus) %> → <strong><%= translateRoomState(log.toStatus) %></strong>
-                      · <%= formatTimeVi(log.happenedAt) %>
-                    </small>
-                    <% if (log.note) { %>
-                      <small style="color:#475569"><%= cleanInspectionNote(log.note) %></small>
-                    <% } %>
-                  </div>
-                </div>
-              <% }) %>
-            </div>
-          <% } %>
-        </section>
-      </div>
+        <% } %>
+      </section>
     </div>
   </div>
 </main>

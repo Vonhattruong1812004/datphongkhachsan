@@ -46,42 +46,48 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 5 · Chăm sóc khách hàng</span>
-          <h1>Bảng điều hành Chăm sóc khách hàng</h1>
-          <p>Xin chào <strong><%= staffName %></strong>. Ưu tiên phản hồi các góp ý chưa hài lòng, giải đáp câu hỏi đặt phòng của khách và gửi tin nhắc lịch nhận/trả phòng đúng hẹn.</p>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chăm sóc khách hàng</span>
+          <h1>Tổng quan Chăm sóc khách hàng</h1>
+          <p>Theo dõi nhanh đánh giá lưu trú, câu hỏi tư vấn đang chờ và kết quả các đợt gửi Email chăm sóc khách hàng.</p>
         </div>
         <div class="adm-header__meta">
           <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn" href="/feedback/broadcast/manage">Gửi tin hàng loạt</a>
-            <a class="adm-btn adm-btn--primary" href="/feedback/manage">Xử lý phản hồi ngay (<%= pendingFeedbackCount %>)</a>
+            <details class="adm-export-dropdown">
+              <summary>Xuất báo cáo <span aria-hidden="true">▾</span></summary>
+              <div class="adm-export-dropdown__menu">
+                <a href="/dashboard/cskh/export?format=excel">Xuất file Excel (.xlsx)</a>
+                <a href="/dashboard/cskh/export?format=pdf" target="_blank" rel="noopener">Xuất file PDF / Bản in</a>
+                <a href="/dashboard/cskh/export?format=csv">Xuất file CSV (.csv)</a>
+              </div>
+            </details>
           </div>
         </div>
       </header>
 
       <section class="adm-kpis" aria-label="Chỉ số chăm sóc khách hàng trong ca">
-        <a class="adm-kpi adm-kpi--link <%= pendingFeedbackCount > 0 ? 'adm-kpi--warn' : 'adm-kpi--ok' %>" href="/feedback/manage?trang_thai=ChuaXuLy">
-          <span class="adm-kpi__label">Phản hồi chờ trả lời</span>
+        <a class="adm-kpi adm-kpi--link <%= pendingFeedbackCount > 0 ? 'adm-kpi--warn' : 'adm-kpi--ok' %>" href="/feedback/manage?phan_loai=danh_gia&trang_thai=ChuaXuLy">
+          <span class="adm-kpi__label">Đánh giá chờ trả lời</span>
           <strong class="adm-kpi__value"><%= formatNum(pendingFeedbackCount) %></strong>
           <span class="adm-kpi__sub">Tổng <%= formatNum(totalFeedbackCount) %> đánh giá · TB <%= avgRating ? `${avgRating}/5 ★` : "—" %><%= negativeFeedbackCount > 0 ? ` · ${negativeFeedbackCount} tiêu cực` : "" %></span>
         </a>
-        <a class="adm-kpi adm-kpi--link <%= pendingAdvisoryCount > 0 ? 'adm-kpi--info' : 'adm-kpi--ok' %>" href="/feedback/advisory/manage">
+        <a class="adm-kpi adm-kpi--link <%= pendingAdvisoryCount > 0 ? 'adm-kpi--info' : 'adm-kpi--ok' %>" href="/feedback/manage?phan_loai=tu_van">
           <span class="adm-kpi__label">Câu hỏi chờ tư vấn</span>
           <strong class="adm-kpi__value"><%= formatNum(pendingAdvisoryCount) %></strong>
           <span class="adm-kpi__sub">Tổng <%= formatNum(totalAdvisoryCount) %> phiếu hỏi đáp của khách</span>
         </a>
         <a class="adm-kpi adm-kpi--link adm-kpi--info" href="/feedback/broadcast/manage">
-          <span class="adm-kpi__label">Khách có SĐT / Email</span>
+          <span class="adm-kpi__label">Khách có Email / SĐT</span>
           <strong class="adm-kpi__value"><%= formatNum(contactableCount) %></strong>
           <span class="adm-kpi__sub"><%= upcomingCheckin %> sắp nhận · <%= todayCheckout %> trả hôm nay · <%= winbackCount %> khách cũ</span>
         </a>
-        <a class="adm-kpi adm-kpi--link adm-kpi--ok" href="/manager/promotions">
-          <span class="adm-kpi__label">Ưu đãi đang áp dụng</span>
+        <a class="adm-kpi adm-kpi--link adm-kpi--ok" href="/feedback/broadcast/manage">
+          <span class="adm-kpi__label">Ưu đãi sẵn sàng gửi khách</span>
           <strong class="adm-kpi__value"><%= formatNum(activePromoCount) %></strong>
-          <span class="adm-kpi__sub">Trên tổng số <%= formatNum(promoList.length) %> chương trình khuyến mãi</span>
+          <span class="adm-kpi__sub">Có thể đính kèm vào Email chăm sóc hàng loạt</span>
         </a>
       </section>
 
-      <div class="adm-grid-2">
+      <div class="adm-grid-2" style="align-items:stretch">
         <section class="adm-card">
           <div class="adm-card__head">
             <div>
@@ -178,38 +184,6 @@
           <% } %>
         </section>
       </div>
-
-      <section class="adm-card">
-        <div class="adm-card__head">
-          <div>
-            <h2>4 nghiệp vụ chính của Chăm sóc khách hàng</h2>
-            <p>Mỗi màn hình được thiết kế riêng biệt, rõ từng bước để thao tác nhanh và không nhầm lẫn.</p>
-          </div>
-        </div>
-
-        <div class="adm-uc-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-          <a class="adm-uc-tile" href="/feedback/manage">
-            <span class="adm-badge adm-badge--warn" style="width:max-content">UC 5.1 · Đánh giá</span>
-            <strong>Xử lý phản hồi lưu trú</strong>
-            <span>Đọc góp ý của khách, bấm chọn mẫu câu trả lời lịch sự và cập nhật trạng thái xử lý.</span>
-          </a>
-          <a class="adm-uc-tile" href="/feedback/advisory/manage">
-            <span class="adm-badge adm-badge--info" style="width:max-content">UC 5.2 · Hỏi đáp</span>
-            <strong>Giải đáp hỏi đáp &amp; Tư vấn</strong>
-            <span>Hỗ trợ khách hỏi về phòng trống, giấy tờ CCCD, thủ tục đổi ngày hoặc hoàn tiền cọc.</span>
-          </a>
-          <a class="adm-uc-tile" href="/feedback/broadcast/manage">
-            <span class="adm-badge adm-badge--ok" style="width:max-content">UC 5.3 · Gửi tin</span>
-            <strong>Gửi tin nhắn hàng loạt</strong>
-            <span>Chọn mẫu nhắc nhận/trả phòng hoặc tri ân khách cũ, lọc chống gửi trùng và gửi ngay.</span>
-          </a>
-          <a class="adm-uc-tile" href="/manager/promotions">
-            <span class="adm-badge adm-badge--neutral" style="width:max-content">UC 5.4 · Ưu đãi</span>
-            <strong>Chương trình khuyến mãi</strong>
-            <span>Tạo mã giảm giá theo phần trăm hoặc số tiền, đặt thời hạn và gửi thông báo ưu đãi mới.</span>
-          </a>
-        </div>
-      </section>
     </div>
   </div>
 </main>

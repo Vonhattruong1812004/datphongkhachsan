@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { query, withTransaction } from "../../../config/database";
 import type { SessionUser } from "../../../shared/auth/session-user";
 import { HttpError } from "../../../shared/http/http-error";
+import { formatDate } from "../../../shared/utils/format";
 
 const PASSWORD_HASH_ROUNDS = 12;
 
@@ -210,5 +211,166 @@ export class AuthService {
 
   private isUniqueViolation(error: unknown) {
     return typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "23505";
+  }
+
+  async getStaffProfile(accountId: number) {
+    const result = await query<{
+      maTaiKhoan: number;
+      username: string;
+      ngayTao: string | null;
+      status: string;
+      maVaiTro: number;
+      tenVaiTro: string | null;
+      moTaQuyen: string | null;
+      maNhanVien: number | null;
+      tenNhanVien: string | null;
+      sdt: string | null;
+      email: string | null;
+      chucVu: string | null;
+    }>(
+      `
+        SELECT
+          tk.matk AS "maTaiKhoan",
+          tk.username,
+          tk.ngaytao AS "ngayTao",
+          tk.trangthai::text AS status,
+          tk.mavaitro AS "maVaiTro",
+          vr.tenvaitro AS "tenVaiTro",
+          tk.motaquyen AS "moTaQuyen",
+          nv.manhanvien AS "maNhanVien",
+          nv.tennv AS "tenNhanVien",
+          nv.sdt AS sdt,
+          nv.email AS email,
+          nv.chucvu AS "chucVu"
+        FROM taikhoan tk
+        LEFT JOIN vaitro vr ON vr.mavaitro = tk.mavaitro
+        LEFT JOIN nhanvien nv ON nv.manhanvien = tk.manhanvien
+        WHERE tk.matk = $1
+        LIMIT 1
+      `,
+      [accountId]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      throw new HttpError(404, "Không tìm thấy thông tin tài khoản.");
+    }
+
+    return {
+      accountId: row.maTaiKhoan,
+      username: row.username,
+      createdAtLabel: row.ngayTao ? formatDate(row.ngayTao, "DD/MM/YYYY HH:mm") : "—",
+      status: row.status,
+      roleId: Number(row.maVaiTro),
+      roleName: row.tenVaiTro || "",
+      moTaQuyen: row.moTaQuyen || "",
+      employeeId: row.maNhanVien,
+      hoTen: row.tenNhanVien || row.username,
+      sdt: row.sdt || "",
+      email: row.email || "",
+      chucVu: row.chucVu || ""
+    };
+  }
+
+  async updateStaffProfile(accountId: number, input: {
+    hoTen: string;
+    sdt?: string;
+    email?: string;
+    chucVu?: string;
+  }) {
+    const hoTen = String(input.hoTen || "").trim();
+    const sdt = String(input.sdt || "").replace(/[\s.-]+/g, "").trim();
+    const email = String(input.email || "").trim();
+    const chucVu = String(input.chucVu || "").trim();
+
+    if (hoTen.length < 2 || hoTen.length > 100) {
+      throw new HttpError(422, "Họ và tên phải từ 2 đến 100 ký tự.");
+    }
+    if (sdt && !/^0\d{9,10}$/.test(sdt)) {
+      throw new HttpError(422, "Số điện thoại chưa đúng định dạng (10–11 chữ số bắt đầu bằng 0).");
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new HttpError(422, "Địa chỉ email chưa đúng định dạng.");
+    }
+    if (chucVu.length > 100) {
+      throw new HttpError(422, "Chức danh / ca làm việc tối đa 100 ký tự.");
+    }
+
+    await withTransaction(async (client) => {
+      const tkRes = (await client.query(
+        "SELECT manhanvien, mavaitro FROM taikhoan WHERE matk = $1 LIMIT 1",
+        [accountId]
+      )) as { rows: Array<{ manhanvien: number | null; mavaitro: number }> };
+      const tk = tkRes.rows[0];
+      if (!tk) {
+        throw new HttpError(404, "Không tìm thấy tài khoản.");
+      }
+
+      if (tk.manhanvien) {
+        await client.query(
+          `
+            UPDATE nhanvien
+            SET tennv = $1,
+                sdt = NULLIF($2, ''),
+                email = NULLIF($3, ''),
+                chucvu = NULLIF($4, '')
+            WHERE manhanvien = $5
+          `,
+          [hoTen, sdt, email, chucVu, tk.manhanvien]
+        );
+      } else {
+        const inserted = (await client.query(
+          `
+            INSERT INTO nhanvien (tennv, sdt, email, chucvu, mavaitro)
+            VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), $5)
+            RETURNING manhanvien
+          `,
+          [hoTen, sdt, email, chucVu, tk.mavaitro]
+        )) as { rows: Array<{ manhanvien: number }> };
+        await client.query(
+          "UPDATE taikhoan SET manhanvien = $1 WHERE matk = $2",
+          [inserted.rows[0].manhanvien, accountId]
+        );
+      }
+    });
+
+    return this.getStaffProfile(accountId);
+  }
+
+  async changeAccountPassword(accountId: number, input: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) {
+    const currentPassword = String(input.currentPassword || "");
+    const newPassword = String(input.newPassword || "");
+    const confirmPassword = String(input.confirmPassword || "");
+
+    if (!currentPassword) {
+      throw new HttpError(422, "Vui lòng nhập mật khẩu hiện tại.");
+    }
+    if (newPassword.length < 6 || newPassword.length > 72) {
+      throw new HttpError(422, "Mật khẩu mới phải từ 6 đến 72 ký tự.");
+    }
+    if (newPassword !== confirmPassword) {
+      throw new HttpError(422, "Mật khẩu nhập lại không khớp với mật khẩu mới.");
+    }
+
+    const res = await query<{ passwordHash: string }>(
+      'SELECT password AS "passwordHash" FROM taikhoan WHERE matk = $1 LIMIT 1',
+      [accountId]
+    );
+    const row = res.rows[0];
+    if (!row) {
+      throw new HttpError(404, "Không tìm thấy tài khoản.");
+    }
+
+    const valid = await this.verifyPassword(currentPassword, row.passwordHash);
+    if (!valid) {
+      throw new HttpError(422, "Mật khẩu hiện tại chưa chính xác.");
+    }
+
+    const hashed = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS);
+    await query("UPDATE taikhoan SET password = $1 WHERE matk = $2", [hashed, accountId]);
   }
 }

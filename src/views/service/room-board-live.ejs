@@ -78,18 +78,17 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Tự động đồng bộ theo thời gian thực</span>
-          <h1>Sơ đồ trạng thái phòng trực tiếp</h1>
-          <p>Theo dõi tức thời toàn bộ phòng đang bảo trì, chờ dọn vệ sinh, khách đã đặt, đang lưu trú và sẵn sàng mở bán. Bấm vào thẻ phòng bất kỳ để chuyển sang màn hình kiểm phòng.</p>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Dịch vụ &amp; Buồng phòng</span>
+          <h1>Sơ đồ tình trạng phòng trực tiếp</h1>
+          <p>Theo dõi tức thời toàn bộ phòng đang bảo trì, chờ dọn vệ sinh, đã đặt (Booked), đang lưu trú (Stayed) và sẵn sàng mở bán. Bấm vào thẻ phòng bất kỳ để mở Kiểm tra phòng.</p>
         </div>
         <div class="adm-header__meta">
-          <span class="adm-live-pill">
-            <span class="adm-live-pill__dot"></span>
-            Cập nhật: <span id="boardUpdatedAt"><%= generatedAtLabel %></span>
-          </span>
-          <div class="adm-toolbar">
-            <button class="adm-btn" type="button" id="boardRefresh">Làm mới ngay</button>
-            <a class="adm-btn adm-btn--primary" href="/service/room-inspection">Kiểm phòng &amp; Báo dọn xong</a>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="adm-live-pill">
+              <span class="adm-live-pill__dot"></span>
+              Cập nhật: <span id="boardUpdatedAt"><%= generatedAtLabel %></span>
+            </span>
+            <button class="adm-btn adm-btn--sm" type="button" id="boardRefresh">Làm mới</button>
           </div>
         </div>
       </header>
@@ -130,59 +129,58 @@
       </section>
 
       <section class="adm-card">
-        <div class="adm-form-grid">
-          <div class="adm-field adm-field--3">
-            <label for="boardSearch">Tìm nhanh trên sơ đồ</label>
-            <input id="boardSearch" type="text" placeholder="Số phòng, cơ sở, tên khách..." />
-          </div>
-
-          <div class="adm-field adm-field--3">
-            <label for="boardHotel">Lọc theo cơ sở</label>
-            <select id="boardHotel">
-              <option value="">Tất cả cơ sở</option>
-              <% uniqueHotels.forEach((hotel) => { %>
-                <option value="<%= hotel.id %>"><%= hotel.label %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="adm-field adm-field--3">
-            <label for="boardStatus">Nhóm trạng thái</label>
-            <select id="boardStatus">
-              <option value="">Tất cả 5 cột</option>
-              <option value="Maintenance">Bảo trì</option>
-              <option value="Cleaning">Cần vệ sinh</option>
-              <option value="Booked">Đã đặt trước</option>
-              <option value="Stayed">Đang có khách</option>
-              <option value="Available">Trống sạch</option>
-            </select>
-          </div>
-
-          <div class="adm-field adm-field--3">
-            <label for="boardPriority">Mức ưu tiên trong ca</label>
-            <select id="boardPriority">
-              <option value="">Tất cả mức ưu tiên</option>
-              <option value="maintenance">Ưu tiên bảo trì</option>
-              <option value="cleaning">Ưu tiên dọn vệ sinh</option>
-              <option value="booked">Chuẩn bị đón khách đặt</option>
-              <option value="stayed">Phòng đang có khách ở</option>
-              <option value="available">Phòng trống sạch</option>
-            </select>
-          </div>
-
-          <div class="adm-field adm-field--12" style="flex-direction:row;justify-content:flex-end;gap:8px">
-            <button class="adm-btn" type="button" id="boardReset">Xóa bộ lọc</button>
-            <button class="adm-btn adm-btn--primary" type="button" id="boardSearchButton">Áp dụng lọc nhanh</button>
-          </div>
-        </div>
-      </section>
-
-      <section class="adm-card">
         <div class="adm-card__head">
           <div>
             <h2>Sơ đồ 5 cột trạng thái phòng</h2>
             <p>Bấm trực tiếp vào số phòng để mở trang cập nhật kiểm phòng chi tiết.</p>
           </div>
+        </div>
+
+        <div class="adm-cfilter adm-cfilter--in-card">
+          <div class="adm-cfilter__search">
+            <input id="boardSearch" type="text" placeholder="Tìm nhanh số phòng, cơ sở, tên khách..." aria-label="Tìm nhanh trên sơ đồ" />
+          </div>
+
+          <select id="boardHotel" class="adm-cfilter__select" aria-label="Lọc theo cơ sở">
+            <option value="">Cơ sở: Tất cả</option>
+            <% uniqueHotels.forEach((hotel) => { %>
+              <option value="<%= hotel.id %>"><%= hotel.label %></option>
+            <% }) %>
+          </select>
+
+          <select id="boardStatus" class="adm-cfilter__select" aria-label="Nhóm trạng thái">
+            <option value="">Trạng thái: Tất cả 5 cột</option>
+            <option value="Maintenance">Bảo trì</option>
+            <option value="Cleaning">Cần vệ sinh</option>
+            <option value="Booked">Đã đặt trước</option>
+            <option value="Stayed">Đang có khách</option>
+            <option value="Available">Trống sạch</option>
+          </select>
+
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel">
+              <div class="adm-field">
+                <label for="boardPriority">Mức ưu tiên trong ca</label>
+                <select id="boardPriority">
+                  <option value="">Tất cả mức ưu tiên</option>
+                  <option value="maintenance">Ưu tiên bảo trì</option>
+                  <option value="cleaning">Ưu tiên dọn vệ sinh</option>
+                  <option value="booked">Chuẩn bị đón khách đặt</option>
+                  <option value="stayed">Phòng đang có khách ở</option>
+                  <option value="available">Phòng trống sạch</option>
+                </select>
+              </div>
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="button" id="boardSearchButton" data-cfilter-close style="flex:1">Xong</button>
+                <button class="adm-btn adm-btn--sm" type="button" id="boardReset">Đặt lại</button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div class="adm-board-lanes" id="boardColumns">

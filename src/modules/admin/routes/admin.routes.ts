@@ -7,6 +7,7 @@ import {
   backupsApi,
   createBackupAction,
   createBackupApi,
+  downloadBackupFile,
   mobileReadinessApi,
   multiHotelDiagnosticsApi,
   renderBackupsPage,
@@ -42,6 +43,7 @@ adminRouter.get("/mobile-readiness", requireRole([ROLE.ADMIN]), asyncHandler(ren
 adminRouter.get("/ai-diagnostics", requireRole([ROLE.ADMIN]), asyncHandler(renderAiDiagnosticsPage));
 adminRouter.get("/multi-hotel-diagnostics", requireRole([ROLE.ADMIN]), asyncHandler(renderMultiHotelDiagnosticsPage));
 adminRouter.get("/backups", requireRole([ROLE.ADMIN]), asyncHandler(renderBackupsPage));
+adminRouter.get("/backups/download", requireRole([ROLE.ADMIN]), asyncHandler(downloadBackupFile));
 adminRouter.get("/restore", requireRole([ROLE.ADMIN]), asyncHandler(renderRestorePage));
 adminRouter.post("/users", requireRole([ROLE.ADMIN]), asyncHandler(saveUserAction));
 adminRouter.post("/backups/config", requireRole([ROLE.ADMIN]), asyncHandler(saveBackupConfigAction));

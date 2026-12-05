@@ -1,4 +1,6 @@
 import type { Request, Response } from "express";
+import * as XLSX from "xlsx";
+import { resolveExportFormat, sendTabularReport } from "../../../shared/export/tabular-export";
 import { AccountingService } from "../services/accounting.service";
 
 const accountingService = new AccountingService();
@@ -377,67 +379,159 @@ function formatRefundActionError(raw: unknown) {
   return msg;
 }
 
-export async function renderAccountingDashboard(_req: Request, res: Response) {
+export async function renderAccountingDashboard(req: Request, res: Response) {
+  const presets = buildPeriodPresets();
   const yearEnd = `${new Date().getFullYear() + 1}-12-31`;
+
+  let reportPayload = await accountingService.buildReport(req.query);
+  let statementPayload = await accountingService.buildFinancialStatement(req.query);
+  let autoWidenedPeriod = false;
+
+  const reportEmpty =
+    !(reportPayload.dailySummary || []).length &&
+    Number(reportPayload.summary?.totalRevenue || 0) === 0 &&
+    Number(reportPayload.summary?.totalExpense || 0) === 0;
+
+  if (!hasExplicitDateQuery(req.query) && reportEmpty) {
+    const allPreset = presets[presets.length - 1];
+    const widenedQuery = {
+      ...req.query,
+      ky_han: "khoang",
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    };
+    [reportPayload, statementPayload] = await Promise.all([
+      accountingService.buildReport(widenedQuery),
+      accountingService.buildFinancialStatement(widenedQuery)
+    ]);
+    autoWidenedPeriod = true;
+  }
+
   const [dashboard, wideReport, pendingRefunds, openDebts] = await Promise.all([
     accountingService.buildDashboard(),
     accountingService.buildReport({ ky_han: "khoang", tu_ngay: "2025-01-01", den_ngay: yearEnd }),
-    accountingService.getRefundList({ tu_ngay: "2025-01-01", den_ngay: yearEnd, trang_thai: "ChoXuLy", page: 1, limit: 6 }),
-    accountingService.getDebtList({ tu_ngay: "2025-01-01", den_ngay: yearEnd, page: 1, limit: 6 })
+    accountingService.getRefundList({ tu_ngay: "2025-01-01", den_ngay: yearEnd, trang_thai: "ChoXuLy", page: 1, limit: 8 }),
+    accountingService.getDebtList({ tu_ngay: "2025-01-01", den_ngay: yearEnd, page: 1, limit: 8 })
   ]);
+
   return res.render("accounting/dashboard", {
-    title: "Bảng điều hành Kế toán",
+    title: "Tổng quan Kế toán & Báo cáo tài chính",
     payload: dashboard,
     wideSummary: wideReport?.summary || {},
+    reportPayload,
+    statementPayload,
+    periodPresets: presets,
+    autoWidenedPeriod,
     pendingRefundRows: pendingRefunds?.rows || [],
-    openDebtRows: (openDebts?.rows || []).filter((r: any) => Number(r.conLai || 0) > 0).slice(0, 5),
+    openDebtRows: (openDebts?.rows || []).filter((r: any) => Number(r.conLai || 0) > 0).slice(0, 8),
     openDebtSummary: openDebts?.summary || {}
   });
 }
 
-export async function renderAccountingReports(req: Request, res: Response) {
+export async function exportAccountingReport(req: Request, res: Response) {
   const presets = buildPeriodPresets();
-  let payload = await accountingService.buildReport(req.query);
-  let autoWidenedPeriod = false;
-  if (!hasExplicitDateQuery(req.query) && !(payload.dailySummary || []).length && Number(payload.summary?.totalRevenue || 0) === 0 && Number(payload.summary?.totalExpense || 0) === 0) {
+  const format = String(req.query.format || "excel").toLowerCase();
+  let reportPayload = await accountingService.buildReport(req.query);
+  let statementPayload = await accountingService.buildFinancialStatement(req.query);
+
+  const reportEmpty =
+    !(reportPayload.dailySummary || []).length &&
+    Number(reportPayload.summary?.totalRevenue || 0) === 0 &&
+    Number(reportPayload.summary?.totalExpense || 0) === 0;
+
+  if (!hasExplicitDateQuery(req.query) && reportEmpty) {
     const allPreset = presets[presets.length - 1];
-    payload = await accountingService.buildReport({
+    const widenedQuery = {
       ...req.query,
       ky_han: "khoang",
       tu_ngay: allPreset.tu_ngay,
       den_ngay: allPreset.den_ngay
-    });
-    autoWidenedPeriod = true;
+    };
+    [reportPayload, statementPayload] = await Promise.all([
+      accountingService.buildReport(widenedQuery),
+      accountingService.buildFinancialStatement(widenedQuery)
+    ]);
   }
-  return res.render("accounting/reports", {
-    title: "Thống kê thu – chi & lợi nhuận",
-    payload,
-    periodPresets: presets,
-    autoWidenedPeriod
-  });
+
+  if (format === "pdf" || format === "print") {
+    return res.render("accounting/financial-report-print", {
+      title: `Báo cáo tài chính · ${statementPayload.rangeLabel || ""}`,
+      reportPayload,
+      statementPayload,
+      generatedBy: req.session.user?.displayName || req.session.user?.username || "Kế toán"
+    });
+  }
+
+  if (format === "csv") {
+    const fileSlug = `${statementPayload.filters?.tu_ngay || "ky"}_${statementPayload.filters?.den_ngay || "baocao"}`.replace(/[^a-zA-Z0-9_-]/g, "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="Bao-cao-tai-chinh-${fileSlug}.csv"`);
+    return res.send(financialStatementToCsv(statementPayload));
+  }
+
+  const wb = XLSX.utils.book_new();
+  const stmtRows: Array<Array<string | number>> = [
+    ["BÁO CÁO TÀI CHÍNH & THỐNG KÊ THU – CHI"],
+    ["Mã báo cáo", String(statementPayload.reportCode || ""), "Trạng thái", String(statementPayload.statusLabel || "")],
+    ["Mẫu báo cáo", String(statementPayload.reportTypeMeta?.label || "Tổng hợp"), "Phạm vi", String(statementPayload.hotelContext?.label || "Toàn bộ cơ sở")],
+    ["Kỳ báo cáo", `${statementPayload.filters?.tu_ngay || ""} -> ${statementPayload.filters?.den_ngay || ""}`, "Thời điểm xuất", String(statementPayload.generatedAtLabel || "")],
+    []
+  ];
+
+  for (const section of statementPayload.sections || []) {
+    stmtRows.push([String(section.title || "").toUpperCase()]);
+    stmtRows.push(["Mã chỉ tiêu", "Tên chỉ tiêu tài chính", "Số tiền (VNĐ)", "Hiển thị", "Ghi chú"]);
+    for (const row of section.rows || []) {
+      stmtRows.push([
+        String(row.code || ""),
+        String(row.label || ""),
+        Number(row.value || 0),
+        String(row.formatted || ""),
+        String(row.note || "")
+      ]);
+    }
+    stmtRows.push([]);
+  }
+
+  const wsSummary = XLSX.utils.aoa_to_sheet(stmtRows);
+  wsSummary["!cols"] = [{ wch: 16 }, { wch: 38 }, { wch: 18 }, { wch: 20 }, { wch: 42 }];
+  XLSX.utils.book_append_sheet(wb, wsSummary, "Bao cao tai chinh");
+
+  const dailyRows: Array<Array<string | number>> = [
+    ["CHI TIẾT THU – CHI – LỢI NHUẬN THEO NGÀY"],
+    ["Ngày", "Số đơn đặt", "Doanh thu ghi nhận (VNĐ)", "Đã thu thực tế (VNĐ)", "Còn phải thu (VNĐ)", "Số phiếu chi", "Chi phí (VNĐ)", "Lợi nhuận thực thu (VNĐ)"]
+  ];
+  for (const d of reportPayload.dailySummary || []) {
+    dailyRows.push([
+      String(d.dateLabel || d.date || ""),
+      Number(d.revenueTransactionCount || 0),
+      Number(d.revenue || 0),
+      Number(d.paidRevenue || 0),
+      Number(d.outstandingRevenue || 0),
+      Number(d.expenseVoucherCount || 0),
+      Number(d.expense || 0),
+      Number(d.realizedProfit || 0)
+    ]);
+  }
+  const wsDaily = XLSX.utils.aoa_to_sheet(dailyRows);
+  wsDaily["!cols"] = [{ wch: 14 }, { wch: 12 }, { wch: 22 }, { wch: 20 }, { wch: 20 }, { wch: 14 }, { wch: 18 }, { wch: 22 }];
+  XLSX.utils.book_append_sheet(wb, wsDaily, "Thu Chi theo ngay");
+
+  const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+  const fileSlug = `${statementPayload.filters?.tu_ngay || "ky"}_${statementPayload.filters?.den_ngay || "baocao"}`.replace(/[^a-zA-Z0-9_-]/g, "");
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", `attachment; filename="Bao-cao-tai-chinh-${fileSlug}.xlsx"`);
+  return res.send(buf);
+}
+
+export async function renderAccountingReports(req: Request, res: Response) {
+  const qs = new URLSearchParams(req.query as Record<string, string>).toString();
+  return res.redirect(qs ? `/accounting?${qs}#acc-report-section` : "/accounting#acc-report-section");
 }
 
 export async function renderFinancialReportsPage(req: Request, res: Response) {
-  const presets = buildPeriodPresets();
-  let payload = await accountingService.buildFinancialStatement(req.query);
-  let autoWidenedPeriod = false;
-  const rowsZero = !(payload.statementRows || []).some((r: any) => Number(r.value || 0) !== 0);
-  if (!hasExplicitDateQuery(req.query) && rowsZero) {
-    const allPreset = presets[presets.length - 1];
-    payload = await accountingService.buildFinancialStatement({
-      ...req.query,
-      ky_han: "khoang",
-      tu_ngay: allPreset.tu_ngay,
-      den_ngay: allPreset.den_ngay
-    });
-    autoWidenedPeriod = true;
-  }
-  return res.render("accounting/financial-reports", {
-    title: "Lập báo cáo tài chính",
-    payload,
-    periodPresets: presets,
-    autoWidenedPeriod
-  });
+  const qs = new URLSearchParams(req.query as Record<string, string>).toString();
+  return res.redirect(qs ? `/accounting?${qs}#acc-report-section` : "/accounting#acc-report-section");
 }
 
 export async function renderRevenuePage(req: Request, res: Response) {
@@ -454,7 +548,7 @@ export async function renderRevenuePage(req: Request, res: Response) {
     autoWidenedPeriod = true;
   }
   return res.render("accounting/revenue", {
-    title: "Sổ doanh thu đặt phòng",
+    title: "Doanh thu & Công nợ",
     payload,
     periodPresets: presets,
     autoWidenedPeriod
@@ -498,46 +592,18 @@ export async function renderExpenseDetailPage(req: Request, res: Response) {
   });
 }
 
-export async function renderCashflowPage(req: Request, res: Response) {
-  const presets = buildPeriodPresets();
-  let payload = await accountingService.getCashflowList(req.query);
-  let autoWidenedPeriod = false;
-  if (!hasExplicitDateQuery(req.query) && !payload.hasData) {
-    const allPreset = presets[presets.length - 1];
-    payload = await accountingService.getCashflowList({
-      ...req.query,
-      tu_ngay: allPreset.tu_ngay,
-      den_ngay: allPreset.den_ngay
-    });
-    autoWidenedPeriod = true;
-  }
-  return res.render("accounting/cashflow", {
-    title: "Đối soát thu – chi tổng hợp",
-    payload,
-    periodPresets: presets,
-    autoWidenedPeriod
-  });
+export async function renderCashflowPage(_req: Request, res: Response) {
+  return res.redirect("/accounting#acc-report-section");
 }
 
 export async function renderDebtPage(req: Request, res: Response) {
-  const presets = buildPeriodPresets();
-  let payload = await accountingService.getDebtList(req.query);
-  let autoWidenedPeriod = false;
-  if (!hasExplicitDateQuery(req.query) && !(payload.rows || []).length) {
-    const allPreset = presets[presets.length - 1];
-    payload = await accountingService.getDebtList({
-      ...req.query,
-      tu_ngay: allPreset.tu_ngay,
-      den_ngay: allPreset.den_ngay
-    });
-    autoWidenedPeriod = true;
-  }
-  return res.render("accounting/debts", {
-    title: "Theo dõi công nợ khách",
-    payload,
-    periodPresets: presets,
-    autoWidenedPeriod
-  });
+  const nextParams = new URLSearchParams();
+  nextParams.set("trang_thai", "cong_no");
+  if (req.query.search) nextParams.set("search", String(req.query.search));
+  if (req.query.tu_ngay) nextParams.set("tu_ngay", String(req.query.tu_ngay));
+  if (req.query.den_ngay) nextParams.set("den_ngay", String(req.query.den_ngay));
+  if (req.query.hotel_id) nextParams.set("hotel_id", String(req.query.hotel_id));
+  return res.redirect(`/accounting/revenue?${nextParams.toString()}`);
 }
 
 export async function renderRefundPage(req: Request, res: Response) {
@@ -619,24 +685,88 @@ export async function accountingDashboardApi(_req: Request, res: Response) {
 }
 
 export async function revenueApi(req: Request, res: Response) {
-  const payload = await accountingService.getRevenueList(req.query);
-  if (String(req.query.format || "") === "csv") {
-    const timestamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
-    res.setHeader("Content-Disposition", `attachment; filename="doanhthu_${timestamp}.csv"`);
-    res.type("text/csv").send(revenueToCsv(payload));
-    return;
+  const rawFormat = String(req.query.format || "").trim().toLowerCase();
+  if (rawFormat === "csv" || rawFormat === "excel" || rawFormat === "xlsx" || rawFormat === "pdf" || rawFormat === "print") {
+    const payload = await accountingService.getRevenueList({ ...req.query, page: 1, limit: 5000 });
+    const format = resolveExportFormat(rawFormat, "csv");
+    if (format === "csv") {
+      const timestamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
+      res.setHeader("Content-Disposition", `attachment; filename="doanhthu_${timestamp}.csv"`);
+      res.type("text/csv").send(revenueToCsv(payload));
+      return;
+    }
+    return sendTabularReport(res, {
+      format,
+      filenameBase: payload.filters?.trang_thai === "cong_no" ? "Bao-cao-cong-no-phai-thu" : "Bao-cao-doanh-thu-cong-no",
+      sheetName: "Doanh thu Cong no",
+      department: "Phòng Kế toán",
+      title: payload.filters?.trang_thai === "cong_no" ? "BÁO CÁO CÔNG NỢ PHẢI THU" : "BÁO CÁO DOANH THU & CÔNG NỢ",
+      subtitle: `Kỳ: ${payload.filters?.tu_ngay || ""} -> ${payload.filters?.den_ngay || ""} · Phạm vi: ${payload.hotelContext?.label || "Toàn bộ cơ sở"}`,
+      generatedBy: req.session.user?.displayName || req.session.user?.username || "Kế toán",
+      summaryItems: [
+        { label: "Tổng doanh thu ghi nhận", value: `${Math.round(Number(payload.summary?.totalRevenue || 0)).toLocaleString("vi-VN")} đ` },
+        { label: "Đã thu thực tế", value: `${Math.round(Number(payload.summary?.paidRevenue || 0)).toLocaleString("vi-VN")} đ` },
+        { label: "Còn phải thu (Công nợ)", value: `${Math.round(Number(payload.summary?.outstandingRevenue || 0)).toLocaleString("vi-VN")} đ` },
+        { label: "Số hóa đơn", value: Number(payload.totalRecords || 0) }
+      ],
+      headers: ["Mã đơn", "Ngày ghi nhận", "Khách hàng", "Liên hệ", "Cơ sở", "Phòng", "Hình thức thu", "Đã thu (VNĐ)", "Còn nợ (VNĐ)", "Tổng tiền (VNĐ)", "Trạng thái"],
+      rows: (payload.rows || []).map((row: any) => [
+        row.bookingCode || `GD-${row.id}`,
+        row.ngayGiaoDichLabel,
+        row.tenKh || "Khách lẻ",
+        row.sdt || row.email || "—",
+        row.hotelLabel,
+        row.roomLabel,
+        row.phuongThucThanhToanLabel,
+        Number(row.paidAmount || 0),
+        Number(row.outstandingAmount || 0),
+        Number(row.tongTien || 0),
+        row.statusMeta?.label || row.trangThai
+      ])
+    });
   }
+  const payload = await accountingService.getRevenueList(req.query);
   return res.json({ ok: true, message: "Tai doanh thu thanh cong.", data: payload });
 }
 
 export async function expenseApi(req: Request, res: Response) {
-  const payload = await accountingService.getExpenseList(req.query);
-  if (String(req.query.format || "") === "csv") {
-    const timestamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
-    res.setHeader("Content-Disposition", `attachment; filename="chiphi_${timestamp}.csv"`);
-    res.type("text/csv").send(expenseToCsv(payload));
-    return;
+  const rawFormat = String(req.query.format || "").trim().toLowerCase();
+  if (rawFormat === "csv" || rawFormat === "excel" || rawFormat === "xlsx" || rawFormat === "pdf" || rawFormat === "print") {
+    const payload = await accountingService.getExpenseList({ ...req.query, page: 1, limit: 5000 });
+    const format = resolveExportFormat(rawFormat, "csv");
+    if (format === "csv") {
+      const timestamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
+      res.setHeader("Content-Disposition", `attachment; filename="chiphi_${timestamp}.csv"`);
+      res.type("text/csv").send(expenseToCsv(payload));
+      return;
+    }
+    return sendTabularReport(res, {
+      format,
+      filenameBase: "Bao-cao-chi-phi-van-hanh",
+      sheetName: "Phieu chi",
+      department: "Phòng Kế toán",
+      title: "BÁO CÁO QUẢN LÝ CHI PHÍ VẬN HÀNH",
+      subtitle: `Kỳ: ${payload.filters?.tu_ngay || ""} -> ${payload.filters?.den_ngay || ""} · Phạm vi: ${payload.hotelContext?.label || "Toàn bộ cơ sở"}`,
+      generatedBy: req.session.user?.displayName || req.session.user?.username || "Kế toán",
+      summaryItems: [
+        { label: "Tổng chi phí ghi nhận", value: `${Math.round(Number(payload.summary?.totalExpense || 0)).toLocaleString("vi-VN")} đ` },
+        { label: "Tổng số phiếu chi", value: Number(payload.totalRecords || 0) }
+      ],
+      headers: ["Mã phiếu", "Ngày chi", "Khoản chi", "Nhóm", "Nhà cung cấp", "Số chứng từ", "Cơ sở", "Số tiền (VNĐ)", "Trạng thái"],
+      rows: (payload.rows || []).map((row: any) => [
+        `CP-${row.id}`,
+        row.ngayChiLabel,
+        row.tenChiPhi,
+        row.categoryMeta?.label || "",
+        row.vendorLabel || "—",
+        row.invoiceLabel || "—",
+        row.hotelLabel || "Toàn hệ thống",
+        Number(row.soTien || 0),
+        row.statusMeta?.label || row.trangThai
+      ])
+    });
   }
+  const payload = await accountingService.getExpenseList(req.query);
   return res.json({ ok: true, message: "Tai chi phi thanh cong.", data: payload });
 }
 
@@ -663,13 +793,45 @@ export async function debtApi(req: Request, res: Response) {
 }
 
 export async function refundApi(req: Request, res: Response) {
-  const payload = await accountingService.getRefundList(req.query);
-  if (String(req.query.format || "") === "csv") {
-    const timestamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
-    res.setHeader("Content-Disposition", `attachment; filename="hoantien_${timestamp}.csv"`);
-    res.type("text/csv").send(refundToCsv(payload));
-    return;
+  const rawFormat = String(req.query.format || "").trim().toLowerCase();
+  if (rawFormat === "csv" || rawFormat === "excel" || rawFormat === "xlsx" || rawFormat === "pdf" || rawFormat === "print") {
+    const payload = await accountingService.getRefundList({ ...req.query, page: 1, limit: 5000 });
+    const format = resolveExportFormat(rawFormat, "csv");
+    if (format === "csv") {
+      const timestamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
+      res.setHeader("Content-Disposition", `attachment; filename="hoantien_${timestamp}.csv"`);
+      res.type("text/csv").send(refundToCsv(payload));
+      return;
+    }
+    return sendTabularReport(res, {
+      format,
+      filenameBase: "Bao-cao-hoan-tien-coc",
+      sheetName: "Hoan tien coc",
+      department: "Phòng Kế toán",
+      title: "BÁO CÁO THỰC HIỆN HOÀN TIỀN CỌC",
+      subtitle: `Kỳ: ${payload.filters?.tu_ngay || ""} -> ${payload.filters?.den_ngay || ""}`,
+      generatedBy: req.session.user?.displayName || req.session.user?.username || "Kế toán",
+      summaryItems: [
+        { label: "Chờ Kế toán chuyển khoản", value: payload.summary?.pendingAmountFormatted || "0 đ" },
+        { label: "Đã chi hoàn", value: payload.summary?.paidAmountFormatted || "0 đ" },
+        { label: "Đã từ chối", value: payload.summary?.rejectedAmountFormatted || "0 đ" }
+      ],
+      headers: ["Mã hoàn cọc", "Mã GD", "Khách hàng", "Ngân hàng", "Số tài khoản", "Chủ tài khoản", "Số tiền hoàn (VNĐ)", "Mã GD ngân hàng", "Trạng thái", "Ngày xử lý"],
+      rows: (payload.rows || []).map((row: any) => [
+        row.refundCode,
+        row.maGiaoDich,
+        row.customerName || "Khách đặt phòng",
+        row.bankName || "—",
+        row.bankAccountNo || "—",
+        row.bankAccountName || "—",
+        Number(row.amountRequested || 0),
+        row.refundBankTxnId || "—",
+        row.statusMeta?.label || row.status,
+        row.processedAtLabel || row.createdAtLabel || "—"
+      ])
+    });
   }
+  const payload = await accountingService.getRefundList(req.query);
   return res.json({ ok: true, message: "Tai danh sach hoan tien thanh cong.", data: payload });
 }
 

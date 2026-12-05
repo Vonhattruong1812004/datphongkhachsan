@@ -8,57 +8,37 @@
     const cleanTarget = href.split("?")[0];
     const cleanActive = accActivePath.split("?")[0];
     if (cleanTarget === "/accounting") {
-      return cleanActive === "/accounting" || cleanActive === "/dashboard/ketoan";
+      return cleanActive === "/accounting" || cleanActive === "/dashboard/ketoan" || cleanActive.startsWith("/accounting/reports") || cleanActive.startsWith("/accounting/financial-reports") || cleanActive.startsWith("/accounting/cashflow");
+    }
+    if (cleanTarget === "/accounting/revenue") {
+      return cleanActive.startsWith("/accounting/revenue") || cleanActive.startsWith("/accounting/debts");
     }
     return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
   };
 
-  const accGroups = [
-    {
-      label: "Tổng quan & Báo cáo",
-      items: [
-        { href: "/accounting", label: "Bảng điều hành Kế toán" },
-        { href: "/accounting/reports", label: "Thống kê thu – chi & lãi" },
-        { href: "/accounting/financial-reports", label: "Lập báo cáo tài chính" }
-      ]
-    },
-    {
-      label: "Sổ thu, Chi & Dòng tiền",
-      items: [
-        { href: "/accounting/revenue", label: "Sổ doanh thu đặt phòng" },
-        { href: "/accounting/expenses", label: "Quản lý phiếu chi" },
-        { href: "/accounting/cashflow", label: "Đối soát thu – chi" }
-      ]
-    },
-    {
-      label: "Công nợ & Hoàn tiền",
-      items: [
-        { href: "/accounting/debts", label: "Theo dõi công nợ khách" },
-        { href: "/accounting/refunds", label: "Xử lý hoàn tiền cọc" }
-      ]
-    }
+  const accItems = [
+    { href: "/accounting", label: "Xem tổng quan kế toán" },
+    { href: "/accounting/revenue", label: "Theo dõi doanh thu & công nợ" },
+    { href: "/accounting/expenses", label: "Quản lý chi phí" },
+    { href: "/accounting/refunds", label: "Thực hiện hoàn tiền" }
   ];
 %>
 <aside class="adm-sidebar adm-sidebar--accounting" aria-label="Menu nghiệp vụ Kế toán">
   <div class="adm-sidebar__brand">
-    <div class="adm-sidebar__icon adm-sidebar__icon--accounting" aria-hidden="true">KT</div>
+    <div class="adm-sidebar__icon adm-sidebar__icon--accounting" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 12h.01"/><path d="M2 10h20"/></svg>
+    </div>
     <div>
-      <strong>Phòng Kế toán</strong>
-      <span>Vai trò 3 · Tài chính &amp; Đối soát</span>
+      <strong>Kế toán</strong>
     </div>
   </div>
-  <div class="adm-sidebar__groups">
-    <% accGroups.forEach((group) => { %>
-      <div class="adm-sidebar__group">
-        <div class="adm-sidebar__group-label"><%= group.label %></div>
-        <% group.items.forEach((item) => { %>
-          <a
-            class="adm-sidebar__link <%= isAccActive(item.href) ? 'is-active' : '' %>"
-            href="<%= item.href %>"
-            <%- isAccActive(item.href) ? 'aria-current="page"' : '' %>
-          ><%= item.label %></a>
-        <% }) %>
-      </div>
+  <nav class="adm-sidebar__groups" aria-label="Danh sách chức năng Kế toán">
+    <% accItems.forEach((item) => { %>
+      <a
+        class="adm-sidebar__link <%= isAccActive(item.href) ? 'is-active' : '' %>"
+        href="<%= item.href %>"
+        <%- isAccActive(item.href) ? 'aria-current="page"' : '' %>
+      ><%= item.label %></a>
     <% }) %>
-  </div>
+  </nav>
 </aside>

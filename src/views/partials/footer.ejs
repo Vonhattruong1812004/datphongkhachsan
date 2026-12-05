@@ -34,10 +34,10 @@
       </nav>
 
       <nav class="bento-site-footer__col" aria-label="Tiện ích và chủ nhà">
-        <h3>Tiện ích &amp; Chủ nhà</h3>
-        <a href="/app-download">Thêm ra màn hình điện thoại</a>
-        <a href="/ai/concierge">Hỏi đáp chọn phòng nhanh</a>
-        <a href="/#travel-partner">Đăng ký cho thuê phòng</a>
+        <h3>Tiện ích &amp; Giới thiệu</h3>
+        <a href="/about">Giới thiệu về Bento Booking</a>
+        <a href="/ai/concierge">Trợ lý AI tư vấn đặt phòng</a>
+        <a href="/about#travel-partner">Đăng ký cho thuê phòng</a>
         <a href="/auth/login">Xem lại đơn đặt phòng</a>
         <a href="/auth/register">Tạo tài khoản mới</a>
       </nav>
@@ -66,11 +66,11 @@
   </div>
 </footer>
 <% } %>
-<link rel="stylesheet" href="/runtime-ui.css?v=20261010-layout1" />
+<link rel="stylesheet" href="/runtime-ui.css?v=20261206-bg1" />
 
-<link rel="stylesheet" href="/booking-experience.css?v=20261205-ui8" />
+<link rel="stylesheet" href="/booking-experience.css?v=20261206-bg2" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261205-flow2" />
-<link rel="stylesheet" href="/admin-workspace.css?v=20261205-role7c" />
+<link rel="stylesheet" href="/admin-workspace.css?v=20261206-bg8" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -87,12 +87,12 @@
       </span>
     </a>
 
-    <button class="floating-assist__toggle" type="button" id="floatingAiToggle" aria-label="Mở hộp tư vấn chọn phòng" title="Tư vấn chọn phòng" aria-controls="floatingAiDrawer" aria-expanded="false">
+    <button class="floating-assist__toggle" type="button" id="floatingAiToggle" aria-label="Mở Trợ lý AI đặt phòng" title="Trợ lý AI đặt phòng" aria-controls="floatingAiDrawer" aria-expanded="false">
       <span class="floating-assist__toggle-badge"></span>
       <span class="floating-assist__toggle-icon" aria-hidden="true">
         <img src="/vendor/lucide/messages-square.svg" width="24" height="24" alt="" />
       </span>
-      <span class="floating-assist__toggle-label">Tư vấn phòng</span>
+      <span class="floating-assist__toggle-label">Trợ lý AI</span>
     </button>
   </div>
 
@@ -100,8 +100,8 @@
     <header class="floating-assist__head">
       <div class="floating-assist__brand">
         <img src="/icons/app-icon-192.png" width="40" height="40" alt="" />
-        <div><h2 class="floating-assist__title" id="floatingAiTitle">Tư vấn chọn phòng</h2>
-        <p class="floating-assist__subtitle">Gõ chữ hoặc bấm nút Nói để tìm nhanh</p></div>
+        <div><h2 class="floating-assist__title" id="floatingAiTitle">Trợ lý AI tư vấn đặt phòng</h2>
+        <p class="floating-assist__subtitle">Nhập tiếng Việt tự nhiên hoặc giọng nói</p></div>
       </div>
       <div class="floating-assist__head-tools">
         <button class="assistant-icon-button" type="button" id="floatingAiExpand" aria-label="Mở rộng hội thoại" title="Mở rộng hội thoại" aria-pressed="false"><img src="/vendor/lucide/maximize-2.svg" alt="" /></button>
@@ -170,7 +170,7 @@
   const staffTaskMap = {
     1: "/admin/users",
     2: "/frontdesk",
-    3: "/accounting/reports",
+    3: "/accounting/revenue",
     4: "/service/room-inspection",
     5: "/feedback/manage",
     6: "/manager/rooms"
@@ -178,51 +178,44 @@
   const isStaffUser = Boolean(navUser && navRoleId !== 7);
   const bottomNavItems = navRoleId === 1
     ? [
-        { href: "/dashboard/admin", label: "Điều hành", icon: "home", active: navPath === "/dashboard/admin" },
-        { href: "/admin/users", label: "Tài khoản", icon: "calendar", active: navPath.startsWith("/admin/users") },
-        { href: "/admin/diagnostics", label: "Sức khỏe", icon: "search", active: navPath.startsWith("/admin/diagnostics") || navPath.startsWith("/admin/runtime") || navPath.startsWith("/admin/system") || navPath.startsWith("/admin/mobile") || navPath.startsWith("/admin/ai") || navPath.startsWith("/admin/multi") },
-        { href: "/admin/backups", label: "Sao lưu", icon: "app", active: navPath.startsWith("/admin/backups") },
-        { href: "/admin/restore", label: "Phục hồi", icon: "app", active: navPath.startsWith("/admin/restore") }
+        { href: "/dashboard/admin", label: "Tổng quan", icon: "home", active: navPath === "/dashboard/admin" },
+        { href: "/admin/users", label: "Phân quyền", icon: "calendar", active: navPath.startsWith("/admin/users") },
+        { href: "/admin/backups", label: "Sao lưu", icon: "app", active: navPath.startsWith("/admin/backups") || navPath.startsWith("/admin/restore") }
       ]
     : navRoleId === 2
     ? [
-        { href: "/dashboard/letan", label: "Ca trực", icon: "home", active: navPath === "/dashboard/letan" || navPath === "/frontdesk" },
-        { href: "/frontdesk/direct-booking", label: "Đặt quầy", icon: "calendar", active: navPath.startsWith("/frontdesk/direct-booking") },
-        { href: "/frontdesk/checkin", label: "Nhận phòng", icon: "app", active: navPath.startsWith("/frontdesk/checkin") },
-        { href: "/frontdesk/checkout-v2", label: "Trả phòng", icon: "app", active: navPath.startsWith("/frontdesk/checkout-v2") },
-        { href: "/frontdesk/activity-lookup", label: "Tra cứu", icon: "search", active: navPath.startsWith("/frontdesk/activity-lookup") }
+        { href: "/dashboard/letan", label: "Tổng quan", icon: "home", active: navPath === "/dashboard/letan" || navPath === "/frontdesk" },
+        { href: "/frontdesk/direct-booking", label: "Đặt tại quầy", icon: "calendar", active: navPath.startsWith("/frontdesk/direct-booking") },
+        { href: "/frontdesk/checkin", label: "Check-in", icon: "app", active: navPath.startsWith("/frontdesk/checkin") },
+        { href: "/frontdesk/checkout-v2", label: "Check-out", icon: "app", active: navPath.startsWith("/frontdesk/checkout-v2") },
+        { href: "/service?from=frontdesk", label: "Thêm dịch vụ", icon: "app", active: navPath === "/service" }
       ]
     : navRoleId === 3
     ? [
-        { href: "/accounting", label: "Điều hành", icon: "home", active: navPath === "/accounting" },
-        { href: "/accounting/revenue", label: "Doanh thu", icon: "calendar", active: navPath.startsWith("/accounting/revenue") },
-        { href: "/accounting/expenses", label: "Phiếu chi", icon: "app", active: navPath.startsWith("/accounting/expenses") },
-        { href: "/accounting/debts", label: "Công nợ", icon: "search", active: navPath.startsWith("/accounting/debts") },
+        { href: "/accounting", label: "Tổng quan", icon: "home", active: navPath === "/accounting" },
+        { href: "/accounting/revenue", label: "Doanh thu & Nợ", icon: "calendar", active: navPath.startsWith("/accounting/revenue") || navPath.startsWith("/accounting/debts") },
+        { href: "/accounting/expenses", label: "Chi phí", icon: "app", active: navPath.startsWith("/accounting/expenses") },
         { href: "/accounting/refunds", label: "Hoàn tiền", icon: "app", active: navPath.startsWith("/accounting/refunds") }
       ]
     : navRoleId === 4
     ? [
-        { href: "/dashboard/dichvu", label: "Ca trực", icon: "home", active: navPath === "/dashboard/dichvu" },
-        { href: "/service/room-board-live", label: "Sơ đồ", icon: "search", active: navPath.startsWith("/service/room-board-live") },
-        { href: "/service/room-inspection", label: "Kiểm phòng", icon: "calendar", active: navPath.startsWith("/service/room-inspection") },
-        { href: "/service", label: "Phục vụ", icon: "app", active: navPath === "/service" },
-        { href: "/service/manage", label: "Danh mục", icon: "app", active: navPath.startsWith("/service/manage") || navPath.startsWith("/service/catalog") }
+        { href: "/dashboard/dichvu", label: "Tổng quan", icon: "home", active: navPath === "/dashboard/dichvu" },
+        { href: "/service/room-inspection", label: "Kiểm phòng", icon: "calendar", active: navPath.startsWith("/service/room-inspection") || navPath.startsWith("/service/room-board-live") },
+        { href: "/service", label: "Thêm dịch vụ", icon: "app", active: navPath === "/service" }
       ]
     : navRoleId === 5
     ? [
-        { href: "/dashboard/cskh", label: "Điều hành", icon: "home", active: navPath === "/dashboard/cskh" },
-        { href: "/feedback/manage", label: "Phản hồi", icon: "calendar", active: navPath === "/feedback/manage" || navPath.startsWith("/feedback/manage/") },
-        { href: "/feedback/advisory/manage", label: "Tư vấn", icon: "search", active: navPath.startsWith("/feedback/advisory/manage") },
-        { href: "/feedback/broadcast/manage", label: "Gửi tin", icon: "app", active: navPath.startsWith("/feedback/broadcast") },
-        { href: "/manager/promotions", label: "Ưu đãi", icon: "app", active: navPath.startsWith("/manager/promotions") }
+        { href: "/dashboard/cskh", label: "Tổng quan", icon: "home", active: navPath === "/dashboard/cskh" },
+        { href: "/feedback/manage", label: "Phản hồi & Tư vấn", icon: "calendar", active: navPath === "/feedback/manage" || navPath.startsWith("/feedback/manage/") || navPath.startsWith("/feedback/advisory/manage") },
+        { href: "/feedback/broadcast/manage", label: "Gửi Email", icon: "app", active: navPath.startsWith("/feedback/broadcast") }
       ]
     : navRoleId === 6
     ? [
-        { href: "/dashboard/quanly", label: "Điều hành", icon: "home", active: navPath === "/dashboard/quanly" || navPath === "/manager" },
-        { href: "/manager/rooms", label: "Phòng", icon: "calendar", active: navPath.startsWith("/manager/rooms") },
+        { href: "/dashboard/quanly", label: "Tổng quan", icon: "home", active: navPath === "/dashboard/quanly" || navPath === "/manager" },
+        { href: "/manager/rooms", label: "QL Phòng", icon: "calendar", active: navPath.startsWith("/manager/rooms") },
         { href: "/manager/customers", label: "Khách hàng", icon: "search", active: navPath.startsWith("/manager/customers") },
-        { href: "/manager/refunds", label: "Hoàn cọc", icon: "app", active: navPath.startsWith("/manager/refunds") },
-        { href: "/ekyc/review", label: "Duyệt CCCD", icon: "app", active: navPath.startsWith("/ekyc/review") }
+        { href: "/manager/refunds", label: "Duyệt hoàn", icon: "app", active: navPath.startsWith("/manager/refunds") },
+        { href: "/manager/promotions", label: "Khuyến mãi", icon: "app", active: navPath.startsWith("/manager/promotions") }
       ]
     : isStaffUser
     ? [
@@ -233,9 +226,9 @@
     : [
         { href: "/", label: "Trang chủ", icon: "home", active: navPath === "/" },
         { href: "/booking/search", label: "Tìm phòng", icon: "search", active: navPath.startsWith("/booking/search") },
-        { action: "ai", label: "Tư vấn", icon: "ai", active: false },
-        { href: navRoleId === 7 ? "/customer/bookings" : "/auth/login", label: "Đơn đặt", icon: "calendar", active: navPath.startsWith("/customer/bookings") || navPath.startsWith("/auth/login") },
-        { href: navRoleId === 7 ? "/customer/mobile-hub" : "/app-download", label: navRoleId === 7 ? "Tiện ích" : "Cài về máy", icon: "app", active: navPath === "/customer/mobile-hub" || navPath === "/app-download" }
+        { action: "ai", label: "Trợ lý AI", icon: "ai", active: false },
+        { href: navRoleId === 7 ? "/customer/bookings" : "/auth/login", label: "Booking", icon: "calendar", active: navPath.startsWith("/customer/bookings") || navPath.startsWith("/auth/login") },
+        { href: navRoleId === 7 ? "/customer/profile" : "/promotions", label: navRoleId === 7 ? "Hồ sơ" : "Khuyến mãi", icon: "app", active: navPath.startsWith("/customer/profile") || navPath.startsWith("/promotions") }
       ];
 %>
 <nav class="app-bottom-nav" aria-label="Điều hướng ứng dụng">
@@ -1331,6 +1324,309 @@
       button.classList.remove("ux-btn-loading");
       button.removeAttribute("aria-busy");
     });
+  });
+
+  // In-page Bento modal replacing native browser alert()/confirm() ("127.0.0.1 cho biết")
+  const modalBackdrop = document.createElement("div");
+  modalBackdrop.className = "bento-modal-backdrop";
+  modalBackdrop.hidden = true;
+  modalBackdrop.innerHTML = `
+    <div class="bento-modal" role="dialog" aria-modal="true" aria-labelledby="bentoModalTitle">
+      <h3 class="bento-modal__title" id="bentoModalTitle">Thông báo</h3>
+      <p class="bento-modal__body" id="bentoModalBody"></p>
+      <div class="bento-modal__actions">
+        <button type="button" class="bento-modal__btn" id="bentoModalCancel">Hủy</button>
+        <button type="button" class="bento-modal__btn bento-modal__btn--primary" id="bentoModalOk">Đồng ý</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modalBackdrop);
+
+  const modalTitle = modalBackdrop.querySelector("#bentoModalTitle");
+  const modalBody = modalBackdrop.querySelector("#bentoModalBody");
+  const modalCancel = modalBackdrop.querySelector("#bentoModalCancel");
+  const modalOk = modalBackdrop.querySelector("#bentoModalOk");
+  let activeConfirmCallback = null;
+
+  function closeBentoModal() {
+    modalBackdrop.hidden = true;
+    activeConfirmCallback = null;
+  }
+
+  function openBentoModal(message, options = {}) {
+    if (modalTitle) modalTitle.textContent = options.title || (options.alertOnly ? "Thông báo" : "Xác nhận thao tác");
+    if (modalBody) modalBody.textContent = String(message || "");
+    if (modalCancel) modalCancel.hidden = Boolean(options.alertOnly);
+    if (modalOk) modalOk.textContent = options.okLabel || (options.alertOnly ? "Đã hiểu" : "Đồng ý");
+    activeConfirmCallback = typeof options.onConfirm === "function" ? options.onConfirm : null;
+    modalBackdrop.hidden = false;
+    window.setTimeout(() => modalOk?.focus(), 20);
+  }
+
+  modalCancel?.addEventListener("click", closeBentoModal);
+  modalBackdrop.addEventListener("click", (event) => {
+    if (event.target === modalBackdrop) closeBentoModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !modalBackdrop.hidden) closeBentoModal();
+  });
+  modalOk?.addEventListener("click", () => {
+    const cb = activeConfirmCallback;
+    closeBentoModal();
+    if (cb) cb();
+  });
+
+  window.bentoConfirm = (message, onConfirm) => {
+    openBentoModal(message, { onConfirm });
+  };
+  window.alert = (message) => {
+    openBentoModal(message, { alertOnly: true });
+  };
+
+  document.addEventListener("click", (event) => {
+    const btn = event.target instanceof Element ? event.target.closest("button[data-bento-confirm], a[data-bento-confirm]") : null;
+    if (!btn || btn.dataset.bentoConfirmed === "1" || btn.hasAttribute("disabled")) return;
+    const msg = btn.getAttribute("data-bento-confirm");
+    if (!msg) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openBentoModal(msg, {
+      onConfirm: () => {
+        btn.dataset.bentoConfirmed = "1";
+        if (btn instanceof HTMLButtonElement && btn.form) {
+          btn.form.requestSubmit(btn);
+        } else if (btn instanceof HTMLElement) {
+          btn.click();
+        }
+        window.setTimeout(() => { delete btn.dataset.bentoConfirmed; }, 0);
+      }
+    });
+  }, true);
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.dataset.bentoConfirmed === "1") return;
+    const msg = form.getAttribute("data-bento-confirm");
+    if (!msg) return;
+    const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openBentoModal(msg, {
+      onConfirm: () => {
+        form.dataset.bentoConfirmed = "1";
+        if (submitter && form.contains(submitter)) {
+          form.requestSubmit(submitter);
+        } else {
+          form.requestSubmit();
+        }
+        window.setTimeout(() => { delete form.dataset.bentoConfirmed; }, 0);
+      }
+    });
+  }, true);
+
+  // Shared behavior for compact filter dropdown popovers (.adm-cfilter__pop)
+  const syncCfilterBadge = (pop) => {
+    const badge = pop.querySelector("[data-cfilter-count]");
+    const panel = pop.querySelector(".adm-cfilter__panel");
+    if (!badge || !panel) return;
+    let count = 0;
+    panel.querySelectorAll("input, select").forEach((el) => {
+      if (el.type === "hidden" || el.hasAttribute("data-cfilter-ignore")) return;
+      const val = String(el.value || "").trim();
+      const def = el.getAttribute("data-default") ?? "";
+      if (def !== "") {
+        if (val !== def) count += 1;
+      } else if (val !== "" && val !== "all" && val !== "0") {
+        count += 1;
+      }
+    });
+    if (count > 0) {
+      badge.textContent = String(count);
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  };
+
+  document.querySelectorAll("details.adm-cfilter__pop[data-auto-badge]").forEach((pop) => {
+    syncCfilterBadge(pop);
+    pop.addEventListener("input", () => syncCfilterBadge(pop));
+    pop.addEventListener("change", () => syncCfilterBadge(pop));
+  });
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    document.querySelectorAll("details.adm-cfilter__pop[open], details.adm-io-dropdown[open], details.adm-export-dropdown[open]").forEach((dropdown) => {
+      if (!dropdown.contains(target)) {
+        dropdown.removeAttribute("open");
+      }
+    });
+    const exportItem = target instanceof Element ? target.closest(".adm-export-dropdown__menu a, .adm-export-dropdown__menu button") : null;
+    if (exportItem) {
+      setTimeout(() => exportItem.closest("details.adm-export-dropdown")?.removeAttribute("open"), 80);
+    }
+    const closeBtn = target instanceof Element ? target.closest("[data-cfilter-close]") : null;
+    if (closeBtn) {
+      closeBtn.closest("details.adm-cfilter__pop")?.removeAttribute("open");
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      document.querySelectorAll("details.adm-cfilter__pop[open], details.adm-io-dropdown[open], details.adm-export-dropdown[open]").forEach((dropdown) => {
+        dropdown.removeAttribute("open");
+      });
+    }
+  });
+
+  // Universal Real-Time Live Search across all GET filter forms in workspace (.adm-page)
+  const foldVi = (str) =>
+    String(str || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .trim();
+
+  document.querySelectorAll(".adm-page form[method='get']").forEach((form) => {
+    if (!(form instanceof HTMLFormElement) || form.hasAttribute("data-no-loading")) return;
+    const searchInput = form.querySelector(
+      '.adm-cfilter__search input, .fd-compact-search input, .mgr-compact-search input, input[type="search"]'
+    );
+    if (!(searchInput instanceof HTMLInputElement)) return;
+
+    let timer = null;
+    let activeController = null;
+    let composing = false;
+
+    const instantFilterVisibleRows = () => {
+      const kw = foldVi(searchInput.value);
+      const card = form.closest(".adm-card");
+      const scopeRoot = card && card.querySelector("tbody") ? card : form.closest(".adm-main, .adm-shell__main");
+      if (!scopeRoot) return;
+      const tbody = scopeRoot.querySelector(".adm-table tbody");
+      if (!tbody) return;
+      Array.from(tbody.querySelectorAll("tr")).forEach((row) => {
+        if (row.querySelector("th") || row.colSpan > 1) return;
+        if (!kw) {
+          row.style.display = "";
+          return;
+        }
+        const match = foldVi(row.textContent || "").includes(kw);
+        row.style.display = match ? "" : "none";
+      });
+    };
+
+    const runServerLiveSearch = async () => {
+      if (composing) return;
+      if (activeController) activeController.abort();
+      activeController = new AbortController();
+
+      const rawAction = (form.getAttribute("action") || window.location.pathname).split("#")[0] || window.location.pathname;
+      const url = new URL(rawAction, window.location.origin);
+      const fd = new FormData(form);
+      fd.forEach((val, key) => {
+        const s = String(val ?? "").trim();
+        if (s !== "") url.searchParams.set(key, s);
+      });
+      if (url.searchParams.has("page")) url.searchParams.set("page", "1");
+
+      try {
+        const res = await fetch(url.toString(), {
+          signal: activeController.signal,
+          headers: { "X-Requested-With": "BentoLiveSearch" }
+        });
+        if (!res.ok) return;
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, "text/html");
+
+        const mainSelector = ".adm-main, .adm-shell__main";
+        const curMain = form.closest(mainSelector);
+        const docMain = doc.querySelector(mainSelector);
+        if (!curMain || !docMain) return;
+
+        // Sync header & inline export links so exporting right after typing uses current filters
+        const curHeaderExport = curMain.querySelector(".adm-header .adm-export-dropdown__menu");
+        const docHeaderExport = docMain.querySelector(".adm-header .adm-export-dropdown__menu");
+        if (curHeaderExport && docHeaderExport) {
+          curHeaderExport.innerHTML = docHeaderExport.innerHTML;
+        }
+        const curFormExport = form.querySelector(".adm-export-dropdown__menu");
+        const docForm = form.id ? doc.getElementById(form.id) : null;
+        const docFormExport = docForm?.querySelector(".adm-export-dropdown__menu");
+        if (curFormExport && docFormExport) {
+          curFormExport.innerHTML = docFormExport.innerHTML;
+        }
+
+        const curCard = form.closest(".adm-card");
+        if (curCard) {
+          const curCards = Array.from(curMain.querySelectorAll(":scope > .adm-card"));
+          const docCards = Array.from(docMain.querySelectorAll(":scope > .adm-card"));
+          const idx = curCards.indexOf(curCard);
+          const docCard = (curCard.id && doc.getElementById(curCard.id)) || (idx >= 0 ? docCards[idx] : null);
+
+          if (docCard) {
+            const curHead = curCard.querySelector(":scope > .adm-card__head");
+            const docHead = docCard.querySelector(":scope > .adm-card__head");
+            if (curHead && docHead) curHead.innerHTML = docHead.innerHTML;
+
+            // Special handling if card has a <canvas> chart (e.g. Accounting overview)
+            if (curCard.querySelector("canvas")) {
+              const curStrip = curCard.querySelector(".acc-stat-strip");
+              const docStrip = docCard.querySelector(".acc-stat-strip");
+              if (curStrip && docStrip) curStrip.innerHTML = docStrip.innerHTML;
+              const curScroll = curCard.querySelector(".acc-scroll-area");
+              const docScroll = docCard.querySelector(".acc-scroll-area");
+              if (curScroll && docScroll) curScroll.innerHTML = docScroll.innerHTML;
+            } else {
+              const docMatchingForm = docCard.querySelector("form[method='get']");
+              if (docMatchingForm) {
+                while (form.nextElementSibling) {
+                  form.nextElementSibling.remove();
+                }
+                let node = docMatchingForm.nextElementSibling;
+                while (node) {
+                  const next = node.nextElementSibling;
+                  curCard.appendChild(node);
+                  node = next;
+                }
+              }
+            }
+          }
+
+          // If form is in a standalone filter card (e.g. room-inspection), update sibling result container after curCard
+          if (!curCard.querySelector(".adm-table, .adm-empty") && curCard.nextElementSibling) {
+            const curChildren = Array.from(curMain.children);
+            const docChildren = Array.from(docMain.children);
+            const cIdx = curChildren.indexOf(curCard);
+            if (cIdx >= 0 && docChildren[cIdx + 1] && curChildren[cIdx + 1]) {
+              curChildren[cIdx + 1].replaceWith(docChildren[cIdx + 1]);
+            }
+          }
+        }
+
+        window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    };
+
+    const scheduleSearch = () => {
+      instantFilterVisibleRows();
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(runServerLiveSearch, 240);
+    };
+
+    searchInput.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    searchInput.addEventListener("compositionend", () => {
+      composing = false;
+      scheduleSearch();
+    });
+    searchInput.addEventListener("input", scheduleSearch);
+    searchInput.addEventListener("search", scheduleSearch);
   });
 })();
 </script>

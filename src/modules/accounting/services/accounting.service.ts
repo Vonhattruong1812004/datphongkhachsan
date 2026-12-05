@@ -640,7 +640,9 @@ export class AccountingService {
     ];
     const params: unknown[] = [filters.tu_ngay, filters.den_ngay];
 
-    if (filters.trang_thai !== "all") {
+    if (filters.trang_thai === "cong_no") {
+      where.push(`gd.trangthai IN ('Booked', 'Stayed')`);
+    } else if (filters.trang_thai !== "all") {
       params.push(filters.trang_thai);
       where.push(`gd.trangthai = $${params.length}`);
     }
@@ -1312,7 +1314,14 @@ export class AccountingService {
           damageRevenueFormatted: formatMoney(damageRevenue)
         };
       }),
-      statusOptions: this.getRevenueStatusOptions(),
+      statusOptions: [
+        { value: "all", label: "Trạng thái: Tất cả" },
+        { value: "cong_no", label: "Còn công nợ phải thu" },
+        { value: "Paid", label: "Đã thanh toán đủ" },
+        { value: "Booked", label: "Đã đặt (chờ nhận)" },
+        { value: "Stayed", label: "Đang lưu trú" },
+        { value: "DaHuy", label: "Đã hủy" }
+      ],
       statusBreakdown: statusBreakdown.rows.map((row) => ({
         status: row.status,
         count: Number(row.count || 0),
@@ -4950,7 +4959,7 @@ export class AccountingService {
     const dateOnly = (value: Date) => formatDate(value, "YYYY-MM-DD");
     const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
     const warnings: string[] = [];
-    const allowedStatuses = new Set(this.getRevenueStatusOptions().map((item) => item.value));
+    const allowedStatuses = new Set([...this.getRevenueStatusOptions().map((item) => item.value), "cong_no"]);
 
     let tuNgay = isDate(parsed.tu_ngay) ? parsed.tu_ngay : dateOnly(fromDefault);
     let denNgay = isDate(parsed.den_ngay) ? parsed.den_ngay : dateOnly(today);

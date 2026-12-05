@@ -75,6 +75,11 @@ class CustomerBookingHoldStore {
     return this.holds.get(id) ?? null;
   }
 
+  hydrate(hold: CustomerBookingHold) {
+    this.holds.set(hold.id, hold);
+    return hold;
+  }
+
   completeSnapshot(hold: CustomerBookingHold, transactionId: number, bookingCode = "", createdAccount: CustomerBookingAccount | null = null) {
     const completed: CustomerBookingHold = {
       ...hold,

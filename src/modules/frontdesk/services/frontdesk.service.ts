@@ -19,6 +19,8 @@ import {
 } from "../../payment/sepay";
 import { directBookingHoldStore, type DirectBookingHold, type DirectBookingHoldInput } from "../../payment/direct-booking-hold-store";
 import { customerBookingHoldStore } from "../../payment/customer-booking-hold-store";
+import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
+import { sendBookingConfirmationEmail } from "../../../shared/mail/booking-mailer";
 
 type PaymentMethod = "TienMat" | "The" | "ChuyenKhoan" | "ViDienTu";
 type RoomCondition = "Tot" | "CanVeSinh" | "HuHaiNhe" | "HuHaiNang" | "DangBaoTri";
@@ -594,6 +596,354 @@ export class FrontdeskService {
         ...row,
         happenedAtLabel: formatDate(row.happenedAt, "DD/MM/YYYY HH:mm")
       }))
+    };
+  }
+
+  async getOperationsDashboardPayload(input: {
+    period?: string;
+    month?: string;
+    from?: string;
+    to?: string;
+    status?: string;
+    hotelId?: number | string;
+    keyword?: string;
+    limit?: number;
+  } = {}) {
+    const now = new Date();
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const toYmd = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const fmtDmy = (ymd: string) => {
+      const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : ymd;
+    };
+
+    const currentYm = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+    const todayYmd = toYmd(now);
+
+    const rawPeriod = String(input.period || "").trim().toLowerCase();
+    const rawMonth = String(input.month || "").trim();
+    const rawFrom = String(input.from || "").trim();
+    const rawTo = String(input.to || "").trim();
+
+    type PeriodMode = "month" | "range" | "today" | "7d" | "30d" | "all";
+    let period: PeriodMode = "month";
+    if (["month", "range", "today", "7d", "30d", "all"].includes(rawPeriod)) {
+      period = rawPeriod as PeriodMode;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(rawFrom) || /^\d{4}-\d{2}-\d{2}$/.test(rawTo)) {
+      period = "range";
+    } else if (/^\d{4}-\d{2}$/.test(rawMonth)) {
+      period = "month";
+    }
+
+    const selectedMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : currentYm;
+    let startDate: string | null = null;
+    let endDate: string | null = null;
+    let periodLabel = "";
+    let fileSlug = "";
+
+    if (period === "month") {
+      const [yStr, mStr] = selectedMonth.split("-");
+      const year = Number(yStr);
+      const monthNum = Number(mStr);
+      const lastDay = new Date(year, monthNum, 0).getDate();
+      startDate = `${year}-${pad2(monthNum)}-01`;
+      endDate = `${year}-${pad2(monthNum)}-${pad2(lastDay)}`;
+      periodLabel = `Tháng ${pad2(monthNum)}/${year} (01/${pad2(monthNum)}/${year} – ${pad2(lastDay)}/${pad2(monthNum)}/${year})`;
+      fileSlug = `thang-${pad2(monthNum)}-${year}`;
+    } else if (period === "today") {
+      startDate = todayYmd;
+      endDate = todayYmd;
+      periodLabel = `Hôm nay (${fmtDmy(todayYmd)})`;
+      fileSlug = `ngay-${todayYmd}`;
+    } else if (period === "7d") {
+      const startObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      startDate = toYmd(startObj);
+      endDate = todayYmd;
+      periodLabel = `7 ngày gần đây (${fmtDmy(startDate)} – ${fmtDmy(endDate)})`;
+      fileSlug = `7-ngay-${endDate}`;
+    } else if (period === "30d") {
+      const startObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+      startDate = toYmd(startObj);
+      endDate = todayYmd;
+      periodLabel = `30 ngày gần đây (${fmtDmy(startDate)} – ${fmtDmy(endDate)})`;
+      fileSlug = `30-ngay-${endDate}`;
+    } else if (period === "range") {
+      let s = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom) ? rawFrom : `${currentYm}-01`;
+      let e = /^\d{4}-\d{2}-\d{2}$/.test(rawTo) ? rawTo : todayYmd;
+      if (s > e) [s, e] = [e, s];
+      startDate = s;
+      endDate = e;
+      periodLabel = `Từ ${fmtDmy(s)} đến ${fmtDmy(e)}`;
+      fileSlug = `tu-${s}-den-${e}`;
+    } else {
+      startDate = null;
+      endDate = null;
+      periodLabel = "Toàn bộ thời gian";
+      fileSlug = "toan-bo-thoi-gian";
+    }
+
+    const validStatuses = new Set(["", "Booked", "Stayed", "Completed", "Cancelled"]);
+    const status = validStatuses.has(String(input.status || "")) ? String(input.status || "") : "";
+    const hotelId = Math.max(0, Number(input.hotelId || 0) || 0);
+    const keyword = String(input.keyword || "").trim();
+    const search = `%${keyword}%`;
+    const rowLimit = Math.min(5000, Math.max(20, Number(input.limit || 200)));
+
+    interface ReportBookingRow {
+      maGiaoDich: number;
+      maDatCho: string | null;
+      trangThai: string;
+      nguonDat: string | null;
+      phuongThucThanhToan: string | null;
+      ngayGiaoDich: string;
+      tongTien: number;
+      customerName: string | null;
+      customerPhone: string | null;
+      cccd: string | null;
+      customerEmail: string | null;
+      hotelName: string | null;
+      roomCount: number;
+      roomSummary: string | null;
+      checkinAt: string | null;
+      checkoutAt: string | null;
+    }
+
+    interface PeriodStatsRow {
+      totalBookings: number;
+      totalRoomsBooked: number;
+      bookedCount: number;
+      stayedCount: number;
+      completedCount: number;
+      cancelledCount: number;
+      directSourceCount: number;
+      onlineSourceCount: number;
+      activeRevenue: number;
+      cancelledAmount: number;
+    }
+
+    const filterCteSql = `
+      WITH filtered_bookings AS (
+        SELECT
+          gd.magiaodich AS "maGiaoDich",
+          gd.madatcho AS "maDatCho",
+          gd.trangthai::text AS "trangThai",
+          COALESCE(gd.nguondat::text, '') AS "nguonDat",
+          COALESCE(gd.phuongthucthanhtoan::text, 'ChuaThanhToan') AS "phuongThucThanhToan",
+          gd.ngaygiaodich AS "ngayGiaoDich",
+          COALESCE(gd.tongtien, 0)::numeric AS "tongTien",
+          kh.tenkh AS "customerName",
+          kh.sdt AS "customerPhone",
+          kh.cccd AS "cccd",
+          kh.email AS "customerEmail",
+          STRING_AGG(DISTINCT ks.tenkhachsan, ', ' ORDER BY ks.tenkhachsan) AS "hotelName",
+          COUNT(ct.mactgd)::int AS "roomCount",
+          STRING_AGG(CONCAT('P', p.sophong), ', ' ORDER BY p.sophong) AS "roomSummary",
+          MIN(ct.ngaynhandukien) AS "checkinAt",
+          MAX(ct.ngaytradukien) AS "checkoutAt"
+        FROM giaodich gd
+        LEFT JOIN khachhang kh ON kh.makhachhang = gd.makhachhang
+        INNER JOIN chitietgiaodich ct ON ct.magiaodich = gd.magiaodich
+        INNER JOIN phong p ON p.maphong = ct.maphong
+        LEFT JOIN khachsan ks ON ks.makhachsan = p.makhachsan
+        WHERE ($1::date IS NULL OR gd.ngaygiaodich >= $1::date)
+          AND ($2::date IS NULL OR gd.ngaygiaodich < ($2::date + INTERVAL '1 day'))
+          AND ($3::int = 0 OR p.makhachsan = $3::int)
+          AND (
+            $4 = ''
+            OR ($4 = 'Booked' AND gd.trangthai::text = 'Booked')
+            OR ($4 = 'Stayed' AND gd.trangthai::text IN ('Stayed', 'CheckedIn'))
+            OR ($4 = 'Completed' AND gd.trangthai::text IN ('Paid', 'CheckedOut'))
+            OR ($4 = 'Cancelled' AND gd.trangthai::text IN ('DaHuy', 'Cancelled'))
+          )
+          AND (
+            $5 = ''
+            OR gd.magiaodich::text ILIKE $6
+            OR COALESCE(gd.madatcho, '') ILIKE $6
+            OR COALESCE(kh.tenkh, '') ILIKE $6
+            OR COALESCE(kh.sdt, '') ILIKE $6
+            OR COALESCE(kh.cccd, '') ILIKE $6
+            OR p.sophong::text ILIKE $6
+            OR COALESCE(ks.tenkhachsan, '') ILIKE $6
+          )
+        GROUP BY gd.magiaodich, kh.makhachhang
+      )
+    `;
+
+    const filterParams = [startDate, endDate, hotelId, status, keyword, search];
+
+    const [
+      statsRes,
+      bookingsRes,
+      hotelsRes,
+      monthsRes,
+      activityBase
+    ] = await Promise.all([
+      query<PeriodStatsRow>(
+        `
+          ${filterCteSql}
+          SELECT
+            COUNT(*)::int AS "totalBookings",
+            COALESCE(SUM("roomCount"), 0)::int AS "totalRoomsBooked",
+            COUNT(*) FILTER (WHERE "trangThai" = 'Booked')::int AS "bookedCount",
+            COUNT(*) FILTER (WHERE "trangThai" IN ('Stayed', 'CheckedIn'))::int AS "stayedCount",
+            COUNT(*) FILTER (WHERE "trangThai" IN ('Paid', 'CheckedOut'))::int AS "completedCount",
+            COUNT(*) FILTER (WHERE "trangThai" IN ('DaHuy', 'Cancelled'))::int AS "cancelledCount",
+            COUNT(*) FILTER (
+              WHERE "nguonDat" ILIKE '%LeTan%'
+                 OR "nguonDat" ILIKE '%Frontdesk%'
+                 OR COALESCE("maDatCho", '') ILIKE 'DIR-%'
+            )::int AS "directSourceCount",
+            COUNT(*) FILTER (
+              WHERE NOT (
+                "nguonDat" ILIKE '%LeTan%'
+                OR "nguonDat" ILIKE '%Frontdesk%'
+                OR COALESCE("maDatCho", '') ILIKE 'DIR-%'
+              )
+            )::int AS "onlineSourceCount",
+            COALESCE(SUM("tongTien") FILTER (WHERE "trangThai" NOT IN ('DaHuy', 'Cancelled')), 0)::numeric AS "activeRevenue",
+            COALESCE(SUM("tongTien") FILTER (WHERE "trangThai" IN ('DaHuy', 'Cancelled')), 0)::numeric AS "cancelledAmount"
+          FROM filtered_bookings
+        `,
+        filterParams
+      ),
+      query<ReportBookingRow>(
+        `
+          ${filterCteSql}
+          SELECT *
+          FROM filtered_bookings
+          ORDER BY "ngayGiaoDich" DESC, "maGiaoDich" DESC
+          LIMIT $7::int
+        `,
+        [...filterParams, rowLimit]
+      ),
+      query<{ id: number; name: string }>(
+        `
+          SELECT makhachsan AS id, tenkhachsan AS name
+          FROM khachsan
+          ORDER BY makhachsan ASC
+        `
+      ),
+      query<{ ym: string; total: number }>(
+        `
+          SELECT to_char(ngaygiaodich, 'YYYY-MM') AS ym, COUNT(*)::int AS total
+          FROM giaodich
+          WHERE ngaygiaodich IS NOT NULL
+          GROUP BY 1
+          ORDER BY 1 DESC
+          LIMIT 12
+        `
+      ),
+      this.getActivityLookupPayload({ keyword, days: 30 })
+    ]);
+
+    const rawStats = statsRes.rows[0] || {
+      totalBookings: 0,
+      totalRoomsBooked: 0,
+      bookedCount: 0,
+      stayedCount: 0,
+      completedCount: 0,
+      cancelledCount: 0,
+      directSourceCount: 0,
+      onlineSourceCount: 0,
+      activeRevenue: 0,
+      cancelledAmount: 0
+    };
+
+    const statusLabelMap: Record<string, string> = {
+      Booked: "Chờ nhận phòng",
+      CheckedIn: "Đang lưu trú",
+      Stayed: "Đang lưu trú",
+      CheckedOut: "Đã trả phòng",
+      Paid: "Đã tất toán",
+      DaHuy: "Đã hủy",
+      Cancelled: "Đã hủy",
+      ChuaThanhToan: "Chờ thanh toán"
+    };
+
+    const paymentLabelMap: Record<string, string> = {
+      TienMat: "Tiền mặt",
+      ChuyenKhoan: "Chuyển khoản QR",
+      The: "Quẹt thẻ (POS)",
+      ViDienTu: "Ví điện tử",
+      ChuaThanhToan: "Chờ thanh toán"
+    };
+
+    const bookings = bookingsRes.rows.map((row) => {
+      const isDirect = /letan|frontdesk/i.test(row.nguonDat || "") || /^DIR-/i.test(row.maDatCho || "");
+      const quickActionHref = row.trangThai === "Booked"
+        ? `/frontdesk/checkin?keyword=${encodeURIComponent(String(row.maGiaoDich))}`
+        : ["Stayed", "CheckedIn"].includes(row.trangThai)
+          ? `/frontdesk/checkout-v2?keyword=${encodeURIComponent(String(row.maGiaoDich))}`
+          : `/frontdesk/edit-booking?keyword=${encodeURIComponent(String(row.maGiaoDich))}`;
+      const quickActionLabel = row.trangThai === "Booked"
+        ? "Check-in"
+        : ["Stayed", "CheckedIn"].includes(row.trangThai)
+          ? "Check-out"
+          : "Chi tiết";
+
+      return {
+        id: row.maGiaoDich,
+        bookingCode: row.maDatCho || `GD-${row.maGiaoDich}`,
+        createdAtLabel: formatDate(row.ngayGiaoDich, "DD/MM/YYYY HH:mm"),
+        customerName: row.customerName || "Khách lẻ",
+        customerPhone: row.customerPhone || "",
+        cccd: row.cccd || "",
+        customerEmail: row.customerEmail || "",
+        hotelName: row.hotelName || "Bento Booking",
+        roomSummary: row.roomSummary || "—",
+        roomCount: Number(row.roomCount || 0),
+        checkinLabel: row.checkinAt ? formatDate(row.checkinAt, "DD/MM/YYYY") : "—",
+        checkoutLabel: row.checkoutAt ? formatDate(row.checkoutAt, "DD/MM/YYYY") : "—",
+        stayLabel: `${row.checkinAt ? formatDate(row.checkinAt, "DD/MM/YYYY") : "—"} → ${row.checkoutAt ? formatDate(row.checkoutAt, "DD/MM/YYYY") : "—"}`,
+        sourceLabel: isDirect ? "Trực tiếp tại quầy" : "Trực tuyến (Web)",
+        paymentMethod: row.phuongThucThanhToan || "ChuaThanhToan",
+        paymentLabel: paymentLabelMap[row.phuongThucThanhToan || ""] || row.phuongThucThanhToan || "Chờ thanh toán",
+        status: row.trangThai,
+        statusLabel: statusLabelMap[row.trangThai] || row.trangThai || "Đang xử lý",
+        total: Math.round(Number(row.tongTien || 0)),
+        totalFormatted: formatMoney(Number(row.tongTien || 0)),
+        detailHref: `/frontdesk/edit-booking?keyword=${encodeURIComponent(String(row.maGiaoDich))}`,
+        quickActionHref,
+        quickActionLabel
+      };
+    });
+
+    return {
+      filters: {
+        period,
+        month: selectedMonth,
+        from: startDate || `${currentYm}-01`,
+        to: endDate || todayYmd,
+        status,
+        hotelId,
+        keyword
+      },
+      periodLabel,
+      fileSlug,
+      generatedAtLabel: formatDate(now, "DD/MM/YYYY HH:mm"),
+      hotels: hotelsRes.rows,
+      availableMonths: monthsRes.rows.map((m) => {
+        const [yy, mm] = m.ym.split("-");
+        return { ym: m.ym, label: `Tháng ${mm}/${yy}`, total: m.total };
+      }),
+      periodStats: {
+        totalBookings: Number(rawStats.totalBookings || 0),
+        totalRoomsBooked: Number(rawStats.totalRoomsBooked || 0),
+        bookedCount: Number(rawStats.bookedCount || 0),
+        stayedCount: Number(rawStats.stayedCount || 0),
+        completedCount: Number(rawStats.completedCount || 0),
+        cancelledCount: Number(rawStats.cancelledCount || 0),
+        directSourceCount: Number(rawStats.directSourceCount || 0),
+        onlineSourceCount: Number(rawStats.onlineSourceCount || 0),
+        activeRevenue: Math.round(Number(rawStats.activeRevenue || 0)),
+        activeRevenueFormatted: formatMoney(Number(rawStats.activeRevenue || 0)),
+        cancelledAmount: Math.round(Number(rawStats.cancelledAmount || 0)),
+        cancelledAmountFormatted: formatMoney(Number(rawStats.cancelledAmount || 0))
+      },
+      bookings,
+      overdueCheckins: activityBase.overdueCheckins,
+      dueCheckouts: activityBase.dueCheckouts,
+      recentEvents: activityBase.recentEvents
     };
   }
 
@@ -2385,6 +2735,7 @@ export class FrontdeskService {
       total: quote.total,
       depositAmount: quote.depositAmount
     });
+    await sepayHoldRepository.saveDirectHold(hold);
 
     return {
       holdId: hold.id,
@@ -2406,14 +2757,29 @@ export class FrontdeskService {
     };
   }
 
-  getDirectBookingHoldStatus(holdId: number) {
-    const hold = directBookingHoldStore.get(Number(holdId || 0));
+  async getDirectBookingHoldStatus(holdId: number) {
+    const cleanId = Number(holdId || 0);
+    let hold = directBookingHoldStore.get(cleanId);
+    if (!hold || hold.status === "PENDING") {
+      const dbHold = await sepayHoldRepository.loadDirectHold(cleanId);
+      if (dbHold) {
+        hold = directBookingHoldStore.hydrate(dbHold);
+      }
+    }
     if (!hold) {
       return {
         holdId,
         status: "UNKNOWN",
         message: "Khong tim thay ma giu cho hoac da qua thoi gian luu trang thai."
       };
+    }
+
+    if (hold.status === "PENDING" && new Date(hold.expiresAt).getTime() >= Date.now()) {
+      const apiPaidAmount = await sepayHoldRepository.checkSepayUserApiTransfer(hold.id, hold.summary.depositAmount);
+      if (apiPaidAmount >= Math.round(hold.summary.depositAmount)) {
+        await this.finalizeDirectBookingHold(hold, apiPaidAmount);
+        hold = directBookingHoldStore.get(cleanId) || hold;
+      }
     }
 
     return {
@@ -2453,6 +2819,17 @@ export class FrontdeskService {
     }
 
     const created = await this.createDirectBookingV2(hold.input, { hold, paidAmount });
+    const settledHold = directBookingHoldStore.get(hold.id);
+    if (settledHold) {
+      void sepayHoldRepository.saveDirectHold(settledHold);
+    }
+    void sendBookingConfirmationEmail({
+      transactionId: created.transactionId,
+      paidDepositAmount: Math.round(paidAmount),
+      fallbackEmail: hold.input.leader_email || "",
+      fallbackCustomerName: hold.input.leader_ten_kh || "",
+      createdAccounts: created.createdAccounts || []
+    });
 
     realtimeHub.publish({
       type: "booking_created_after_deposit",

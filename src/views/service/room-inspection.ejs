@@ -177,15 +177,9 @@
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Buồng phòng &amp; Kỹ thuật</span>
-          <h1>Kiểm phòng &amp; Báo dọn xong</h1>
-          <p>Chọn phòng vừa dọn sạch để mở bán lại cho khách mới, hoặc ghi chú hư hỏng để chuyển phòng sang chế độ bảo trì.</p>
-        </div>
-        <div class="adm-header__meta">
-          <div class="adm-toolbar" style="margin-top:0">
-            <a class="adm-btn" href="/service/room-board-live">Mở sơ đồ phòng</a>
-            <a class="adm-btn" href="/dashboard/dichvu">Về bảng điều hành</a>
-          </div>
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Dịch vụ &amp; Buồng phòng</span>
+          <h1>Kiểm tra phòng</h1>
+          <p>Cập nhật tình trạng phòng sau kiểm tra vệ sinh để mở bán lại hoặc chuyển sang trạng thái bảo trì.</p>
         </div>
       </header>
 
@@ -219,52 +213,57 @@
         </a>
       </section>
 
-      <section class="adm-card">
-        <form method="get" action="/service/room-inspection" class="adm-form-grid">
-          <div class="adm-field adm-field--3">
-            <label for="roomSearch">Tìm số phòng / khách / mã đặt</label>
-            <input id="roomSearch" name="search" value="<%= searchValue %>" placeholder="VD: 1007, Đà Lạt, Phú Quốc..." />
+      <section class="adm-card" style="padding:14px 18px">
+        <form method="get" action="/service/room-inspection" class="adm-cfilter">
+          <div class="adm-cfilter__search">
+            <input id="roomSearch" name="search" value="<%= searchValue %>" placeholder="Tìm số phòng, khách, mã đặt, cơ sở..." aria-label="Tìm phòng kiểm tra" />
           </div>
 
-          <div class="adm-field adm-field--3">
-            <label for="hotelFilter">Cơ sở lưu trú</label>
-            <select id="hotelFilter" name="hotel_id">
-              <option value="all" <%= hotelFilter === "all" ? "selected" : "" %>>Tất cả cơ sở</option>
-              <% hotelChoices.forEach((hotel) => { %>
-                <option value="<%= hotel.value %>" <%= hotelFilter === hotel.value ? "selected" : "" %>><%= hotel.label %></option>
-              <% }) %>
-            </select>
-          </div>
+          <select id="statusFilter" name="status" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Trạng thái phòng">
+            <option value="all" <%= statusFilter === "all" ? "selected" : "" %>>Trạng thái: Tất cả (<%= rooms.length %>)</option>
+            <option value="actionable" <%= statusFilter === "actionable" ? "selected" : "" %>>Có thể kiểm phòng</option>
+            <option value="Cleaning" <%= statusFilter === "Cleaning" ? "selected" : "" %>>Cần dọn vệ sinh</option>
+            <option value="Maintenance" <%= statusFilter === "Maintenance" ? "selected" : "" %>>Đang bảo trì</option>
+            <option value="Available" <%= statusFilter === "Available" ? "selected" : "" %>>Trống sạch</option>
+            <option value="Booked" <%= statusFilter === "Booked" ? "selected" : "" %>>Đã đặt trước</option>
+            <option value="Stayed" <%= statusFilter === "Stayed" ? "selected" : "" %>>Đang có khách</option>
+          </select>
 
-          <div class="adm-field adm-field--3">
-            <label for="statusFilter">Trạng thái phòng</label>
-            <select id="statusFilter" name="status">
-              <option value="all" <%= statusFilter === "all" ? "selected" : "" %>>Tất cả (<%= rooms.length %>)</option>
-              <option value="actionable" <%= statusFilter === "actionable" ? "selected" : "" %>>Có thể kiểm phòng</option>
-              <option value="Cleaning" <%= statusFilter === "Cleaning" ? "selected" : "" %>>Cần dọn vệ sinh</option>
-              <option value="Maintenance" <%= statusFilter === "Maintenance" ? "selected" : "" %>>Đang bảo trì</option>
-              <option value="Available" <%= statusFilter === "Available" ? "selected" : "" %>>Trống sạch</option>
-              <option value="Booked" <%= statusFilter === "Booked" ? "selected" : "" %>>Đã đặt trước</option>
-              <option value="Stayed" <%= statusFilter === "Stayed" ? "selected" : "" %>>Đang có khách</option>
-            </select>
-          </div>
+          <select id="hotelFilter" name="hotel_id" class="adm-cfilter__select" onchange="this.form.requestSubmit()" aria-label="Cơ sở lưu trú">
+            <option value="all" <%= hotelFilter === "all" ? "selected" : "" %>>Cơ sở: Tất cả</option>
+            <% hotelChoices.forEach((hotel) => { %>
+              <option value="<%= hotel.value %>" <%= hotelFilter === hotel.value ? "selected" : "" %>><%= hotel.label %></option>
+            <% }) %>
+          </select>
 
-          <div class="adm-field adm-field--3">
-            <label for="conditionFilter">Tình trạng vật chất</label>
-            <select id="conditionFilter" name="condition">
-              <option value="all" <%= conditionFilter === "all" ? "selected" : "" %>>Tất cả tình trạng</option>
-              <option value="Tot" <%= conditionFilter === "Tot" ? "selected" : "" %>>Tốt</option>
-              <option value="CanVeSinh" <%= conditionFilter === "CanVeSinh" ? "selected" : "" %>>Cần vệ sinh</option>
-              <option value="HuHaiNhe" <%= conditionFilter === "HuHaiNhe" ? "selected" : "" %>>Hư hỏng nhẹ</option>
-              <option value="HuHaiNang" <%= conditionFilter === "HuHaiNang" ? "selected" : "" %>>Hư hỏng nặng</option>
-              <option value="DangBaoTri" <%= conditionFilter === "DangBaoTri" ? "selected" : "" %>>Đang bảo trì</option>
-            </select>
-          </div>
+          <details class="adm-cfilter__pop" data-auto-badge>
+            <summary>
+              <span>Bộ lọc</span>
+              <span class="adm-cfilter__badge" data-cfilter-count hidden></span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="adm-cfilter__panel">
+              <div class="adm-field">
+                <label for="conditionFilter">Tình trạng vật chất</label>
+                <select id="conditionFilter" name="condition">
+                  <option value="all" <%= conditionFilter === "all" ? "selected" : "" %>>Tất cả tình trạng</option>
+                  <option value="Tot" <%= conditionFilter === "Tot" ? "selected" : "" %>>Tốt</option>
+                  <option value="CanVeSinh" <%= conditionFilter === "CanVeSinh" ? "selected" : "" %>>Cần vệ sinh</option>
+                  <option value="HuHaiNhe" <%= conditionFilter === "HuHaiNhe" ? "selected" : "" %>>Hư hỏng nhẹ</option>
+                  <option value="HuHaiNang" <%= conditionFilter === "HuHaiNang" ? "selected" : "" %>>Hư hỏng nặng</option>
+                  <option value="DangBaoTri" <%= conditionFilter === "DangBaoTri" ? "selected" : "" %>>Đang bảo trì</option>
+                </select>
+              </div>
+              <div class="adm-cfilter__actions">
+                <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit" style="flex:1">Áp dụng</button>
+                <a class="adm-btn adm-btn--sm" href="/service/room-inspection">Đặt lại</a>
+              </div>
+            </div>
+          </details>
 
-          <div class="adm-field adm-field--12" style="flex-direction:row;justify-content:flex-end;gap:8px">
-            <a class="adm-btn" href="/service/room-inspection">Đặt lại bộ lọc</a>
-            <button class="adm-btn adm-btn--primary" type="submit">Lọc danh sách phòng</button>
-          </div>
+          <% if (searchValue || statusFilter !== "all" || hotelFilter !== "all" || conditionFilter !== "all") { %>
+            <a class="adm-btn adm-cfilter__btn" href="/service/room-inspection">Xóa lọc</a>
+          <% } %>
         </form>
       </section>
 
