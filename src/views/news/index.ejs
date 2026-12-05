@@ -3,73 +3,113 @@
 <%
   const mainArticle = articles[0] || null;
   const sideArticles = articles.slice(1, 4);
+  const extraArticles = articles.slice(4);
+  const hotDestinations = [
+    { name: "Cần Thơ", query: "Cần Thơ", tag: "Miền Tây sông nước", desc: "Gần bến Ninh Kiều & chợ nổi Cái Răng buổi sớm", img: "/uploads/destinations/can-tho-cai-rang.jpg" },
+    { name: "Hội An", query: "Hội An", tag: "Di sản phố cổ", desc: "Homestay & boutique villa gần phố đèn lồng, biển An Bàng", img: "/uploads/destinations/hoi-an.jpg" },
+    { name: "Đà Nẵng", query: "Đà Nẵng", tag: "Biển & nghỉ dưỡng", desc: "Resort ven biển Mỹ Khê, thuận tiện đi Bà Nà Hills", img: "/uploads/destinations/da-nang-ba-na.jpg" },
+    { name: "Phú Quốc", query: "Phú Quốc", tag: "Đảo ngọc", desc: "Villa hướng biển ngắm hoàng hôn & combo tour đảo", img: "/uploads/destinations/phu-quoc.jpg" }
+  ];
 %>
 
 <style>
   .news-page {
     min-height: calc(100vh - 76px);
-    padding: 24px 0 58px;
-    background: linear-gradient(180deg, #eaf4ff 0%, #f8fbff 260px, #ffffff 100%);
-    color: #102033;
+    padding: 24px 0 64px;
+    background: #f5f7fa;
+    color: #0f2442;
   }
 
   .news-shell {
-    width: min(1220px, calc(100vw - 32px));
+    width: min(1400px, calc(100vw - 32px));
     margin: 0 auto;
     display: grid;
-    gap: 18px;
+    gap: 22px;
+  }
+
+  .news-banner {
+    border-radius: 16px !important;
+    padding: 32px 36px;
+    background:
+      linear-gradient(95deg, rgba(10, 25, 47, 0.86) 0%, rgba(10, 25, 47, 0.62) 55%, rgba(10, 25, 47, 0.28) 100%),
+      url("/uploads/destinations/hoi-an.jpg") center 52% / cover no-repeat !important;
+    border: 0 !important;
+    color: #ffffff;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  .news-banner__kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    color: #f0f9ff !important;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+
+  .news-banner h1 {
+    margin: 0 0 8px;
+    color: #ffffff !important;
+    font-size: clamp(28px, 3vw, 38px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  .news-banner p {
+    margin: 0;
+    max-width: 640px;
+    color: rgba(241, 245, 249, 0.92) !important;
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+
+  .news-banner__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .news-banner__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 18px;
+    border-radius: 10px;
+    background: #0065d1;
+    color: #ffffff !important;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .news-banner__btn:hover {
+    background: #0052ad;
+    transform: translateY(-1px);
   }
 
   .news-hero {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(320px, .75fr);
-    gap: 16px;
-  }
-
-  .news-titlebar,
-  .news-card,
-  .news-panel {
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: 0 14px 34px rgba(0, 59, 149, .08);
-  }
-
-  .news-titlebar {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 18px 20px;
-  }
-
-  .news-titlebar h1 {
-    margin: 0;
-    color: #003b95 !important;
-    font-size: 32px;
-    letter-spacing: -0.035em;
-  }
-
-  .news-titlebar p {
-    margin: 5px 0 0;
-    color: #64748b !important;
-  }
-
-  .news-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 38px;
-    border: 1px solid #bfdbfe;
-    border-radius: 8px;
-    padding: 8px 13px;
-    color: #003b95;
-    background: #eff6ff;
-    font-weight: 900;
-    text-decoration: none;
+    grid-template-columns: minmax(0, 1.3fr) minmax(360px, 0.85fr);
+    gap: 20px;
+    align-items: stretch;
   }
 
   .news-card {
+    border: 1px solid #dbe3ec !important;
+    border-radius: 14px !important;
+    background: #ffffff !important;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -80,14 +120,13 @@
   }
 
   .news-card:hover {
-    border-color: #006ce4;
-    box-shadow: 0 18px 42px rgba(0, 108, 228, .14);
+    border-color: #60a5fa !important;
     transform: translateY(-2px);
   }
 
   .news-card img {
     width: 100%;
-    height: 320px;
+    height: 330px;
     min-height: 220px;
     flex-shrink: 0;
     object-fit: cover;
@@ -100,24 +139,24 @@
     flex-direction: column;
     flex: 1;
     min-width: 0;
-    padding: 16px;
+    padding: 20px;
   }
 
   .news-card__body h2,
   .news-card__body h3 {
     margin: 8px 0;
-    color: #102033 !important;
-    letter-spacing: -0.02em;
+    color: #0f2442 !important;
+    letter-spacing: -0.015em;
   }
 
   .news-card__body h2 {
-    font-size: 26px;
-    line-height: 1.24;
+    font-size: 25px;
+    line-height: 1.28;
   }
 
   .news-card__body h3 {
     font-size: 17px;
-    line-height: 1.32;
+    line-height: 1.35;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -126,8 +165,9 @@
 
   .news-card__body p {
     margin: 0;
-    color: #64748b !important;
-    line-height: 1.55;
+    color: #52657b !important;
+    font-size: 14.5px;
+    line-height: 1.58;
     display: -webkit-box;
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
@@ -146,18 +186,17 @@
     font-weight: 800;
   }
 
-  .news-card:hover .news-card__cta span {
-    transform: translateX(4px);
-  }
-
   .news-card__cta span {
     display: inline-block;
     transition: transform 0.16s ease;
   }
 
+  .news-card:hover .news-card__cta span {
+    transform: translateX(4px);
+  }
+
   .news-meta,
-  .news-reaction-row,
-  .news-tags {
+  .news-reaction-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -166,96 +205,209 @@
 
   .news-meta {
     color: #64748b;
-    font-size: 12px;
-    font-weight: 850;
+    font-size: 12.5px;
+    font-weight: 700;
   }
 
   .news-pill {
-    border: 1px solid #bfdbfe;
+    border: 1px solid #dbeafe;
     border-radius: 999px;
-    padding: 5px 9px;
-    color: #075eb8;
+    padding: 4px 10px;
+    color: #0057b8;
     background: #eff6ff;
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 800;
   }
 
   .news-pill--hot {
     color: #047857;
-    background: #f0fdf4;
+    background: #ecfdf5;
     border-color: #a7f3d0;
   }
 
   .news-side {
     display: grid;
-    gap: 12px;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    gap: 14px;
   }
 
   .news-side .news-card {
     display: grid;
-    grid-template-columns: 136px minmax(0, 1fr);
+    grid-template-columns: 156px minmax(0, 1fr);
     align-items: stretch;
   }
 
   .news-side .news-card img {
-    min-height: 140px;
+    min-height: 144px;
     height: 100%;
+  }
+
+  .news-side .news-card__body {
+    padding: 15px 16px;
   }
 
   .news-side .news-card__cta {
     padding-top: 8px;
     border-top: 0;
-    font-size: 12.5px;
+    font-size: 13px;
   }
 
   .news-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
+    gap: 16px;
     align-items: stretch;
   }
 
   .news-grid .news-card img {
-    height: 168px;
-    min-height: 168px;
+    height: 180px;
+    min-height: 180px;
+  }
+
+  .news-dest-section {
+    background: #ffffff !important;
+    border: 1px solid #dbe3ec !important;
+    border-radius: 16px !important;
+    padding: 24px;
+    display: grid;
+    gap: 18px;
+  }
+
+  .news-dest-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .news-dest-head h2 {
+    margin: 0;
+    font-size: 21px;
+    color: #0f2442 !important;
+  }
+
+  .news-dest-head p {
+    margin: 4px 0 0;
+    font-size: 14px;
+    color: #52657b !important;
+  }
+
+  .news-dest-head a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #0057b8;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .news-dest-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .news-dest-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #f8fafc;
+    text-decoration: none;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .news-dest-card:hover {
+    transform: translateY(-2px);
+    border-color: #60a5fa;
+    box-shadow: 0 10px 24px rgba(0, 101, 209, 0.10);
+  }
+
+  .news-dest-card img {
+    width: 100%;
+    height: 148px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .news-dest-card__body {
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 6px;
+  }
+
+  .news-dest-card__tag {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #047857;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .news-dest-card strong {
+    font-size: 17px;
+    color: #0f2442;
+  }
+
+  .news-dest-card p {
+    margin: 0;
+    font-size: 13px;
+    color: #52657b !important;
+    line-height: 1.5;
+  }
+
+  .news-dest-card__cta {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 13px;
+    font-weight: 800;
+    color: #0057b8;
   }
 
   @media (max-width: 1080px) {
-    .news-grid {
+    .news-grid,
+    .news-dest-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
   @media (max-width: 980px) {
-    .news-hero {
-      grid-template-columns: 1fr;
-    }
-    .news-card img {
-      height: 220px;
-    }
-    .news-titlebar {
-      display: block;
-    }
-    .news-link {
-      margin-top: 12px;
-    }
+    .news-hero { grid-template-columns: 1fr; }
+    .news-side { grid-template-rows: auto; }
+    .news-card img { height: 230px; }
+    .news-banner { padding: 24px 20px; }
   }
 
   @media (max-width: 640px) {
-    .news-grid {
-      grid-template-columns: 1fr;
-    }
+    .news-grid,
+    .news-dest-grid { grid-template-columns: 1fr; }
+    .news-side .news-card { grid-template-columns: 116px minmax(0, 1fr); }
   }
 </style>
 
 <main class="news-page">
   <div class="news-shell">
-    <section class="news-titlebar">
+    <section class="news-banner">
       <div>
-        <h1>Tin tức du lịch</h1>
-        <p>Điểm đến hot, ảnh đẹp, nguồn tham khảo rõ ràng và thảo luận như một diễn đàn nhỏ.</p>
+        <span class="news-banner__kicker">Bento Editorial · Cộng đồng du lịch Việt</span>
+        <h1>Tin tức &amp; Cẩm nang điểm đến</h1>
+        <p>Tổng hợp xu hướng nghỉ dưỡng, lịch trình bản địa thực tế và thảo luận trực tiếp từ cộng đồng du khách trên toàn quốc.</p>
       </div>
-      <a class="news-link" href="/booking/multi">Tìm phòng theo điểm đến <span aria-hidden="true" style="margin-left:5px;">→</span></a>
+      <div class="news-banner__actions">
+        <a class="news-banner__btn" href="/booking/search">Tìm phòng theo điểm đến →</a>
+      </div>
     </section>
 
     <% if (mainArticle) { %>
@@ -270,23 +422,26 @@
             </div>
             <h2><%= mainArticle.title %></h2>
             <p><%= mainArticle.summary %></p>
-            <div class="news-reaction-row" style="margin-top:12px;">
+            <div class="news-reaction-row" style="margin-top:14px;">
               <% Object.keys(reactionLabels).forEach((key) => { %>
                 <span class="news-pill"><%= reactionLabels[key] %>: <%= mainArticle.reactions[key] %></span>
               <% }) %>
             </div>
-            <span class="news-card__cta" style="margin-top:14px;">Đọc bài viết đầy đủ <span aria-hidden="true">→</span></span>
+            <span class="news-card__cta" style="margin-top:16px;">Đọc bài viết đầy đủ <span aria-hidden="true">→</span></span>
           </div>
         </a>
 
-        <aside class="news-side">
+        <aside class="news-side" aria-label="Bài viết nổi bật tiếp theo">
           <% sideArticles.forEach((article) => { %>
             <a class="news-card" href="/news/<%= article.slug %>">
               <img src="<%= article.imageUrl %>" alt="<%= article.imageAlt %>" loading="lazy" onerror="this.onerror=null;this.src='/uploads/phong/48.png';" />
               <div class="news-card__body">
-                <div class="news-meta"><span><%= article.location %></span><span><%= article.viralScore %> hot score</span></div>
+                <div class="news-meta">
+                  <span class="news-pill"><%= article.location %></span>
+                  <span><%= article.viralScore %> hot score</span>
+                </div>
                 <h3><%= article.title %></h3>
-                <p><%= article.comments.length %> bình luận đang bàn tán</p>
+                <p><%= article.summary %></p>
                 <span class="news-card__cta">Đọc tiếp <span aria-hidden="true">→</span></span>
               </div>
             </a>
@@ -295,18 +450,43 @@
       </section>
     <% } %>
 
-    <section class="news-grid" aria-label="Tất cả tin tức">
-      <% articles.forEach((article) => { %>
-        <a class="news-card" href="/news/<%= article.slug %>">
-          <img src="<%= article.imageUrl %>" alt="<%= article.imageAlt %>" loading="lazy" onerror="this.onerror=null;this.src='/uploads/phong/76.png';" />
-          <div class="news-card__body">
-            <div class="news-meta"><span class="news-pill"><%= article.location %></span><span><%= article.readingMinutes %> phút</span></div>
-            <h3><%= article.title %></h3>
-            <p><%= article.summary %></p>
-            <span class="news-card__cta">Đọc bài viết <span aria-hidden="true">→</span></span>
-          </div>
-        </a>
-      <% }) %>
+    <% if (extraArticles.length) { %>
+      <section class="news-grid" aria-label="Bài viết mới khác">
+        <% extraArticles.forEach((article) => { %>
+          <a class="news-card" href="/news/<%= article.slug %>">
+            <img src="<%= article.imageUrl %>" alt="<%= article.imageAlt %>" loading="lazy" onerror="this.onerror=null;this.src='/uploads/phong/76.png';" />
+            <div class="news-card__body">
+              <div class="news-meta"><span class="news-pill"><%= article.location %></span><span><%= article.readingMinutes %> phút</span></div>
+              <h3><%= article.title %></h3>
+              <p><%= article.summary %></p>
+              <span class="news-card__cta">Đọc bài viết <span aria-hidden="true">→</span></span>
+            </div>
+          </a>
+        <% }) %>
+      </section>
+    <% } %>
+
+    <section class="news-dest-section" aria-label="Khám phá phòng theo điểm đến trong bài viết">
+      <div class="news-dest-head">
+        <div>
+          <h2>Từ cảm hứng bài viết đến chuyến đi thực tế</h2>
+          <p>Chọn ngay điểm đến đang được cộng đồng bàn luận sôi nổi để kiểm tra phòng trống và gói tour kèm theo.</p>
+        </div>
+        <a href="/tours">Xem tất cả gói tour →</a>
+      </div>
+      <div class="news-dest-grid">
+        <% hotDestinations.forEach((dest) => { %>
+          <a class="news-dest-card" href="/booking/search?dia_diem=<%= encodeURIComponent(dest.query) %>">
+            <img src="<%= dest.img %>" alt="<%= dest.name %>" loading="lazy" />
+            <div class="news-dest-card__body">
+              <span class="news-dest-card__tag"><%= dest.tag %></span>
+              <strong><%= dest.name %></strong>
+              <p><%= dest.desc %></p>
+              <span class="news-dest-card__cta">Xem phòng trống tại <%= dest.name %> →</span>
+            </div>
+          </a>
+        <% }) %>
+      </div>
     </section>
   </div>
 </main>

@@ -1,43 +1,341 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
 
-<main class="container">
-  <section class="panel panel--soft">
-    <div class="section-eyebrow">Trợ lý đặt phòng</div>
-    <h1>Trợ lý đặt phòng đã chuyển thành hộp chat thông minh.</h1>
-    <p class="muted">
-      Chức năng tư vấn được đưa về chung một giao diện với toàn bộ website: nằm ở góc dưới bên phải, mở lên như một hộp chat,
-      để đọc nhu cầu đặt phòng, gợi ý phòng phù hợp, giải thích giá/điều kiện và dẫn khách sang bước đặt phòng.
-    </p>
-    <div class="nav-links" style="margin-top:18px;">
-      <button class="button button--primary" type="button" id="open-ai-widget">Mở trợ lý đặt phòng</button>
-      <a class="chip" href="/booking/search">Tìm phòng thủ công</a>
-      <a class="chip" href="/">Về trang chủ</a>
-    </div>
-  </section>
+<style>
+  .concierge-page {
+    min-height: calc(100vh - 76px);
+    padding: 24px 0 64px;
+    background: #f5f7fa;
+    color: #0f2442;
+  }
 
-  <section class="panel">
-    <div class="section-eyebrow">Cải tiến mới</div>
-    <div class="dashboard-grid">
-      <article class="dashboard-card">
-        <strong>Hộp chat nổi</strong>
-        <p class="muted">Nằm cố định ở góc phải dưới, đồng nhất trải nghiệm trên toàn hệ thống.</p>
+  .concierge-shell {
+    width: min(1400px, calc(100vw - 32px));
+    margin: 0 auto;
+    display: grid;
+    gap: 22px;
+  }
+
+  .concierge-hero {
+    border-radius: 16px !important;
+    padding: 36px;
+    background:
+      radial-gradient(circle at 86% 18%, rgba(56, 189, 248, 0.25), transparent 34%),
+      linear-gradient(130deg, #0b2545 0%, #00509d 58%, #0284c7 100%) !important;
+    color: #ffffff;
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.7fr);
+    gap: 24px;
+    align-items: center;
+  }
+
+  .concierge-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    color: #f0f9ff !important;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 12px;
+  }
+
+  .concierge-hero h1 {
+    margin: 0 0 10px;
+    color: #ffffff !important;
+    font-size: clamp(28px, 3vw, 40px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  .concierge-hero p {
+    margin: 0;
+    color: rgba(241, 245, 249, 0.92) !important;
+    font-size: 15.5px;
+    line-height: 1.6;
+    max-width: 680px;
+  }
+
+  .concierge-hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .concierge-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 46px;
+    padding: 0 20px;
+    border-radius: 10px !important;
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.32) !important;
+    background: rgba(255, 255, 255, 0.14) !important;
+    color: #ffffff !important;
+  }
+
+  .concierge-btn--primary {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    color: #004494 !important;
+    box-shadow: 0 10px 26px rgba(7, 19, 38, 0.22) !important;
+  }
+
+  .concierge-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .concierge-metric {
+    padding: 16px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.36);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    display: grid;
+    gap: 4px;
+  }
+
+  .concierge-metric strong {
+    font-size: 22px;
+    color: #ffffff;
+  }
+
+  .concierge-metric span {
+    font-size: 12.5px;
+    color: #dbeafe;
+  }
+
+  .concierge-prompts-panel {
+    background: #ffffff !important;
+    border: 1px solid #dbe3ec !important;
+    border-radius: 16px !important;
+    padding: 24px;
+    display: grid;
+    gap: 16px;
+  }
+
+  .concierge-prompts-panel h2 {
+    margin: 0;
+    font-size: 20px;
+    color: #0f2442 !important;
+  }
+
+  .concierge-prompts-panel > p {
+    margin: -8px 0 0;
+    font-size: 14px;
+    color: #52657b !important;
+  }
+
+  .concierge-prompt-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .concierge-prompt-card {
+    text-align: left;
+    padding: 16px 18px;
+    border-radius: 12px !important;
+    border: 1px solid #dbe4ef !important;
+    background: #f8fafc !important;
+    color: #0f2442 !important;
+    font: inherit;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: none !important;
+    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .concierge-prompt-card:hover {
+    background: #eff6ff !important;
+    border-color: #60a5fa !important;
+    transform: translateY(-2px);
+  }
+
+  .concierge-prompt-card span {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #0065d1;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .concierge-prompt-card strong {
+    font-size: 15px;
+    line-height: 1.45;
+    color: #0f2442;
+  }
+
+  .concierge-prompt-card em {
+    font-style: normal;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0057b8;
+  }
+
+  .concierge-features {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .concierge-feature {
+    background: #ffffff !important;
+    border: 1px solid #dbe3ec !important;
+    border-radius: 14px !important;
+    padding: 20px 22px;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+  }
+
+  .concierge-feature strong {
+    font-size: 16.5px;
+    color: #0f2442;
+  }
+
+  .concierge-feature p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.58;
+    color: #52657b !important;
+  }
+
+  @media (max-width: 980px) {
+    .concierge-hero,
+    .concierge-prompt-grid,
+    .concierge-features { grid-template-columns: 1fr; }
+    .concierge-hero { padding: 24px 20px; }
+  }
+</style>
+
+<main class="concierge-page">
+  <div class="concierge-shell">
+    <section class="concierge-hero">
+      <div>
+        <span class="concierge-kicker">Bento AI Concierge · Hỗ trợ tiếng Việt tự nhiên</span>
+        <h1>Trợ lý đặt phòng thông minh bằng ngôn ngữ tự nhiên &amp; giọng nói</h1>
+        <p>
+          Chỉ cần nói hoặc gõ nhu cầu thực tế như điểm đến, ngày đi – ngày về, số người, ngân sách hoặc dịch vụ ăn sáng/đưa đón — Bento AI sẽ tự trích xuất bộ lọc, chọn phòng còn trống và dẫn thẳng tới bước giữ chỗ.
+        </p>
+        <div class="concierge-hero__actions">
+          <button class="concierge-btn concierge-btn--primary" type="button" id="open-ai-widget">💬 Mở hộp chat Bento AI ngay</button>
+          <a class="concierge-btn" href="/booking/search">Tìm phòng thủ công →</a>
+          <a class="concierge-btn" href="https://zalo.me/0333204860" target="_blank" rel="noreferrer">Hỗ trợ Zalo 0333 204 860 ↗</a>
+        </div>
+      </div>
+
+      <div class="concierge-metrics" aria-label="Khả năng của trợ lý AI">
+        <div class="concierge-metric">
+          <strong>Hiểu lịch Việt</strong>
+          <span>Tự nhận diện ngày nhận/trả, số người &amp; ngân sách</span>
+        </div>
+        <div class="concierge-metric">
+          <strong>Giọng nói Việt</strong>
+          <span>Nhập yêu cầu bằng micro trên trình duyệt</span>
+        </div>
+        <div class="concierge-metric">
+          <strong>Ghép dịch vụ</strong>
+          <span>Tự động tích sẵn dịch vụ đi kèm khi chuyển đặt</span>
+        </div>
+        <div class="concierge-metric">
+          <strong>Xuyên suốt 24/7</strong>
+          <span>Nằm gọn ở góc phải dưới trên mọi trang</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="concierge-prompts-panel" aria-label="Câu hỏi mẫu một chạm">
+      <h2>Thử hỏi ngay với 1 chạm</h2>
+      <p>Bấm vào bất kỳ tình huống nào bên dưới để mở hộp thoại AI và gửi yêu cầu tự động:</p>
+      <div class="concierge-prompt-grid">
+        <button type="button" class="concierge-prompt-card" data-concierge-prompt="Tôi muốn đi Đà Nẵng 2 người từ ngày 12/12 đến 15/12 dưới 2 triệu một đêm">
+          <span>Tìm phòng theo ngày &amp; giá</span>
+          <strong>“Đi Đà Nẵng 2 người từ 12/12 đến 15/12 dưới 2 triệu/đêm”</strong>
+          <em>Thử câu này →</em>
+        </button>
+        <button type="button" class="concierge-prompt-card" data-concierge-prompt="Tìm resort hoặc villa cho gia đình 4 người ở Phú Quốc gần biển">
+          <span>Nghỉ dưỡng gia đình</span>
+          <strong>“Tìm resort hoặc villa cho gia đình 4 người ở Phú Quốc gần biển”</strong>
+          <em>Thử câu này →</em>
+        </button>
+        <button type="button" class="concierge-prompt-card" data-concierge-prompt="Gợi ý phòng ở Cần Thơ gần chợ nổi Cái Răng kèm bữa sáng">
+          <span>Phòng kèm dịch vụ</span>
+          <strong>“Gợi ý phòng ở Cần Thơ gần chợ nổi Cái Răng kèm bữa sáng”</strong>
+          <em>Thử câu này →</em>
+        </button>
+        <button type="button" class="concierge-prompt-card" data-concierge-prompt="Tư vấn lịch trình đi Hội An 3 ngày 2 đêm cho cặp đôi">
+          <span>Lịch trình du lịch</span>
+          <strong>“Tư vấn lịch trình đi Hội An 3 ngày 2 đêm cho cặp đôi”</strong>
+          <em>Thử câu này →</em>
+        </button>
+        <button type="button" class="concierge-prompt-card" data-concierge-prompt="Đi Đà Lạt tháng 12 cần chuẩn bị hành lý gì và ở khu nào tiện?">
+          <span>Chuẩn bị chuyến đi</span>
+          <strong>“Đi Đà Lạt tháng 12 cần chuẩn bị hành lý gì và ở khu nào tiện?”</strong>
+          <em>Thử câu này →</em>
+        </button>
+        <button type="button" class="concierge-prompt-card" data-concierge-prompt="Tìm homestay yên tĩnh dưới 1 triệu rưỡi cho 2 người cuối tuần này">
+          <span>Tối ưu ngân sách</span>
+          <strong>“Tìm homestay yên tĩnh dưới 1,5 triệu cho 2 người cuối tuần này”</strong>
+          <em>Thử câu này →</em>
+        </button>
+      </div>
+    </section>
+
+    <section class="concierge-features">
+      <article class="concierge-feature">
+        <strong>1. Cửa sổ chat nổi đồng nhất</strong>
+        <p>Luôn túc trực ở góc dưới bên phải màn hình, giúp bạn vừa đọc tin tức, xem gói tour vừa hỏi phòng mà không bị mất ngữ cảnh trang đang mở.</p>
       </article>
-      <article class="dashboard-card">
-        <strong>Gợi ý tiếp nối đặt phòng</strong>
-        <p class="muted">Sau mỗi phản hồi, AI gợi ý bước tiếp theo như mở danh sách phòng, xem phòng phù hợp hoặc lọc lại theo ngân sách.</p>
+      <article class="concierge-feature">
+        <strong>2. Chuyển tiếp thẳng sang bước đặt</strong>
+        <p>Sau mỗi gợi ý, AI cung cấp nút mở chi tiết phòng, lọc lại phòng rẻ hơn/cao cấp hơn và truyền sẵn ngày ở, số khách sang biểu mẫu đặt cọc.</p>
       </article>
-      <article class="dashboard-card">
-        <strong>Hỗ trợ qua Zalo</strong>
-        <p class="muted">Có nút liên hệ nhanh với Zalo `0333204860` như các website vận hành thực tế.</p>
+      <article class="concierge-feature">
+        <strong>3. Kết hợp CSKH &amp; Zalo trực tiếp</strong>
+        <p>Khi cần hỗ trợ đoàn đông hoặc yêu cầu đặc biệt, bạn có thể chuyển sang kết nối trực tiếp với nhân viên qua Zalo <strong>0333 204 860</strong> ngay cạnh nút AI.</p>
       </article>
-    </div>
-  </section>
+    </section>
+  </div>
 </main>
 
 <script>
   document.getElementById("open-ai-widget")?.addEventListener("click", () => {
     window.dispatchEvent(new CustomEvent("abc:ai-widget-open"));
+  });
+
+  document.querySelectorAll("[data-concierge-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const prompt = btn.getAttribute("data-concierge-prompt") || "";
+      window.dispatchEvent(new CustomEvent("abc:ai-widget-open"));
+      window.setTimeout(() => {
+        const input = document.getElementById("floatingAiInput");
+        const form = document.getElementById("floatingAiForm");
+        if (input instanceof HTMLTextAreaElement && prompt) {
+          input.value = prompt;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          if (form instanceof HTMLFormElement) {
+            form.requestSubmit();
+          } else {
+            input.focus();
+          }
+        }
+      }, 120);
+    });
   });
 </script>
 
