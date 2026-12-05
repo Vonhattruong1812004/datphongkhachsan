@@ -114,19 +114,29 @@ interface ActiveRoomRow {
   roomId: number;
   soPhong: string;
   guestName: string | null;
+  hotelId: number | null;
+  hotelName: string | null;
+  hotelCity: string | null;
 }
 
 interface RecentOrderRow {
   id: number;
   transactionId: number;
+  bookingCode: string | null;
   roomId: number | null;
   roomNumber: string | null;
+  guestName: string | null;
+  hotelName: string | null;
+  hotelCity: string | null;
   tenDichVu: string;
   hinhAnh: string | null;
   soLuong: number;
   giaBan: number;
   thanhTien: number;
+  ghiChu: string | null;
   trangThaiDichVu: ServiceOrderStatus;
+  transactionStatus: string | null;
+  roomStayStatus: string | null;
   createdAt: string;
 }
 
@@ -303,7 +313,7 @@ export class ServiceModuleService {
   private classifyServiceCategory(name: string | null, description: string | null) {
     const text = `${name || ""} ${description || ""}`.toLowerCase();
     const rules = [
-      { key: "wellness", label: "Wellness", tone: "green", keywords: ["spa", "massage", "xông", "chăm sóc", "thư giãn", "yoga"] },
+      { key: "wellness", label: "Chăm sóc & Spa", tone: "green", keywords: ["spa", "massage", "xông", "chăm sóc", "thư giãn", "yoga"] },
       { key: "transport", label: "Di chuyển", tone: "blue", keywords: ["đưa đón", "sân bay", "xe", "shuttle", "taxi", "tour"] },
       { key: "room", label: "Tiện nghi phòng", tone: "cyan", keywords: ["dọn phòng", "khăn", "nước", "giặt", "ủi", "laundry", "hành lý", "minibar"] },
       { key: "dining", label: "Ẩm thực", tone: "amber", keywords: ["thức ăn", "ăn", "nước uống", "chai", "snack", "nhà hàng", "bar", "breakfast"] }
@@ -322,21 +332,21 @@ export class ServiceModuleService {
 
   private buildCatalogRecommendation(item: CatalogRow & { imageUrl: string }) {
     if (item.trangThai !== "HoatDong" && Number(item.openOrderCount || 0) > 0) {
-      return "Còn order chưa hoàn tất, cần xử lý trước khi đóng hẳn.";
+      return "Còn phiếu yêu cầu chưa giao xong, cần phục vụ trước khi đóng hẳn.";
     }
     if (!item.imageUrl) {
-      return "Thiếu ảnh hiển thị, nên bổ sung để khách dễ chọn dịch vụ.";
+      return "Thiếu ảnh minh họa, nên bổ sung để khách dễ chọn dịch vụ.";
     }
     if (item.trangThai === "HoatDong" && Number(item.orderCount || 0) === 0) {
-      return "Chưa phát sinh lượt dùng, nên xem lại tên, ảnh, giá hoặc mô tả tư vấn.";
+      return "Chưa phát sinh lượt dùng, nên xem lại tên, ảnh, giá hoặc mô tả.";
     }
     if (item.trangThai === "BaoTri") {
-      return "Đang bảo trì, chỉ mở lại khi bộ phận dịch vụ xác nhận sẵn sàng.";
+      return "Đang tạm bảo trì, chỉ mở bán lại khi bộ phận dịch vụ sẵn sàng.";
     }
     if (item.trangThai === "NgungBan") {
-      return "Đang ngưng bán, giữ lịch sử giao dịch và cân nhắc mở lại khi có nhu cầu.";
+      return "Đang ngưng bán để giữ lịch sử hóa đơn; có thể mở lại khi cần.";
     }
-    return "Đang vận hành ổn, tiếp tục theo dõi lượt dùng và phản hồi khách.";
+    return "Đang phục vụ ổn định, tiếp tục theo dõi lượt gọi của khách.";
   }
 
   async listCatalog(options: CatalogFilters = {}) {
@@ -691,15 +701,15 @@ export class ServiceModuleService {
             label: "Ưu tiên bảo trì",
             rank: 1,
             tone: "danger",
-            action: "Khóa bán, kiểm tra hư hại và chuyển bảo trì xử lý."
+            action: "Khóa bán tạm thời, kiểm tra hư hỏng và báo kỹ thuật sửa chữa."
           }
           : realtime === "Cleaning"
             ? {
               key: "cleaning",
-              label: "Cần vệ sinh",
+              label: "Cần dọn vệ sinh",
               rank: 2,
               tone: "cleaning",
-              action: "Điều phối vệ sinh, kiểm tra lại rồi đưa về Available."
+              action: "Dọn vệ sinh sạch sẽ, kiểm tra lại rồi mở bán cho khách mới."
             }
             : realtime === "Stayed"
               ? {
@@ -707,33 +717,33 @@ export class ServiceModuleService {
                 label: "Đang có khách",
                 rank: 3,
                 tone: "stayed",
-                action: "Chỉ theo dõi; không cập nhật inspection khi phòng còn CheckedIn."
+                action: "Phòng đang có khách ở; chỉ kiểm phòng sau khi khách trả phòng."
               }
               : realtime === "Booked"
                 ? {
                   key: "booked",
-                  label: "Sắp nhận khách",
+                  label: "Đã đặt trước",
                   rank: 4,
                   tone: "booked",
-                  action: "Đảm bảo phòng sẵn sàng trước giờ check-in."
+                  action: "Giữ phòng sạch sẵn sàng trước giờ khách nhận phòng."
                 }
                 : {
                   key: "available",
-                  label: "Sẵn sàng phục vụ",
+                  label: "Sẵn sàng đón khách",
                   rank: 5,
                   tone: "ok",
-                  action: "Có thể mở bán/nhận khách; kiểm tra định kỳ khi cần."
+                  action: "Phòng sạch và tốt, có thể mở bán hoặc đón khách nhận phòng."
                 };
 
       return {
         ...item,
         trangThaiRealtime: realtime,
         statusLabel:
-          realtime === "Maintenance" ? "Maintenance"
-            : realtime === "Cleaning" ? "Cleaning"
-              : realtime === "Stayed" ? "Đang ở"
+          realtime === "Maintenance" ? "Bảo trì"
+            : realtime === "Cleaning" ? "Cần vệ sinh"
+              : realtime === "Stayed" ? "Đang có khách"
                 : realtime === "Booked" ? "Đã đặt"
-                  : realtime === "Available" ? "Available"
+                  : realtime === "Available" ? "Sẵn sàng"
                     : realtime,
         conditionLabel:
           condition === "Tot" ? "Tốt"
@@ -811,13 +821,17 @@ export class ServiceModuleService {
           gd.madatcho AS "bookingCode",
           p.maphong AS "roomId",
           p.sophong AS "soPhong",
-          MAX(ct.tenkhach) AS "guestName"
+          MAX(ct.tenkhach) AS "guestName",
+          p.makhachsan AS "hotelId",
+          ks.tenkhachsan AS "hotelName",
+          ks.tinhthanh AS "hotelCity"
         FROM giaodich gd
         INNER JOIN chitietgiaodich ct ON ct.magiaodich = gd.magiaodich
         INNER JOIN phong p ON p.maphong = ct.maphong
+        LEFT JOIN khachsan ks ON ks.makhachsan = p.makhachsan
         WHERE gd.trangthai = 'Stayed'
           AND ct.trangthai = 'CheckedIn'
-        GROUP BY gd.magiaodich, gd.madatcho, p.maphong, p.sophong
+        GROUP BY gd.magiaodich, gd.madatcho, p.maphong, p.sophong, p.makhachsan, ks.tenkhachsan, ks.tinhthanh
         ORDER BY gd.magiaodich DESC, p.sophong ASC
       `
     );
@@ -831,29 +845,65 @@ export class ServiceModuleService {
         SELECT
           ctdv.mactdv AS id,
           ctdv.magiaodich AS "transactionId",
+          gd.madatcho AS "bookingCode",
           ctdv.maphong AS "roomId",
           p.sophong AS "roomNumber",
+          COALESCE(stay.tenkhach, kh.tenkh) AS "guestName",
+          ks.tenkhachsan AS "hotelName",
+          ks.tinhthanh AS "hotelCity",
           dv.tendichvu AS "tenDichVu",
           dv.hinhanh AS "hinhAnh",
           ctdv.soluong AS "soLuong",
           ctdv.giaban AS "giaBan",
           ctdv.thanhtien AS "thanhTien",
+          ctdv.ghichu AS "ghiChu",
           ctdv.trangthaidichvu AS "trangThaiDichVu",
+          gd.trangthai AS "transactionStatus",
+          stay.trangthai AS "roomStayStatus",
           ctdv.ngaydat AS "createdAt"
         FROM chitietdichvu ctdv
         INNER JOIN dichvu dv ON dv.madichvu = ctdv.madichvu
+        LEFT JOIN giaodich gd ON gd.magiaodich = ctdv.magiaodich
+        LEFT JOIN khachhang kh ON kh.makhachhang = gd.makhachhang
         LEFT JOIN phong p ON p.maphong = ctdv.maphong
-        ORDER BY ctdv.mactdv DESC
-        LIMIT 10
+        LEFT JOIN khachsan ks ON ks.makhachsan = p.makhachsan
+        LEFT JOIN LATERAL (
+          SELECT ct.tenkhach, ct.trangthai
+          FROM chitietgiaodich ct
+          WHERE ct.magiaodich = ctdv.magiaodich
+            AND ct.maphong = ctdv.maphong
+          ORDER BY ct.mactgd DESC
+          LIMIT 1
+        ) stay ON TRUE
+        ORDER BY
+          CASE
+            WHEN gd.trangthai = 'Stayed' AND stay.trangthai = 'CheckedIn' AND ctdv.trangthaidichvu = 'ChuaSuDung' THEN 1
+            WHEN gd.trangthai = 'Stayed' AND stay.trangthai = 'CheckedIn' AND ctdv.trangthaidichvu = 'DangSuDung' THEN 2
+            ELSE 3
+          END,
+          ctdv.mactdv DESC
+        LIMIT 30
       `
     );
 
-    return result.rows.map((item) => ({
-      ...item,
-      giaBanFormatted: formatMoney(item.giaBan),
-      thanhTienFormatted: formatMoney(item.thanhTien),
-      imageUrl: this.resolveServiceImage(item.hinhAnh)
-    }));
+    return result.rows.map((item) => {
+      const canUpdateStatus = item.transactionStatus === "Stayed"
+        && item.roomStayStatus === "CheckedIn"
+        && item.trangThaiDichVu !== "DaSuDung";
+      return {
+        ...item,
+        giaBanFormatted: formatMoney(item.giaBan),
+        thanhTienFormatted: formatMoney(item.thanhTien),
+        imageUrl: this.resolveServiceImage(item.hinhAnh),
+        canUpdateStatus,
+        statusLabel:
+          item.trangThaiDichVu === "DaSuDung"
+            ? "Đã giao khách"
+            : item.trangThaiDichVu === "DangSuDung"
+              ? "Đang chuẩn bị"
+              : "Chờ phục vụ"
+      };
+    });
   }
 
   async listInspectionHistory(limit = 12) {
@@ -926,7 +976,7 @@ export class ServiceModuleService {
       categorySummary: Object.values(categorySummary),
       categoryOptions: [
         { key: "all", label: "Tất cả nhóm" },
-        { key: "wellness", label: "Wellness" },
+        { key: "wellness", label: "Chăm sóc & Spa" },
         { key: "transport", label: "Di chuyển" },
         { key: "room", label: "Tiện nghi phòng" },
         { key: "dining", label: "Ẩm thực" },
@@ -1844,7 +1894,19 @@ export class ServiceModuleService {
   }
 
   private async listRecentOrdersByTransaction(transactionId: number) {
-    const result = await query<RecentOrderRow>(
+    const result = await query<{
+      id: number;
+      transactionId: number;
+      roomId: number | null;
+      roomNumber: string | null;
+      tenDichVu: string;
+      hinhAnh: string | null;
+      soLuong: number;
+      giaBan: number;
+      thanhTien: number;
+      trangThaiDichVu: ServiceOrderStatus;
+      createdAt: string;
+    }>(
       `
         SELECT
           ctdv.mactdv AS id,

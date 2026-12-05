@@ -111,10 +111,12 @@ async function renderServiceState(
   }
 
   return res.render("service/index", {
-    title: isFrontdesk ? "Thêm dịch vụ cho phòng" : "Đặt dịch vụ",
+    title: isFrontdesk ? "Thêm dịch vụ cho phòng" : "Phiếu phục vụ dịch vụ phòng",
     payload,
     isFrontdesk,
     canOrderService,
+    canFulfillOrders: roleId === ROLE.DICH_VU || roleId === ROLE.LE_TAN,
+    canQuickAddOrder: roleId === ROLE.DICH_VU,
     keyword,
     frontdeskPayload,
     recentQuickList,
@@ -249,7 +251,7 @@ async function renderRoomBoardState(
   const payload = await serviceModuleService.buildPagePayload();
 
   return res.render("service/room-board-live", {
-    title: "Theo dõi Room board live",
+    title: "Sơ đồ trạng thái phòng trực tiếp",
     payload,
     notice: {
       success: readText(options.success),
@@ -360,12 +362,26 @@ export async function updateServiceOrderStatusApi(req: Request, res: Response) {
 }
 
 export async function updateServiceOrderStatusAction(req: Request, res: Response) {
-  await serviceModuleService.updateServiceOrderStatus({
-    order_id: req.params.orderId || req.body.order_id,
-    status: req.body.status
-  });
+  const redirectRaw = readText(req.body.redirect_to);
+  const safeBase = redirectRaw === "/dashboard/dichvu" ? "/dashboard/dichvu" : "/service";
+  try {
+    await serviceModuleService.updateServiceOrderStatus({
+      order_id: req.params.orderId || req.body.order_id,
+      status: req.body.status
+    });
 
-  return res.redirect("/service#recent-orders");
+    const message = req.body.status === "DaSuDung"
+      ? "Đã xác nhận giao xong dịch vụ cho phòng khách."
+      : "Đã nhận phiếu và bắt đầu chuẩn bị dịch vụ.";
+    const hash = safeBase === "/service" ? "#recent-orders" : "";
+    return res.redirect(`${safeBase}?success=${encodeURIComponent(message)}${hash}`);
+  } catch (error: any) {
+    const errText = String(error?.message || "Không thể cập nhật trạng thái phiếu dịch vụ.");
+    if (safeBase === "/dashboard/dichvu") {
+      return res.redirect(`/dashboard/dichvu?error=${encodeURIComponent(errText)}`);
+    }
+    return renderServiceState(req, res, { error: errText });
+  }
 }
 
 export async function updateInspectionApi(req: Request, res: Response) {
@@ -441,7 +457,20 @@ export async function deleteCatalogItemAction(req: Request, res: Response) {
 }
 
 export async function createServiceOrderAction(req: Request, res: Response) {
-  const action = readText(req.body.btn_action || "save");
+  const rawAction = readText(req.body.btn_action);
+  if (!rawAction && req.body.room_id && req.body.service_id && req.body.transaction_id) {
+    try {
+      const created = await serviceModuleService.createServiceOrder(req.body);
+      const message = `Đã tạo phiếu phục vụ "${created.serviceName}" (SL ${created.quantity}) cho phòng ${created.roomNumber}.`;
+      return res.redirect(`/service?success=${encodeURIComponent(message)}#recent-orders`);
+    } catch (error: any) {
+      return renderServiceState(req, res, {
+        error: String(error?.message || "Không thể ghi nhận phiếu dịch vụ cho phòng.")
+      });
+    }
+  }
+
+  const action = rawAction || "save";
   const keyword = readText(req.body.search_keyword || req.body.keyword || req.query.keyword);
   const isFrontdesk = req.session.user?.maVaiTro === ROLE.LE_TAN;
   const cancelTarget = isFrontdesk ? "/frontdesk" : "/dashboard/dichvu";

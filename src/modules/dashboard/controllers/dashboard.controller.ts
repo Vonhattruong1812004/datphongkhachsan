@@ -4,12 +4,14 @@ import { HttpError } from "../../../shared/http/http-error";
 import { AdminService } from "../../admin/services/admin.service";
 import { EkycService } from "../../ekyc/services/ekyc.service";
 import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
+import { ServiceModuleService } from "../../service/services/service.service";
 import { DashboardService } from "../services/dashboard.service";
 
 const dashboardService = new DashboardService();
 const adminService = new AdminService();
 const frontdeskService = new FrontdeskService();
 const ekycService = new EkycService();
+const serviceModuleService = new ServiceModuleService();
 
 export async function renderDashboard(req: Request, res: Response) {
   const scope = res.locals.dashboardScope as string;
@@ -69,14 +71,22 @@ export async function renderDashboard(req: Request, res: Response) {
   }
 
   if (scope === "dichvu") {
-    const stats = await dashboardService.getStatsSnapshot(scope);
+    const [stats, serviceOverview] = await Promise.all([
+      dashboardService.getStatsSnapshot(scope),
+      serviceModuleService.buildPagePayload()
+    ]);
     return res.render("dashboard/dichvu", {
-      title: "Dashboard Dịch vụ",
+      title: "Bảng điều hành ca Dịch vụ & Buồng phòng",
       scope,
       hero,
       cards,
       actions,
-      stats
+      stats,
+      serviceOverview,
+      notice: {
+        success: String(req.query.success ?? "").trim(),
+        error: String(req.query.error ?? "").trim()
+      }
     });
   }
 

@@ -5,12 +5,16 @@
   const transaction = fd?.transaction || null;
   const rooms = fd?.rooms || [];
   const catalog = fd?.catalog || payload.catalog || [];
+  const activeCatalog = catalog.filter((item) => item.trangThai === "HoatDong");
   const canUseServiceOrder = Boolean(canOrderService);
+  const allowFulfill = typeof canFulfillOrders !== "undefined" ? Boolean(canFulfillOrders) : false;
+  const allowQuickAdd = typeof canQuickAddOrder !== "undefined" ? Boolean(canQuickAddOrder) : false;
   const recentOrders = canUseServiceOrder ? (fd?.recentOrders || []) : (fd?.recentOrders || payload.recentOrders || []);
+  const activeRooms = Array.isArray(payload?.activeRooms) ? payload.activeRooms : [];
   const drafts = serviceDrafts || {};
   const quickStayed = Array.isArray(typeof recentQuickList !== "undefined" ? recentQuickList : null) ? recentQuickList : [];
   const viewerRoleId = Number(currentUser?.maVaiTro || 0);
-  const hasSidebar = viewerRoleId === 2 || viewerRoleId === 1;
+  const hasSidebar = viewerRoleId === 4 || viewerRoleId === 2 || viewerRoleId === 1;
   const backDashboardHref = viewerRoleId === 2
     ? "/dashboard/letan"
     : viewerRoleId === 4
@@ -20,6 +24,7 @@
         : "/dashboard/quanly";
 
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
   const capFirst = (s) => {
     const str = String(s || "").trim();
     return str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
@@ -27,11 +32,27 @@
   const translateOrderStatus = (status) => {
     const map = {
       ChuaSuDung: "Chờ phục vụ",
-      DaSuDung: "Đã phục vụ",
+      DangSuDung: "Đang chuẩn bị",
+      DaSuDung: "Đã giao khách",
       DaHuy: "Đã hủy"
     };
     return map[status] || status || "Đang xử lý";
   };
+  const orderBadgeClass = (status) => {
+    if (status === "DaSuDung") return "adm-badge--ok";
+    if (status === "DangSuDung") return "adm-badge--info";
+    return "adm-badge--warn";
+  };
+  const formatTimeVi = (value) => {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  };
+
+  const waitingCount = recentOrders.filter((o) => o.canUpdateStatus && o.trangThaiDichVu === "ChuaSuDung").length;
+  const preparingCount = recentOrders.filter((o) => o.canUpdateStatus && o.trangThaiDichVu === "DangSuDung").length;
+  const completedCount = recentOrders.filter((o) => o.trangThaiDichVu === "DaSuDung").length;
 %>
 <style>
   .fd-svc-grid {
@@ -131,24 +152,23 @@
   }
 </style>
 
-<main class="adm-page <%= viewerRoleId === 2 ? 'adm-page--frontdesk' : '' %>" id="main-content">
+<main class="adm-page <%= viewerRoleId === 2 ? 'adm-page--frontdesk' : viewerRoleId === 4 ? 'adm-page--service' : '' %>" id="main-content">
   <div class="adm-shell <%= hasSidebar ? '' : 'adm-shell--single' %>">
-    <% if (viewerRoleId === 2) { %>
-      <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/service?from=frontdesk" }) %>
-    <% } else if (viewerRoleId === 1) { %>
-      <%- include("../partials/admin-uc-sidebar", { activeHref: "/service" }) %>
-    <% } %>
+    <%- include("../partials/service-workspace-sidebar-switch", { activeHref: viewerRoleId === 2 ? "/service?from=frontdesk" : "/service" }) %>
 
     <div class="adm-main">
       <header class="adm-header">
         <div class="adm-header__copy">
-          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Phục vụ khách đang lưu trú</span>
-          <h1>Thêm dịch vụ vào phòng khách đang ở</h1>
+          <span class="adm-kicker">
+            <span class="adm-kicker__dot"></span>
+            <%= canUseServiceOrder ? "Phục vụ khách đang lưu trú" : "Dịch vụ & Phục vụ tại phòng" %>
+          </span>
+          <h1><%= canUseServiceOrder ? "Thêm dịch vụ vào phòng khách đang ở" : "Phiếu phục vụ dịch vụ phòng" %></h1>
           <p>
             <% if (canUseServiceOrder) { %>
               Tra cứu đơn đang lưu trú, chọn số lượng dịch vụ và phòng sử dụng để cộng tự động vào hóa đơn trả phòng của khách.
             <% } else { %>
-              Theo dõi danh mục dịch vụ đang hoạt động. Để ghi nhận thêm dịch vụ phát sinh cho khách tại quầy, vui lòng đăng nhập bằng tài khoản Lễ tân.
+              Theo dõi các yêu cầu dịch vụ từ phòng khách đang lưu trú, bấm xác nhận ngay khi đã giao tới phòng và ghi nhận thêm món khi khách gọi trực tiếp.
             <% } %>
           </p>
         </div>
@@ -156,7 +176,8 @@
           <div class="adm-toolbar" style="margin-top:0">
             <% if (viewerRoleId === 2) { %>
               <a class="adm-btn" href="/frontdesk/checkout-v2<%= keyword ? `?keyword=${encodeURIComponent(keyword)}` : '' %>">Chuyển sang Trả phòng</a>
-            <% } else if (viewerRoleId === 4) { %>
+            <% } else { %>
+              <a class="adm-btn" href="/service/room-inspection">Kiểm phòng</a>
               <a class="adm-btn adm-btn--primary" href="/service/manage">Quản lý danh mục dịch vụ</a>
             <% } %>
             <a class="adm-btn" href="<%= backDashboardHref %>">Về bảng điều hành</a>
@@ -355,7 +376,7 @@
                         <td>Phòng P<%= item.roomNumber || "—" %></td>
                         <td><%= item.soLuong %></td>
                         <td><strong><%= item.thanhTienFormatted %></strong></td>
-                        <td><span class="adm-badge adm-badge--info"><%= translateOrderStatus(item.trangThaiDichVu) %></span></td>
+                        <td><span class="adm-badge <%= orderBadgeClass(item.trangThaiDichVu) %>"><%= translateOrderStatus(item.trangThaiDichVu) %></span></td>
                       </tr>
                     <% }) %>
                   </tbody>
@@ -365,33 +386,216 @@
           </section>
         <% } %>
       <% } else { %>
+        <section class="adm-kpis" aria-label="Tổng quan phục vụ dịch vụ phòng">
+          <article class="adm-kpi <%= waitingCount > 0 ? 'adm-kpi--warn' : 'adm-kpi--ok' %>">
+            <span class="adm-kpi__label">Phiếu chờ phục vụ</span>
+            <strong class="adm-kpi__value"><%= waitingCount %></strong>
+            <span class="adm-kpi__sub">Khách đang ở vừa gọi thêm</span>
+          </article>
+          <article class="adm-kpi adm-kpi--info">
+            <span class="adm-kpi__label">Đang chuẩn bị</span>
+            <strong class="adm-kpi__value"><%= preparingCount %></strong>
+            <span class="adm-kpi__sub">Nhân viên đã nhận phiếu</span>
+          </article>
+          <article class="adm-kpi adm-kpi--ok">
+            <span class="adm-kpi__label">Đã giao gần đây</span>
+            <strong class="adm-kpi__value"><%= completedCount %></strong>
+            <span class="adm-kpi__sub">Trong 30 phiếu gần nhất</span>
+          </article>
+          <article class="adm-kpi">
+            <span class="adm-kpi__label">Phòng đang có khách</span>
+            <strong class="adm-kpi__value"><%= activeRooms.length %></strong>
+            <span class="adm-kpi__sub"><%= activeCatalog.length %> dịch vụ đang mở bán</span>
+          </article>
+        </section>
+
+        <% if (allowQuickAdd && activeRooms.length && activeCatalog.length) { %>
+          <section class="adm-card" id="quick-order-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Ghi nhận nhanh dịch vụ khi khách gọi trực tiếp</h2>
+                <p>Chọn phòng đang có khách ở và món khách vừa gọi qua điện thoại nội bộ để tạo phiếu phục vụ ngay.</p>
+              </div>
+              <span class="adm-badge adm-badge--info">Tự động cộng vào hóa đơn phòng</span>
+            </div>
+
+            <form method="post" action="/service/orders" id="quickOrderForm" class="adm-form-grid">
+              <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+              <% } %>
+              <input type="hidden" name="transaction_id" id="quick_tx_id" value="<%= activeRooms[0]?.transactionId || '' %>" />
+
+              <div class="adm-field adm-field--6">
+                <label for="quick_room_id">Phòng đang lưu trú</label>
+                <select id="quick_room_id" name="room_id" required>
+                  <% activeRooms.forEach((room, idx) => { %>
+                    <option
+                      value="<%= room.roomId %>"
+                      data-tx="<%= room.transactionId %>"
+                      data-hotel="<%= room.hotelId || 0 %>"
+                      <%= idx === 0 ? "selected" : "" %>
+                    >
+                      P<%= room.soPhong %> · <%= fmtHotel(room.guestName || room.bookingCode || `Đơn #${room.transactionId}`) %><%= room.hotelName ? ` (${fmtHotel(room.hotelName)})` : "" %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="quick_service_id">Dịch vụ khách yêu cầu</label>
+                <select id="quick_service_id" name="service_id" required>
+                  <% activeCatalog.forEach((svc) => { %>
+                    <option value="<%= svc.id %>" data-hotel="<%= svc.hotelId || 0 %>">
+                      <%= capFirst(svc.tenDichVu) %> — <%= svc.giaDichVuFormatted %><%= svc.hotelName ? ` (${fmtHotel(svc.hotelName)})` : "" %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field adm-field--3">
+                <label for="quick_quantity">Số lượng (1 – 20)</label>
+                <input id="quick_quantity" type="number" name="quantity" min="1" max="20" value="1" required />
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="quick_note">Ghi chú giao phòng (nếu có)</label>
+                <input id="quick_note" type="text" name="note" placeholder="VD: Giao ngay, thêm đá, không đường..." />
+              </div>
+
+              <div class="adm-field adm-field--3" style="justify-content:flex-end">
+                <button class="adm-btn adm-btn--ok adm-btn--block" type="submit">✓ Tạo phiếu phục vụ</button>
+              </div>
+            </form>
+          </section>
+        <% } %>
+
+        <section class="adm-card" id="recent-orders">
+          <div class="adm-card__head">
+            <div>
+              <h2>Danh sách phiếu phục vụ dịch vụ phòng (<%= recentOrders.length %>)</h2>
+              <p>Các phiếu của phòng đang lưu trú được xếp lên đầu để nhân viên xử lý và bấm xác nhận ngay khi giao xong.</p>
+            </div>
+            <span class="adm-badge <%= waitingCount > 0 ? 'adm-badge--warn' : 'adm-badge--ok' %>">
+              <%= waitingCount > 0 ? `${waitingCount} phiếu chờ giao` : "Đã xử lý hết phiếu chờ" %>
+            </span>
+          </div>
+
+          <% if (!recentOrders.length) { %>
+            <div class="adm-empty">Hiện chưa có phiếu yêu cầu dịch vụ phòng nào trong hệ thống.</div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table adm-table--compact">
+                <thead>
+                  <tr>
+                    <th>Mã phiếu</th>
+                    <th>Phòng &amp; Khách</th>
+                    <th>Dịch vụ yêu cầu</th>
+                    <th>SL</th>
+                    <th>Thành tiền</th>
+                    <th>Thời gian đặt</th>
+                    <th>Trạng thái</th>
+                    <% if (allowFulfill) { %>
+                      <th style="text-align:right">Thao tác phục vụ</th>
+                    <% } %>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% recentOrders.forEach((order) => { %>
+                    <tr>
+                      <td><strong>#<%= order.id %></strong></td>
+                      <td>
+                        <strong>Phòng P<%= order.roomNumber || "—" %></strong>
+                        <span class="adm-cell-sub">
+                          <%= fmtHotel(order.guestName || order.bookingCode || `Đơn #${order.transactionId}`) %>
+                          <% if (order.hotelName) { %> · <%= fmtHotel(order.hotelName) %><% } %>
+                        </span>
+                      </td>
+                      <td>
+                        <strong><%= capFirst(order.tenDichVu) %></strong>
+                        <% if (order.ghiChu) { %>
+                          <span class="adm-cell-sub">Ghi chú: <%= order.ghiChu %></span>
+                        <% } %>
+                      </td>
+                      <td><strong><%= order.soLuong %></strong></td>
+                      <td><strong><%= order.thanhTienFormatted %></strong></td>
+                      <td><span class="adm-cell-sub" style="margin-top:0"><%= formatTimeVi(order.createdAt) %></span></td>
+                      <td>
+                        <span class="adm-badge <%= orderBadgeClass(order.trangThaiDichVu) %>">
+                          <%= translateOrderStatus(order.trangThaiDichVu) %>
+                        </span>
+                        <% if (!order.canUpdateStatus && order.trangThaiDichVu !== "DaSuDung") { %>
+                          <span class="adm-cell-sub">Khách đã trả phòng</span>
+                        <% } %>
+                      </td>
+                      <% if (allowFulfill) { %>
+                        <td style="text-align:right">
+                          <% if (order.canUpdateStatus) { %>
+                            <div class="adm-row-actions">
+                              <% if (order.trangThaiDichVu === "ChuaSuDung") { %>
+                                <form method="post" action="/service/orders/<%= order.id %>/status" style="display:inline">
+                                  <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                                    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                                  <% } %>
+                                  <input type="hidden" name="status" value="DangSuDung" />
+                                  <button class="adm-btn adm-btn--sm" type="submit">Nhận làm</button>
+                                </form>
+                              <% } %>
+                              <form method="post" action="/service/orders/<%= order.id %>/status" style="display:inline">
+                                <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                                  <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                                <% } %>
+                                <input type="hidden" name="status" value="DaSuDung" />
+                                <button class="adm-btn adm-btn--sm adm-btn--ok" type="submit">✓ Đã giao xong</button>
+                              </form>
+                            </div>
+                          <% } else { %>
+                            <span class="adm-cell-sub" style="margin-top:0"><%= order.trangThaiDichVu === "DaSuDung" ? "Hoàn tất" : "Đã đóng đơn" %></span>
+                          <% } %>
+                        </td>
+                      <% } %>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+
         <section class="adm-card">
           <div class="adm-card__head">
             <div>
-              <h2>Danh mục dịch vụ đang hoạt động (<%= catalog.length %>)</h2>
-              <p>Chế độ xem nhanh dành cho Quản lý / Bộ phận Dịch vụ. Bấm <strong>Quản lý danh mục dịch vụ</strong> nếu cần thêm hoặc chỉnh giá bán.</p>
+              <h2>Bảng giá dịch vụ đang mở bán (<%= activeCatalog.length %>)</h2>
+              <p>Tra cứu nhanh đơn giá và nhóm dịch vụ khi tư vấn cho khách lưu trú.</p>
             </div>
+            <a class="adm-btn adm-btn--sm" href="/service/manage">Chỉnh sửa danh mục</a>
           </div>
-          <% if (!catalog.length) { %>
-            <div class="adm-empty">Hiện chưa có dịch vụ nào trong danh mục.</div>
+          <% if (!activeCatalog.length) { %>
+            <div class="adm-empty">Hiện chưa có dịch vụ nào đang mở bán.</div>
           <% } else { %>
             <div class="adm-table-wrap">
-              <table class="adm-table">
+              <table class="adm-table adm-table--compact">
                 <thead>
                   <tr>
-                    <th>Mã DV</th>
+                    <th>Mã</th>
                     <th>Tên dịch vụ</th>
+                    <th>Nhóm</th>
+                    <th>Áp dụng tại</th>
                     <th>Đơn giá</th>
                     <th>Trạng thái</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <% catalog.slice(0, 20).forEach((s) => { %>
+                  <% activeCatalog.slice(0, 15).forEach((s) => { %>
                     <tr>
                       <td>#<%= s.id %></td>
-                      <td><strong><%= capFirst(s.tenDichVu) %></strong></td>
-                      <td><strong><%= s.giaDichVuFormatted %></strong></td>
-                      <td><span class="adm-badge adm-badge--ok">Đang mở bán</span></td>
+                      <td>
+                        <strong><%= capFirst(s.tenDichVu) %></strong>
+                        <% if (s.moTa) { %><span class="adm-cell-sub"><%= s.moTa %></span><% } %>
+                      </td>
+                      <td><span class="adm-badge adm-badge--info"><%= s.category?.label || "Dịch vụ" %></span></td>
+                      <td><%= fmtHotel(s.hotelLabel || "Toàn hệ thống") %></td>
+                      <td><strong style="color:#047857"><%= s.giaDichVuFormatted %></strong></td>
+                      <td><span class="adm-badge adm-badge--ok">Đang phục vụ</span></td>
                     </tr>
                   <% }) %>
                 </tbody>
@@ -406,6 +610,34 @@
 
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+  const quickRoomSelect = document.getElementById("quick_room_id");
+  const quickTxInput = document.getElementById("quick_tx_id");
+  const quickServiceSelect = document.getElementById("quick_service_id");
+
+  const syncQuickOrderRoom = () => {
+    if (!quickRoomSelect || !quickTxInput) return;
+    const selectedOpt = quickRoomSelect.options[quickRoomSelect.selectedIndex];
+    if (!selectedOpt) return;
+    quickTxInput.value = selectedOpt.getAttribute("data-tx") || "";
+    const roomHotel = Number(selectedOpt.getAttribute("data-hotel") || 0);
+    if (quickServiceSelect && roomHotel > 0) {
+      let firstMatch = -1;
+      Array.from(quickServiceSelect.options).forEach((opt, idx) => {
+        const svcHotel = Number(opt.getAttribute("data-hotel") || 0);
+        const compatible = svcHotel === 0 || svcHotel === roomHotel;
+        opt.hidden = !compatible;
+        if (compatible && firstMatch === -1) firstMatch = idx;
+      });
+      const currentOpt = quickServiceSelect.options[quickServiceSelect.selectedIndex];
+      if (currentOpt && currentOpt.hidden && firstMatch >= 0) {
+        quickServiceSelect.selectedIndex = firstMatch;
+      }
+    }
+  };
+
+  quickRoomSelect?.addEventListener("change", syncQuickOrderRoom);
+  syncQuickOrderRoom();
+
   const formSearch = document.getElementById("formSearch");
   const formService = document.getElementById("formService");
   const searchInput = document.getElementById("search_keyword");

@@ -2,422 +2,298 @@
 <%- include("../partials/header") %>
 <%
   const staffName = (typeof currentUser !== "undefined" && currentUser ? (currentUser.displayName || currentUser.username) : "") || "Nhân viên dịch vụ";
-  const primaryActions = actions || [];
   const overview = stats?.overview || {};
-  const recentEvents = stats?.recentEvents || [];
+  const svcData = typeof serviceOverview !== "undefined" && serviceOverview ? serviceOverview : {};
+  const roomFeed = svcData.roomFeed || { summary: {}, items: [] };
+  const feedItems = Array.isArray(roomFeed.items) ? roomFeed.items : [];
+  const recentOrders = Array.isArray(svcData.recentOrders) ? svcData.recentOrders : [];
+  const openOrders = recentOrders.filter((item) => item.canUpdateStatus);
+  const recentHistory = Array.isArray(svcData.inspectionHistory) ? svcData.inspectionHistory : [];
+  const catalogStats = svcData.catalogStats || {};
+
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
+  const capFirst = (s) => {
+    const str = String(s || "").trim();
+    return str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
+  };
+
   const generatedAtLabel = stats?.generatedAt
     ? new Date(stats.generatedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
     : new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-  const roomTotal = Number(overview.totalRooms || 0);
-  const stayedRooms = Number(overview.stayedRooms || 0);
-  const cleaningRooms = Number(overview.cleaningRooms || 0);
-  const maintenanceRooms = Number(overview.maintenanceRooms || 0);
-  const availableRooms = Number(overview.availableRooms || 0);
-  const serviceTotal = Number(overview.totalServices || 0);
-  const boardItems = [
-    { label: "Đang ở", value: stayedRooms, tone: "blue" },
-    { label: "Cần vệ sinh", value: cleaningRooms, tone: "amber" },
-    { label: "Bảo trì", value: maintenanceRooms, tone: "rose" },
-    { label: "Sẵn sàng", value: availableRooms, tone: "green" }
-  ];
-  const formatEventTime = (value) => {
-    if (!value) return "";
+
+  const roomTotal = Number(roomFeed.summary?.total ?? overview.totalRooms ?? 0);
+  const stayedRooms = Number(roomFeed.summary?.stayed ?? overview.stayedRooms ?? 0);
+  const bookedRooms = Number(roomFeed.summary?.booked ?? 0);
+  const cleaningRooms = Number(roomFeed.summary?.cleaning ?? overview.cleaningRooms ?? 0);
+  const maintenanceRooms = Number(roomFeed.summary?.maintenance ?? overview.maintenanceRooms ?? 0);
+  const availableRooms = Number(roomFeed.summary?.available ?? overview.availableRooms ?? 0);
+  const attentionRooms = cleaningRooms + maintenanceRooms;
+  const activeServiceTotal = Number(catalogStats.active ?? overview.totalServices ?? 0);
+  const openOrderCount = Number(catalogStats.openOrders ?? openOrders.length ?? 0);
+
+  const urgentRooms = feedItems
+    .filter((item) => item.trangThaiRealtime === "Maintenance" || item.trangThaiRealtime === "Cleaning")
+    .slice(0, 6);
+
+  const formatTimeVi = (value) => {
+    if (!value) return "—";
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
+    if (Number.isNaN(date.getTime())) return "—";
     return date.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  };
+
+  const translateRoomState = (value) => {
+    const map = {
+      Trong: "Trống sạch",
+      Available: "Trống sạch",
+      Cleaning: "Cần vệ sinh",
+      CanVeSinh: "Cần vệ sinh",
+      Maintenance: "Bảo trì",
+      BaoTri: "Bảo trì",
+      DangBaoTri: "Đang bảo trì",
+      Booked: "Đã đặt trước",
+      Stayed: "Đang có khách"
+    };
+    return map[value] || value || "—";
+  };
+
+  const cleanInspectionNote = (note) => {
+    return String(note || "")
+      .replace(/^Inspection:\s*/i, "Kiểm phòng: ")
+      .trim();
   };
 %>
 
-<style>
-  .svc-home {
-    --ink: #132033;
-    --muted: #667085;
-    --line: #c9e0fb;
-    --blue: #006ce4;
-    --blue-dark: #003b95;
-    --green: #07865f;
-    --amber: #b45309;
-    --rose: #be123c;
-    --shadow: 0 14px 34px rgba(15, 36, 66, .08);
-    min-height: calc(100vh - 84px);
-    padding: 24px 18px 56px;
-    color: var(--ink);
-    background:
-      linear-gradient(180deg, rgba(235, 246, 255, .24), rgba(235, 246, 255, .38)),
-      linear-gradient(90deg, rgba(235, 246, 255, .40), rgba(235, 246, 255, .18) 48%, rgba(235, 246, 255, .38)),
-      url("/images/san-pham-du-lich.webp") center center / cover no-repeat fixed;
-  }
+<main class="adm-page adm-page--service" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/service-uc-sidebar", { activeHref: "/dashboard/dichvu" }) %>
 
-  .svc-home *,
-  .svc-home *::before,
-  .svc-home *::after { box-sizing: border-box; }
-
-  .svc-layout {
-    width: min(1280px, calc(100vw - 48px));
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: 280px minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-  }
-
-  .svc-side,
-  .svc-panel,
-  .svc-card,
-  .svc-toolbar,
-  .svc-event-list {
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: rgba(255, 255, 255, .78);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(14px) saturate(1.08);
-  }
-
-  .svc-side {
-    position: sticky;
-    top: 96px;
-    padding: 16px;
-  }
-
-  .svc-side h2 {
-    margin: 0 0 14px;
-    color: var(--ink);
-    font-size: 24px;
-    line-height: 1.1;
-    letter-spacing: 0;
-  }
-
-  .svc-nav {
-    display: grid;
-    gap: 10px;
-  }
-
-  .svc-nav a {
-    min-height: 54px;
-    display: flex;
-    align-items: center;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 0 14px;
-    color: #064a9f;
-    background: rgba(255, 255, 255, .82);
-    text-decoration: none;
-    font-size: 15px;
-    font-weight: 850;
-    transition: border-color .15s ease, background .15s ease, color .15s ease, transform .15s ease;
-  }
-
-  .svc-nav a.is-active,
-  .svc-nav a:hover {
-    color: #fff;
-    border-color: transparent;
-    background: var(--blue);
-    transform: translateX(3px);
-  }
-
-  .svc-main {
-    display: grid;
-    gap: 14px;
-    min-width: 0;
-  }
-
-  .svc-title {
-    min-height: 72px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 16px 18px;
-    border-radius: 12px;
-    color: #fff;
-    background: linear-gradient(135deg, var(--blue), var(--blue-dark));
-    box-shadow: 0 18px 42px rgba(0, 72, 171, .20);
-  }
-
-  .svc-title h1 {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0;
-    font-size: clamp(28px, 3.1vw, 40px);
-    line-height: 1.05;
-    letter-spacing: 0;
-  }
-
-  .svc-title h1::before {
-    content: "";
-    width: 6px;
-    height: 42px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .88);
-  }
-
-  .svc-title small {
-    color: rgba(255, 255, 255, .84);
-    font-size: 13px;
-    font-weight: 800;
-    white-space: nowrap;
-  }
-
-  .svc-kpis {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .svc-card {
-    min-height: 108px;
-    padding: 16px;
-  }
-
-  .svc-card strong {
-    display: block;
-    color: #064a9f;
-    font-size: 30px;
-    line-height: 1;
-    font-weight: 900;
-  }
-
-  .svc-card span {
-    display: block;
-    margin-top: 9px;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.35;
-    font-weight: 700;
-  }
-
-  .svc-card.is-green strong { color: var(--green); }
-  .svc-card.is-amber strong { color: var(--amber); }
-  .svc-card.is-rose strong { color: var(--rose); }
-
-  .svc-grid {
-    display: grid;
-    grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
-    gap: 14px;
-  }
-
-  .svc-panel {
-    padding: 18px;
-    min-width: 0;
-  }
-
-  .svc-panel h2 {
-    margin: 0 0 14px;
-    color: var(--ink);
-    font-size: 24px;
-    line-height: 1.15;
-    letter-spacing: 0;
-  }
-
-  .svc-board {
-    display: grid;
-    gap: 10px;
-  }
-
-  .svc-board-row {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: 12px;
-    min-height: 52px;
-    border: 1px solid rgba(20, 32, 51, .08);
-    border-radius: 10px;
-    padding: 10px 12px;
-    background: rgba(255, 255, 255, .72);
-  }
-
-  .svc-board-row span {
-    color: var(--muted);
-    font-size: 14px;
-    font-weight: 750;
-  }
-
-  .svc-board-row strong {
-    color: #064a9f;
-    font-size: 22px;
-    font-weight: 900;
-  }
-
-  .svc-board-row.is-green strong { color: var(--green); }
-  .svc-board-row.is-amber strong { color: var(--amber); }
-  .svc-board-row.is-rose strong { color: var(--rose); }
-
-  .svc-event-list {
-    overflow: hidden;
-  }
-
-  .svc-event {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 12px;
-    padding: 13px 14px;
-    border-bottom: 1px solid rgba(20, 32, 51, .08);
-    background: rgba(255, 255, 255, .72);
-  }
-
-  .svc-event:last-child { border-bottom: 0; }
-
-  .svc-event b {
-    display: block;
-    color: var(--ink);
-    font-size: 14px;
-    line-height: 1.25;
-    font-weight: 800;
-    overflow-wrap: anywhere;
-  }
-
-  .svc-event span {
-    display: block;
-    margin-top: 4px;
-    color: var(--muted);
-    font-size: 12.5px;
-    line-height: 1.35;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  .svc-event time {
-    color: #064a9f;
-    font-size: 12px;
-    font-weight: 850;
-    white-space: nowrap;
-  }
-
-  .svc-actions {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .svc-action {
-    min-height: 118px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 16px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .82);
-    text-decoration: none;
-    box-shadow: var(--shadow);
-    transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
-  }
-
-  .svc-action:hover {
-    transform: translateY(-3px);
-    border-color: rgba(0, 108, 228, .38);
-    box-shadow: 0 18px 42px rgba(0, 108, 228, .14);
-  }
-
-  .svc-action strong {
-    color: #064a9f;
-    font-size: 18px;
-    line-height: 1.2;
-    font-weight: 900;
-  }
-
-  .svc-action span {
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 700;
-  }
-
-  .svc-empty {
-    border: 1px dashed rgba(20, 32, 51, .18);
-    border-radius: 10px;
-    padding: 16px;
-    color: var(--muted);
-    background: rgba(255, 255, 255, .72);
-    font-weight: 700;
-  }
-
-  @media (max-width: 1060px) {
-    .svc-layout { grid-template-columns: 1fr; }
-    .svc-side { position: static; }
-    .svc-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .svc-grid { grid-template-columns: 1fr; }
-  }
-
-  @media (max-width: 760px) {
-    .svc-home { padding: 18px 12px 42px; }
-    .svc-layout { width: 100%; }
-    .svc-title { align-items: flex-start; flex-direction: column; }
-    .svc-title small { white-space: normal; }
-    .svc-kpis,
-    .svc-actions,
-    .svc-nav { grid-template-columns: 1fr; }
-  }
-</style>
-
-<main class="svc-home">
-  <div class="svc-layout">
-    <aside class="svc-side" aria-label="Chức năng dịch vụ">
-      <h2>Chức năng</h2>
-      <nav class="svc-nav">
-        <a class="is-active" href="/dashboard/dichvu">Trang chủ dịch vụ</a>
-        <% primaryActions.forEach((item) => { %>
-          <a href="<%= item.href %>"><%= item.label %></a>
-        <% }) %>
-      </nav>
-    </aside>
-
-    <section class="svc-main">
-      <section class="svc-title">
-        <h1>Trang chủ dịch vụ</h1>
-        <small><%= staffName %> · cập nhật <%= generatedAtLabel %></small>
-      </section>
-
-      <section class="svc-kpis" aria-label="Tổng quan nhanh">
-        <article class="svc-card"><strong><%= roomTotal %></strong><span>Tổng phòng theo dõi</span></article>
-        <article class="svc-card is-green"><strong><%= serviceTotal %></strong><span>Dịch vụ trong danh mục</span></article>
-        <article class="svc-card is-amber"><strong><%= cleaningRooms %></strong><span>Phòng cần vệ sinh</span></article>
-        <article class="svc-card is-rose"><strong><%= maintenanceRooms %></strong><span>Phòng cần xử lý</span></article>
-      </section>
-
-      <section class="svc-grid">
-        <article class="svc-panel">
-          <h2>Trạng thái phòng</h2>
-          <div class="svc-board">
-            <% boardItems.forEach((item) => { %>
-              <div class="svc-board-row is-<%= item.tone %>">
-                <span><%= item.label %></span>
-                <strong><%= item.value %></strong>
-              </div>
-            <% }) %>
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 4 · Dịch vụ &amp; Buồng phòng</span>
+          <h1>Bảng điều hành ca Dịch vụ &amp; Buồng phòng</h1>
+          <p>Xin chào <strong><%= staffName %></strong>. Ưu tiên dọn các phòng vừa trả, kiểm tra phòng bảo trì và giao nhanh các phiếu dịch vụ khách đang gọi trong ca.</p>
+        </div>
+        <div class="adm-header__meta">
+          <span class="adm-live-pill"><span class="adm-live-pill__dot"></span> Cập nhật lúc <%= generatedAtLabel %></span>
+          <div class="adm-toolbar">
+            <a class="adm-btn" href="/service/room-board-live">Mở sơ đồ phòng</a>
+            <a class="adm-btn adm-btn--primary" href="/service/room-inspection">Kiểm phòng &amp; Báo dọn xong</a>
           </div>
-        </article>
+        </div>
+      </header>
 
-        <article class="svc-panel">
-          <h2>Hoạt động gần đây</h2>
-          <div class="svc-event-list">
-            <% if (!recentEvents.length) { %>
-              <div class="svc-empty">Chưa có hoạt động mới.</div>
-            <% } else { %>
-              <% recentEvents.slice(0, 6).forEach((event) => { %>
-                <div class="svc-event">
+      <% if (typeof notice !== "undefined" && notice?.error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Cần kiểm tra:</strong> <%= notice.error %></div>
+      <% } %>
+      <% if (typeof notice !== "undefined" && notice?.success) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Hoàn tất:</strong> <%= notice.success %></div>
+      <% } %>
+
+      <section class="adm-kpis" aria-label="Chỉ số vận hành ca trực">
+        <a class="adm-kpi adm-kpi--link <%= attentionRooms > 0 ? 'adm-kpi--warn' : 'adm-kpi--ok' %>" href="/service/room-inspection?status=cleaning">
+          <span class="adm-kpi__label">Phòng cần dọn / bảo trì</span>
+          <strong class="adm-kpi__value"><%= attentionRooms %></strong>
+          <span class="adm-kpi__sub"><%= cleaningRooms %> cần vệ sinh · <%= maintenanceRooms %> bảo trì</span>
+        </a>
+        <a class="adm-kpi adm-kpi--link <%= openOrderCount > 0 ? 'adm-kpi--info' : '' %>" href="/service#recent-orders">
+          <span class="adm-kpi__label">Phiếu dịch vụ chờ giao</span>
+          <strong class="adm-kpi__value"><%= openOrders.length %></strong>
+          <span class="adm-kpi__sub">Khách đang ở chờ phục vụ (<%= openOrderCount %> phiếu mở)</span>
+        </a>
+        <a class="adm-kpi adm-kpi--link" href="/service/room-board-live">
+          <span class="adm-kpi__label">Tình hình phòng hôm nay</span>
+          <strong class="adm-kpi__value"><%= availableRooms %> <small style="font-size:14px;font-weight:700;color:#64748b">/ <%= roomTotal %></small></strong>
+          <span class="adm-kpi__sub"><%= stayedRooms %> đang ở · <%= bookedRooms %> đã đặt trước</span>
+        </a>
+        <a class="adm-kpi adm-kpi--link adm-kpi--ok" href="/service/manage">
+          <span class="adm-kpi__label">Dịch vụ đang mở bán</span>
+          <strong class="adm-kpi__value"><%= activeServiceTotal %></strong>
+          <span class="adm-kpi__sub">Tổng danh mục: <%= Number(catalogStats.total || activeServiceTotal) %> dịch vụ</span>
+        </a>
+      </section>
+
+      <div class="adm-grid-2">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Phòng cần dọn vệ sinh &amp; bảo trì ngay (<%= attentionRooms %>)</h2>
+              <p>Bấm <strong>Kiểm phòng</strong> để cập nhật kết quả sau khi dọn sạch hoặc sửa chữa xong.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/service/room-inspection">Xem tất cả</a>
+          </div>
+
+          <% if (!urgentRooms.length) { %>
+            <div class="adm-empty">
+              <strong>Tất cả phòng đều sạch sẽ và sẵn sàng</strong>
+              Hiện không có phòng nào chờ dọn vệ sinh hoặc đang báo bảo trì.
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table adm-table--compact">
+                <thead>
+                  <tr>
+                    <th>Phòng</th>
+                    <th>Cơ sở</th>
+                    <th>Tình trạng</th>
+                    <th style="text-align:right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% urgentRooms.forEach((room) => { %>
+                    <tr>
+                      <td>
+                        <strong>P<%= room.soPhong %></strong>
+                        <span class="adm-cell-sub"><%= room.loaiPhong %></span>
+                      </td>
+                      <td>
+                        <strong><%= fmtHotel(room.hotelName) %></strong>
+                        <span class="adm-cell-sub"><%= fmtLoc(room.hotelCity) %></span>
+                      </td>
+                      <td>
+                        <span class="adm-badge <%= room.trangThaiRealtime === 'Maintenance' ? 'adm-badge--danger' : 'adm-badge--warn' %>">
+                          <%= room.conditionLabel || room.statusLabel %>
+                        </span>
+                      </td>
+                      <td style="text-align:right">
+                        <a class="adm-btn adm-btn--sm adm-btn--primary" href="/service/room-inspection?room_id=<%= room.id %>#inspect-form">Kiểm phòng</a>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Phiếu dịch vụ khách đang gọi (<%= openOrders.length %>)</h2>
+              <p>Xác nhận ngay khi đã mang đồ ăn, nước uống hoặc khăn sang phòng cho khách.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/service">Mở sổ phục vụ</a>
+          </div>
+
+          <% if (!openOrders.length) { %>
+            <div class="adm-empty">
+              <strong>Chưa có phiếu dịch vụ mới chờ giao</strong>
+              Các phòng đang lưu trú hiện chưa phát sinh yêu cầu dịch vụ mới. Bạn có thể mở <a href="/service">Phiếu phục vụ dịch vụ phòng</a> để ghi nhận thêm khi khách gọi.
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table adm-table--compact">
+                <thead>
+                  <tr>
+                    <th>Phòng &amp; Khách</th>
+                    <th>Món yêu cầu</th>
+                    <th>Trạng thái</th>
+                    <th style="text-align:right">Xác nhận</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% openOrders.slice(0, 6).forEach((order) => { %>
+                    <tr>
+                      <td>
+                        <strong>P<%= order.roomNumber || "—" %></strong>
+                        <span class="adm-cell-sub"><%= fmtHotel(order.guestName || order.bookingCode || `Đơn #${order.transactionId}`) %></span>
+                      </td>
+                      <td>
+                        <strong><%= capFirst(order.tenDichVu) %> × <%= order.soLuong %></strong>
+                        <span class="adm-cell-sub"><%= order.ghiChu ? order.ghiChu : order.thanhTienFormatted %></span>
+                      </td>
+                      <td>
+                        <span class="adm-badge <%= order.trangThaiDichVu === 'DangSuDung' ? 'adm-badge--info' : 'adm-badge--warn' %>">
+                          <%= order.statusLabel %>
+                        </span>
+                      </td>
+                      <td style="text-align:right">
+                        <form method="post" action="/service/orders/<%= order.id %>/status" style="display:inline">
+                          <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                          <% } %>
+                          <input type="hidden" name="status" value="DaSuDung" />
+                          <input type="hidden" name="redirect_to" value="/dashboard/dichvu" />
+                          <button class="adm-btn adm-btn--sm adm-btn--ok" type="submit">✓ Đã giao</button>
+                        </form>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+      </div>
+
+      <div class="adm-grid-2">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Chọn nhanh công việc trong ca</h2>
+              <p>Tất cả nghiệp vụ của Nhân viên Dịch vụ &amp; Buồng phòng được gom gọn theo đúng quy trình làm việc.</p>
+            </div>
+          </div>
+
+          <div class="adm-uc-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <a class="adm-uc-tile" href="/service/room-inspection">
+              <span class="adm-badge adm-badge--warn" style="width:max-content">Buồng phòng</span>
+              <strong>Kiểm phòng &amp; Báo dọn xong</strong>
+              <span>Xác nhận phòng đã dọn sạch để mở bán lại, hoặc báo hư hỏng sang bảo trì.</span>
+            </a>
+            <a class="adm-uc-tile" href="/service/room-board-live">
+              <span class="adm-badge adm-badge--info" style="width:max-content">Trực tiếp</span>
+              <strong>Sơ đồ trạng thái phòng</strong>
+              <span>Xem nhanh 5 cột phòng Bảo trì, Cần vệ sinh, Đã đặt, Đang ở và Sẵn sàng.</span>
+            </a>
+            <a class="adm-uc-tile" href="/service">
+              <span class="adm-badge adm-badge--ok" style="width:max-content">Phục vụ khách</span>
+              <strong>Phiếu phục vụ dịch vụ phòng</strong>
+              <span>Nhận phiếu, đánh dấu đã giao cho khách hoặc ghi thêm món khách gọi trực tiếp.</span>
+            </a>
+            <a class="adm-uc-tile" href="/service/manage">
+              <span class="adm-badge adm-badge--neutral" style="width:max-content">Danh mục</span>
+              <strong>Quản lý danh mục dịch vụ</strong>
+              <span>Thêm dịch vụ mới, cập nhật giá bán, hình ảnh, nhập từ Excel hoặc tạm ngưng bán.</span>
+            </a>
+          </div>
+        </section>
+
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Nhật ký kiểm phòng gần đây</h2>
+              <p>Các lượt cập nhật vệ sinh và tình trạng phòng mới nhất trong hệ thống.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/service/room-inspection">Cập nhật thêm</a>
+          </div>
+
+          <% if (!recentHistory.length) { %>
+            <div class="adm-empty">Chưa có lịch sử kiểm phòng nào gần đây.</div>
+          <% } else { %>
+            <div class="adm-timeline">
+              <% recentHistory.slice(0, 5).forEach((log) => { %>
+                <div class="adm-timeline__item is-done">
+                  <span class="adm-timeline__dot">✓</span>
                   <div>
-                    <b><%= event.title %></b>
-                    <span><%= event.detail %></span>
+                    <strong>Phòng P<%= log.roomNumber %> · <%= fmtHotel(log.hotelName) %></strong>
+                    <small>
+                      <%= translateRoomState(log.fromStatus) %> → <strong><%= translateRoomState(log.toStatus) %></strong>
+                      · <%= formatTimeVi(log.happenedAt) %>
+                    </small>
+                    <% if (log.note) { %>
+                      <small style="color:#475569"><%= cleanInspectionNote(log.note) %></small>
+                    <% } %>
                   </div>
-                  <time><%= formatEventTime(event.happenedAt) %></time>
                 </div>
               <% }) %>
-            <% } %>
-          </div>
-        </article>
-      </section>
-
-      <section class="svc-actions" aria-label="Lối vào nghiệp vụ">
-        <% primaryActions.forEach((item) => { %>
-          <a class="svc-action" href="<%= item.href %>">
-            <strong><%= item.label %></strong>
-            <span>Mở màn hình</span>
-          </a>
-        <% }) %>
-      </section>
-    </section>
+            </div>
+          <% } %>
+        </section>
+      </div>
+    </div>
   </div>
 </main>
 

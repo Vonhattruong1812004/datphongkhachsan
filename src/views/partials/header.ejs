@@ -57,6 +57,24 @@
       { href: "/accounting/debts", label: "Theo dõi công nợ khách" },
       { href: "/accounting/refunds", label: "Xử lý hoàn tiền cọc" }
     ];
+    const serviceQuickLinks = [
+      { href: "/dashboard/dichvu", label: "Bảng điều hành ca Dịch vụ" },
+      { href: "/service/room-board-live", label: "Sơ đồ trạng thái phòng" },
+      { href: "/service/room-inspection", label: "Kiểm phòng & Báo dọn xong" },
+      { href: "/service", label: "Phiếu phục vụ dịch vụ phòng" },
+      { href: "/service/manage", label: "Quản lý danh mục dịch vụ" },
+      { href: "/service/manage/new", label: "+ Thêm dịch vụ mới" }
+    ];
+    const isActiveServiceLink = (href) => {
+      if (!activePath) return false;
+      if (href === "/dashboard/dichvu") return activePath === "/dashboard/dichvu";
+      if (href === "/service") return activePath === "/service";
+      if (href === "/service/manage") {
+        if (activePath === "/service/manage/new") return false;
+        return activePath === "/service/manage" || activePath.startsWith("/service/manage/");
+      }
+      return activePath === href || activePath.startsWith(`${href}/`);
+    };
     const isActiveAccountingLink = (href) => {
       if (!activePath) return false;
       if (href === "/accounting") return activePath === "/accounting";
@@ -299,6 +317,12 @@
               <div class="staff-account-section-label">Chức năng kế toán</div>
               <% accountingQuickLinks.forEach((item) => { %>
                 <a class="staff-account-uc-link <%= isActiveAccountingLink(item.href) ? "is-active" : "" %>" href="<%= item.href %>"><%= item.label %></a>
+              <% }) %>
+            <% } %>
+            <% if (roleId === 4) { %>
+              <div class="staff-account-section-label">Dịch vụ &amp; Buồng phòng</div>
+              <% serviceQuickLinks.forEach((item) => { %>
+                <a class="staff-account-uc-link <%= isActiveServiceLink(item.href) ? "is-active" : "" %>" href="<%= item.href %>"><%= item.label %></a>
               <% }) %>
             <% } %>
             <% if (roleId === 7) { %>

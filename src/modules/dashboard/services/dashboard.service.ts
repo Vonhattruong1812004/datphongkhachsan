@@ -89,9 +89,9 @@ const cardsByScope: Record<string, DashboardCard[]> = {
     { label: "Xử lý ngoại lệ", value: "Hoàn tiền", note: "Hoàn tiền giữ riêng vì liên kết Lễ tân hủy đặt phòng và Quản lý duyệt hoàn." }
   ],
   dichvu: [
-    { label: "Quản lý dịch vụ", value: "Dịch vụ", note: "Danh sách, thêm, sửa, xóa/ngưng và cập nhật thông tin dịch vụ." },
-    { label: "Kiểm tra tình trạng phòng", value: "Room check", note: "Chọn phòng đang ở để cập nhật tình trạng sau kiểm tra thực tế." },
-    { label: "Theo dõi Room board live", value: "Realtime", note: "Theo dõi snapshot phòng và tín hiệu vận hành realtime của bộ phận dịch vụ." }
+    { label: "Quản lý danh mục dịch vụ", value: "Dịch vụ", note: "Thêm mới, chỉnh giá bán, mô tả, hình ảnh và trạng thái mở bán dịch vụ." },
+    { label: "Kiểm phòng & Báo dọn xong", value: "Buồng phòng", note: "Cập nhật phòng đã dọn sạch để mở bán hoặc báo hư hỏng sang bảo trì." },
+    { label: "Sơ đồ trạng thái phòng", value: "Trực tiếp", note: "Theo dõi tức thời toàn bộ phòng bảo trì, chờ dọn, đã đặt, đang ở và trống sạch." }
   ],
   quanly: [
     { label: "Quản lý khách hàng", value: "CRM live", note: "Theo dõi hồ sơ, lịch sử đặt phòng và tín hiệu trùng lặp khách hàng." },
@@ -121,8 +121,8 @@ const heroByScope: Record<string, { title: string; description: string }> = {
     description: "Dashboard kế toán được gom gọn thành các lối vào nghiệp vụ chính: thống kê, doanh thu, chi phí và hoàn tiền."
   },
   dichvu: {
-    title: "Xin chào, Bộ phận dịch vụ!",
-    description: "Tập trung ba màn chính: quản lý danh mục dịch vụ, kiểm tra tình trạng phòng và theo dõi room board live."
+    title: "Xin chào, Bộ phận Dịch vụ & Buồng phòng!",
+    description: "Điều phối dọn phòng, kiểm phòng sau khi khách trả, giao phiếu dịch vụ phòng và quản lý danh mục dịch vụ bán thêm."
   },
   quanly: {
     title: "Xin chào, Quản lý!",
@@ -161,9 +161,10 @@ const actionsByScope: Record<string, DashboardActionLink[]> = {
     { label: "Xử lý hoàn tiền", href: "/accounting/refunds", note: "Nhận yêu cầu đã được quản lý duyệt, hiện QR hoàn tiền, xác nhận chứng từ và ghi phiếu chi." }
   ],
   dichvu: [
-    { label: "Quản lý dịch vụ", href: "/service/manage", note: "Quản lý danh mục dịch vụ: thêm mới, chỉnh tên, giá, mô tả, hình ảnh và trạng thái hoạt động." },
-    { label: "Kiểm tra tình trạng phòng", href: "/service/room-inspection", note: "Xem phòng đang ở, chọn phòng cần kiểm tra và cập nhật tình trạng sau kiểm tra thực tế." },
-    { label: "Theo dõi Room board live", href: "/service/room-board-live", note: "Theo dõi room feed realtime để nắm phòng đang ở, cần vệ sinh, hư hại hoặc bảo trì." }
+    { label: "Kiểm phòng & Báo dọn xong", href: "/service/room-inspection", note: "Chọn phòng vừa trả để xác nhận dọn sạch hoặc báo hư hỏng sang bảo trì." },
+    { label: "Sơ đồ trạng thái phòng", href: "/service/room-board-live", note: "Xem trực tiếp 5 nhóm phòng Bảo trì, Cần vệ sinh, Đã đặt, Đang ở và Trống sạch." },
+    { label: "Phiếu phục vụ dịch vụ phòng", href: "/service", note: "Nhận phiếu dịch vụ khách gọi và bấm xác nhận ngay khi đã giao tới phòng." },
+    { label: "Quản lý danh mục dịch vụ", href: "/service/manage", note: "Thêm mới, chỉnh sửa đơn giá, hình ảnh, nhập từ Excel hoặc tạm ngưng bán." }
   ],
   quanly: [
     { label: "Quản lý khách hàng", href: "/manager/customers", note: "Tra cứu hồ sơ, xem lịch sử giao dịch và kiểm tra dữ liệu trùng." },

@@ -163,9 +163,7 @@ serviceRouter.get("/", requireRole([ROLE.DICH_VU, ROLE.LE_TAN, ROLE.QUAN_LY, ROL
 serviceRouter.get("/manage", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderCatalogManagePage));
 serviceRouter.get("/manage/new", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderCatalogCreatePage));
 serviceRouter.get("/manage/:id/edit", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderCatalogEditPage));
-serviceRouter.get("/manage/:id", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), (req, res) => {
-  res.redirect(302, `/service/manage/${req.params.id}/edit${req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : ""}`);
-});
+serviceRouter.get("/manage/:id", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderCatalogDetailPage));
 serviceRouter.get("/room-inspection", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderRoomInspectionPage));
 serviceRouter.get("/room-board-live", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), asyncHandler(renderRoomBoardLivePage));
 serviceRouter.post("/manage/import", requireRole([ROLE.DICH_VU, ROLE.QUAN_LY, ROLE.ADMIN]), handleServiceImportUpload, validateCsrfToken, asyncHandler(importCatalogItemsAction));

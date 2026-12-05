@@ -1,0 +1,71 @@
+<%
+  const svcActivePath = typeof activeHref === "string" && activeHref
+    ? activeHref
+    : (typeof currentPath === "string" ? currentPath : "");
+
+  const isSvcActive = (href) => {
+    if (!svcActivePath) return false;
+    const cleanTarget = href.split("?")[0];
+    const cleanActive = svcActivePath.split("?")[0];
+    if (cleanTarget === "/dashboard/dichvu") {
+      return cleanActive === "/dashboard/dichvu";
+    }
+    if (cleanTarget === "/service") {
+      return cleanActive === "/service";
+    }
+    if (cleanTarget === "/service/manage") {
+      if (cleanActive === "/service/manage/new") return false;
+      return cleanActive === "/service/manage"
+        || cleanActive.startsWith("/service/manage/")
+        || cleanActive.startsWith("/service/catalog");
+    }
+    return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
+  };
+
+  const svcGroups = [
+    {
+      label: "Ca trực & Sơ đồ phòng",
+      items: [
+        { href: "/dashboard/dichvu", label: "Bảng điều hành ca Dịch vụ" },
+        { href: "/service/room-board-live", label: "Sơ đồ trạng thái phòng" }
+      ]
+    },
+    {
+      label: "Buồng phòng & Phục vụ",
+      items: [
+        { href: "/service/room-inspection", label: "Kiểm phòng & Báo dọn xong" },
+        { href: "/service", label: "Phiếu phục vụ dịch vụ phòng" }
+      ]
+    },
+    {
+      label: "Danh mục bán thêm",
+      items: [
+        { href: "/service/manage", label: "Quản lý danh mục dịch vụ" },
+        { href: "/service/manage/new", label: "+ Thêm dịch vụ mới" }
+      ]
+    }
+  ];
+%>
+<aside class="adm-sidebar adm-sidebar--service" aria-label="Menu nghiệp vụ Dịch vụ và Buồng phòng">
+  <div class="adm-sidebar__brand">
+    <div class="adm-sidebar__icon adm-sidebar__icon--service" aria-hidden="true">DV</div>
+    <div>
+      <strong>Dịch vụ &amp; Buồng phòng</strong>
+      <span>Vai trò 4 · Phục vụ &amp; Vệ sinh phòng</span>
+    </div>
+  </div>
+  <div class="adm-sidebar__groups">
+    <% svcGroups.forEach((group) => { %>
+      <div class="adm-sidebar__group">
+        <div class="adm-sidebar__group-label"><%= group.label %></div>
+        <% group.items.forEach((item) => { %>
+          <a
+            class="adm-sidebar__link <%= isSvcActive(item.href) ? 'is-active' : '' %>"
+            href="<%= item.href %>"
+            <%- isSvcActive(item.href) ? 'aria-current="page"' : '' %>
+          ><%= item.label %></a>
+        <% }) %>
+      </div>
+    <% }) %>
+  </div>
+</aside>
