@@ -326,3 +326,108 @@ export function formatVietnameseAddress(
 
   return deduped.join(", ");
 }
+
+const STAY_TYPE_MAP: Record<string, string> = {
+  hotel: "Khách sạn",
+  resort: "Khu nghỉ dưỡng (Resort)",
+  homestay: "Nhà nghỉ Homestay",
+  penthouse: "Căn hộ tầng cao",
+  villa: "Biệt thự (Villa)",
+  apartment: "Căn hộ dịch vụ",
+  "can ho dich vu": "Căn hộ dịch vụ"
+};
+
+export function formatVietnameseStayType(raw: string | null | undefined): string {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "Khách sạn";
+  return STAY_TYPE_MAP[stripAccentsLower(trimmed)] || trimmed;
+}
+
+const BED_SHORT_MAP: Record<string, string> = {
+  single: "1 giường đơn",
+  don: "Giường đơn",
+  twin: "2 giường đơn",
+  double: "1 giường đôi",
+  doi: "Giường đôi",
+  queen: "Giường đôi lớn",
+  king: "Giường đôi cỡ lớn"
+};
+
+const BED_OPTION_MAP: Record<string, string> = {
+  single: "1 giường đơn (Single)",
+  don: "Giường đơn",
+  twin: "2 giường đơn (Twin)",
+  double: "1 giường đôi (Double)",
+  doi: "Giường đôi",
+  queen: "Giường đôi lớn (Queen)",
+  king: "Giường đôi cỡ lớn (King)"
+};
+
+export function formatVietnameseBedType(raw: string | null | undefined, forSelectOption = false): string {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  const key = stripAccentsLower(trimmed);
+  return (forSelectOption ? BED_OPTION_MAP[key] : BED_SHORT_MAP[key]) || trimmed;
+}
+
+const VIEW_MAP: Record<string, string> = {
+  skyline: "Toàn cảnh thành phố",
+  "dia phuong": "Cảnh phố phường",
+  bien: "Hướng biển",
+  song: "Hướng sông",
+  ho: "Hướng hồ",
+  "ho boi": "Hướng hồ bơi",
+  "pho co": "Hướng phố cổ",
+  "san vuon": "Hướng sân vườn",
+  vuon: "Hướng vườn",
+  "rung thong": "Hướng rừng thông",
+  "cho noi": "Hướng chợ nổi",
+  "hoang hon": "Hướng ngắm hoàng hôn",
+  "thanh pho": "Hướng thành phố",
+  "trung tam": "Hướng trung tâm"
+};
+
+export function formatVietnameseViewType(raw: string | null | undefined, withDirectionPrefix = true): string {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  const key = stripAccentsLower(trimmed);
+  const mapped = VIEW_MAP[key];
+  if (mapped) {
+    return withDirectionPrefix ? mapped : mapped.replace(/^Hướng\s+/i, "");
+  }
+  return withDirectionPrefix ? `Hướng ${trimmed.toLowerCase()}` : trimmed;
+}
+
+const ROOM_TYPE_SHORT_MAP: Record<string, string> = {
+  standard: "Phòng tiêu chuẩn",
+  superior: "Phòng rộng thoáng",
+  deluxe: "Phòng cao cấp",
+  family: "Phòng gia đình",
+  suite: "Phòng hạng sang",
+  studio: "Căn hộ khép kín",
+  vip: "Phòng VIP",
+  villa: "Biệt thự riêng",
+  homestay: "Phòng Homestay",
+  penthouse: "Căn hộ tầng cao"
+};
+
+const ROOM_TYPE_OPTION_MAP: Record<string, string> = {
+  standard: "Phòng tiêu chuẩn (Standard)",
+  superior: "Phòng rộng thoáng (Superior)",
+  deluxe: "Phòng cao cấp (Deluxe)",
+  family: "Phòng gia đình (Family)",
+  suite: "Phòng hạng sang (Suite)",
+  studio: "Căn hộ khép kín (Studio)",
+  vip: "Phòng VIP",
+  villa: "Biệt thự riêng (Villa)",
+  homestay: "Phòng Homestay",
+  penthouse: "Căn hộ tầng cao (Penthouse)"
+};
+
+export function formatVietnameseRoomType(raw: string | null | undefined, forSelectOption = false): string {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  const key = stripAccentsLower(trimmed);
+  return (forSelectOption ? ROOM_TYPE_OPTION_MAP[key] : ROOM_TYPE_SHORT_MAP[key]) || trimmed;
+}
+

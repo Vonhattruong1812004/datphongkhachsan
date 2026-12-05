@@ -8,10 +8,10 @@
   const tripHistory = recentBookings.filter((booking) => ["Stayed", "Paid", "Completed"].includes(String(booking.status || ""))).slice(0, 3);
   const ekycStatus = String(profile.trangThaiEkyc || "ChuaXacThuc");
   const ekycLabel = {
-    DaXacThuc: "Đã xác thực",
-    ThatBai: "Xác thực thất bại",
-    DangXuLy: "Đang xử lý",
-    ChuaXacThuc: "Chưa xác thực"
+    DaXacThuc: "Đã duyệt giấy tờ",
+    ThatBai: "Cần gửi lại ảnh",
+    DangXuLy: "Đang kiểm tra",
+    ChuaXacThuc: "Chưa gửi ảnh"
   }[ekycStatus] || ekycStatus;
   const displayName = profile.tenKh || user?.displayName || "Quý khách";
 %>
@@ -1327,29 +1327,28 @@
     <section class="guest-hero" aria-label="Dashboard khách hàng">
       <div class="guest-hero-card">
         <div class="guest-chip"><span class="guest-pulse"></span> Guest journey center</div>
-        <h1>Tổng quan khách hàng</h1>
+        <h1>Trang cá nhân của bạn</h1>
         <p class="guest-lead">
-          Một dashboard sạch cho hành trình nghỉ dưỡng: tìm phòng, theo dõi booking,
-          cập nhật hồ sơ, gửi eKYC, đặt thêm dịch vụ, mở tư vấn nhanh và phản hồi sau lưu trú.
+          Xem nhanh đơn đặt phòng, hóa đơn, thêm dịch vụ ăn sáng/đưa đón hoặc nhắn tin nhờ hỗ trợ.
         </p>
 
         <div class="guest-tags" aria-label="Thông tin nhanh">
-          <span class="guest-tag guest-tag--ekyc">eKYC: <%= ekycLabel %></span>
+          <span class="guest-tag guest-tag--ekyc">Giấy tờ CCCD: <%= ekycLabel %></span>
           <% if (profile.email) { %><span class="guest-tag"><%= profile.email %></span><% } %>
           <% if (profile.sdt) { %><span class="guest-tag"><%= profile.sdt %></span><% } %>
         </div>
 
         <div class="guest-hero-actions">
-          <a class="guest-button guest-button--primary" href="/booking/multi">Đặt phòng trực tuyến</a>
-          <a class="guest-button" href="/customer/bookings">Quản lý đặt phòng</a>
-          <a class="guest-button" href="/customer/advisory">Nhận tư vấn</a>
-          <a class="guest-button" href="/customer/profile#ekyc-section">Quản lý hồ sơ cá nhân</a>
+          <a class="guest-button guest-button--primary" href="/booking/multi">Đặt phòng mới</a>
+          <a class="guest-button" href="/customer/bookings">Xem đơn đã đặt</a>
+          <a class="guest-button" href="/customer/advisory">Nhờ hỗ trợ</a>
+          <a class="guest-button" href="/customer/profile#ekyc-section">Thông tin cá nhân</a>
         </div>
 
         <div class="guest-mini-stats" aria-label="Tóm tắt tài khoản">
-          <div class="guest-mini-stat"><strong><%= stats.totalBookings || 0 %></strong><span>Tổng đặt phòng</span></div>
-          <div class="guest-mini-stat"><strong><%= stats.bookedCount || 0 %></strong><span>Đang đặt</span></div>
-          <div class="guest-mini-stat"><strong><%= stats.paidCount || 0 %></strong><span>Đã thanh toán</span></div>
+          <div class="guest-mini-stat"><strong><%= stats.totalBookings || 0 %></strong><span>Tổng số đơn đã đặt</span></div>
+          <div class="guest-mini-stat"><strong><%= stats.bookedCount || 0 %></strong><span>Đơn sắp đi</span></div>
+          <div class="guest-mini-stat"><strong><%= stats.paidCount || 0 %></strong><span>Đơn đã thanh toán đủ</span></div>
         </div>
       </div>
 
@@ -1366,49 +1365,49 @@
     </section>
 
     <section class="guest-dashboard-layout" aria-label="Tổng quan khách hàng">
-      <aside class="guest-side-tabs" aria-label="Chức năng khách hàng">
+      <aside class="guest-side-tabs" aria-label="Menu cá nhân">
         <div class="guest-side-card">
-          <p class="guest-side-card__label">Tài khoản</p>
+          <p class="guest-side-card__label">Xin chào</p>
           <p class="guest-side-card__name"><%= displayName %></p>
-          <span class="guest-side-card__status">eKYC: <%= ekycLabel %></span>
+          <span class="guest-side-card__status">Giấy tờ: <%= ekycLabel %></span>
         </div>
         <section class="guest-section">
-          <div class="guest-section-head"><h2>Chức năng</h2></div>
+          <div class="guest-section-head"><h2>Chọn nhanh</h2></div>
           <div class="guest-bento">
             <a class="guest-uc-card guest-search" href="/booking/multi">
               <div class="guest-uc-top"><span class="guest-uc-code">01</span><span class="guest-uc-orb"></span></div>
-              <h3>Đặt phòng trực tuyến</h3>
-              <p>Lọc phòng theo điểm đến, số khách, loại phòng và ngân sách; ngày ở nhập khi tạo đặt phòng.</p>
+              <h3>Tìm &amp; đặt phòng mới</h3>
+              <p>Chọn thành phố, ngày đi – ngày về để xem phòng còn trống.</p>
               <span class="guest-open">Mở</span>
             </a>
             <a class="guest-uc-card guest-history" href="/customer/bookings">
               <div class="guest-uc-top"><span class="guest-uc-code">02</span><span class="guest-uc-orb"></span></div>
-              <h3>Quản lý đặt phòng</h3>
-              <p>Xem lịch sử, hóa đơn, chỉnh thông tin hoặc hủy đặt phòng theo chính sách hoàn cọc.</p>
+              <h3>Xem đơn đã đặt</h3>
+              <p>Xem lại phiếu đặt phòng, hóa đơn hoặc đổi/hủy đơn khi cần.</p>
               <span class="guest-open">Mở</span>
             </a>
             <a class="guest-uc-card guest-profile" href="/customer/profile">
               <div class="guest-uc-top"><span class="guest-uc-code">03</span><span class="guest-uc-orb"></span></div>
-              <h3>Quản lý hồ sơ cá nhân</h3>
-              <p>Cập nhật thông tin cá nhân, liên hệ và xác thực eKYC khi cần.</p>
+              <h3>Thông tin &amp; ảnh CCCD</h3>
+              <p>Sửa số điện thoại, email hoặc gửi trước ảnh CCCD nhận phòng nhanh.</p>
               <span class="guest-open">Mở</span>
             </a>
             <a class="guest-uc-card guest-service" href="/customer/services">
               <div class="guest-uc-top"><span class="guest-uc-code">04</span><span class="guest-uc-orb"></span></div>
-              <h3>Đặt dịch vụ bổ sung</h3>
-              <p>Đặt thêm dịch vụ cho đặt phòng đủ điều kiện và theo dõi các đơn dịch vụ đã tạo.</p>
+              <h3>Đặt thêm ăn sáng / xe đón</h3>
+              <p>Chọn thêm bữa sáng, giặt ủi hoặc xe đưa đón cho phòng đã đặt.</p>
               <span class="guest-open">Mở</span>
             </a>
             <a class="guest-uc-card guest-feedback" href="/feedback/new">
               <div class="guest-uc-top"><span class="guest-uc-code">05</span><span class="guest-uc-orb"></span></div>
-              <h3>Gửi phản hồi và đánh giá</h3>
-              <p>Gửi trải nghiệm lưu trú, góp ý dịch vụ hoặc đánh giá để CSKH tiếp nhận và xử lý.</p>
+              <h3>Góp ý &amp; đánh giá</h3>
+              <p>Gửi nhận xét về phòng nghỉ hoặc nhờ bộ phận hỗ trợ giải quyết.</p>
               <span class="guest-open">Mở</span>
             </a>
             <a class="guest-uc-card guest-advice" href="/customer/advisory">
               <div class="guest-uc-top"><span class="guest-uc-code">06</span><span class="guest-uc-orb"></span></div>
-              <h3>Nhận tư vấn và hỗ trợ</h3>
-              <p>Chat hỏi nhanh với trợ lý đặt phòng, bám theo đặt phòng hiện có và chuyển sang CSKH khi cần người thật hỗ trợ.</p>
+              <h3>Nhắn tin hỏi hỗ trợ</h3>
+              <p>Hỏi nhanh về phòng trống, dịch vụ đi kèm hoặc kết nối nhân viên.</p>
               <span class="guest-open">Mở</span>
             </a>
           </div>
@@ -1418,31 +1417,31 @@
       <section class="guest-overview">
         <div class="guest-overview-grid">
           <article class="guest-overview-card">
-            <h2>Thông tin cá nhân</h2>
+            <h2>Thông tin của bạn</h2>
             <div class="guest-profile-list">
               <div class="guest-profile-item"><span>Họ tên</span><strong><%= displayName %></strong></div>
               <div class="guest-profile-item"><span>Email</span><strong><%= profile.email || "Chưa cập nhật" %></strong></div>
               <div class="guest-profile-item"><span>Số điện thoại</span><strong><%= profile.sdt || "Chưa cập nhật" %></strong></div>
-              <div class="guest-profile-item"><span>eKYC</span><strong><%= ekycLabel %></strong></div>
+              <div class="guest-profile-item"><span>Ảnh CCCD</span><strong><%= ekycLabel %></strong></div>
             </div>
           </article>
 
           <article class="guest-overview-card">
             <div class="guest-section-head">
-              <h2>Phòng nổi bật</h2>
-              <a class="guest-button guest-button--browse" href="/booking/multi">Xem phòng</a>
+              <h2>Gợi ý phòng đẹp</h2>
+              <a class="guest-button guest-button--browse" href="/booking/multi">Xem thêm phòng</a>
             </div>
             <% if (!featuredRooms.length) { %>
-              <div class="guest-empty">Chưa có phòng nổi bật đang mở bán.</div>
+              <div class="guest-empty">Hiện chưa có phòng gợi ý mới.</div>
             <% } else { %>
               <div class="guest-featured-rooms">
                 <% featuredRooms.forEach((room) => { %>
                   <a class="guest-room-card" href="/booking/rooms/<%= room.id %>/detail">
                     <img src="<%= room.imageUrl || "/uploads/phong/1.png" %>" alt="<%= room.loaiPhong %> · phòng <%= room.soPhong %>" />
                     <div class="guest-room-card__body">
-                      <h3><%= room.loaiPhong %> · P<%= room.soPhong %></h3>
-                      <p><%= room.khachSan %></p>
-                      <p><%= room.viewPhong || "View lưu trú" %> · tối đa <%= room.soKhachToiDa %> khách</p>
+                      <h3><%= typeof viRoomType === "function" ? viRoomType(room.loaiPhong) : room.loaiPhong %> · P.<%= room.soPhong %></h3>
+                      <p><%= typeof viHotel === "function" ? viHotel(room.khachSan) : room.khachSan %></p>
+                      <p><%= room.viewPhong ? (typeof viView === "function" ? viView(room.viewPhong) : room.viewPhong) : "Thoáng mát" %> · tối đa <%= room.soKhachToiDa %> người</p>
                       <strong class="guest-room-price"><%= room.priceFormatted %></strong>
                     </div>
                   </a>
@@ -1454,18 +1453,18 @@
 
         <article class="guest-overview-card">
           <div class="guest-section-head">
-            <h2>Lịch sử đã đi</h2>
+            <h2>Các chuyến đã đi</h2>
             <a class="guest-button guest-button--history" href="/customer/bookings">Xem tất cả</a>
           </div>
           <% if (!tripHistory.length && !recentBookings.length) { %>
-            <div class="guest-empty">Chưa có giao dịch nào gần đây.</div>
+            <div class="guest-empty">Bạn chưa có đơn đặt phòng nào.</div>
           <% } else { %>
             <div class="guest-history-list">
               <% (tripHistory.length ? tripHistory : recentBookings.slice(0, 3)).forEach((booking) => { %>
                 <a class="guest-history-item" href="/customer/bookings/<%= booking.id %>">
                   <div>
-                    <h3><%= booking.bookingCode || `GD-${booking.id}` %></h3>
-                    <p><%= booking.hotelNames || "Chưa có tên cơ sở" %> · <%= booking.checkinLabel || "-" %> -> <%= booking.checkoutLabel || "-" %></p>
+                    <h3>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h3>
+                    <p><%= booking.hotelNames || "Khách sạn đối tác" %> · <%= booking.checkinLabel || "-" %> → <%= booking.checkoutLabel || "-" %></p>
                   </div>
                   <span class="guest-badge"><%= booking.statusLabel || booking.status %></span>
                 </a>
@@ -1474,27 +1473,27 @@
           <% } %>
         </article>
 
-        <section class="guest-section" aria-label="Đặt phòng gần đây">
+        <section class="guest-section" aria-label="Đơn đặt phòng gần đây">
           <div class="guest-section-head">
-            <h2>Đặt phòng gần đây</h2>
+            <h2>Đơn đặt phòng gần đây</h2>
             <a class="guest-button guest-button--history" href="/customer/bookings">Xem tất cả</a>
           </div>
 
           <% if (!recentBookings.length) { %>
-            <div class="guest-empty">Chưa có giao dịch nào gần đây.</div>
+            <div class="guest-empty">Bạn chưa có đơn đặt phòng nào.</div>
           <% } else { %>
             <div class="guest-booking-grid">
               <% recentBookings.slice(0, 3).forEach((booking) => { %>
                 <article class="guest-booking-card">
                   <span class="guest-badge"><%= booking.statusLabel || booking.status %></span>
-                  <h3><%= booking.bookingCode || `GD-${booking.id}` %></h3>
-                  <p><%= booking.hotelNames || "Chưa có tên cơ sở" %></p>
-                  <p><%= booking.checkinLabel || "-" %> -> <%= booking.checkoutLabel || "-" %></p>
+                  <h3>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h3>
+                  <p><%= booking.hotelNames || "Khách sạn đối tác" %></p>
+                  <p><%= booking.checkinLabel || "-" %> → <%= booking.checkoutLabel || "-" %></p>
                   <strong><%= booking.totalFormatted %></strong>
                   <div class="guest-booking-actions">
-                    <a class="guest-button guest-button--detail" href="/customer/bookings/<%= booking.id %>">Chi tiết</a>
+                    <a class="guest-button guest-button--detail" href="/customer/bookings/<%= booking.id %>">Xem đơn</a>
                     <% if (booking.editable) { %>
-                      <a class="guest-button guest-button--edit" href="/customer/bookings/<%= booking.id %>/edit">Sửa</a>
+                      <a class="guest-button guest-button--edit" href="/customer/bookings/<%= booking.id %>/edit">Đổi thông tin</a>
                     <% } %>
                   </div>
                 </article>

@@ -416,8 +416,8 @@
 <main class="tour-detail">
   <div class="tour-detail-shell">
     <nav class="tour-back-bar" aria-label="Điều hướng tour">
-      <a class="tour-button" href="/tours">← Quay lại Gói tour du lịch</a>
-      <a class="tour-button" href="<%= tour.roomSearchHref %>">Xem phòng lưu trú gần điểm tour →</a>
+      <a class="tour-button" href="/tours">← Quay lại danh sách tour</a>
+      <a class="tour-button" href="<%= tour.roomSearchHref %>">Tìm phòng khách sạn gần đây →</a>
     </nav>
 
     <article class="tour-article">
@@ -426,30 +426,30 @@
         <div>
           <span class="tour-kicker"><%= tour.type %> · <%= tour.duration %></span>
           <h1><%= tour.name %></h1>
-          <p class="tour-subtitle"><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật") %><%= tour.departurePoint ? ` · Khởi hành từ ${fmtHotel(tour.departurePoint)}` : "" %></p>
+          <p class="tour-subtitle"><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến") %><%= tour.departurePoint ? ` · Xe đón tại ${fmtHotel(tour.departurePoint)}` : "" %></p>
         </div>
 
-        <div class="tour-facts" aria-label="Thông số gói tour">
+        <div class="tour-facts" aria-label="Thông tin gói tour">
           <div class="tour-fact">
-            <span>Thời lượng</span>
+            <span>Thời gian đi</span>
             <strong><%= tour.duration %></strong>
           </div>
           <div class="tour-fact">
-            <span>Quy mô khách</span>
-            <strong><%= tour.minPeople %> – <%= tour.maxPeople %> khách</strong>
+            <span>Số người nhận đoàn</span>
+            <strong><%= tour.minPeople %> – <%= tour.maxPeople %> người</strong>
           </div>
           <div class="tour-fact">
-            <span>Giá trẻ em</span>
+            <span>Giá vé trẻ em</span>
             <strong><%= tour.childPriceFormatted %></strong>
           </div>
           <div class="tour-fact">
-            <span>Cơ sở kết nối</span>
-            <strong><%= fmtHotel(tour.hotelName || "Đón tận nơi") %></strong>
+            <span>Điểm xe đón</span>
+            <strong><%= fmtHotel(tour.hotelName || "Đón tận khách sạn") %></strong>
           </div>
         </div>
 
         <section class="tour-section">
-          <h2>Lịch trình chi tiết</h2>
+          <h2>Lịch trình đi chơi từng chặng</h2>
           <ol class="tour-timeline">
             <% itinerarySteps.forEach((step, idx) => { %>
               <li>
@@ -463,7 +463,7 @@
         <section class="tour-section">
           <div class="tour-inc-grid">
             <div class="tour-inc-box tour-inc-box--yes">
-              <h3>✓ Dịch vụ bao gồm</h3>
+              <h3>✓ Đã bao gồm trong giá</h3>
               <ul class="tour-inc-list">
                 <% includeItems.forEach((item) => { %>
                   <li><strong style="color:#047857;">✓</strong><span><%= item %></span></li>
@@ -473,7 +473,7 @@
 
             <% if (excludeItems.length) { %>
               <div class="tour-inc-box tour-inc-box--no">
-                <h3>• Chưa bao gồm</h3>
+                <h3>• Khoản tự túc (chưa gồm)</h3>
                 <ul class="tour-inc-list">
                   <% excludeItems.forEach((item) => { %>
                     <li><strong style="color:#b45309;">•</strong><span><%= item %></span></li>
@@ -482,10 +482,10 @@
               </div>
             <% } else { %>
               <div class="tour-inc-box">
-                <h3>ℹ Lưu ý khởi hành</h3>
+                <h3>ℹ Lưu ý khi đi tour</h3>
                 <ul class="tour-inc-list">
-                  <li><strong>•</strong><span>Xác nhận lịch đón trước giờ khởi hành tối thiểu 12 giờ.</span></li>
-                  <li><strong>•</strong><span>Có thể ghép chung với đơn đặt phòng tại cơ sở lưu trú đối tác.</span></li>
+                  <li><strong>•</strong><span>Nhân viên sẽ gọi điện hẹn giờ xe đón trước ít nhất nửa ngày.</span></li>
+                  <li><strong>•</strong><span>Bạn có thể đặt phòng khách sạn ở ngay gần điểm xe đón cho tiện.</span></li>
                 </ul>
               </div>
             <% } %>
@@ -497,36 +497,37 @@
     <aside class="tour-side">
       <section class="tour-price-card">
         <span class="tour-kicker">Giá trọn gói</span>
-        <div class="tour-price"><%= tour.priceFormatted %> <span style="font-size:15px;font-weight:600;color:#52657b;">/ khách</span></div>
-        <a class="tour-button tour-button--primary" href="#tour-request">Điền thông tin đặt tour ↓</a>
-        <a class="tour-button" href="<%= tour.roomSearchHref %>">Tìm phòng gần điểm tour →</a>
+        <div class="tour-price"><%= tour.priceFormatted %> <span style="font-size:15px;font-weight:600;color:#52657b;">/ người</span></div>
+        <a class="tour-button tour-button--primary" href="#tour-request">Đăng ký đi tour này ↓</a>
+        <a class="tour-button" href="<%= tour.roomSearchHref %>">Tìm phòng gần điểm đón →</a>
       </section>
 
       <section class="tour-request" id="tour-request">
-        <h2>Đăng ký giữ chỗ &amp; Tư vấn</h2>
+        <h2>Để lại số điện thoại đặt tour</h2>
+        <p style="margin:-6px 0 12px;font-size:13px;color:#52657b;line-height:1.5;">Chưa phải thanh toán ngay. Nhân viên sẽ gọi xác nhận lịch và điểm đón tận nơi cho bạn.</p>
         <% if (successMessage) { %><div class="tour-alert tour-alert--ok"><%= successMessage %></div><% } %>
         <% if (errorMessage) { %><div class="tour-alert tour-alert--error"><%= errorMessage %></div><% } %>
         <form class="tour-form" action="/tours/<%= tour.slug %>/requests" method="post">
-          <div class="tour-field"><label>Họ và tên *</label><input name="hoten" required placeholder="Nguyễn Văn A" value="<%= formValues.hoten %>" /></div>
+          <div class="tour-field"><label>Họ và tên *</label><input name="hoten" required placeholder="VD: Nguyễn Văn A" value="<%= formValues.hoten %>" /></div>
           <div class="tour-form-row">
-            <div class="tour-field"><label>Số điện thoại *</label><input name="sdt" required placeholder="09xx..." value="<%= formValues.sdt %>" /></div>
-            <div class="tour-field"><label>Số khách</label><input name="songuoi" type="number" min="<%= tour.minPeople %>" max="<%= tour.maxPeople %>" value="<%= formValues.songuoi %>" /></div>
+            <div class="tour-field"><label>Số điện thoại *</label><input name="sdt" required placeholder="VD: 0912345678" value="<%= formValues.sdt %>" /></div>
+            <div class="tour-field"><label>Số người đi</label><input name="songuoi" type="number" min="<%= tour.minPeople %>" max="<%= tour.maxPeople %>" value="<%= formValues.songuoi %>" /></div>
           </div>
           <div class="tour-form-row">
-            <div class="tour-field"><label>Ngày khởi hành</label><input name="ngaydi" type="date" value="<%= formValues.ngaydi %>" /></div>
-            <div class="tour-field"><label>Email nhận lịch</label><input name="email" type="email" placeholder="ten@email.com" value="<%= formValues.email %>" /></div>
+            <div class="tour-field"><label>Ngày dự kiến đi</label><input name="ngaydi" type="date" value="<%= formValues.ngaydi %>" /></div>
+            <div class="tour-field"><label>Email (không bắt buộc)</label><input name="email" type="email" placeholder="Có thể bỏ trống" value="<%= formValues.email %>" /></div>
           </div>
-          <div class="tour-field"><label>Ghi chú thêm</label><textarea name="ghichu" placeholder="Nhu cầu xe đưa đón, trẻ em, giờ khởi hành..."><%= formValues.ghichu %></textarea></div>
-          <button class="tour-button tour-button--primary" type="submit" style="height:46px;font-size:15px;">Gửi yêu cầu đặt tour</button>
+          <div class="tour-field"><label>Dặn dò thêm</label><textarea name="ghichu" placeholder="VD: Có người lớn tuổi, trẻ nhỏ, cần đón tại khách sạn..."><%= formValues.ghichu %></textarea></div>
+          <button class="tour-button tour-button--primary" type="submit" style="height:46px;font-size:15px;">Gửi đăng ký đi tour →</button>
         </form>
       </section>
     </aside>
 
     <% if (relatedTours.length) { %>
-      <section class="tour-related-section" aria-label="Các gói tour gợi ý khác">
+      <section class="tour-related-section" aria-label="Các gói tour khác">
         <div class="tour-related-head">
-          <h2>Gợi ý các gói tour trải nghiệm khác</h2>
-          <a class="tour-button" href="/tours">Xem toàn bộ tour →</a>
+          <h2>Các gói tour dễ đi khác</h2>
+          <a class="tour-button" href="/tours">Xem tất cả tour →</a>
         </div>
         <div class="tour-related-grid">
           <% relatedTours.forEach((item) => { %>
@@ -534,7 +535,7 @@
               <img src="<%= item.imageUrl %>" alt="<%= item.name %>" loading="lazy" />
               <div>
                 <strong><%= item.name %></strong>
-                <span><%= item.priceFormatted %> / khách</span>
+                <span><%= item.priceFormatted %> / người</span>
               </div>
             </a>
           <% }) %>

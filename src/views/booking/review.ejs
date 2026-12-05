@@ -8,49 +8,53 @@
   const backSearchUrl = `/booking/search${searchQuery ? `?${searchQuery}` : ""}`;
   const roomDetailUrl = `/booking/rooms/${room.id}/detail${searchQuery ? `?${searchQuery}` : ""}`;
   const isCskhAssist = String((filters && filters.staff_mode) || "") === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
 <style>
-  body{background:radial-gradient(circle at 10% 12%,rgba(45,212,191,.24),transparent 24%),radial-gradient(circle at 88% 10%,rgba(251,113,133,.16),transparent 26%),linear-gradient(160deg,#fffef5 0%,#effffd 34%,#eef8ff 68%,#fff4f8 100%);color:#14314b}
-  .review-shell{position:relative;overflow:hidden;max-width:1080px;margin:0 auto;padding:34px 18px 64px}
-  .review-shell::before{content:"";position:absolute;width:520px;height:520px;right:-180px;top:-230px;border-radius:999px;background:conic-gradient(from 130deg,rgba(14,165,233,.44),rgba(20,184,166,.34),rgba(250,204,21,.30),rgba(251,113,133,.24),rgba(14,165,233,.44));opacity:.48;z-index:-1;animation:review-float 12s ease-in-out infinite alternate}
-  .review-card{border:1px solid rgba(19,48,74,.12);border-radius:32px;background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.74));box-shadow:0 26px 72px rgba(12,39,64,.14);backdrop-filter:blur(22px);padding:26px;margin-bottom:18px}
-  .review-hero{display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:stretch}
-  .review-img{width:100%;height:100%;min-height:260px;object-fit:cover;border-radius:26px;background:#e0f2fe}
-  .review-chip{display:inline-flex;border-radius:999px;padding:6px 11px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .review-card h1,.review-card h2{margin:14px 0 10px;color:#102033;letter-spacing:-.05em}
-  .review-card h1{font-size:clamp(38px,5.4vw,66px);line-height:.94}
-  .review-muted{color:#5f778f;line-height:1.65}
-  .review-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
-  .review-box{border-radius:22px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.70);padding:16px}
-  .review-box span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .review-box strong{display:block;margin-top:8px;color:#102033;font-size:18px}
-  .review-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:18px}
-  .review-flow div{border-radius:18px;border:1px solid rgba(20,184,166,.16);background:rgba(20,184,166,.09);padding:12px}
-  .review-flow span{display:block;color:#0f766e;font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em}
-  .review-flow strong{display:block;margin-top:5px;color:#102033;font-size:13px;line-height:1.25}
-  .review-total{display:grid;gap:10px;margin-top:18px}
-  .review-line{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed rgba(19,48,74,.14);padding-bottom:10px;color:#5f778f}
-  .review-line strong{color:#102033}
-  .review-line--total{border-bottom:0;border-radius:22px;background:linear-gradient(135deg,rgba(14,165,233,.10),rgba(20,184,166,.12));padding:16px;color:#102033;font-size:18px;font-weight:1000}
-  .review-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
-  .review-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;border:1px solid rgba(19,48,74,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:10px 17px;font-size:14px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 14px 32px rgba(12,39,64,.08)}
-  .review-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e);box-shadow:0 18px 38px rgba(20,184,166,.18)}
-  @keyframes review-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,22px,0) rotate(14deg)}}
-  @media(max-width:860px){.review-hero,.review-grid,.review-flow{grid-template-columns:1fr}.review-img{min-height:220px}}
+  body{background:linear-gradient(180deg,#eef5fd 0%,#f8fbff 180px,#ffffff 100%)!important;color:#0f172a}
+  .review-shell{max-width:1180px;margin:0 auto;padding:18px 18px 64px;display:grid;gap:16px}
+  .review-card{border:1px solid #d8e5f3;border-radius:16px;background:#ffffff;box-shadow:0 8px 24px rgba(15,36,66,.06);padding:24px}
+  .review-hero{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:center}
+  .review-img{width:100%;height:220px;object-fit:cover;border-radius:14px;background:#e2e8f0;display:block}
+  .review-chip{display:inline-flex;border-radius:999px;padding:5px 12px;background:#eff6ff;border:1px solid #bfdbfe;color:#0057b8;font-size:12.5px;font-weight:800}
+  .review-card h1{margin:10px 0 8px;color:#0f2442;font-size:clamp(24px,2.8vw,32px);line-height:1.2;letter-spacing:-.02em}
+  .review-card h2{margin:10px 0 6px;color:#0f2442;font-size:21px;line-height:1.3}
+  .review-muted{margin:0;color:#475569;font-size:14.5px;line-height:1.6}
+  .review-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+  .review-box{border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;padding:14px}
+  .review-box span{display:block;color:#64748b;font-size:12px;font-weight:700}
+  .review-box strong{display:block;margin-top:5px;color:#0f2442;font-size:15.5px;overflow-wrap:anywhere}
+  .review-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+  .review-flow div{border-radius:12px;border:1px solid #dbeafe;background:#f8fbff;padding:11px 12px}
+  .review-flow span{display:block;color:#0057b8;font-size:11.5px;font-weight:800}
+  .review-flow strong{display:block;margin-top:4px;color:#0f2442;font-size:13px;line-height:1.35}
+  .review-total{display:grid;gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid #e2e8f0}
+  .review-line{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed #e2e8f0;padding-bottom:10px;color:#475569;font-size:14.5px}
+  .review-line strong{color:#0f2442}
+  .review-line--total{border:1px solid #cbd5e1;border-radius:12px;background:#f1f5f9;padding:14px 16px;color:#0f2442;font-size:16.5px;font-weight:800}
+  .review-line--deposit{border:1px solid #a7f3d0;border-radius:12px;background:#ecfdf5;padding:14px 16px;color:#065f46;font-size:17.5px;font-weight:800}
+  .review-line--deposit strong{color:#047857;font-size:19px}
+  .review-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .review-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;border:1px solid #cfd8e3;background:#ffffff;color:#0f2442;padding:10px 16px;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer}
+  .review-button:hover{background:#f8fafc;border-color:#94a3b8}
+  @media(max-width:860px){.review-hero,.review-grid,.review-flow{grid-template-columns:1fr}.review-img{height:200px}}
 </style>
 
 <main class="review-shell">
   <%- include("../partials/booking-navigation", { backHref: backSearchUrl, backLabel: "Quay lại tìm phòng" }) %>
+  <%- include("../partials/booking-steps", { current: 3 }) %>
   <section class="review-card review-hero">
     <div>
-      <span class="review-chip"><%= isCskhAssist ? "CSKH hỗ trợ · Bước 3" : "Bước 3 · Kiểm tra trước khi đặt" %></span>
-      <h1>Xác nhận thông tin đặt phòng.</h1>
-      <p class="review-muted">Kiểm tra lại phòng, ngày ở, thông tin liên hệ, khuyến mãi, tổng tiền và khoản cọc. Sau bước này hệ thống chỉ tạo mã giữ phòng, đặt phòng thật chờ SePay xác nhận.</p>
-      <div class="review-flow" aria-label="Luồng cọc SePay">
-        <div><span>Hold</span><strong>Giữ phòng 10 phút</strong></div>
-        <div><span>Cọc</span><strong>Thanh toán 50%</strong></div>
-        <div><span>SePay</span><strong>Đối chiếu nội dung</strong></div>
-        <div><span>Đặt phòng</span><strong>Tạo giao dịch thật</strong></div>
+      <span class="review-chip"><%= isCskhAssist ? "Nhân viên hỗ trợ · Kiểm tra đơn" : "Kiểm tra lại trước khi thanh toán" %></span>
+      <h1>Xem kỹ thông tin trước khi lấy mã QR</h1>
+      <p class="review-muted">Vui lòng kiểm tra họ tên, số điện thoại, ngày ở và số tiền bên dưới. Nếu mọi thứ đã đúng, bạn bấm nút màu xanh ở cuối trang để lấy mã QR đặt cọc 50%.</p>
+      <div class="review-flow" aria-label="Các bước tiếp theo">
+        <div><span>Bước 1</span><strong>Kiểm tra tên &amp; ngày ở</strong></div>
+        <div><span>Bước 2</span><strong>Bấm lấy mã QR đặt cọc</strong></div>
+        <div><span>Bước 3</span><strong>Mở app ngân hàng quét QR</strong></div>
+        <div><span>Bước 4</span><strong>Có phòng ngay lập tức</strong></div>
       </div>
     </div>
     <img class="review-img" src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
@@ -58,29 +62,29 @@
 
   <section class="review-card">
     <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
-    <span class="review-chip"><%= room.tinhThanh %> · <%= room.khachSan %></span>
-    <h2><%= room.loaiPhong %> · Phòng <%= room.soPhong %></h2>
+    <span class="review-chip"><%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
+    <h2><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h2>
     <div class="review-grid">
-      <div class="review-box"><span>Khách</span><strong><%= booking.ten_khach %></strong></div>
-      <div class="review-box"><span>Liên hệ</span><strong><%= booking.sdt %></strong></div>
-      <div class="review-box"><span>Email</span><strong><%= booking.email %></strong></div>
-      <div class="review-box"><span>CCCD</span><strong><%= booking.cccd %></strong></div>
-      <div class="review-box"><span>Số người</span><strong><%= booking.so_nguoi %> khách</strong></div>
-      <div class="review-box"><span>Thời gian</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
+      <div class="review-box"><span>Họ tên người ở</span><strong><%= booking.ten_khach %></strong></div>
+      <div class="review-box"><span>Số điện thoại</span><strong><%= booking.sdt %></strong></div>
+      <div class="review-box"><span>Email nhận phiếu</span><strong><%= booking.email %></strong></div>
+      <div class="review-box"><span>Số CCCD / CMND</span><strong><%= booking.cccd %></strong></div>
+      <div class="review-box"><span>Số người ở</span><strong><%= booking.so_nguoi %> người</strong></div>
+      <div class="review-box"><span>Ngày đến → Ngày về</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
     </div>
     <div class="review-total">
-      <div class="review-line"><span>Đơn giá phòng</span><strong><%= Number(summary.unitPrice).toLocaleString("vi-VN") %> đ / đêm</strong></div>
-      <div class="review-line"><span>Số đêm</span><strong><%= summary.nights %> đêm</strong></div>
-      <div class="review-line"><span>Tạm tính</span><strong><%= summary.subtotalFormatted %></strong></div>
+      <div class="review-line"><span>Giá phòng 1 đêm</span><strong><%= Number(summary.unitPrice).toLocaleString("vi-VN") %> đ / đêm</strong></div>
+      <div class="review-line"><span>Số đêm nghỉ</span><strong><%= summary.nights %> đêm</strong></div>
+      <div class="review-line"><span>Tiền phòng (<%= summary.nights %> đêm)</span><strong><%= summary.subtotalFormatted %></strong></div>
       <% if (preview.services && preview.services.length) { %>
         <% preview.services.forEach((service) => { %>
-          <div class="review-line"><span>Dịch vụ: <%= service.name %> x <%= service.quantity %></span><strong><%= service.amountFormatted %></strong></div>
+          <div class="review-line"><span>Dịch vụ thêm: <%= service.name %> × <%= service.quantity %></span><strong><%= service.amountFormatted %></strong></div>
         <% }) %>
       <% } %>
-      <div class="review-line"><span>Tổng dịch vụ</span><strong><%= summary.serviceAmountFormatted %></strong></div>
-      <div class="review-line"><span>Khuyến mãi</span><strong><%= preview.promotion ? `${preview.promotion.maGiamGia ? `${preview.promotion.maGiamGia} · ` : ""}${preview.promotion.tenChuongTrinh}` : "Không áp dụng" %> · -<%= summary.discountFormatted %></strong></div>
-      <div class="review-line review-line--total"><span>Tổng cần xác nhận</span><strong><%= summary.totalFormatted %></strong></div>
-      <div class="review-line review-line--total"><span>Cọc cần thanh toán</span><strong><%= summary.depositAmountFormatted %></strong></div>
+      <div class="review-line"><span>Tổng tiền dịch vụ thêm</span><strong><%= summary.serviceAmountFormatted %></strong></div>
+      <div class="review-line"><span>Được giảm giá</span><strong><%= preview.promotion ? `${preview.promotion.maGiamGia ? `${preview.promotion.maGiamGia} · ` : ""}${preview.promotion.tenChuongTrinh}` : "Không áp dụng" %> · -<%= summary.discountFormatted %></strong></div>
+      <div class="review-line review-line--total"><span>Tổng hóa đơn trọn gói</span><strong><%= summary.totalFormatted %></strong></div>
+      <div class="review-line review-line--deposit"><span>Số tiền cần đặt cọc ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
     </div>
 
     <form method="post" action="/booking/rooms/<%= room.id %>" id="reviewBookingForm">
@@ -100,13 +104,12 @@
       <input type="hidden" name="use_existing_customer" value="<%= booking.use_existing_customer ? "1" : "" %>" />
       <input type="hidden" name="services_json" value="<%= JSON.stringify(booking.services || []) %>" />
       <div class="review-actions">
-        <button class="review-button" type="submit" name="btn_action" value="review">Tính lại</button>
-        <a class="review-button" href="<%= roomDetailUrl %>">Xem chi tiết phòng</a>
-        <a class="review-button" href="/booking/rooms/<%= room.id %>?<%= searchQuery %>">Quay lại chỉnh sửa</a>
-        <a class="review-button" href="<%= backSearchUrl %>">Đổi phòng</a>
+        <a class="review-button" href="/booking/rooms/<%= room.id %>?<%= searchQuery %>">← Sửa lại thông tin</a>
+        <a class="review-button" href="<%= roomDetailUrl %>">Xem lại phòng</a>
+        <a class="review-button" href="<%= backSearchUrl %>">Đổi sang phòng khác</a>
       </div>
       <div class="booking-payment-action booking-payment-action--inline">
-        <button type="submit" form="reviewBookingForm" name="btn_action" value="confirm">Tạo QR cọc 50%</button>
+        <button type="submit" form="reviewBookingForm" name="btn_action" value="confirm">Đúng thông tin · Lấy mã QR đặt cọc 50% →</button>
       </div>
     </form>
   </section>

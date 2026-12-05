@@ -7,6 +7,9 @@
   const isCskhAssist = String((filters && filters.staff_mode) || (typeof query !== "undefined" && query && query.staff_mode) || "") === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
 <style>
   .book-shell{max-width:1180px;margin:0 auto;padding:16px 18px 72px;color:#0f172a}
@@ -77,8 +80,8 @@
   <div class="book-layout">
     <section class="book-card">
       <div class="book-head">
-        <h1><%= isCskhAssist ? "CSKH hỗ trợ đặt phòng" : "Thông tin người đặt" %></h1>
-        <p class="book-muted">Chỉ cần vài thông tin cơ bản. Bước sau bạn sẽ xem lại tổng tiền trước khi tạo QR cọc.</p>
+        <h1><%= isCskhAssist ? "Nhân viên điền giúp khách" : "Điền tên & số điện thoại người nhận phòng" %></h1>
+        <p class="book-muted">Bạn cứ điền các ô bên dưới — chưa phải trả tiền ngay. Bước tiếp theo sẽ hiện bảng tính tiền rõ ràng để bạn kiểm tra lại.</p>
       </div>
       <% if (errorMessage) { %>
         <div class="book-alert"><%= errorMessage %></div>
@@ -92,39 +95,39 @@
         <input type="hidden" name="services_json" id="servicesJson" value="<%= formValues.services_json || "[]" %>" />
         <div class="book-grid">
           <div class="book-field">
-            <label for="ten_khach">Họ tên *</label>
-            <input id="ten_khach" name="ten_khach" required value="<%= formValues.ten_khach %>" placeholder="Nguyễn Văn A" autocomplete="name" />
+            <label for="ten_khach">Họ và tên *</label>
+            <input id="ten_khach" name="ten_khach" required value="<%= formValues.ten_khach %>" placeholder="VD: Nguyễn Văn A" autocomplete="name" />
             <div class="book-error-msg" id="err_ten_khach"></div>
           </div>
           <div class="book-field">
-            <label for="cccd">CCCD *</label>
-            <input id="cccd" name="cccd" required value="<%= formValues.cccd %>" placeholder="9-12 chữ số" inputmode="numeric" autocomplete="off" />
+            <label for="cccd">Số CCCD / CMND *</label>
+            <input id="cccd" name="cccd" required value="<%= formValues.cccd %>" placeholder="Nhập 9 hoặc 12 chữ số" inputmode="numeric" autocomplete="off" />
             <div class="book-error-msg" id="err_cccd"></div>
           </div>
           <div class="book-field">
             <label for="sdt">Số điện thoại *</label>
-            <input id="sdt" name="sdt" required value="<%= formValues.sdt %>" placeholder="0333204860" inputmode="tel" autocomplete="tel" />
+            <input id="sdt" name="sdt" required value="<%= formValues.sdt %>" placeholder="VD: 0912345678" inputmode="tel" autocomplete="tel" />
             <div class="book-error-msg" id="err_sdt"></div>
           </div>
           <div class="book-field">
-            <label for="email">Email *</label>
-            <input id="email" name="email" type="email" required value="<%= formValues.email %>" placeholder="email@domain.com" autocomplete="email" />
+            <label for="email">Email nhận phiếu đặt phòng *</label>
+            <input id="email" name="email" type="email" required value="<%= formValues.email %>" placeholder="VD: ten@gmail.com" autocomplete="email" />
             <div class="book-error-msg" id="err_email"></div>
           </div>
           <div class="book-field" style="grid-column:1/-1">
             <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:0;font-size:13px;line-height:1.45">
               <input type="checkbox" name="use_existing_customer" value="1" <%= ["1","true","on"].includes(String(formValues.use_existing_customer || "").toLowerCase()) ? "checked" : "" %> style="width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:2px 0 0" />
-              <span>Tôi là khách hàng cũ, cho phép hệ thống dùng hồ sơ đã lưu nếu CCCD/SĐT/email trùng khớp. Nếu thông tin không khớp, hệ thống sẽ yêu cầu nhập lại để tránh đặt nhầm hồ sơ.</span>
+              <span>Tôi đã từng đặt phòng ở đây (tự lấy lại thông tin cũ nếu trùng SĐT và CCCD).</span>
             </label>
           </div>
           <div class="book-field">
-            <label for="so_nguoi">Số người *</label>
+            <label for="so_nguoi">Số người ở *</label>
             <input id="so_nguoi" name="so_nguoi" type="number" min="1" max="<%= room.soKhachToiDa %>" value="<%= formValues.so_nguoi %>" />
             <div class="book-error-msg" id="err_so_nguoi"></div>
           </div>
-          <div class="book-field"><label>Khuyến mãi</label>
+          <div class="book-field"><label>Chương trình giảm giá</label>
             <select name="ma_km" id="promotionSelect">
-              <option value="">Không áp dụng</option>
+              <option value="">Tự động chọn tốt nhất</option>
               <% promotions.forEach((promotion) => { %>
                 <% const promoMetaInfo = (() => { try { const parsed = JSON.parse(promotion.doiTuong || ""); return { min: Math.max(0, Number(parsed.minAmount || 0)), blackout: Array.isArray(parsed.blackoutDates) ? parsed.blackoutDates.map(String).join(",") : "" }; } catch (error) { return { min: 0, blackout: "" }; } })(); %>
                 <option value="<%= promotion.id %>" data-type="<%= promotion.loaiUuDai %>" data-value="<%= promotion.mucUuDai %>" data-min-amount="<%= promoMetaInfo.min %>" data-blackout="<%= promoMetaInfo.blackout %>" data-label="<%= promotion.maGiamGia || promotion.tenChuongTrinh %>" <%= String(formValues.ma_km) === String(promotion.id) ? "selected" : "" %>>
@@ -135,12 +138,12 @@
             <div class="book-promo-hint" id="promoAutoHint" role="status" aria-live="polite" hidden></div>
           </div>
           <div class="book-field">
-            <label for="ngay_nhan">Ngày nhận *</label>
+            <label for="ngay_nhan">Ngày đến *</label>
             <input id="ngay_nhan" name="ngay_nhan" type="date" required value="<%= formValues.ngay_nhan %>" />
             <div class="book-error-msg" id="err_ngay_nhan"></div>
           </div>
           <div class="book-field">
-            <label for="ngay_tra">Ngày trả *</label>
+            <label for="ngay_tra">Ngày về *</label>
             <input id="ngay_tra" name="ngay_tra" type="date" required value="<%= formValues.ngay_tra %>" />
             <div class="book-error-msg" id="err_ngay_tra"></div>
           </div>
@@ -152,16 +155,16 @@
         %>
         <details class="book-service-box" <%= prefilledServices.length ? "open" : "" %>>
           <summary class="book-service-summary">
-            <span>Dịch vụ đi kèm <small>(tuỳ chọn)</small></span>
-            <span class="book-service-badge" id="bookServiceBadge"><%= services.length ? `${services.length} dịch vụ · Bấm để chọn` : "Chưa có dịch vụ" %></span>
+            <span>Chọn thêm ăn sáng, đưa đón, giặt ủi... <small>(không bắt buộc)</small></span>
+            <span class="book-service-badge" id="bookServiceBadge"><%= services.length ? `Bấm để chọn thêm` : "Chưa có dịch vụ" %></span>
           </summary>
           <% if (!services.length) { %>
-            <div class="book-service-help">Hiện chưa có dịch vụ hoạt động để đặt kèm. Bạn vẫn có thể đặt phòng bình thường.</div>
+            <div class="book-service-help">Hiện chưa có dịch vụ đặt kèm. Bạn cứ tiếp tục đặt phòng bình thường nhé.</div>
           <% } else { %>
             <% if (prefilledServices.length) { %>
-              <div class="book-promo-hint" data-tone="success" role="status" style="margin:10px 0">✓ Đã chọn sẵn theo yêu cầu bạn nhắn trợ lý Bento: <%= prefilledServices.map((item) => `${item.service.tenDichVu} ×${item.quantity}`).join(", ") %>. Bạn có thể chỉnh lại số lượng bên dưới.</div>
+              <div class="book-promo-hint" data-tone="success" role="status" style="margin:10px 0">✓ Đã điền sẵn dịch vụ bạn chọn: <%= prefilledServices.map((item) => `${item.service.tenDichVu} ×${item.quantity}`).join(", ") %>. Bạn có thể tăng giảm bên dưới.</div>
             <% } %>
-            <div class="book-service-help">Nếu cần, chọn số lượng dịch vụ để hệ thống cộng vào tổng tiền và gán cho phòng này ngay khi thanh toán cọc thành công.</div>
+            <div class="book-service-help">Chỉ điền số lượng cho dịch vụ nào bạn muốn dùng thêm (bỏ số 0 nếu không cần).</div>
             <% services.forEach((service) => { %>
               <div class="book-service-row" data-service-row data-service-id="<%= service.id %>" data-service-name="<%= service.tenDichVu %>" data-service-price="<%= service.giaDichVu %>">
                 <div class="book-service-name">
@@ -177,8 +180,8 @@
           <% } %>
         </details>
         <div class="book-actions">
-          <button class="book-button book-button--primary" type="submit" name="btn_action" value="review">Xem tóm tắt & tính tiền</button>
-          <a class="book-button" href="<%= backSearchUrl %>">Quay lại tìm phòng</a>
+          <button class="book-button book-button--primary" type="submit" name="btn_action" value="review">Tiếp tục xem tổng tiền →</button>
+          <a class="book-button" href="<%= backSearchUrl %>">Chọn phòng khác</a>
         </div>
       </form>
     </section>
@@ -190,26 +193,26 @@
       </div>
       <div class="book-room__body">
         <span class="book-chip"><%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
-        <h2><%= room.loaiPhong %> · Phòng <%= room.soPhong %></h2>
-        <p class="book-muted"><%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong ? `View ${room.viewPhong}` : "View nội khu" %> · tối đa <%= room.soKhachToiDa %> khách.</p>
+        <h2><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h2>
+        <p class="book-muted"><%= room.loaiGiuong ? fmtBed(room.loaiGiuong) : "Giường tiêu chuẩn" %> · <%= room.viewPhong ? fmtView(room.viewPhong) : "Thoáng mát" %> · ở tối đa <%= room.soKhachToiDa %> người.</p>
         <strong class="book-price"><%= Number(room.gia).toLocaleString("vi-VN") %> đ / đêm</strong>
         <div class="book-estimate" id="bookEstimate" hidden>
           <div><span id="bookEstNights">0 đêm</span><strong id="bookEstRoom">0 đ</strong></div>
-          <div id="bookEstServiceRow" hidden><span>Dịch vụ</span><strong id="bookEstService">0 đ</strong></div>
-          <div id="bookEstPromoRow" hidden class="is-discount"><span>Ưu đãi</span><strong id="bookEstPromo">0 đ</strong></div>
-          <div class="is-total"><span>Tạm tính</span><strong id="bookEstTotal">0 đ</strong></div>
-          <div class="is-deposit"><span>Cọc trước 50%</span><strong id="bookEstDeposit">0 đ</strong></div>
+          <div id="bookEstServiceRow" hidden><span>Dịch vụ thêm</span><strong id="bookEstService">0 đ</strong></div>
+          <div id="bookEstPromoRow" hidden class="is-discount"><span>Được giảm giá</span><strong id="bookEstPromo">0 đ</strong></div>
+          <div class="is-total"><span>Tổng cộng</span><strong id="bookEstTotal">0 đ</strong></div>
+          <div class="is-deposit"><span>Cần đặt cọc trước (50%)</span><strong id="bookEstDeposit">0 đ</strong></div>
         </div>
         <div class="book-mini-summary">
-          <div><span>Sức chứa</span><strong><%= room.soKhachToiDa %> khách</strong></div>
-          <div><span>Cọc trực tuyến</span><strong>50% tổng tiền</strong></div>
+          <div><span>Ở tối đa</span><strong><%= room.soKhachToiDa %> người</strong></div>
+          <div><span>Đặt cọc giữ chỗ</span><strong>50% tổng tiền</strong></div>
         </div>
         <div class="book-note">
-          <div>Phòng chỉ được giữ sau khi tạo QR cọc. Trong thời gian giữ, phòng không hiện cho lượt đặt trùng ngày.</div>
-          <div>Đặt phòng thật chỉ được tạo khi SePay nhận đúng số tiền và đúng nội dung chuyển khoản.</div>
+          <div>✓ Bạn chỉ đặt cọc trước 50% bằng mã QR ngân hàng, phần còn lại thanh toán khi đến nhận phòng.</div>
+          <div>✓ Bước tiếp theo sẽ cho bạn kiểm tra lại toàn bộ số tiền rồi mới lấy mã QR.</div>
         </div>
         <div class="book-actions">
-          <a class="book-button" href="<%= roomDetailUrl %>">Xem chi tiết phòng</a>
+          <a class="book-button" href="<%= roomDetailUrl %>">Xem lại thông tin phòng</a>
         </div>
       </div>
     </aside>

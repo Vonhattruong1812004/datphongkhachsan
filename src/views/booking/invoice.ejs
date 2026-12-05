@@ -29,34 +29,34 @@
 
 <main class="invoice-shell">
   <section class="invoice-card">
-    <span class="invoice-chip">Đặt phòng thành công</span>
-    <h1>Đặt phòng đã được giữ chỗ.</h1>
-    <p class="invoice-muted">Mã giao dịch <strong><%= booking.bookingCode || `GD-${booking.id}` %></strong> đã được tạo trong hệ thống. Trạng thái hiện tại là <strong><%= booking.statusLabel || booking.status %></strong>, phương thức thanh toán <strong><%= booking.paymentMethodLabel || booking.paymentMethod %></strong>.</p>
+    <span class="invoice-chip">✓ Đã đặt phòng thành công</span>
+    <h1>Phiếu xác nhận đặt phòng của bạn</h1>
+    <p class="invoice-muted">Mã đơn đặt phòng: <strong><%= booking.bookingCode || `GD-${booking.id}` %></strong> · Trạng thái: <strong><%= booking.statusLabel || booking.status %></strong>. Khi đến nhận phòng, bạn chỉ cần đọc Số điện thoại hoặc đưa mã đơn này cho quầy lễ tân.</p>
     <div class="invoice-summary">
-      <div class="invoice-box"><span>Tổng tiền</span><strong><%= booking.totalFormatted %></strong></div>
-      <div class="invoice-box"><span>Khách</span><strong><%= booking.customer.name %></strong></div>
-      <div class="invoice-box"><span>Liên hệ</span><strong><%= booking.customer.phone || booking.customer.email || "-" %></strong></div>
+      <div class="invoice-box"><span>Tổng hóa đơn</span><strong><%= booking.totalFormatted %></strong></div>
+      <div class="invoice-box"><span>Họ tên khách</span><strong><%= booking.customer.name %></strong></div>
+      <div class="invoice-box"><span>Số điện thoại / Email</span><strong><%= booking.customer.phone || booking.customer.email || "-" %></strong></div>
       <div class="invoice-box"><span>Tiền phòng</span><strong><%= booking.summary?.roomSubtotalFormatted || "-" %></strong></div>
-      <div class="invoice-box"><span>Dịch vụ</span><strong><%= booking.summary?.serviceTotalFormatted || "0 đ" %></strong></div>
-      <div class="invoice-box"><span>Khuyến mãi</span><strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong></div>
+      <div class="invoice-box"><span>Dịch vụ thêm</span><strong><%= booking.summary?.serviceTotalFormatted || "0 đ" %></strong></div>
+      <div class="invoice-box"><span>Giảm giá đã áp dụng</span><strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong></div>
     </div>
-    <h2 class="invoice-section-title">Chi tiết phòng</h2>
+    <h2 class="invoice-section-title">Phòng đã đặt</h2>
     <% booking.rooms.forEach((room) => { %>
       <article class="invoice-room">
-        <h3><%= room.hotelName %> · Phòng <%= room.roomNumber %></h3>
-        <p class="invoice-muted"><%= room.roomType %> · <%= room.bedType || "Giường tiêu chuẩn" %> · <%= room.view || "View nội khu" %> · <%= room.city %></p>
-        <p class="invoice-muted"><%= room.checkinLabel %> → <%= room.checkoutLabel %> · <%= room.guests || 0 %> khách · <strong><%= room.amountFormatted %></strong></p>
-        <% if (room.roomId) { %><a class="invoice-room-link" href="/booking/rooms/<%= room.roomId %>/detail">Xem chi tiết phòng</a><% } %>
+        <h3><%= typeof viHotel === "function" ? viHotel(room.hotelName) : room.hotelName %> · Phòng <%= room.roomNumber %></h3>
+        <p class="invoice-muted"><%= typeof viRoomType === "function" ? viRoomType(room.roomType) : room.roomType %> · <%= room.bedType ? (typeof viBed === "function" ? viBed(room.bedType) : room.bedType) : "Giường tiêu chuẩn" %> · <%= room.view ? (typeof viView === "function" ? viView(room.view) : room.view) : "Thoáng mát" %> · <%= typeof viLoc === "function" ? viLoc(room.city) : room.city %></p>
+        <p class="invoice-muted">Ngày ở: <%= room.checkinLabel %> → <%= room.checkoutLabel %> · <%= room.guests || 0 %> người · <strong><%= room.amountFormatted %></strong></p>
+        <% if (room.roomId) { %><a class="invoice-room-link" href="/booking/rooms/<%= room.roomId %>/detail">Xem lại thông tin phòng →</a><% } %>
       </article>
     <% }) %>
-    <h2 class="invoice-section-title">Dịch vụ bổ sung</h2>
+    <h2 class="invoice-section-title">Dịch vụ đặt thêm</h2>
     <% if (!booking.services || !booking.services.length) { %>
-      <p class="invoice-muted">Đặt phòng này chưa có dịch vụ bổ sung.</p>
+      <p class="invoice-muted">Không có dịch vụ đặt thêm.</p>
     <% } else { %>
       <table class="invoice-table">
         <thead>
           <tr>
-            <th>Dịch vụ</th>
+            <th>Tên dịch vụ</th>
             <th>Phòng</th>
             <th>Số lượng</th>
             <th>Đơn giá</th>
@@ -77,10 +77,10 @@
       </table>
     <% } %>
     <div class="invoice-actions">
-      <a class="invoice-button invoice-button--primary" href="/customer/bookings/<%= booking.id %>">Xem chi tiết</a>
-      <a class="invoice-button invoice-button--primary" href="/customer/bookings">Về lịch sử đặt phòng</a>
-      <a class="invoice-button" href="/booking/search">Tiếp tục tìm phòng</a>
-      <a class="invoice-button" href="/customer/dashboard">Trang khách hàng</a>
+      <a class="invoice-button invoice-button--primary" href="/customer/bookings/<%= booking.id %>">Xem chi tiết đơn</a>
+      <a class="invoice-button invoice-button--primary" href="/customer/bookings">Tất cả đơn đã đặt</a>
+      <a class="invoice-button" href="/booking/search">Đặt thêm phòng khác</a>
+      <a class="invoice-button" href="/customer/dashboard">Về trang của tôi</a>
     </div>
   </section>
 </main>

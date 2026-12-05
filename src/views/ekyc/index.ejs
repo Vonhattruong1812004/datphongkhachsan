@@ -19,9 +19,9 @@
   };
   const currentResult = verification?.result || verification?.ketQuaXacThuc || (status === "DaXacThuc" ? "ThanhCong" : status === "DangXuLy" ? "DangXuLy" : status === "ThatBai" ? "ThatBai" : "ChuaXacThuc");
   const ekycLockedReason = currentResult === "ThanhCong"
-    ? "Hồ sơ eKYC đã được xác thực. Bạn không cần gửi lại; nếu cần đổi giấy tờ định danh, vui lòng liên hệ CSKH hoặc lễ tân để được hỗ trợ."
+    ? "Giấy tờ của bạn đã được duyệt xong, không cần gửi lại nữa. Nếu muốn đổi giấy tờ khác, vui lòng báo lễ tân hoặc tổng đài hỗ trợ."
     : currentResult === "DangXuLy"
-      ? "Hồ sơ mới nhất đang chờ duyệt. Bạn có thể gửi lại sau khi Quản lý phê duyệt hoặc từ chối hồ sơ này."
+      ? "Ảnh giấy tờ bạn gửi đang được nhân viên kiểm tra. Vui lòng chờ kết quả trước khi gửi lại nhé."
       : "";
   const canSubmitEkyc = !ekycLockedReason;
 %>
@@ -94,13 +94,13 @@
 <main class="ekyc-home">
   <section class="ekyc-hero">
     <div>
-      <span class="ekyc-kicker">eKYC khách hàng</span>
-      <h1>Xác minh danh tính <span>trước khi đến quầy.</span></h1>
-      <p class="ekyc-muted">Tải giấy tờ và selfie để hệ thống tạo hồ sơ định danh số. Trang eKYC nay được đồng bộ vào Hồ sơ cá nhân để khách thao tác một nơi.</p>
+      <span class="ekyc-kicker">Nhận phòng nhanh gọn</span>
+      <h1>Gửi trước ảnh giấy tờ <span>để nhận phòng nhanh hơn</span></h1>
+      <p class="ekyc-muted">Bạn có thể chụp sẵn mặt trước, mặt sau CCCD và 1 ảnh khuôn mặt trên điện thoại. Đến ngày đi chỉ cần ghé quầy lễ tân nhận chìa khóa, không phải đứng chờ lâu.</p>
       <div class="ekyc-actions">
-        <a class="ekyc-button ekyc-button--primary" href="/customer/profile">Hồ sơ cá nhân</a>
-        <a class="ekyc-button" href="/customer/dashboard">Về trang khách hàng</a>
-        <a class="ekyc-button" href="/customer/bookings">Lịch sử đặt phòng</a>
+        <a class="ekyc-button ekyc-button--primary" href="/customer/profile">Thông tin cá nhân</a>
+        <a class="ekyc-button" href="/customer/dashboard">Về trang của tôi</a>
+        <a class="ekyc-button" href="/customer/bookings">Đơn đặt phòng</a>
       </div>
     </div>
     <aside class="ekyc-status-card">
@@ -123,8 +123,8 @@
   <section class="ekyc-layout">
     <div>
       <section class="ekyc-panel">
-        <h2>Gửi hồ sơ xác minh</h2>
-        <p class="ekyc-muted">Cần loại giấy tờ hợp lệ, số giấy tờ đúng theo từng loại, đủ mặt trước, mặt sau và selfie. Ảnh tối đa 5MB, định dạng JPG/PNG/WEBP.</p>
+        <h2>Tải lên 3 tấm ảnh giấy tờ</h2>
+        <p class="ekyc-muted">Chọn loại giấy tờ, nhập số giấy tờ và tải đủ 3 ảnh rõ chữ: mặt trước, mặt sau và ảnh chụp khuôn mặt của bạn (mỗi ảnh dưới 5MB).</p>
         <% if (ekycLockedReason) { %>
           <div class="ekyc-lock"><%= ekycLockedReason %></div>
         <% } %>
@@ -157,34 +157,34 @@
               <div class="ekyc-help">Mặt sau giấy tờ.</div>
             </label>
             <label class="ekyc-uploader">
-              <div class="ekyc-preview" data-preview="selfie">Ảnh selfie</div>
+              <div class="ekyc-preview" data-preview="selfie">Ảnh chụp khuôn mặt</div>
               <input name="selfie" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
-              <div class="ekyc-help">Ảnh chân dung rõ mặt.</div>
+              <div class="ekyc-help">Chụp rõ mặt, không đeo khẩu trang.</div>
             </label>
           </div>
 
           <div class="ekyc-actions">
-            <button class="ekyc-button ekyc-button--primary" type="submit" <%= canSubmitEkyc ? "" : "disabled" %>><%= currentResult === "ThanhCong" ? "Đã xác thực" : "Gửi eKYC" %></button>
+            <button class="ekyc-button ekyc-button--primary" type="submit" <%= canSubmitEkyc ? "" : "disabled" %>><%= currentResult === "ThanhCong" ? "Đã duyệt giấy tờ" : "Gửi ảnh giấy tờ" %></button>
             <button class="ekyc-button" type="reset" <%= canSubmitEkyc ? "" : "disabled" %>>Chọn lại ảnh</button>
           </div>
         </form>
       </section>
 
       <section class="ekyc-panel">
-        <h2>Hồ sơ gần nhất</h2>
+        <h2>Ảnh giấy tờ đã gửi</h2>
         <% if (verification) { %>
-          <p class="ekyc-muted"><%= verification.note || "Hồ sơ đã được ghi nhận trong hệ thống." %></p>
+          <p class="ekyc-muted"><%= verification.note || "Đã lưu ảnh giấy tờ của bạn." %></p>
           <div class="ekyc-latest-images">
             <% [
               { label: "Mặt trước", url: verification.images?.front_url, exists: verification.images?.front_exists, file: verification.images?.front_file },
               { label: "Mặt sau", url: verification.images?.back_url, exists: verification.images?.back_exists, file: verification.images?.back_file },
-              { label: "Selfie", url: verification.images?.selfie_url, exists: verification.images?.selfie_exists, file: verification.images?.selfie_file }
+              { label: "Khuôn mặt", url: verification.images?.selfie_url, exists: verification.images?.selfie_exists, file: verification.images?.selfie_file }
             ].forEach((image) => { %>
               <div class="ekyc-latest-img">
                 <% if (image.url && image.exists !== false) { %>
                   <a href="<%= image.url %>" target="_blank" rel="noreferrer"><img src="<%= image.url %>" alt="<%= image.label %>" /></a>
                 <% } else if (image.file) { %>
-                  <span><%= image.label %><br>Ảnh cũ không còn trên máy chủ</span>
+                  <span><%= image.label %><br>Ảnh cũ không còn lưu</span>
                 <% } else { %>
                   <span><%= image.label %><br>Chưa có ảnh</span>
                 <% } %>
@@ -192,24 +192,24 @@
             <% }) %>
           </div>
         <% } else { %>
-          <p class="ekyc-muted">Bạn chưa gửi hồ sơ eKYC nào. Hãy tải đủ 3 ảnh để tạo hồ sơ xác minh đầu tiên.</p>
+          <p class="ekyc-muted">Bạn chưa gửi ảnh giấy tờ nào. Bạn có thể gửi trước ở trên hoặc xuất trình trực tiếp tại quầy lễ tân khi đến nhận phòng.</p>
         <% } %>
       </section>
     </div>
 
     <aside class="ekyc-side">
       <article class="ekyc-card">
-        <h3>Thông tin hiện tại</h3>
+        <h3>Thông tin của bạn</h3>
         <div class="ekyc-kv">
-          <div><span>Khách hàng</span><strong><%= customer.tenKh || "-" %></strong></div>
+          <div><span>Họ và tên</span><strong><%= customer.tenKh || "-" %></strong></div>
           <div><span>Email</span><strong><%= customer.email || "-" %></strong></div>
           <div><span>Số điện thoại</span><strong><%= customer.sdt || "-" %></strong></div>
-          <div><span>CCCD lưu hồ sơ</span><strong><%= customer.cccd || "-" %></strong></div>
+          <div><span>Số CCCD đã lưu</span><strong><%= customer.cccd || "-" %></strong></div>
         </div>
       </article>
 
       <article class="ekyc-card">
-        <h3>Snapshot xác minh</h3>
+        <h3>Trạng thái kiểm tra</h3>
         <span class="ekyc-badge <%= resultTone(currentResult) %>"><%= verification?.result_label || "Chưa có hồ sơ" %></span>
         <div class="ekyc-kv">
           <div><span>Loại giấy tờ</span><strong><%= verification?.document_type || "-" %></strong></div>

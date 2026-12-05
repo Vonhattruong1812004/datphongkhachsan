@@ -403,6 +403,12 @@
 <%
   const guestName = payload.profile.tenKh || user?.displayName || "Khách hàng";
   const avatarLetter = String(guestName).trim().charAt(0).toUpperCase() || "B";
+  const mhEkycLabel = {
+    DaXacThuc: "Đã duyệt",
+    DangXuLy: "Đang duyệt",
+    ThatBai: "Gửi lại",
+    ChuaXacThuc: "Chưa gửi"
+  }[String(payload.profile.trangThaiEkyc || "ChuaXacThuc")] || "Chưa gửi";
   const statusTone = (status) => {
     const s = String(status || "").toLowerCase();
     if (s.includes("checkedin") || s.includes("booked") || s.includes("xacnhan")) return "mh-trip-badge--ok";
@@ -417,47 +423,47 @@
       <div class="mh-user">
         <div class="mh-avatar"><%= avatarLetter %></div>
         <div>
-          <div class="mh-eyebrow">Bento Mobile App</div>
+          <div class="mh-eyebrow">Tiện ích trên điện thoại</div>
           <h1 class="mh-title">Xin chào, <%= guestName %></h1>
         </div>
       </div>
       <div class="mh-status-pill" id="mh-online-pill">
         <span class="mh-status-dot"></span>
-        <span id="mh-online-label">Đang trực tuyến</span>
+        <span id="mh-online-label">Đang có mạng</span>
       </div>
     </div>
 
     <div class="mh-metrics">
       <div class="mh-metric">
         <strong><%= payload.stats.totalBookings %></strong>
-        <span>Đặt phòng</span>
+        <span>Đơn đặt phòng</span>
       </div>
       <div class="mh-metric">
         <strong><%= payload.stats.serviceLineCount %></strong>
-        <span>Dịch vụ</span>
+        <span>Dịch vụ thêm</span>
       </div>
       <div class="mh-metric">
-        <strong><%= payload.profile.trangThaiEkyc %></strong>
-        <span>Hồ sơ eKYC</span>
+        <strong><%= mhEkycLabel %></strong>
+        <span>Ảnh CCCD</span>
       </div>
     </div>
 
     <div class="mh-pwa-bar">
       <div class="mh-pwa-copy">
-        <strong>Chế độ ứng dụng di động</strong>
-        <span id="mobile-pwa-note">Đang kiểm tra trạng thái cài app trên thiết bị...</span>
+        <strong>Đặt biểu tượng ra màn hình điện thoại</strong>
+        <span id="mobile-pwa-note">Đang kiểm tra trên điện thoại của bạn...</span>
       </div>
       <div class="mh-pwa-actions">
-        <button class="mh-pwa-btn" id="mobile-install-btn" type="button">Cài app ngay</button>
-        <button class="mh-pwa-btn mh-pwa-btn--ghost" id="mobile-update-btn" type="button">Cập nhật</button>
+        <button class="mh-pwa-btn" id="mobile-install-btn" type="button">Thêm ra màn hình</button>
+        <button class="mh-pwa-btn mh-pwa-btn--ghost" id="mobile-update-btn" type="button">Làm mới</button>
       </div>
     </div>
   </section>
 
   <section class="mh-section">
     <div class="mh-section__head">
-      <h2 class="mh-section__title">Tính năng nhanh</h2>
-      <span class="mh-section__sub">Chạm để mở ngay</span>
+      <h2 class="mh-section__title">Chọn nhanh</h2>
+      <span class="mh-section__sub">Chạm vào ô cần dùng</span>
     </div>
     <div class="mh-shortcuts">
       <a class="mh-tile" href="/booking/search">
@@ -470,88 +476,88 @@
         <span class="mh-tile__icon mh-tile__icon--purple">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.4-4.1-1L4 20.5l1.2-3.9A8.4 8.4 0 0 1 4 12a8.5 8.5 0 1 1 17 0Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         </span>
-        <span>Hỏi AI Bento</span>
+        <span>Tư vấn phòng</span>
       </button>
       <a class="mh-tile" href="/customer/bookings">
         <span class="mh-tile__icon mh-tile__icon--teal">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><rect x="4" y="5" width="16" height="15" rx="3" stroke="currentColor" stroke-width="2"/><path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </span>
-        <span>Đặt phòng</span>
+        <span>Đơn đã đặt</span>
       </a>
       <a class="mh-tile" href="/customer/services">
         <span class="mh-tile__icon mh-tile__icon--amber">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><path d="M4 17h16M6 17a6 6 0 0 1 12 0M12 8v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </span>
-        <span>Dịch vụ</span>
+        <span>Ăn sáng/Xe</span>
       </a>
       <a class="mh-tile" href="/ekyc">
         <span class="mh-tile__icon mh-tile__icon--green">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2" stroke="currentColor" stroke-width="2"/><path d="M14 10h4M14 14h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </span>
-        <span>eKYC</span>
+        <span>Gửi CCCD</span>
       </a>
       <a class="mh-tile" href="/customer/advisory">
         <span class="mh-tile__icon mh-tile__icon--coral">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><path d="M4 6h16v10H8l-4 4V6Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         </span>
-        <span>Tư vấn</span>
+        <span>Hỏi nhân viên</span>
       </a>
       <a class="mh-tile" href="/tours">
         <span class="mh-tile__icon mh-tile__icon--rose">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M15 9l-2 5-5 2 2-5 5-2Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         </span>
-        <span>Gói Tour</span>
+        <span>Đi tour</span>
       </a>
       <a class="mh-tile" href="/customer/profile">
         <span class="mh-tile__icon mh-tile__icon--navy">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2"/><path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </span>
-        <span>Hồ sơ</span>
+        <span>Cá nhân</span>
       </a>
     </div>
   </section>
 
   <section class="mh-section">
     <div class="mh-section__head">
-      <h2 class="mh-section__title">Hành trình của bạn</h2>
+      <h2 class="mh-section__title">Chuyến đi của bạn</h2>
       <a class="chip" href="/customer/bookings">Xem tất cả</a>
     </div>
     <div class="mh-trips">
       <article class="mh-trip-card <%= payload.journey.activeStay ? 'mh-trip-card--active' : '' %>">
-        <span class="mh-trip-badge <%= payload.journey.activeStay ? 'mh-trip-badge--ok' : '' %>">Đang lưu trú</span>
+        <span class="mh-trip-badge <%= payload.journey.activeStay ? 'mh-trip-badge--ok' : '' %>">Đang ở tại khách sạn</span>
         <% if (payload.journey.activeStay) { %>
           <h3><%= payload.journey.activeStay.hotelNames || payload.journey.activeStay.bookingCode %></h3>
-          <p>Trả phòng: <%= payload.journey.activeStay.checkoutLabel %> · <%= payload.journey.activeStay.roomCount %> phòng</p>
+          <p>Ngày trả phòng: <%= payload.journey.activeStay.checkoutLabel %> · <%= payload.journey.activeStay.roomCount %> phòng</p>
         <% } else { %>
-          <h3>Chưa có kỳ lưu trú hiện tại</h3>
-          <p>Thông tin nhận phòng và dịch vụ phòng sẽ hiển thị tại đây khi bạn check-in.</p>
+          <h3>Hiện chưa có phòng đang ở</h3>
+          <p>Khi bạn đến nhận phòng, thông tin phòng sẽ hiện ngay tại đây.</p>
         <% } %>
       </article>
 
       <article class="mh-trip-card">
-        <span class="mh-trip-badge">Chuyến đi sắp tới</span>
+        <span class="mh-trip-badge">Chuyến sắp đi</span>
         <% if (payload.journey.nextStay) { %>
           <h3><%= payload.journey.nextStay.hotelNames || payload.journey.nextStay.bookingCode %></h3>
           <p><%= payload.journey.nextStay.checkinLabel %> → <%= payload.journey.nextStay.checkoutLabel %></p>
           <strong><%= payload.journey.nextStay.totalFormatted %></strong>
         <% } else { %>
-          <h3>Chưa có lịch sắp tới</h3>
-          <p>Thử hỏi trợ lý AI Bento để chọn phòng phù hợp cho kỳ nghỉ tiếp theo.</p>
+          <h3>Chưa có chuyến đi sắp tới</h3>
+          <p>Bấm Tìm phòng ở trên để chọn chỗ nghỉ cho chuyến đi tiếp theo.</p>
         <% } %>
       </article>
 
       <article class="mh-trip-card">
-        <span class="mh-trip-badge">Sở thích đã học</span>
-        <h3>Cơ sở lưu trú yêu thích</h3>
-        <p><%= payload.journey.favoriteHotels.length ? payload.journey.favoriteHotels.map((item) => `${item.hotelName} (${item.total} lần)`).join(" · ") : "Chưa có đủ lịch sử đặt phòng để gợi ý cá nhân hóa." %></p>
+        <span class="mh-trip-badge">Từng ghé thăm</span>
+        <h3>Chỗ nghỉ quen thuộc</h3>
+        <p><%= payload.journey.favoriteHotels.length ? payload.journey.favoriteHotels.map((item) => `${item.hotelName} (${item.total} lần)`).join(" · ") : "Các khách sạn bạn từng đặt sẽ được lưu lại ở đây để đặt lại nhanh hơn." %></p>
       </article>
     </div>
   </section>
 
   <section class="mh-section">
     <div class="mh-section__head">
-      <h2 class="mh-section__title">Lịch sử & Bản lưu Offline</h2>
-      <span id="offline-snapshot-status" class="mh-section__sub">Đang kiểm tra bản lưu...</span>
+      <h2 class="mh-section__title">Đơn đã đặt (xem được cả khi mất mạng)</h2>
+      <span id="offline-snapshot-status" class="mh-section__sub">Đang tải danh sách...</span>
     </div>
     <div id="mobile-bookings-grid" class="mh-booking-list">
       <% if (!payload.bookings.length) { %>

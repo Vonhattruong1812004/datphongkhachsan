@@ -65,6 +65,10 @@
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
   const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
 <style>
   .room-detail-shell{max-width:1200px;margin:0 auto;padding:16px 18px 72px}
@@ -139,30 +143,30 @@
   const priceLabel = room.priceFormatted || `${nightlyPrice.toLocaleString("vi-VN")} đ`;
   const hiddenFilterEntries = Object.entries(filters || {}).filter(([key, value]) => value && !["ngay_nhan", "ngay_tra", "so_khach"].includes(key));
   const facts = [
-    { icon: "🛏️", label: "Loại giường", value: room.loaiGiuong || "Giường tiêu chuẩn" },
-    { icon: "🌄", label: "View", value: room.viewPhong || "View nội khu" },
-    { icon: "👥", label: "Sức chứa", value: `Tối đa ${room.soKhachToiDa} khách` },
-    { icon: "📐", label: "Diện tích", value: Number(room.dienTich || 0) ? `${Number(room.dienTich).toLocaleString("vi-VN")} m²` : "Đang cập nhật" },
-    { icon: "🏨", label: "Loại lưu trú", value: room.loaiLuuTruTen || "Hotel" },
-    { icon: "🚪", label: "Phòng", value: `${room.loaiPhong} · ${room.soPhong}` }
+    { icon: "🛏️", label: "Kiểu giường", value: room.loaiGiuong ? fmtBed(room.loaiGiuong) : "Giường tiêu chuẩn" },
+    { icon: "🌄", label: "Hướng nhìn", value: room.viewPhong ? fmtView(room.viewPhong) : "Thoáng mát" },
+    { icon: "👥", label: "Số người ở", value: `Tối đa ${room.soKhachToiDa} người` },
+    { icon: "📐", label: "Diện tích phòng", value: Number(room.dienTich || 0) ? `${Number(room.dienTich).toLocaleString("vi-VN")} m²` : "Rộng rãi" },
+    { icon: "🏨", label: "Loại chỗ nghỉ", value: fmtStayType(room.loaiLuuTruTen || "Hotel") },
+    { icon: "🚪", label: "Số phòng", value: `${fmtRoomType(room.loaiPhong)} · P.${room.soPhong}` }
   ];
 %>
 
 <main class="room-detail-shell">
-  <%- include("../partials/booking-navigation", { backHref: backUrl, backLabel: "Quay lại danh sách" }) %>
+  <%- include("../partials/booking-navigation", { backHref: backUrl, backLabel: "Quay lại danh sách phòng" }) %>
   <%- include("../partials/booking-steps", { current: 2 }) %>
 
   <section class="rd-head">
     <div class="rd-chips">
-      <span class="rd-chip"><%= room.loaiLuuTruTen || "Hotel" %></span>
+      <span class="rd-chip"><%= fmtStayType(room.loaiLuuTruTen || "Hotel") %></span>
       <span class="rd-chip"><%= fmtLoc(room.tinhThanh) %></span>
-      <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Còn phòng" : "Tạm ngưng nhận đặt" %></span>
+      <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Còn phòng trống" : "Tạm hết phòng" %></span>
     </div>
-    <h1><%= fmtHotel(room.khachSan) %> · <%= room.loaiPhong %> <%= room.soPhong %></h1>
+    <h1><%= fmtHotel(room.khachSan) %> · <%= fmtRoomType(room.loaiPhong) %> (P.<%= room.soPhong %>)</h1>
     <div class="rd-address">
       <span>📍 <%= fmtAddr(room.diaChi, room.tinhThanh) %></span>
       <% if (room.userDistanceLabel) { %><span>Cách bạn khoảng <strong><%= room.userDistanceLabel %></strong></span><% } %>
-      <% if (directionsHref) { %><a href="<%= directionsHref %>" target="_blank" rel="noopener">Xem đường đi ↗</a><% } %>
+      <% if (directionsHref) { %><a href="<%= directionsHref %>" target="_blank" rel="noopener">Xem chỉ đường ↗</a><% } %>
     </div>
   </section>
 
@@ -174,7 +178,7 @@
       </figure>
 
       <section class="rd-card" aria-labelledby="rdFactsTitle">
-        <h2 id="rdFactsTitle">Thông tin nổi bật</h2>
+        <h2 id="rdFactsTitle">Tiện nghi chính của phòng</h2>
         <div class="rd-facts">
           <% facts.forEach((fact) => { %>
             <div class="rd-fact">
@@ -186,25 +190,25 @@
       </section>
 
       <section class="rd-card" aria-labelledby="rdDescTitle">
-        <h2 id="rdDescTitle">Mô tả</h2>
-        <p class="rd-desc"><%= room.ghiChu || "Phòng sạch sẽ, đầy đủ tiện nghi cơ bản, phù hợp cho chuyến đi nghỉ dưỡng hoặc công tác. Chọn ngày ở để hệ thống kiểm tra phòng trống và tính tiền cọc chính xác." %></p>
+        <h2 id="rdDescTitle">Giới thiệu phòng</h2>
+        <p class="rd-desc"><%= room.ghiChu || "Phòng sạch sẽ, yên tĩnh, trang bị sẵn máy lạnh, nước nóng, khăn tắm và các tiện nghi cần thiết cho gia đình hoặc chuyến đi nghỉ ngơi. Bạn hãy chọn ngày đến – ngày về ở cột bên phải để xem ngay tổng tiền." %></p>
       </section>
 
       <section class="rd-card" aria-labelledby="rdMapTitle">
-        <h2 id="rdMapTitle">Vị trí</h2>
+        <h2 id="rdMapTitle">Bản đồ vị trí</h2>
         <div class="room-map" id="roomDetailMap"></div>
         <div class="rd-map-actions">
-          <% if (directionsHref) { %><a class="rd-link-btn" href="<%= directionsHref %>" target="_blank" rel="noopener">Mở Google Maps</a><% } %>
+          <% if (directionsHref) { %><a class="rd-link-btn" href="<%= directionsHref %>" target="_blank" rel="noopener">Mở bản đồ chỉ đường</a><% } %>
           <span><%= [fmtLoc(room.quanHuyen), fmtLoc(room.tinhThanh)].filter(Boolean).join(", ") %></span>
         </div>
       </section>
 
       <section class="rd-card" aria-labelledby="rdPolicyTitle">
-        <h2 id="rdPolicyTitle">Chính sách đặt phòng</h2>
+        <h2 id="rdPolicyTitle">Cách đặt cọc &amp; nhận phòng</h2>
         <div class="rd-policies">
-          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">💳</span><div><strong>Cọc 50% qua SePay</strong><p>Quét mã VietQR để cọc, hệ thống giữ phòng cho bạn trong 10 phút.</p></div></div>
-          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">✅</span><div><strong>Xác nhận tự động</strong><p>Đặt phòng được tạo ngay khi SePay nhận đúng số tiền và nội dung chuyển khoản.</p></div></div>
-          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">🪪</span><div><strong>Check-in nhanh với eKYC</strong><p>Xác thực CCCD trực tuyến trước ngày đến để nhận phòng nhanh hơn.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">💳</span><div><strong>Đặt cọc trước 50%, nhận phòng mới trả nốt</strong><p>Mở ứng dụng ngân hàng quét mã QR để đặt cọc, phòng được giữ riêng cho bạn trong 10 phút.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">✅</span><div><strong>Chuyển khoản xong là có phòng ngay</strong><p>Không cần chụp màn hình gửi lại, hệ thống tự xác nhận đơn đặt phòng ngay lập tức.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">🪪</span><div><strong>Nhận phòng nhanh gọn tại quầy</strong><p>Đến ngày đi, bạn chỉ cần mang theo CCCD/CMND ra quầy lễ tân là nhận chìa khóa ngay.</p></div></div>
         </div>
       </section>
     </div>
@@ -212,7 +216,7 @@
     <aside class="rd-side" aria-label="Đặt phòng">
       <div class="rd-book">
         <p class="rd-book__price"><strong><%= priceLabel %></strong><span>/ đêm</span></p>
-        <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Đặt được ngay · giữ phòng 10 phút" : "Phòng tạm thời chưa nhận đặt" %></span>
+        <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Phòng đang trống · Đặt giữ chỗ ngay" : "Phòng tạm hết chỗ" %></span>
 
         <form class="rd-book__form" id="roomQuickBookForm" method="get" action="/booking/rooms/<%= room.id %>">
           <% hiddenFilterEntries.forEach(([key, value]) => { %>
@@ -221,33 +225,33 @@
           <% if (carriedPromoId) { %><input type="hidden" name="ma_km" value="<%= carriedPromoId %>" /><% } %>
           <div class="rd-book__dates">
             <div class="rd-field">
-              <label for="rdCheckin">Nhận phòng</label>
+              <label for="rdCheckin">Ngày đến</label>
               <input id="rdCheckin" name="ngay_nhan" type="date" value="<%= filters.ngay_nhan || "" %>" />
             </div>
             <div class="rd-field">
-              <label for="rdCheckout">Trả phòng</label>
+              <label for="rdCheckout">Ngày về</label>
               <input id="rdCheckout" name="ngay_tra" type="date" value="<%= filters.ngay_tra || "" %>" />
             </div>
           </div>
           <div class="rd-field">
-            <label for="rdGuests">Số khách</label>
-            <input id="rdGuests" name="so_khach" type="number" min="1" max="<%= room.soKhachToiDa %>" value="<%= Number(filters.so_khach) > 0 ? Number(filters.so_khach) : "" %>" placeholder="Tối đa <%= room.soKhachToiDa %> khách" />
+            <label for="rdGuests">Số người ở</label>
+            <input id="rdGuests" name="so_khach" type="number" min="1" max="<%= room.soKhachToiDa %>" value="<%= Number(filters.so_khach) > 0 ? Number(filters.so_khach) : "" %>" placeholder="Tối đa <%= room.soKhachToiDa %> người" />
           </div>
           <div class="rd-estimate" id="rdEstimate" hidden>
             <div><span id="rdNightsLabel">0 đêm</span><strong id="rdSubtotal">0 đ</strong></div>
-            <div class="is-total"><span>Tạm tính</span><strong id="rdTotal">0 đ</strong></div>
-            <div class="is-deposit"><span>Cọc trước 50%</span><strong id="rdDeposit">0 đ</strong></div>
+            <div class="is-total"><span>Tổng tiền phòng</span><strong id="rdTotal">0 đ</strong></div>
+            <div class="is-deposit"><span>Cần đặt cọc trước (50%)</span><strong id="rdDeposit">0 đ</strong></div>
           </div>
-          <button class="rd-book__submit" type="submit" <%= canBook ? "" : "disabled" %>>Đặt phòng này</button>
+          <button class="rd-book__submit" type="submit" <%= canBook ? "" : "disabled" %>>Chọn đặt phòng này →</button>
         </form>
 
         <ul class="rd-book__perks">
-          <li>Không cần tạo tài khoản trước</li>
-          <li>Ưu đãi tốt nhất được tự áp ở bước sau</li>
-          <li>Thanh toán cọc an toàn qua VietQR</li>
+          <li>Không bắt buộc tạo tài khoản hay nhớ mật khẩu</li>
+          <li>Tự động trừ tiền giảm giá nếu có khuyến mãi</li>
+          <li>Quét mã QR dễ dàng bằng mọi ngân hàng</li>
         </ul>
       </div>
-      <a class="rd-back" href="<%= backUrl %>">← Xem phòng khác</a>
+      <a class="rd-back" href="<%= backUrl %>">← Xem các phòng khác</a>
     </aside>
   </div>
 </main>

@@ -39,25 +39,25 @@ interface StoredNewsInteractions {
 const REACTION_LABELS: Record<NewsReactionKey, string> = {
   like: "Thích",
   want: "Muốn đi",
-  visited: "Đã đi",
-  hot: "Đang hot"
+  visited: "Đã từng đi",
+  hot: "Rất hay"
 };
 
 const SEED_ARTICLES: DestinationNewsArticle[] = [
   {
     slug: "can-tho-cho-noi-cai-rang",
-    title: "Chợ nổi Cái Răng lại lên mood miền Tây: đi sớm, ăn sáng trên ghe và ngắm sông thức dậy",
+    title: "Đi chợ nổi Cái Răng buổi sớm: ăn sáng trên ghe, ngắm miền Tây sông nước",
     location: "Cần Thơ",
-    category: "Điểm đến viral",
-    summary: "Một lịch trình sáng sớm ở Cần Thơ đang được khách trẻ nhắc nhiều: ra bến trước bình minh, xem ghe hàng tụ lại và ăn tô bún nóng ngay trên sông.",
+    category: "Khám phá miền Tây",
+    summary: "Lịch trình sáng sớm được nhiều gia đình yêu thích ở Cần Thơ: ra bến lúc bình minh, ngắm ghe trái cây tấp nập và ăn tô bún nóng ngay trên sông.",
     body: [
-      "Chợ nổi Cái Răng vẫn là biểu tượng dễ nhận ra nhất của Cần Thơ. Trải nghiệm đáng giá nhất nằm ở khung giờ rất sớm, khi các ghe trái cây, cà phê, bún nước và hàng nông sản bắt đầu nối nhau trên mặt sông.",
-      "Điểm khiến nơi này dễ viral là cảm giác rất đời: tiếng máy ghe, tiếng mời hàng, màu trái cây treo trên cây bẹo và nhịp sinh hoạt mà khách thành phố hiếm khi gặp trong kỳ nghỉ ngắn.",
-      "Nếu đi theo lịch nghỉ dưỡng, khách nên đặt chuyến sáng sớm, về lại khách sạn trước trưa rồi dành buổi chiều cho miệt vườn hoặc bến Ninh Kiều."
+      "Chợ nổi Cái Răng là nét văn hóa đặc trưng nhất của Cần Thơ. Thời điểm đẹp nhất để đi là sáng sớm từ 5h30 đến 7h00, khi các ghe trái cây, cà phê và điểm tâm nối đuôi nhau trên mặt sông mát lành.",
+      "Ai từng đến đây cũng thích không khí gần gũi, bình dị: tiếng máy ghe rộn ràng, tiếng cô chú mời hàng thân thiện và đủ loại trái cây miệt vườn tươi ngon treo trên mũi ghe.",
+      "Nếu đi nghỉ cùng gia đình, bạn nên đặt thuyền đi buổi sớm, trưa về lại khách sạn nghỉ ngơi rồi chiều dạo bến Ninh Kiều hoặc thăm vườn trái cây."
     ],
     imageUrl: "/uploads/destinations/can-tho-cai-rang.jpg",
     imageAlt: "Chợ nổi Cái Răng tại Cần Thơ",
-    sourceName: "Vietnam Tourism",
+    sourceName: "Du lịch Việt Nam",
     sourceUrl: "https://vietnam.travel/things-to-do/can-tho-glimpse-river-and-garden",
     readingMinutes: 3,
     tags: ["chợ nổi", "miền Tây", "ăn sáng", "sông nước"],
@@ -68,34 +68,34 @@ const SEED_ARTICLES: DestinationNewsArticle[] = [
       {
         id: "seed-cai-rang-1",
         author: "Minh Anh",
-        message: "Đi tầm 5h30 sáng là đẹp nhất, trời mát và ảnh lên màu rất ổn.",
+        message: "Đi tầm 5h30 sáng là đẹp nhất, trời mát mẻ và chụp hình rất sáng.",
         createdAt: "2026-07-25T07:20:00.000Z"
       },
       {
         id: "seed-cai-rang-2",
         author: "Gia Bảo",
-        message: "Nên đặt thuyền trước, cuối tuần khá đông khách.",
+        message: "Nên đặt ghe trước một hôm, cuối tuần bà con đi chơi khá đông.",
         createdAt: "2026-07-25T10:40:00.000Z"
       }
     ]
   },
   {
     slug: "hoi-an-dem-long-den",
-    title: "Hội An vẫn giữ sức hút: phố cổ, đèn lồng và những góc ảnh không cần filter",
+    title: "Phố cổ Hội An về đêm: dạo đèn lồng, đi thuyền sông Hoài và ăn món xứ Quảng",
     location: "Hội An",
     category: "Gợi ý cuối tuần",
-    summary: "Hội An hợp với kiểu đi chậm: ban ngày cà phê, chiều dạo phố, tối lên đèn và chọn một bữa ăn địa phương thật gọn.",
+    summary: "Hội An rất hợp để đi nghỉ thong thả: sáng uống cà phê, chiều dạo phố cổ, tối ngắm đèn lồng lung linh và thưởng thức cao lầu, cơm gà.",
     body: [
-      "Hội An không mới, nhưng vẫn là điểm đến có sức lan truyền mạnh nhờ không khí phố cổ và ánh đèn vào buổi tối. Khách lần đầu nên dành thời gian đi bộ, ghé các ngõ nhỏ và tránh nhồi quá nhiều lịch trình trong một ngày.",
-      "Các trải nghiệm dễ kết hợp gồm thưởng thức cao lầu, đi thuyền trên sông Hoài, xem phố lên đèn và chọn homestay/resort yên tĩnh bên ngoài lõi phố cổ.",
-      "Nếu muốn ảnh đẹp, thời điểm chiều muộn đến đầu tối thường dễ chụp hơn giữa trưa vì ánh sáng mềm và phố bắt đầu có không khí."
+      "Hội An luôn được lòng cả người lớn tuổi lẫn các bạn trẻ nhờ không gian phố cổ yên bình và ánh đèn lồng ấm áp mỗi buổi tối. Khi đến đây, bạn chỉ cần đi bộ thong thả qua các con hẻm nhỏ, không cần vội vàng.",
+      "Buổi chiều tối, cả nhà có thể ăn cao lầu, bánh vạc, ngồi thuyền thả hoa đăng trên sông Hoài rồi về nghỉ tại các khách sạn, homestay sân vườn thoáng mát gần phố cổ.",
+      "Thời điểm từ 16h30 đến 19h00 trời dịu mát, lên đèn rất đẹp để chụp ảnh kỷ niệm cho cả gia đình."
     ],
     imageUrl: "/uploads/destinations/hoi-an.jpg",
     imageAlt: "Phố cổ Hội An",
-    sourceName: "Vietnam Tourism",
+    sourceName: "Du lịch Việt Nam",
     sourceUrl: "https://vietnam.travel/places-to-go/central-vietnam/hoi-an",
     readingMinutes: 4,
-    tags: ["phố cổ", "đèn lồng", "ẩm thực", "check-in"],
+    tags: ["phố cổ", "đèn lồng", "ẩm thực", "gia đình"],
     updatedAt: "2026-07-26",
     viralScore: 94,
     reactions: { like: 112, want: 79, visited: 61, hot: 42 },
@@ -103,28 +103,28 @@ const SEED_ARTICLES: DestinationNewsArticle[] = [
       {
         id: "seed-hoi-an-1",
         author: "Thanh Trúc",
-        message: "Tối Hội An đẹp nhưng đông, đi sớm hơn một chút sẽ dễ thở hơn.",
+        message: "Tối Hội An lên đèn đẹp lắm, đi dạo từ chiều muộn là vừa mát vừa đỡ đông.",
         createdAt: "2026-07-24T15:15:00.000Z"
       }
     ]
   },
   {
     slug: "da-nang-ba-na-hills",
-    title: "Đà Nẵng - Bà Nà Hills: combo mát, nhiều góc chụp và hợp nhóm gia đình",
+    title: "Đà Nẵng – Bà Nà Hills: không khí mát lành, cáp treo êm ái, rất hợp đi gia đình",
     location: "Đà Nẵng",
-    category: "Trend du lịch",
-    summary: "Bà Nà Hills vẫn là lịch trình dễ chốt cho nhóm đông vì có cáp treo, khu vui chơi, kiến trúc châu Âu và khí hậu mát hơn trung tâm thành phố.",
+    category: "Đi cùng gia đình",
+    summary: "Bà Nà Hills rất dễ đi cho đoàn đông người và gia đình có trẻ nhỏ, người lớn tuổi vì có cáp treo lên tận nơi, khí hậu mát mẻ quanh năm.",
     body: [
-      "Từ trung tâm Đà Nẵng, du khách có thể dành gần trọn một ngày cho Bà Nà Hills. Điểm mạnh của lịch trình này là nhiều hoạt động trong cùng khu vực, phù hợp cả khách gia đình lẫn nhóm bạn muốn có ảnh đẹp.",
-      "Cầu Vàng, các khu vườn, quảng trường và cáp treo là những điểm thường xuất hiện trong ảnh check-in. Nên đi sớm để đỡ đông và chủ động hơn khi thời tiết thay đổi.",
-      "Khi kết hợp nghỉ dưỡng, khách có thể ở biển Mỹ Khê hoặc trung tâm Đà Nẵng, sau đó dành một ngày lên núi và một ngày cho ẩm thực địa phương."
+      "Từ trung tâm Đà Nẵng, gia đình có thể dành một ngày lên Bà Nà Hills hít thở không khí mát mẻ. Mọi điểm tham quan đều nằm gần nhau, đường đi bằng phẳng, thuận tiện cho cả trẻ em và cô chú lớn tuổi.",
+      "Cầu Vàng, vườn hoa và khu làng Pháp có rất nhiều góc chụp ảnh đẹp. Bạn nên khởi hành từ 7h30–8h00 sáng để đi cáp treo thông thoáng, không phải chờ lâu.",
+      "Thuận tiện nhất là đặt khách sạn gần biển Mỹ Khê hoặc trung tâm Đà Nẵng: một ngày đi Bà Nà, một ngày tắm biển và thưởng thức hải sản."
     ],
     imageUrl: "/uploads/destinations/da-nang-ba-na.jpg",
     imageAlt: "Bà Nà Hills Đà Nẵng",
-    sourceName: "Vietnam Tourism",
+    sourceName: "Du lịch Việt Nam",
     sourceUrl: "https://vietnam.travel/things-to-do/10-ways-spend-day-ba-na-hills-danang",
     readingMinutes: 3,
-    tags: ["Đà Nẵng", "Bà Nà Hills", "gia đình", "check-in"],
+    tags: ["Đà Nẵng", "Bà Nà Hills", "gia đình", "nghỉ mát"],
     updatedAt: "2026-07-26",
     viralScore: 91,
     reactions: { like: 96, want: 70, visited: 44, hot: 36 },
@@ -132,28 +132,28 @@ const SEED_ARTICLES: DestinationNewsArticle[] = [
       {
         id: "seed-da-nang-1",
         author: "Quốc Huy",
-        message: "Đi ngày thường ổn hơn, cuối tuần xếp hàng cáp treo hơi lâu.",
+        message: "Đi buổi sáng sớm mát rượi, cáp treo êm nên bố mẹ lớn tuổi đi rất thích.",
         createdAt: "2026-07-23T09:05:00.000Z"
       }
     ]
   },
   {
     slug: "phu-quoc-bien-dao-nghi-duong",
-    title: "Phú Quốc vào mùa nghỉ dưỡng: biển, sunset và lịch trình ít phải di chuyển",
+    title: "Nghỉ dưỡng biển Phú Quốc: nước trong xanh, ngắm hoàng hôn đẹp, ít phải đi xa",
     location: "Phú Quốc",
-    category: "Biển đảo",
-    summary: "Phú Quốc hợp với khách muốn nghỉ thật sự: chọn resort tốt, dành nhiều thời gian cho biển, sunset bar và các trải nghiệm gần chỗ ở.",
+    category: "Nghỉ biển thư giãn",
+    summary: "Phú Quốc rất hợp với người muốn nghỉ ngơi thảnh thơi: chọn chỗ nghỉ gần biển, tắm biển, ngắm hoàng hôn và ăn hải sản tươi ngay gần khách sạn.",
     body: [
-      "Phú Quốc có lợi thế lớn cho kỳ nghỉ ngắn vì nhiều lựa chọn lưu trú sát biển, dễ kết hợp nghỉ dưỡng với ẩm thực và các điểm ngắm hoàng hôn.",
-      "Những lịch trình đang được quan tâm thường xoay quanh tắm biển, ngắm sunset, chợ đêm, tour đảo hoặc một buổi spa nhẹ trong resort.",
-      "Với khách đi gia đình, nên chọn khu lưu trú có hồ bơi, bữa sáng và dịch vụ đưa đón để giảm thời gian di chuyển trong ngày đầu."
+      "Phú Quốc có nhiều khách sạn và khu nghỉ dưỡng nằm ngay sát bãi biển êm sóng, bước vài bước là ra tới biển nên không tốn sức di chuyển nhiều.",
+      "Lịch trình nhẹ nhàng được nhiều khách chọn nhất là buổi sáng tắm biển, buổi trưa nghỉ ngơi, chiều ra bãi biển ngắm hoàng hôn và tối dạo chợ đêm Phú Quốc.",
+      "Nếu đi cùng gia đình, bạn nên chọn chỗ nghỉ có sẵn ăn sáng, hồ bơi và xe đón sân bay để chuyến đi thật nhàn nhã."
     ],
     imageUrl: "/uploads/destinations/phu-quoc.jpg",
     imageAlt: "Bãi biển Phú Quốc",
-    sourceName: "Vietnam Tourism",
+    sourceName: "Du lịch Việt Nam",
     sourceUrl: "https://vietnam.travel/places-to-go/southern-vietnam/phu-quoc",
     readingMinutes: 3,
-    tags: ["biển đảo", "sunset", "resort", "gia đình"],
+    tags: ["biển đảo", "hoàng hôn", "nghỉ dưỡng", "gia đình"],
     updatedAt: "2026-07-26",
     viralScore: 88,
     reactions: { like: 89, want: 74, visited: 32, hot: 29 },
@@ -161,7 +161,7 @@ const SEED_ARTICLES: DestinationNewsArticle[] = [
       {
         id: "seed-phu-quoc-1",
         author: "Hoàng Vy",
-        message: "Sunset ở Phú Quốc rất đáng đi, nên canh trời trước khi đặt lịch.",
+        message: "Chiều hoàng hôn ở Phú Quốc đẹp tuyệt vời, biển êm nên trẻ con tắm rất thích.",
         createdAt: "2026-07-22T13:50:00.000Z"
       }
     ]

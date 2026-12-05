@@ -3,8 +3,12 @@ import path from "node:path";
 import { roomImageSource } from "../shared/media/room-images";
 import {
   formatVietnameseAddress,
+  formatVietnameseBedType,
   formatVietnameseHotelName,
-  formatVietnameseLocation
+  formatVietnameseLocation,
+  formatVietnameseRoomType,
+  formatVietnameseStayType,
+  formatVietnameseViewType
 } from "../shared/utils/vi-location";
 
 export function configureViews(app: Express) {
@@ -12,6 +16,10 @@ export function configureViews(app: Express) {
   app.locals.viLoc = formatVietnameseLocation;
   app.locals.viHotel = formatVietnameseHotelName;
   app.locals.viAddress = formatVietnameseAddress;
+  app.locals.viStayType = formatVietnameseStayType;
+  app.locals.viBed = formatVietnameseBedType;
+  app.locals.viView = formatVietnameseViewType;
+  app.locals.viRoomType = formatVietnameseRoomType;
   app.set("view engine", "ejs");
   app.set("views", path.resolve(process.cwd(), "src/views"));
 }

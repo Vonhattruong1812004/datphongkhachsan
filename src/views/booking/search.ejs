@@ -54,11 +54,11 @@
     (filters.user_lat && filters.user_lng)
   );
   const featuredDestinationCards = [
-    { name: "Đà Nẵng", subtitle: "Biển Mỹ Khê, Bà Nà Hills & resort cao cấp", image: "/uploads/destinations/da-nang-ba-na.jpg", query: "Đà Nẵng" },
-    { name: "Phú Quốc", subtitle: "Đảo ngọc nghỉ dưỡng biển, homestay & villa", image: "/uploads/destinations/phu-quoc.jpg", query: "Phú Quốc" },
-    { name: "Nha Trang", subtitle: "Trung tâm biển, vịnh đẹp & khách sạn gia đình", image: "/uploads/destinations/nha-trang.jpg", query: "Nha Trang" },
-    { name: "Hội An", subtitle: "Phố cổ yên bình & villa sân vườn", image: "/uploads/destinations/hoi-an.jpg", query: "Hội An" },
-    { name: "Hạ Long", subtitle: "Vịnh di sản & lưu trú hướng biển", image: "/uploads/destinations/ha-long.jpg", query: "Hạ Long" },
+    { name: "Đà Nẵng", subtitle: "Biển Mỹ Khê, Bà Nà Hills & khách sạn ven biển", image: "/uploads/destinations/da-nang-ba-na.jpg", query: "Đà Nẵng" },
+    { name: "Phú Quốc", subtitle: "Biển trong xanh, khu nghỉ dưỡng & biệt thự", image: "/uploads/destinations/phu-quoc.jpg", query: "Phú Quốc" },
+    { name: "Nha Trang", subtitle: "Biển trung tâm thành phố, tiện đi gia đình", image: "/uploads/destinations/nha-trang.jpg", query: "Nha Trang" },
+    { name: "Hội An", subtitle: "Phố cổ yên bình & chỗ nghỉ sân vườn", image: "/uploads/destinations/hoi-an.jpg", query: "Hội An" },
+    { name: "Hạ Long", subtitle: "Vịnh biển đẹp & khách sạn hướng biển", image: "/uploads/destinations/ha-long.jpg", query: "Hạ Long" },
     { name: "Cần Thơ", subtitle: "Chợ nổi Cái Răng & miền Tây sông nước", image: "/uploads/destinations/can-tho-cai-rang.jpg", query: "Cần Thơ" }
   ];
   const roomMapItems = [];
@@ -93,6 +93,10 @@
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
   const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
   const activeDestinationLabel = fmtLoc(filters.dia_diem || filters.hotel_city || "Toàn quốc");
   const promoTypeLabel = (value) => value === "PERCENT" ? "Giảm %" : "Giảm tiền";
   const formatPromoDate = (value) => {
@@ -896,34 +900,34 @@
   <%- include("../partials/booking-steps", { current: 1 }) %>
   <section class="guest-hero">
     <div class="guest-hero__copy">
-      <div class="guest-kicker"><%= isCskhAssist ? "CSKH hỗ trợ" : "Đặt phòng trực tuyến" %></div>
-      <h1>Tìm nơi lưu trú <span><%= activeDestinationLabel %></span></h1>
-      <p class="guest-hero__sub">So sánh phòng trống theo lịch thực tế, tự động áp ưu đãi đang mở và giữ phòng ngay 10 phút qua mã VietQR SePay.</p>
+      <div class="guest-kicker"><%= isCskhAssist ? "Nhân viên hỗ trợ đặt phòng" : "Đặt phòng dễ dàng" %></div>
+      <h1>Tìm phòng trống tại <span><%= activeDestinationLabel %></span></h1>
+      <p class="guest-hero__sub">Chọn ngày đến và ngày về ở cột bên trái để xem đúng phòng còn trống, biết rõ tổng tiền trước khi đặt cọc.</p>
     </div>
     <div class="guest-hero__metrics" aria-label="Thông tin nhanh">
       <div class="guest-hero__metric">
-        <span>Kết quả hiện tại</span>
-        <strong><%= rooms.length ? `${rooms.length} phòng trống` : "60+ cơ sở toàn quốc" %></strong>
+        <span>Hiện đang có</span>
+        <strong><%= rooms.length ? `${rooms.length} phòng trống` : "Hơn 60 chỗ nghỉ" %></strong>
       </div>
       <div class="guest-hero__metric">
-        <span>Giữ chỗ trực tuyến</span>
-        <strong>10 phút tự động</strong>
+        <span>Giữ phòng riêng</span>
+        <strong>10 phút chờ thanh toán</strong>
       </div>
       <div class="guest-hero__metric">
-        <span>Thanh toán cọc</span>
-        <strong>50% VietQR SePay</strong>
+        <span>Cách đặt cọc</span>
+        <strong>Quét QR ngân hàng (50%)</strong>
       </div>
     </div>
   </section>
 
   <div class="guest-search-layout">
-  <% const filterSummaryText = [filters.dia_diem || filters.hotel_city || "", filters.ngay_nhan && filters.ngay_tra ? `${String(filters.ngay_nhan).split("-").reverse().slice(0, 2).join("/")} → ${String(filters.ngay_tra).split("-").reverse().slice(0, 2).join("/")}` : "", Number(filters.so_khach || 0) > 0 ? `${filters.so_khach} khách` : ""].filter(Boolean).join(" · "); %>
+  <% const filterSummaryText = [filters.dia_diem || filters.hotel_city || "", filters.ngay_nhan && filters.ngay_tra ? `${String(filters.ngay_nhan).split("-").reverse().slice(0, 2).join("/")} → ${String(filters.ngay_tra).split("-").reverse().slice(0, 2).join("/")}` : "", Number(filters.so_khach || 0) > 0 ? `${filters.so_khach} người` : ""].filter(Boolean).join(" · "); %>
   <section class="guest-panel guest-filter-panel <%= hasSearchScope && rooms.length ? "is-collapsed" : "" %>" id="guestFilterPanel">
     <div class="guest-filter-head">
-      <h2>Bộ lọc</h2>
+      <h2>Chọn nơi đi &amp; ngày ở</h2>
       <button type="button" class="guest-filter-toggle" aria-controls="guestFilterPanel" aria-expanded="<%= hasSearchScope && rooms.length ? "false" : "true" %>">
-        <span class="guest-filter-toggle__summary"><%= filterSummaryText || "Chọn điểm đến, ngày ở" %></span>
-        <span class="guest-filter-toggle__action">Sửa</span>
+        <span class="guest-filter-toggle__summary"><%= filterSummaryText || "Chọn nơi đi, ngày ở" %></span>
+        <span class="guest-filter-toggle__action">Đổi</span>
       </button>
     </div>
     <div class="guest-muted">Chọn ngày nhận/trả để kiểm tra trùng lịch đặt phòng. Nếu chưa chọn ngày, hệ thống chỉ hiển thị phòng đang ở trạng thái trống.</div>
@@ -931,7 +935,7 @@
       <div class="guest-summary-card"><span>Thời gian</span><strong><%= pageSummary.checkinLabel || "Chưa chọn" %> → <%= pageSummary.checkoutLabel || "Chưa chọn" %></strong></div>
       <div class="guest-summary-card"><span>Số đêm</span><strong><%= Number(pageSummary.nights || 0) %> đêm</strong></div>
       <div class="guest-summary-card"><span>Giá tốt nhất</span><strong><%= pageSummary.bestPriceFormatted || "Chưa có" %></strong></div>
-      <div class="guest-summary-card"><span>Thanh toán</span><strong><%= pageSummary.depositPolicyLabel || "Cọc 50% qua SePay" %></strong></div>
+      <div class="guest-summary-card"><span>Thanh toán</span><strong>Quét QR đặt cọc 50%</strong></div>
     </div>
     <% if (destinationSuggestions.length) { %>
       <div class="destination-chip-row" aria-label="Địa điểm gợi ý">
@@ -957,65 +961,65 @@
       <input type="hidden" name="user_lat" id="searchUserLat" value="<%= filters.user_lat || "" %>" />
       <input type="hidden" name="user_lng" id="searchUserLng" value="<%= filters.user_lng || "" %>" />
       <div class="guest-form-grid">
-        <div class="guest-field guest-field--full"><label>Gần địa điểm</label><input name="dia_diem" value="<%= filters.dia_diem %>" placeholder="VD: Vũng Tàu, Bà Nà..." /></div>
+        <div class="guest-field guest-field--full"><label>Nơi muốn đến</label><input name="dia_diem" value="<%= filters.dia_diem %>" placeholder="VD: Đà Nẵng, Vũng Tàu, Bà Nà..." /></div>
         <div class="guest-field">
-          <label for="search_ngay_nhan">Ngày nhận</label>
+          <label for="search_ngay_nhan">Ngày đến</label>
           <input id="search_ngay_nhan" name="ngay_nhan" type="date" value="<%= filters.ngay_nhan %>" />
           <div class="guest-error-msg" id="err_search_ngay_nhan"></div>
         </div>
         <div class="guest-field">
-          <label for="search_ngay_tra">Ngày trả</label>
+          <label for="search_ngay_tra">Ngày về</label>
           <input id="search_ngay_tra" name="ngay_tra" type="date" value="<%= filters.ngay_tra %>" />
           <div class="guest-error-msg" id="err_search_ngay_tra"></div>
         </div>
         <div class="guest-field">
-          <label for="search_so_khach">Số khách</label>
-          <input id="search_so_khach" name="so_khach" type="number" min="1" value="<%= numberFilterValue(filters.so_khach) %>" />
+          <label for="search_so_khach">Số người</label>
+          <input id="search_so_khach" name="so_khach" type="number" min="1" placeholder="2" value="<%= numberFilterValue(filters.so_khach) %>" />
           <div class="guest-error-msg" id="err_search_so_khach"></div>
         </div>
         <div class="guest-field">
-          <label for="search_gia_goi_y">Ngân sách / đêm</label>
-          <input id="search_gia_goi_y" name="gia_goi_y" type="number" min="0" step="50000" value="<%= numberFilterValue(filters.gia_goi_y) %>" />
+          <label for="search_gia_goi_y">Giá mong muốn / đêm</label>
+          <input id="search_gia_goi_y" name="gia_goi_y" type="number" min="0" step="50000" placeholder="VD: 800000" value="<%= numberFilterValue(filters.gia_goi_y) %>" />
           <div class="guest-error-msg" id="err_search_gia_goi_y"></div>
         </div>
       </div>
 
       <details class="guest-extra-filters" <%= hasAdvancedSearchFilters ? "open" : "" %>>
-        <summary>Bộ lọc nâng cao</summary>
+        <summary>Chọn kỹ hơn (loại chỗ nghỉ, hướng nhìn, giường...)</summary>
         <div class="guest-form-grid">
-          <div class="guest-field"><label>Loại lưu trú</label>
+          <div class="guest-field"><label>Loại chỗ nghỉ</label>
             <select name="loai_luu_tru">
-              <option value="">Tất cả</option>
+              <option value="">Tất cả chỗ nghỉ</option>
               <% accommodationTypeItems.forEach((type) => { %>
-                <option value="<%= type.code %>" <%= filters.loai_luu_tru === type.code ? "selected" : "" %>><%= type.name %></option>
+                <option value="<%= type.code %>" <%= filters.loai_luu_tru === type.code ? "selected" : "" %>><%= fmtStayType(type.name) %></option>
               <% }) %>
             </select>
           </div>
-          <div class="guest-field"><label>Tỉnh/thành</label><input name="hotel_city" value="<%= filters.hotel_city %>" placeholder="VD: Bà Rịa - Vũng Tàu" /></div>
-          <div class="guest-field"><label>Quận/huyện</label><input name="hotel_district" value="<%= filters.hotel_district %>" placeholder="VD: Vũng Tàu, Xuyên Mộc" /></div>
-          <div class="guest-field"><label>Cơ sở lưu trú</label><input name="hotel_name" value="<%= filters.hotel_name %>" placeholder="Tên hotel, resort, homestay..." /></div>
-          <div class="guest-field"><label>Loại phòng</label><input name="loai_phong" value="<%= filters.loai_phong %>" placeholder="VD: Deluxe, Suite..." /></div>
-          <div class="guest-field"><label>Loại giường</label><input name="loai_giuong" value="<%= filters.loai_giuong %>" placeholder="VD: King, Twin..." /></div>
-          <div class="guest-field"><label>View phòng</label><input name="view_phong" value="<%= filters.view_phong %>" placeholder="Biển, Vườn..." /></div>
-          <div class="guest-field"><label>Sắp xếp</label>
+          <div class="guest-field"><label>Tỉnh / Thành phố</label><input name="hotel_city" value="<%= filters.hotel_city %>" placeholder="VD: Đà Nẵng, Cần Thơ" /></div>
+          <div class="guest-field"><label>Quận / Huyện</label><input name="hotel_district" value="<%= filters.hotel_district %>" placeholder="VD: Sơn Trà, Ninh Kiều" /></div>
+          <div class="guest-field"><label>Tên khách sạn</label><input name="hotel_name" value="<%= filters.hotel_name %>" placeholder="Gõ tên nếu bạn đã biết" /></div>
+          <div class="guest-field"><label>Loại phòng</label><input name="loai_phong" value="<%= filters.loai_phong %>" placeholder="VD: Gia đình, Cao cấp..." /></div>
+          <div class="guest-field"><label>Kiểu giường</label><input name="loai_giuong" value="<%= filters.loai_giuong %>" placeholder="VD: Đôi, Đơn..." /></div>
+          <div class="guest-field"><label>Hướng nhìn</label><input name="view_phong" value="<%= filters.view_phong %>" placeholder="VD: Biển, Sông, Vườn..." /></div>
+          <div class="guest-field"><label>Thứ tự hiển thị</label>
             <select name="sort_by">
-              <option value="ai" <%= filters.sort_by === "ai" ? "selected" : "" %>>Gợi ý thông minh</option>
-              <option value="distance" <%= filters.sort_by === "distance" ? "selected" : "" %>>Gần tôi nhất</option>
-              <option value="price_asc" <%= filters.sort_by === "price_asc" ? "selected" : "" %>>Giá thấp trước</option>
-              <option value="price_desc" <%= filters.sort_by === "price_desc" ? "selected" : "" %>>Giá cao trước</option>
-              <option value="capacity_fit" <%= filters.sort_by === "capacity_fit" ? "selected" : "" %>>Vừa số khách</option>
+              <option value="ai" <%= filters.sort_by === "ai" ? "selected" : "" %>>Phù hợp nhất</option>
+              <option value="distance" <%= filters.sort_by === "distance" ? "selected" : "" %>>Gần chỗ tôi nhất</option>
+              <option value="price_asc" <%= filters.sort_by === "price_asc" ? "selected" : "" %>>Giá rẻ lên trước</option>
+              <option value="price_desc" <%= filters.sort_by === "price_desc" ? "selected" : "" %>>Giá cao lên trước</option>
+              <option value="capacity_fit" <%= filters.sort_by === "capacity_fit" ? "selected" : "" %>>Đủ chỗ cho số người</option>
             </select>
           </div>
         </div>
       </details>
       <div class="guest-actions">
-        <button class="guest-button guest-button--primary" type="submit">🔍 Tìm phòng phù hợp</button>
-        <button class="guest-button" type="button" id="useCurrentLocation">📍 Vị trí của tôi</button>
-        <a class="guest-button" href="/booking/search<%= staffMode ? `?staff_mode=${staffMode}` : "" %>">Nhập lại</a>
+        <button class="guest-button guest-button--primary" type="submit">🔍 Xem phòng trống</button>
+        <button class="guest-button" type="button" id="useCurrentLocation">📍 Tìm gần chỗ tôi</button>
+        <a class="guest-button" href="/booking/search<%= staffMode ? `?staff_mode=${staffMode}` : "" %>">Xóa lọc</a>
       </div>
       <div class="geo-row">
         <span class="geo-status <%= filters.user_lat && filters.user_lng ? "is-active" : "" %>" id="geoStatus">
-          <%= filters.user_lat && filters.user_lng ? "Đã bật vị trí, đang ưu tiên nơi gần bạn" : "Chưa dùng vị trí hiện tại" %>
+          <%= filters.user_lat && filters.user_lng ? "Đang hiện chỗ nghỉ gần bạn trước" : "Bấm nút trên nếu muốn tìm quanh chỗ bạn đang đứng" %>
         </span>
       </div>
     </form>
@@ -1047,9 +1051,9 @@
   <% } %>
 
   <section class="guest-panel guest-results-panel">
-    <% const sortOptions = [{ value: "ai", label: "Gợi ý cho bạn" }, { value: "price_asc", label: "Giá thấp nhất" }, { value: "price_desc", label: "Giá cao nhất" }, { value: "capacity_fit", label: "Vừa số khách" }].concat(filters.user_lat && filters.user_lng ? [{ value: "distance", label: "Gần bạn nhất" }] : []); %>
+    <% const sortOptions = [{ value: "ai", label: "Phù hợp nhất" }, { value: "price_asc", label: "Giá rẻ trước" }, { value: "price_desc", label: "Giá cao trước" }, { value: "capacity_fit", label: "Đủ số người" }].concat(filters.user_lat && filters.user_lng ? [{ value: "distance", label: "Gần bạn nhất" }] : []); %>
     <div class="guest-results-head">
-      <h2><%= !hasSearchScope && !rooms.length ? "Khám phá điểm đến nổi bật" : `${rooms.length} phòng phù hợp` %></h2>
+      <h2><%= !hasSearchScope && !rooms.length ? "Chọn thành phố bạn muốn đi" : `Có ${rooms.length} phòng đang trống` %></h2>
       <% if (rooms.length > 1) { %>
         <nav class="guest-sort-chips" aria-label="Sắp xếp kết quả">
           <% sortOptions.forEach((option) => { const sortParams = new URLSearchParams(searchQueryParams); sortParams.set("sort_by", option.value); const isActiveSort = (filters.sort_by || "ai") === option.value; %>
@@ -1059,14 +1063,13 @@
       <% } %>
     </div>
     <div class="guest-muted">
-      Sắp xếp: <%= pageSummary.sortLabel || "Gợi ý thông minh" %>.
+      Sắp xếp: <%= pageSummary.sortLabel || "Phù hợp nhất" %>.
       <% if (Number(pageSummary.heldRoomCount || 0) > 0) { %>
-        Đã loại <%= Number(pageSummary.heldRoomCount || 0) %> phòng đang được giữ cọc trong khung ngày này.
+        Đã ẩn <%= Number(pageSummary.heldRoomCount || 0) %> phòng đang có khách khác giữ chỗ.
       <% } %>
-      Chọn một phòng để nhập thông tin, xem tóm tắt giá rồi mới xác nhận tạo QR cọc.
     </div>
     <% if (!hasSearchScope && !rooms.length) { %>
-      <p style="margin:0;color:#52657b;font-size:14px">Chọn nhanh một điểm đến bên dưới hoặc nhập địa điểm ở bộ lọc bên trái để xem danh sách phòng trống và giá chi tiết:</p>
+      <p style="margin:0;color:#52657b;font-size:14px">Bấm vào nơi bạn muốn đến bên dưới (hoặc gõ tên tỉnh/thành ở khung bên trái) để xem ngay danh sách phòng còn trống:</p>
       <div class="guest-dest-cards">
         <% featuredDestinationCards.forEach((dest) => { %>
           <a class="guest-dest-card" href="/booking/search?dia_diem=<%= encodeURIComponent(dest.query) %><%= selectedPromoId ? `&ma_km=${encodeURIComponent(selectedPromoId)}` : "" %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">
@@ -1080,7 +1083,7 @@
         <% }) %>
       </div>
     <% } else if (!rooms.length) { %>
-      <div class="guest-empty" style="margin-top:16px">Không tìm thấy phòng phù hợp. Bạn thử đổi ngày ở, giảm tiêu chí lọc hoặc mở AI chat để được gợi ý nhanh hơn.</div>
+      <div class="guest-empty" style="margin-top:16px">Chưa tìm thấy phòng trống theo yêu cầu này. Bạn thử đổi ngày khác, bấm <strong>Xóa lọc</strong> hoặc bấm nút <strong>Tư vấn phòng</strong> ở góc phải màn hình nhé.</div>
     <% } else { %>
       <% if (false && roomMapItems.length) { %>
         <div class="map-panel" aria-label="Bản đồ vị trí cơ sở lưu trú">
@@ -1110,14 +1113,14 @@
             </div>
             <div class="room-fresh__body">
               <div class="room-main">
-                <span class="room-badge" style="width:fit-content"><%= room.loaiLuuTruTen || "Hotel" %> · <%= fmtLoc(room.quanHuyen || room.tinhThanh || "Điểm đến") %></span>
+                <span class="room-badge" style="width:fit-content"><%= fmtStayType(room.loaiLuuTruTen || "Hotel") %> · <%= fmtLoc(room.quanHuyen || room.tinhThanh || "Điểm đến") %></span>
                 <h3><%= fmtHotel(room.khachSan || `${room.loaiPhong} phòng ${room.soPhong}`) %></h3>
-                <p><%= room.loaiPhong %> · Phòng <%= room.soPhong %> · <%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong ? `View ${room.viewPhong}` : "View nội khu" %></p>
+                <p><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %> · <%= room.loaiGiuong ? fmtBed(room.loaiGiuong) : "Giường tiêu chuẩn" %> · <%= room.viewPhong ? fmtView(room.viewPhong) : "Thoáng mát" %></p>
                 <p class="room-address">📍 <%= fmtAddr(room.diaChi, room.tinhThanh) %></p>
                 <% if (room.userDistanceLabel) { %>
                   <div class="room-distance">
                     <span>⌖</span> Cách bạn khoảng <%= room.userDistanceLabel %>
-                    <% if (directionsHref(room)) { %><a href="<%= directionsHref(room) %>" target="_blank" rel="noopener">Xem đường đi</a><% } %>
+                    <% if (directionsHref(room)) { %><a href="<%= directionsHref(room) %>" target="_blank" rel="noopener">Xem chỉ đường</a><% } %>
                   </div>
                 <% } %>
                 <% if (room.nearbyPlaceName) { %>
@@ -1127,36 +1130,36 @@
                     </span>
                     <div>
                       <strong>Gần <%= fmtLoc(room.nearbyPlaceName) %></strong>
-                      <span><%= room.nearbyDistanceLabel || "Đang cập nhật khoảng cách" %><%= room.nearbyTravelTimeLabel ? ` · ${room.nearbyTravelTimeLabel}` : "" %><%= room.nearbyPlaceType ? ` · ${room.nearbyPlaceType}` : "" %></span>
+                      <span><%= room.nearbyDistanceLabel || "Thuận tiện đi lại" %><%= room.nearbyTravelTimeLabel ? ` · ${room.nearbyTravelTimeLabel}` : "" %><%= room.nearbyPlaceType ? ` · ${room.nearbyPlaceType}` : "" %></span>
                     </div>
                   </div>
                 <% } %>
                 <div class="room-signal">
-                  <span>✓ <%= room.capacityFitLabel || `Tối đa ${room.soKhachToiDa} khách` %></span>
-                  <span>✓ Cọc SePay 50%</span>
-                  <span>✓ Giữ chỗ 10 phút</span>
+                  <span>✓ <%= room.capacityFitLabel || `Ở tối đa ${room.soKhachToiDa} người` %></span>
+                  <span>✓ Đặt cọc trước 50%</span>
+                  <span>✓ Giữ phòng 10 phút</span>
                 </div>
               </div>
               <div class="room-booking-side">
                 <div class="room-price-block">
                   <strong class="room-price"><%= room.priceFormatted || `${Number(room.gia).toLocaleString("vi-VN")} đ` %> / đêm</strong>
-                  <small class="room-tax-note">Giá trực tiếp · Áp ưu đãi ở bước đặt</small>
+                  <small class="room-tax-note">Giá rõ ràng · Tự trừ giảm giá ở bước sau</small>
                 </div>
                 <% if (room.estimatedNights) { %>
                   <div class="room-money-grid">
                     <div class="room-money"><span>Tổng <%= room.estimatedNights %> đêm</span><strong><%= room.estimatedTotalFormatted %></strong></div>
-                    <div class="room-money"><span>Cọc 50%</span><strong><%= room.estimatedDepositFormatted %></strong></div>
+                    <div class="room-money"><span>Đặt cọc 50%</span><strong><%= room.estimatedDepositFormatted %></strong></div>
                   </div>
                 <% } else { %>
                   <div class="room-deposit-preview">
-                    <span>Mức cọc giữ chỗ (50%)</span>
+                    <span>Đặt cọc giữ phòng (50%)</span>
                     <strong><%= Math.ceil(Number(room.gia || 0) * 0.5).toLocaleString("vi-VN") %> đ / đêm</strong>
-                    <small>✓ Tự động xác nhận VietQR</small>
+                    <small>✓ Quét mã QR là có phòng ngay</small>
                   </div>
                 <% } %>
                 <div class="guest-actions">
-                  <a class="guest-button" href="<%= roomDetailHref(room) %>">Chi tiết</a>
-                  <a class="guest-button guest-button--primary" href="<%= roomHref(room) %>"><%= isCskhAssist ? "Hỗ trợ đặt" : "Đặt phòng →" %></a>
+                  <a class="guest-button" href="<%= roomDetailHref(room) %>">Xem phòng</a>
+                  <a class="guest-button guest-button--primary" href="<%= roomHref(room) %>"><%= isCskhAssist ? "Đặt giúp khách" : "Chọn đặt →" %></a>
                 </div>
               </div>
             </div>
@@ -1175,11 +1178,11 @@
 
   <section class="guest-panel guest-promo-panel" id="uu-dai">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-      <h2 style="margin:0;">Ưu đãi đang áp dụng</h2>
-      <a href="/promotions" style="color:#005bb7;font-size:13.5px;font-weight:800;text-decoration:none;">Xem trang ưu đãi chi tiết →</a>
+      <h2 style="margin:0;">Chương trình giảm giá đang mở</h2>
+      <a href="/promotions" style="color:#005bb7;font-size:13.5px;font-weight:800;text-decoration:none;">Xem tất cả giảm giá →</a>
     </div>
     <% if (!promotions.length) { %>
-      <div class="guest-empty">Chưa có chương trình khuyến mãi đang áp dụng.</div>
+      <div class="guest-empty">Hiện chưa có chương trình giảm giá mới.</div>
     <% } else { %>
       <div class="promo-grid <%= promotions.length === 1 ? "promo-grid--single" : "" %>">
         <% promotions.forEach((promotion) => { %>
@@ -1187,12 +1190,12 @@
             <div class="promo-card__main">
               <span class="room-badge"><%= promoTypeLabel(promotion.loaiUuDai) %></span>
               <h3><%= promotion.tenChuongTrinh %></h3>
-              <% if (promotion.maGiamGia) { %><p class="guest-muted" style="margin:0;">Mã ưu đãi: <strong><%= promotion.maGiamGia %></strong></p><% } %>
-              <p class="guest-muted" style="margin:0;">Hiệu lực: <%= formatPromoDate(promotion.ngayBatDau) || "Từ hôm nay" %> → <%= formatPromoDate(promotion.ngayKetThuc) || "Không giới hạn" %></p>
+              <% if (promotion.maGiamGia) { %><p class="guest-muted" style="margin:0;">Mã giảm giá: <strong><%= promotion.maGiamGia %></strong> (tự động trừ tiền khi đủ điều kiện)</p><% } %>
+              <p class="guest-muted" style="margin:0;">Áp dụng: <%= formatPromoDate(promotion.ngayBatDau) || "Từ hôm nay" %> → <%= formatPromoDate(promotion.ngayKetThuc) || "Không giới hạn" %></p>
             </div>
             <div class="promo-card__side">
               <strong class="room-price">-<%= Number(promotion.mucUuDai).toLocaleString("vi-VN") %><%= String(promotion.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></strong>
-              <a class="promo-apply-link" style="margin-top:0;" href="/booking/multi?ma_km=<%= promotion.id %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">Áp dụng &amp; Đặt phòng →</a>
+              <a class="promo-apply-link" style="margin-top:0;" href="/booking/multi?ma_km=<%= promotion.id %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">Dùng ưu đãi này →</a>
             </div>
           </article>
         <% }) %>

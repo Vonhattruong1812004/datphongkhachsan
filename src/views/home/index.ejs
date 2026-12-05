@@ -12,6 +12,10 @@
   const tourPackages = home.tours || [];
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
   const normalizeCityKey = (value) => String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -20,11 +24,11 @@
     .toLowerCase()
     .trim();
   const curatedShowcase = [
-    { match: ["da nang"], queryCity: "Da Nang", label: "Đà Nẵng", tagline: "Biển Mỹ Khê, Cầu Vàng & resort ven biển", image: "/uploads/destinations/da-nang-ba-na.jpg" },
-    { match: ["kien giang", "phu quoc"], queryCity: "Kien Giang", label: "Phú Quốc · Kiên Giang", tagline: "Đảo ngọc nghỉ dưỡng, villa & hoàng hôn biển", image: "/uploads/destinations/phu-quoc.jpg" },
-    { match: ["khanh hoa", "nha trang"], queryCity: "Khanh Hoa", label: "Nha Trang · Khánh Hòa", tagline: "Vịnh biển trung tâm & khách sạn gia đình", image: "/uploads/destinations/nha-trang.jpg" },
-    { match: ["quang nam", "hoi an"], queryCity: "Quang Nam", label: "Hội An · Quảng Nam", tagline: "Phố cổ đèn lồng & boutique sân vườn", image: "/uploads/destinations/hoi-an.jpg" },
-    { match: ["can tho"], queryCity: "Can Tho", label: "Cần Thơ", tagline: "Chợ nổi Cái Răng & miền Tây sông nước", image: "/uploads/destinations/can-tho-cai-rang.jpg" }
+    { match: ["da nang"], queryCity: "Da Nang", label: "Đà Nẵng", tagline: "Biển Mỹ Khê, Cầu Vàng & khách sạn ven biển", image: "/uploads/destinations/da-nang-ba-na.jpg" },
+    { match: ["kien giang", "phu quoc"], queryCity: "Kien Giang", label: "Phú Quốc · Kiên Giang", tagline: "Biển trong xanh, khu nghỉ dưỡng & hoàng hôn đẹp", image: "/uploads/destinations/phu-quoc.jpg" },
+    { match: ["khanh hoa", "nha trang"], queryCity: "Khanh Hoa", label: "Nha Trang · Khánh Hòa", tagline: "Biển trung tâm thành phố, rất tiện đi gia đình", image: "/uploads/destinations/nha-trang.jpg" },
+    { match: ["quang nam", "hoi an"], queryCity: "Quang Nam", label: "Hội An · Quảng Nam", tagline: "Phố cổ đèn lồng & chỗ nghỉ sân vườn yên tĩnh", image: "/uploads/destinations/hoi-an.jpg" },
+    { match: ["can tho"], queryCity: "Can Tho", label: "Cần Thơ", tagline: "Chợ nổi Cái Răng & miệt vườn miền Tây", image: "/uploads/destinations/can-tho-cai-rang.jpg" }
   ];
   const showcaseDestinations = curatedShowcase.map((item) => {
     const dbCity = cities.find((c) => item.match.some((m) => normalizeCityKey(c).includes(m))) || item.queryCity;
@@ -41,12 +45,12 @@
     };
   });
   const amenities = [
-    "Hồ bơi vô cực ngoài trời nhìn thẳng ra biển.",
-    "Spa, xông hơi, jacuzzi và massage thư giãn.",
-    "Nhà hàng buffet sáng cùng thực đơn Âu - Á.",
-    "Rooftop bar và nhạc live cuối tuần.",
-    "Khu vui chơi trẻ em và phòng gym hiện đại.",
-    "Tour tham quan, thuê xe và đưa đón sân bay."
+    "Hồ bơi ngoài trời thoáng mát, nhìn ra biển hoặc thành phố.",
+    "Phòng xông hơi, ngâm bồn nước ấm và massage thư giãn.",
+    "Bữa sáng tự chọn nhiều món Việt – Âu dễ ăn cho cả nhà.",
+    "Quán cà phê sân thượng thoáng đãng ngắm cảnh buổi tối.",
+    "Khu vui chơi an toàn cho trẻ nhỏ và phòng tập thể dục.",
+    "Hỗ trợ đặt xe đưa đón sân bay và tour tham quan tận nơi."
   ];
 %>
 
@@ -62,22 +66,22 @@
       <div class="travel-panel">
         <div class="travel-eyebrow">
           <span class="travel-eyebrow-dot"></span>
-          Nền tảng đặt phòng &amp; du lịch trực tuyến toàn quốc
+          Đặt phòng khách sạn &amp; nghỉ dưỡng dễ dàng trên toàn quốc
         </div>
 
         <h1 class="travel-title">
-          Đặt khách sạn, resort &amp; villa giá trực tiếp minh bạch
+          Tìm phòng đẹp, biết rõ giá — giữ chỗ ngay chỉ trong 1 phút
         </h1>
 
         <p class="travel-description">
-          So sánh phòng trống theo thời gian thực tại hơn <%= Math.max(hotels.length, 60) %> cơ sở lưu trú, tự động áp ưu đãi tốt nhất, giữ phòng 10 phút qua VietQR SePay và lên lịch trình cùng trợ lý AI tiếng Việt.
+          Chỉ cần chọn nơi muốn đi và ngày đến – ngày về. Bạn xem được ngay phòng còn trống tại hơn <%= Math.max(hotels.length, 60) %> chỗ nghỉ uy tín, biết trước tổng tiền và quét mã QR ngân hàng để giữ phòng.
         </p>
 
-        <div class="travel-hero-badges" aria-label="Điểm nổi bật nền tảng">
-          <span>✓ <%= Math.max(hotels.length, 60) %>+ cơ sở xác thực</span>
-          <span>✓ Giữ chỗ VietQR 10 phút</span>
-          <span>✓ Check-in số eKYC</span>
-          <span>✓ Trợ lý AI giọng nói Việt</span>
+        <div class="travel-hero-badges" aria-label="Ưu điểm nổi bật">
+          <span>✓ Hơn <%= Math.max(hotels.length, 60) %> khách sạn &amp; khu nghỉ dưỡng</span>
+          <span>✓ Báo giá rõ ràng, không phí ẩn</span>
+          <span>✓ Quét mã QR ngân hàng dễ dàng</span>
+          <span>✓ Tổng đài hỗ trợ 24/7</span>
         </div>
 
         <% if (roleMenu) { %>
@@ -92,28 +96,28 @@
         <section class="travel-search-card" id="travel-search" aria-labelledby="homeSearchTitle">
           <div class="travel-search-heading">
             <div class="travel-search-heading__left">
-              <h2 id="homeSearchTitle">Tìm nơi lưu trú cho chuyến đi của bạn</h2>
-              <div class="travel-quick-cities" aria-label="Điểm đến tìm nhanh">
+              <h2 id="homeSearchTitle">Bạn muốn đi nghỉ ở đâu?</h2>
+              <div class="travel-quick-cities" aria-label="Chọn nhanh nơi muốn đi">
                 <% showcaseDestinations.slice(0, 5).forEach((dest) => { %>
                   <a class="travel-quick-city" href="<%= dest.href %>"><%= dest.label.split(" · ")[0] %></a>
                 <% }) %>
               </div>
             </div>
-            <a href="/booking/multi">Đặt nhiều phòng / Đoàn <span aria-hidden="true">→</span></a>
+            <a href="/booking/multi">Đi theo đoàn / Đặt nhiều phòng <span aria-hidden="true">→</span></a>
           </div>
           <form action="/booking/multi" method="get" id="homeTravelSearchForm">
             <input type="hidden" name="user_lat" id="homeUserLat" value="" />
             <input type="hidden" name="user_lng" id="homeUserLng" value="" />
             <input type="hidden" name="sort_by" id="homeSortBy" value="ai" />
             <div class="travel-field travel-field--wide">
-              <label for="dia_diem">Điểm đến / Gần địa danh</label>
+              <label for="dia_diem">Nơi muốn đến</label>
               <input id="dia_diem" type="text" name="dia_diem" placeholder="VD: Biển Mỹ Khê, Bà Nà, Chợ nổi..." />
             </div>
 
             <div class="travel-field">
               <label for="hotel_city">Tỉnh / Thành phố</label>
               <select id="hotel_city" name="hotel_city">
-                <option value="">Tất cả điểm đến</option>
+                <option value="">Tất cả tỉnh thành</option>
                 <% cities.forEach((city) => { %>
                   <option value="<%= city %>"><%= fmtLoc(city) %></option>
                 <% }) %>
@@ -121,35 +125,35 @@
             </div>
 
             <div class="travel-field">
-              <label for="ngay_nhan">Nhận phòng</label>
+              <label for="ngay_nhan">Ngày đến</label>
               <input id="ngay_nhan" type="date" name="ngay_nhan" />
             </div>
 
             <div class="travel-field">
-              <label for="ngay_tra">Trả phòng</label>
+              <label for="ngay_tra">Ngày về</label>
               <input id="ngay_tra" type="date" name="ngay_tra" />
             </div>
 
             <div class="travel-field">
-              <label for="so_khach">Số khách</label>
-              <input id="so_khach" type="number" min="1" max="12" step="1" name="so_khach" placeholder="2 khách" />
+              <label for="so_khach">Số người</label>
+              <input id="so_khach" type="number" min="1" max="12" step="1" name="so_khach" placeholder="2 người" />
             </div>
 
             <div class="travel-field travel-field--submit">
               <span class="travel-field__spacer" aria-hidden="true">&nbsp;</span>
-              <button class="travel-button travel-button--primary travel-search-submit" type="submit">🔍 Tìm phòng</button>
+              <button class="travel-button travel-button--primary travel-search-submit" type="submit">🔍 Xem phòng trống</button>
             </div>
 
             <div class="travel-search-bar-foot">
               <details class="travel-extra-filters">
-                <summary>Bộ lọc nâng cao (loại lưu trú, hạng phòng, view, giường)</summary>
+                <summary>Chọn thêm loại chỗ nghỉ, loại phòng, hướng nhìn, kiểu giường</summary>
                 <div class="travel-extra-grid">
                   <div class="travel-field">
-                    <label for="loai_luu_tru">Loại lưu trú</label>
+                    <label for="loai_luu_tru">Loại chỗ nghỉ</label>
                     <select id="loai_luu_tru" name="loai_luu_tru">
-                      <option value="">Tất cả loại lưu trú</option>
+                      <option value="">Tất cả chỗ nghỉ</option>
                       <% accommodationTypes.forEach((type) => { %>
-                        <option value="<%= type.code %>"><%= type.name %></option>
+                        <option value="<%= type.code %>"><%= fmtStayType(type.name) %></option>
                       <% }) %>
                     </select>
                   </div>
@@ -158,25 +162,25 @@
                     <select id="loai_phong" name="loai_phong">
                       <option value="">Tất cả loại phòng</option>
                       <% roomTypes.forEach((type) => { %>
-                        <option value="<%= type %>"><%= type %></option>
+                        <option value="<%= type %>"><%= fmtRoomType(type, true) %></option>
                       <% }) %>
                     </select>
                   </div>
                   <div class="travel-field">
-                    <label for="view_phong">View phòng</label>
+                    <label for="view_phong">Hướng nhìn từ phòng</label>
                     <select id="view_phong" name="view_phong">
-                      <option value="">Không giới hạn</option>
+                      <option value="">Tất cả hướng nhìn</option>
                       <% viewTypes.forEach((view) => { %>
-                        <option value="<%= view %>"><%= view %></option>
+                        <option value="<%= view %>"><%= fmtView(view, false) %></option>
                       <% }) %>
                     </select>
                   </div>
                   <div class="travel-field">
                     <label for="loai_giuong">Kiểu giường</label>
                     <select id="loai_giuong" name="loai_giuong">
-                      <option value="">Chọn kiểu giường</option>
+                      <option value="">Tất cả kiểu giường</option>
                       <% bedTypes.forEach((bed) => { %>
-                        <option value="<%= bed %>"><%= bed %></option>
+                        <option value="<%= bed %>"><%= fmtBed(bed, true) %></option>
                       <% }) %>
                     </select>
                   </div>
@@ -184,8 +188,8 @@
               </details>
 
               <div class="travel-search-actions">
-                <button class="travel-button travel-button--secondary travel-button--chip" type="button" id="homeUseCurrentLocation">📍 Gần vị trí của tôi</button>
-                <button class="travel-button travel-button--secondary travel-button--chip" type="button" data-open-booking-assistant>✨ Nhờ Bento AI tư vấn</button>
+                <button class="travel-button travel-button--secondary travel-button--chip" type="button" id="homeUseCurrentLocation">📍 Tìm phòng gần chỗ tôi</button>
+                <button class="travel-button travel-button--secondary travel-button--chip" type="button" data-open-booking-assistant>💬 Nhờ gợi ý chọn phòng</button>
               </div>
             </div>
           </form>
@@ -193,34 +197,34 @@
         </section>
 
     <section class="travel-section travel-section--destinations">
-      <div class="travel-trust-grid" aria-label="Lý do khách có thể yên tâm đặt phòng">
-        <article class="travel-trust-card"><span class="travel-trust-icon">✓</span><strong>Thanh toán an toàn</strong><span>SePay/VietQR ghi nhận thanh toán tự động.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">★</span><strong>Đối tác xác thực</strong><span>Cơ sở lưu trú, phòng và trạng thái được quản lý tập trung.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">24</span><strong>Hỗ trợ 24/7</strong><span>CSKH, tư vấn và phản hồi trong cùng hệ thống.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">↺</span><strong>Hủy phòng rõ ràng</strong><span>Chính sách hủy và hoàn tiền được hiển thị rõ.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">₫</span><strong>Giá tốt trực tiếp</strong><span>Ưu đãi trực tiếp và khuyến mãi theo mùa.</span></article>
+      <div class="travel-trust-grid" aria-label="Lý do khách yên tâm đặt phòng">
+        <article class="travel-trust-card"><span class="travel-trust-icon">✓</span><strong>Đặt cọc dễ dàng</strong><span>Quét mã QR bằng ứng dụng ngân hàng bất kỳ.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">★</span><strong>Chỗ nghỉ uy tín</strong><span>Ảnh phòng, địa chỉ và tiện nghi kiểm duyệt rõ ràng.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">24</span><strong>Luôn có người giúp</strong><span>Gọi tổng đài hoặc nhắn Zalo hỗ trợ suốt ngày đêm.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">↺</span><strong>Đổi hủy rõ ràng</strong><span>Báo trước điều kiện đổi ngày và hoàn tiền minh bạch.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">₫</span><strong>Biết trước tổng tiền</strong><span>Tự động trừ tiền giảm giá ngay khi chọn phòng.</span></article>
       </div>
     </section>
 
     <section class="travel-section">
       <div class="travel-section-head">
         <div>
-          <h2>Điểm đến nghỉ dưỡng nổi bật</h2>
-          <p>Khám phá các thành phố du lịch hàng đầu Việt Nam với cơ sở lưu trú xác thực, vị trí đẹp và giá đặt trực tiếp.</p>
+          <h2>Điểm đến nhiều người chọn</h2>
+          <p>Bấm vào nơi bạn muốn đi để xem ngay danh sách phòng còn trống và giá mỗi đêm.</p>
         </div>
-        <a class="travel-link" href="/booking/search">Khám phá toàn quốc <span aria-hidden="true">→</span></a>
+        <a class="travel-link" href="/booking/search">Xem tất cả tỉnh thành <span aria-hidden="true">→</span></a>
       </div>
 
       <div class="travel-city-grid">
         <% showcaseDestinations.forEach((dest) => { %>
           <a class="travel-city-card" href="<%= dest.href %>">
             <span class="travel-city-image" style="background-image:url('<%= dest.image %>')">
-              <em class="travel-city-count"><%= dest.hotelCount %> cơ sở</em>
+              <em class="travel-city-count"><%= dest.hotelCount %> chỗ nghỉ</em>
             </span>
             <span class="travel-city-content">
               <strong><%= dest.label %></strong>
               <span><%= dest.tagline %></span>
-              <small class="travel-city-price"><%= dest.minPrice > 0 ? `Từ ${Number(dest.minPrice).toLocaleString("vi-VN")} đ / đêm` : "Giá ưu đãi trực tiếp" %></small>
+              <small class="travel-city-price"><%= dest.minPrice > 0 ? `Từ ${Number(dest.minPrice).toLocaleString("vi-VN")} đ / đêm` : "Giá ưu đãi tốt" %></small>
               <span class="travel-card-cta">Xem phòng trống <span class="travel-card-cta__arrow" aria-hidden="true">→</span></span>
             </span>
           </a>
@@ -232,10 +236,10 @@
       <section class="travel-section travel-section--news">
         <div class="travel-section-head">
           <div>
-            <h2>Tin tức du lịch</h2>
-            <p>Điểm đến đang được bàn tán, có ảnh, cảm xúc và bình luận cộng đồng.</p>
+            <h2>Kinh nghiệm &amp; Gợi ý đi chơi</h2>
+            <p>Xem trước các điểm tham quan, ăn uống đẹp để dễ chọn chỗ nghỉ gần đó.</p>
           </div>
-          <a class="travel-link" href="/news">Xem chuyên mục tin tức <span aria-hidden="true">→</span></a>
+          <a class="travel-link" href="/news">Xem thêm bài viết <span aria-hidden="true">→</span></a>
         </div>
 
         <div class="travel-news-grid">
@@ -243,12 +247,12 @@
             <a class="travel-news-card" href="/news/<%= article.slug %>">
               <div class="travel-news-media">
                 <img src="<%= article.imageUrl %>" alt="<%= article.imageAlt %>" loading="lazy" onerror="this.onerror=null;this.src='/uploads/phong/22.png';" />
-                <span class="travel-news-badge"><%= article.location %> · <%= article.viralScore %> hot score</span>
+                <span class="travel-news-badge"><%= article.location %> · Đang được yêu thích</span>
               </div>
               <div class="travel-news-body">
                 <div class="travel-news-meta">
                   <span><%= article.category %></span>
-                  <span><%= Object.values(article.reactions).reduce((sum, value) => sum + Number(value || 0), 0) %> cảm xúc</span>
+                  <span><%= Object.values(article.reactions).reduce((sum, value) => sum + Number(value || 0), 0) %> lượt thích</span>
                   <span><%= article.comments.length %> bình luận</span>
                 </div>
                 <h3><%= article.title %></h3>
@@ -265,8 +269,8 @@
       <section class="travel-section travel-section--tours">
         <div class="travel-section-head">
           <div>
-            <h2>Gói tour du lịch</h2>
-            <p>Tour theo điểm đến, dễ ghép với phòng gần khu tham quan.</p>
+            <h2>Tour tham quan gọn nhẹ</h2>
+            <p>Có xe đưa đón và hướng dẫn viên lo trọn lịch trình — rất tiện khi đi cùng gia đình.</p>
           </div>
           <a class="travel-link" href="/tours">Xem tất cả tour <span aria-hidden="true">→</span></a>
         </div>
@@ -282,11 +286,11 @@
                   <span><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến") %></span>
                 </div>
                 <h3><a href="/tours/<%= tour.slug %>"><%= tour.name %></a></h3>
-                <p>Khởi hành: <%= fmtHotel(tour.departurePoint || tour.hotelName || "Theo lịch xác nhận") %></p>
-                <strong class="travel-tour-price"><%= tour.priceFormatted %> / khách</strong>
+                <p>Điểm đón: <%= fmtHotel(tour.departurePoint || tour.hotelName || "Đón tận nơi theo hẹn") %></p>
+                <strong class="travel-tour-price"><%= tour.priceFormatted %> / người</strong>
                 <div class="travel-tour-actions">
-                  <a class="travel-button travel-button--primary" href="<%= tour.bookingHref %>">Chi tiết & đặt tour</a>
-                  <a class="travel-button travel-button--secondary" href="<%= tour.roomSearchHref %>">Phòng gần đây</a>
+                  <a class="travel-button travel-button--primary" href="<%= tour.bookingHref %>">Xem &amp; đặt tour</a>
+                  <a class="travel-button travel-button--secondary" href="<%= tour.roomSearchHref %>">Tìm phòng gần đây</a>
                 </div>
               </div>
             </article>
@@ -298,8 +302,8 @@
     <section class="travel-section travel-section--rooms">
       <div class="travel-section-head">
         <div>
-          <h2>Phòng nổi bật</h2>
-          <p>Phòng được trình bày rõ giá, vị trí, tiện ích và có lối đặt nhanh.</p>
+          <h2>Phòng đẹp giá tốt hôm nay</h2>
+          <p>Chọn phòng bạn ưng ý rồi bấm Đặt ngay — điền tên và số điện thoại xong sẽ thấy rõ tổng tiền trước khi trả cọc.</p>
         </div>
         <a class="travel-link" href="/booking/multi">Xem tất cả phòng <span aria-hidden="true">→</span></a>
       </div>
@@ -311,20 +315,20 @@
               <img src="<%= room.imageUrl %>" alt="Phòng <%= room.soPhong %> - <%= room.loaiPhong %>" onerror="this.onerror=null;this.src='/uploads/phong/1.png';" />
               <span class="travel-room-credit"><%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %></span>
               <div class="travel-room-overlay">
-                <span class="travel-room-badge"><%= fmtLoc(room.tinhThanh) %> · <%= room.loaiPhong %></span>
+                <span class="travel-room-badge"><%= fmtLoc(room.tinhThanh) %> · <%= fmtRoomType(room.loaiPhong) %></span>
                 <span class="travel-room-price"><%= Number(room.gia || 0).toLocaleString("vi-VN") %> đ / đêm</span>
               </div>
             </div>
             <div class="travel-room-body">
-              <h3><%= fmtHotel(room.khachSan || "Đối tác lưu trú") %></h3>
+              <h3><%= fmtHotel(room.khachSan || "Khách sạn đối tác") %></h3>
               <div class="travel-room-meta">
-                <%= room.loaiLuuTruTen || "Hotel" %> · Phòng <%= room.soPhong %> · Tối đa <%= room.soKhachToiDa %> khách
+                <%= fmtStayType(room.loaiLuuTruTen || "Hotel") %> · Phòng <%= room.soPhong %> · Tối đa <%= room.soKhachToiDa %> người
               </div>
               <div class="travel-room-pills">
-                <% if (room.loaiGiuong) { %><span class="travel-room-pill">🛏️ <%= room.loaiGiuong %></span><% } %>
-                <% if (room.viewPhong) { %><span class="travel-room-pill">🌄 View <%= room.viewPhong %></span><% } %>
+                <% if (room.loaiGiuong) { %><span class="travel-room-pill">🛏️ <%= fmtBed(room.loaiGiuong) %></span><% } %>
+                <% if (room.viewPhong) { %><span class="travel-room-pill">🌄 <%= fmtView(room.viewPhong) %></span><% } %>
                 <span class="travel-room-pill">✓ Giữ phòng 10 phút</span>
-                <span class="travel-room-pill">✓ Cọc VietQR 50%</span>
+                <span class="travel-room-pill">✓ Cọc trước 50%</span>
               </div>
               <div class="travel-room-actions">
                 <a class="travel-button travel-button--primary" href="/booking/rooms/<%= room.id %>?hotel_city=<%= encodeURIComponent(room.tinhThanh || "") %>&so_khach=<%= encodeURIComponent(Math.min(2, room.soKhachToiDa || 1)) %>">Đặt ngay</a>
@@ -339,31 +343,29 @@
     <section class="travel-section travel-section--info">
       <div class="travel-section-head">
         <div>
-          <h2>Về Bento Booking</h2>
-          <p>Nền tảng kết nối khách với nhiều cơ sở lưu trú và đối tác vận hành trên toàn quốc.</p>
+          <h2>Đặt phòng trên Bento dễ như thế nào?</h2>
+          <p>Thiết kế rõ ràng, ít chữ rối — dù ít dùng điện thoại hay máy tính vẫn tự đặt phòng dễ dàng.</p>
         </div>
       </div>
 
       <div class="travel-info-grid">
         <article class="travel-info-card">
-          <h3>Một nền tảng cho nhiều hotel, resort, homestay và penthouse</h3>
+          <h3>Chỉ 3 bước đơn giản để có phòng nghỉ ưng ý</h3>
           <p>
-            Bento Booking gom nhiều cơ sở lưu trú trên cùng một website để khách dễ tìm theo điểm đến, loại lưu trú,
-            khoảng cách, bản đồ, giá phòng và tiện ích trước khi đặt.
+            Bento Booking tổng hợp sẵn khách sạn, khu nghỉ dưỡng và homestay uy tín trên cả nước để bạn xem ảnh phòng, giá tiền và vị trí trên cùng một nơi.
           </p>
           <p>
-            Đại lý khách sạn và đối tác lưu trú làm việc với hệ thống để đăng cơ sở, quản lý phòng, cập nhật giá,
-            khuyến mãi và trạng thái phòng theo thời gian vận hành thực tế.
+            Bạn không bắt buộc phải tạo tài khoản hay nhớ mật khẩu phức tạp mới đặt được phòng.
           </p>
           <ul class="travel-list">
-            <li>Tìm lưu trú theo tỉnh/thành, địa điểm gần đó và vị trí hiện tại.</li>
-            <li>So sánh hotel, resort, homestay, penthouse, villa và căn hộ trên cùng giao diện.</li>
-            <li>Đặt phòng, gói tour, dịch vụ đi kèm và khuyến mãi trong cùng quy trình.</li>
+            <li><strong>Bước 1:</strong> Chọn nơi muốn đi, ngày đến – ngày về để xem các phòng còn trống.</li>
+            <li><strong>Bước 2:</strong> Điền họ tên và số điện thoại để xem bảng tính tổng tiền rõ ràng.</li>
+            <li><strong>Bước 3:</strong> Mở ứng dụng ngân hàng quét mã QR đặt cọc 50% là có phòng ngay.</li>
           </ul>
         </article>
 
         <article class="travel-info-card">
-          <h3>Tiện ích & dịch vụ được khách quan tâm nhiều</h3>
+          <h3>Tiện nghi có sẵn tại nhiều chỗ nghỉ</h3>
           <div class="travel-amenities-grid">
             <% amenities.forEach((item) => { %>
               <div class="travel-amenity-item">
@@ -379,32 +381,32 @@
     <section class="travel-section travel-section--partner" id="travel-partner">
       <div class="travel-section-head">
         <div>
-          <h2>Dành cho đối tác lưu trú</h2>
-          <p>Khách sạn, resort, homestay, penthouse và villa có thể đăng cơ sở lên hệ thống để bán phòng toàn quốc.</p>
+          <h2>Bạn có khách sạn hoặc homestay muốn cho thuê?</h2>
+          <p>Đưa phòng nghỉ của bạn lên Bento Booking để khách du lịch toàn quốc dễ tìm thấy và đặt phòng mỗi ngày.</p>
         </div>
-        <a class="travel-link" href="mailto:partners@bentobooking.vn">Liên hệ đăng cơ sở <span aria-hidden="true">→</span></a>
+        <a class="travel-link" href="mailto:partners@bentobooking.vn">Liên hệ cho thuê phòng <span aria-hidden="true">→</span></a>
       </div>
 
-      <div class="travel-trust-grid" aria-label="Quy trình dành cho đối tác">
-        <article class="travel-trust-card"><span class="travel-trust-icon">1</span><strong>Đăng cơ sở</strong><span>Gửi thông tin pháp lý, vị trí, ảnh, tiện ích và chính sách lưu trú.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">2</span><strong>Quản lý phòng</strong><span>Cập nhật loại phòng, giá, sức chứa, trạng thái và lịch bán phòng.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">3</span><strong>Nhận đặt phòng</strong><span>Theo dõi booking, thanh toán cọc, dịch vụ đi kèm và yêu cầu hỗ trợ.</span></article>
-        <article class="travel-trust-card"><span class="travel-trust-icon">4</span><strong>Đồng bộ vận hành</strong><span>Lễ tân, quản lý, CSKH và kế toán xử lý nghiệp vụ trên cùng dữ liệu.</span></article>
+      <div class="travel-trust-grid" aria-label="4 bước hợp tác cho chủ nhà">
+        <article class="travel-trust-card"><span class="travel-trust-icon">1</span><strong>Gửi thông tin chỗ nghỉ</strong><span>Gửi tên khách sạn/homestay, địa chỉ và ảnh chụp phòng thực tế.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">2</span><strong>Niêm yết giá phòng</strong><span>Tự chỉnh giá ngày thường, cuối tuần và số người ở tối đa.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">3</span><strong>Nhận khách đặt phòng</strong><span>Có thông báo ngay khi khách đặt phòng và chuyển khoản tiền cọc.</span></article>
+        <article class="travel-trust-card"><span class="travel-trust-icon">4</span><strong>Quản lý sổ sách gọn</strong><span>Xem lịch phòng trống, khách nhận – trả phòng và doanh thu rõ ràng.</span></article>
       </div>
     </section>
 
     <section class="travel-section travel-section--promo">
       <div class="travel-promo-card">
         <div>
-          <h3>Ưu đãi thành viên đến 30%</h3>
+          <h3>Giảm giá trực tiếp đến 30%</h3>
           <p>
-            Đặt trực tiếp để nhận ưu đãi theo mùa, combo Stay &amp; Dine và quyền lợi linh hoạt khi đủ điều kiện.
+            Hệ thống tự động trừ tiền khuyến mãi ngay khi đơn đặt phòng đủ điều kiện — không cần nhớ mã giảm giá phức tạp.
             <% if (Array.isArray(home.promotions) && home.promotions.length) { %>
-              <strong style="display:block;margin-top:6px;font-size:13.5px;">Hiện có <%= home.promotions.length %> chương trình đang áp dụng: <%= home.promotions.slice(0, 2).map((p) => `${p.tenChuongTrinh} (${p.discountLabel})`).join(" · ") %></strong>
+              <strong style="display:block;margin-top:6px;font-size:13.5px;">Đang mở <%= home.promotions.length %> chương trình giảm giá: <%= home.promotions.slice(0, 2).map((p) => `${p.tenChuongTrinh} (${p.discountLabel})`).join(" · ") %></strong>
             <% } %>
           </p>
         </div>
-        <a class="travel-button" href="/promotions">Khám phá ưu đãi</a>
+        <a class="travel-button" href="/promotions">Xem các ưu đãi</a>
       </div>
     </section>
 
@@ -412,31 +414,31 @@
       <div class="travel-contact-card">
         <div class="travel-section-head">
           <div>
-            <h2>Liên hệ &amp; Hỗ trợ đặt phòng 24/7</h2>
-            <p>Đội ngũ CSKH, lễ tân cơ sở và bộ phận đối tác luôn sẵn sàng hỗ trợ xác nhận phòng, dịch vụ và ưu đãi.</p>
+            <h2>Ngại thao tác? Gọi hoặc nhắn để nhân viên đặt giúp</h2>
+            <p>Đội ngũ hỗ trợ luôn trực 24/7 để tìm phòng trống, báo giá và hướng dẫn từng bước cho bạn.</p>
           </div>
-          <a class="travel-link" href="/ai/concierge">Mở trợ lý AI Bento <span aria-hidden="true">→</span></a>
+          <a class="travel-link" href="/ai/concierge">Mở hộp chat hỏi nhanh <span aria-hidden="true">→</span></a>
         </div>
         <div class="travel-contact-grid">
           <article class="travel-contact-item">
-            <span>Tổng đài đặt phòng</span>
+            <span>Gọi điện đặt phòng</span>
             <strong>1900 1234 567</strong>
-            <small>Hỗ trợ kiểm tra phòng trống, đổi lịch và xác nhận cọc SePay.</small>
+            <small>Gọi trực tiếp để kiểm tra phòng trống, đổi ngày ở hoặc nhờ giữ phòng.</small>
           </article>
           <article class="travel-contact-item">
-            <span>Zalo trực tuyến</span>
+            <span>Nhắn tin Zalo</span>
             <a href="https://zalo.me/0333204860" target="_blank" rel="noreferrer">0333 204 860 ↗</a>
-            <small>Nhận tư vấn nhanh, gửi ảnh phòng thực tế và hỗ trợ check-in.</small>
+            <small>Nhắn Zalo để xem thêm ảnh phòng thật và được hướng dẫn tận tình.</small>
           </article>
           <article class="travel-contact-item">
-            <span>Email đặt phòng</span>
+            <span>Hộp thư đặt phòng đoàn</span>
             <a href="mailto:reservation@bentobooking.vn">reservation@bentobooking.vn</a>
-            <small>Xử lý đoàn khách, xuất chứng từ và yêu cầu dịch vụ đặc biệt.</small>
+            <small>Nhận báo giá cho đoàn đông người, cơ quan và xuất hóa đơn.</small>
           </article>
           <article class="travel-contact-item">
-            <span>Hợp tác cơ sở lưu trú</span>
+            <span>Đăng ký cho thuê phòng</span>
             <a href="mailto:partners@bentobooking.vn">partners@bentobooking.vn</a>
-            <small>Kết nối hotel, resort, homestay và villa lên hệ thống toàn quốc.</small>
+            <small>Dành cho chủ khách sạn, khu nghỉ dưỡng, biệt thự và homestay.</small>
           </article>
         </div>
       </div>

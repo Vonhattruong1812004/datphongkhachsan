@@ -46,9 +46,9 @@
     const fallbackHeaderNotifications = currentUser
       ? []
       : [
-          { title: "Ưu đãi lưu trú", text: "Khám phá hotel, resort, homestay và penthouse trên toàn quốc.", href: "/booking/search", read: false },
-          { title: "Tin tức du lịch", text: "Cập nhật điểm đến hot và kinh nghiệm du lịch mới.", href: "/news", read: false },
-          { title: "Tải app Bento", text: "Quét QR để dùng app đa nền tảng.", href: "/app-download", read: true }
+          { title: "Giảm giá đặt phòng", text: "Xem các khách sạn, khu nghỉ dưỡng và homestay đang giảm giá.", href: "/promotions", read: false },
+          { title: "Gợi ý chỗ đi chơi", text: "Các điểm tham quan, ăn uống đẹp dễ đi cùng gia đình.", href: "/news", read: false },
+          { title: "Thêm ra màn hình điện thoại", text: "Bấm 1 chạm để mở xem phòng nhanh như ứng dụng.", href: "/app-download", read: true }
         ];
     const headerNotificationItems = currentUser ? loadedHeaderNotifications : fallbackHeaderNotifications;
     const unreadHeaderNotifications = headerNotificationItems.filter((item) => !item.read);
@@ -59,7 +59,7 @@
     <a href="/" class="brand">
       <img class="brand__mark" src="/icons/bento-logo-mark.svg" alt="" aria-hidden="true" />
       <strong>Bento Booking</strong>
-      <span>Nền tảng đặt phòng lưu trú toàn quốc</span>
+      <span>Đặt phòng khách sạn &amp; nghỉ dưỡng dễ dàng</span>
     </a>
 
     <% if (showBookingSearch) { %>
@@ -76,37 +76,37 @@
           type="text"
           name="dia_diem"
           value="<%= typeof query?.dia_diem === 'string' ? query.dia_diem : '' %>"
-          placeholder="Tìm hotel, resort, homestay hoặc điểm đến"
+          placeholder="Bạn muốn đi đâu? (VD: Đà Nẵng, Phú Quốc, Cần Thơ...)"
           autocomplete="off"
           id="headerSearchInput"
         />
-        <button class="header-search__submit" type="button" id="headerSearchToggle">Tìm kiếm</button>
+        <button class="header-search__submit" type="button" id="headerSearchToggle">Tìm phòng</button>
       </div>
 
       <div class="header-search__panel" id="headerSearchPanel" hidden>
         <div class="header-search__grid">
           <div class="header-search__field">
-            <label for="header_hotel_city">Điểm đến</label>
+            <label for="header_hotel_city">Tỉnh / Thành phố</label>
             <input
               id="header_hotel_city"
               type="text"
               name="hotel_city"
               value="<%= typeof query?.hotel_city === 'string' ? query.hotel_city : '' %>"
-              placeholder="Ví dụ: Đà Nẵng"
+              placeholder="VD: Đà Nẵng, Nha Trang"
             />
           </div>
           <div class="header-search__field">
-            <label for="header_hotel_name">Cơ sở lưu trú</label>
+            <label for="header_hotel_name">Tên khách sạn (nếu nhớ)</label>
             <input
               id="header_hotel_name"
               type="text"
               name="hotel_name"
               value="<%= typeof query?.hotel_name === 'string' ? query.hotel_name : '' %>"
-              placeholder="Tên cơ sở nếu đã biết"
+              placeholder="Có thể bỏ trống"
             />
           </div>
           <div class="header-search__field">
-            <label for="header_so_khach">Số khách</label>
+            <label for="header_so_khach">Số người</label>
             <input
               id="header_so_khach"
               type="number"
@@ -118,7 +118,7 @@
             />
           </div>
           <div class="header-search__field">
-            <label for="header_ngay_nhan">Ngày nhận</label>
+            <label for="header_ngay_nhan">Ngày đến</label>
             <input
               id="header_ngay_nhan"
               type="date"
@@ -127,7 +127,7 @@
             />
           </div>
           <div class="header-search__field">
-            <label for="header_ngay_tra">Ngày trả</label>
+            <label for="header_ngay_tra">Ngày về</label>
             <input
               id="header_ngay_tra"
               type="date"
@@ -137,10 +137,10 @@
           </div>
         </div>
         <div class="header-search__meta">
-          <span class="header-search__hint">Nhập nhanh điểm đến hoặc mở bộ lọc để tìm theo ngày và số khách.</span>
+          <span class="header-search__hint">Chỉ cần gõ nơi muốn đi rồi bấm Xem phòng trống — các ô còn lại chọn sau cũng được.</span>
           <div class="header-search__actions">
-            <a class="header-search__link" href="/booking/search">Mở trang tìm phòng đầy đủ</a>
-            <button class="header-search__submit header-search__submit--panel" type="submit">Tìm phòng</button>
+            <a class="header-search__link" href="/booking/search">Xem tất cả phòng trống</a>
+            <button class="header-search__submit header-search__submit--panel" type="submit">Xem phòng trống</button>
           </div>
         </div>
       </div>
@@ -231,12 +231,12 @@
       <% } %>
       <% if (showCustomerNav && !currentUser) { %>
         <a class="chip nav-shortcut <%= activePath.startsWith("/booking") ? "is-active" : "" %>" href="/booking/search" <%- activePath.startsWith("/booking") ? 'aria-current="page"' : "" %>>Tìm phòng</a>
-        <a class="chip nav-shortcut <%= activePath.startsWith("/promotions") ? "is-active" : "" %>" href="/promotions" <%- activePath.startsWith("/promotions") ? 'aria-current="page"' : "" %>>Ưu đãi</a>
-        <a class="chip nav-shortcut <%= activePath === "/app-download" ? "is-active" : "" %>" href="/app-download" <%- activePath === "/app-download" ? 'aria-current="page"' : "" %>>Tải app</a>
-        <a class="chip nav-shortcut <%= activePath.startsWith("/tours") ? "is-active" : "" %>" href="/tours" <%- activePath.startsWith("/tours") ? 'aria-current="page"' : "" %>>Tour</a>
-        <a class="chip nav-shortcut <%= activePath.startsWith("/news") ? "is-active" : "" %>" href="/news" <%- activePath.startsWith("/news") ? 'aria-current="page"' : "" %>>Tin tức</a>
-        <a class="chip nav-shortcut" href="/#travel-partner">Hợp tác lưu trú</a>
-        <a class="chip nav-shortcut" href="/auth/login">Đặt phòng của tôi</a>
+        <a class="chip nav-shortcut <%= activePath.startsWith("/promotions") ? "is-active" : "" %>" href="/promotions" <%- activePath.startsWith("/promotions") ? 'aria-current="page"' : "" %>>Giảm giá</a>
+        <a class="chip nav-shortcut <%= activePath === "/app-download" ? "is-active" : "" %>" href="/app-download" <%- activePath === "/app-download" ? 'aria-current="page"' : "" %>>Cài về máy</a>
+        <a class="chip nav-shortcut <%= activePath.startsWith("/tours") ? "is-active" : "" %>" href="/tours" <%- activePath.startsWith("/tours") ? 'aria-current="page"' : "" %>>Đi tour</a>
+        <a class="chip nav-shortcut <%= activePath.startsWith("/news") ? "is-active" : "" %>" href="/news" <%- activePath.startsWith("/news") ? 'aria-current="page"' : "" %>>Cẩm nang</a>
+        <a class="chip nav-shortcut" href="/#travel-partner">Cho thuê phòng</a>
+        <a class="chip nav-shortcut" href="/auth/login">Đơn đã đặt</a>
       <% } %>
       <% if (currentUser) { %>
         <% const hasDashboardLink = Boolean(dashboardHrefByRole[roleId] && !isOnRoleDashboard); %>
@@ -271,7 +271,7 @@
       <% } else { %>
         <span class="nav-trust-pill nav-right-push">
           <span class="nav-trust-pill__dot" aria-hidden="true"></span>
-          Giữ chỗ VietQR 10 phút · Hotline <strong>1900 1234 567</strong>
+          Gọi hỗ trợ: <strong>1900 1234 567</strong>
         </span>
         <a class="chip nav-auth-login <%= activePath.startsWith("/auth/login") ? "is-active" : "" %>" href="/auth/login" <%- activePath.startsWith("/auth/login") ? 'aria-current="page"' : "" %>>Đăng nhập</a>
         <a class="button button--primary nav-auth-register" href="/auth/register">Đăng ký</a>

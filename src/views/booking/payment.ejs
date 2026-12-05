@@ -8,94 +8,113 @@
   const expiresAt = new Date(hold.expiresAt).getTime();
   const holdMinutes = Number(transfer.expiresInMinutes || 10);
   const roomDetailUrl = `/booking/rooms/${room.id}/detail`;
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
 <style>
-  body{background:radial-gradient(circle at 10% 12%,rgba(45,212,191,.24),transparent 24%),radial-gradient(circle at 88% 10%,rgba(251,113,133,.16),transparent 26%),linear-gradient(160deg,#fffef5 0%,#effffd 34%,#eef8ff 68%,#fff4f8 100%);color:#14314b}
-  .pay-shell{max-width:1080px;margin:0 auto;padding:34px 18px 64px}
-  .pay-card{border:1px solid rgba(19,48,74,.12);border-radius:32px;background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.74));box-shadow:0 26px 72px rgba(12,39,64,.14);backdrop-filter:blur(22px);padding:26px;margin-bottom:18px}
-  .pay-grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start}
-  .pay-chip{display:inline-flex;border-radius:999px;padding:6px 11px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;text-transform:uppercase}
-  .pay-card h1,.pay-card h2{margin:14px 0 10px;color:#102033;letter-spacing:0}.pay-card h1{font-size:clamp(36px,5vw,58px);line-height:1}
-  .pay-muted{color:#5f778f;line-height:1.65}.pay-box{border-radius:22px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.72);padding:16px}
-  .pay-lines{display:grid;gap:10px;margin-top:14px}.pay-line{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed rgba(19,48,74,.14);padding-bottom:10px;color:#5f778f}.pay-line strong{color:#102033}.pay-line--total{border-bottom:0;border-radius:20px;background:linear-gradient(135deg,rgba(14,165,233,.10),rgba(20,184,166,.12));padding:14px;color:#102033;font-size:18px;font-weight:1000}
-  .pay-qr{width:100%;border-radius:24px;border:1px solid rgba(19,48,74,.10);background:white;padding:10px}
-  .pay-content{font-size:20px;font-weight:1000;color:#0f766e;overflow-wrap:anywhere}.pay-count{font-size:36px;color:#e11d48;font-weight:1000}
-  .pay-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.pay-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;border:1px solid rgba(19,48,74,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:10px 17px;font-size:14px;font-weight:900;text-decoration:none;cursor:pointer}.pay-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e)}
-  .pay-success{display:none;border-color:rgba(34,197,94,.22);background:rgba(34,197,94,.10)}.pay-success.is-show{display:block}.pay-pending.is-hide{display:none}
-  .pay-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:18px}
-  .pay-flow div{border-radius:18px;border:1px solid rgba(20,184,166,.16);background:rgba(20,184,166,.09);padding:12px}
-  .pay-flow span{display:block;color:#0f766e;font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em}
-  .pay-flow strong{display:block;margin-top:5px;color:#102033;font-size:13px;line-height:1.25}
-  .pay-copy{border-radius:16px;border:1px solid rgba(14,165,233,.14);background:rgba(14,165,233,.08);padding:11px;color:#0c4a6e;font-size:12px;font-weight:800;line-height:1.45}
-  .pay-account{margin-top:14px;border:1px solid rgba(34,197,94,.22);border-radius:22px;background:rgba(255,255,255,.78);padding:16px;display:grid;gap:10px}.pay-account[hidden]{display:none}.pay-account-row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed rgba(19,48,74,.12);padding-bottom:9px;color:#5f778f}.pay-account-row:last-child{border-bottom:0;padding-bottom:0}.pay-account code{font-weight:1000;color:#102033;background:rgba(20,184,166,.10);border-radius:10px;padding:4px 8px;overflow-wrap:anywhere}
+  body{background:linear-gradient(180deg,#eef5fd 0%,#f8fbff 180px,#ffffff 100%)!important;color:#0f172a}
+  .pay-shell{max-width:1180px;margin:0 auto;padding:18px 18px 64px;display:grid;gap:16px}
+  .pay-card{border:1px solid #d8e5f3;border-radius:16px;background:#ffffff;box-shadow:0 8px 24px rgba(15,36,66,.06);padding:24px}
+  .pay-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+  .pay-chip{display:inline-flex;border-radius:999px;padding:5px 12px;background:#eff6ff;border:1px solid #bfdbfe;color:#0057b8;font-size:12.5px;font-weight:800}
+  .pay-card h1{margin:10px 0 8px;color:#0f2442;font-size:clamp(24px,2.8vw,32px);line-height:1.2;letter-spacing:-.02em}
+  .pay-card h2{margin:10px 0 6px;color:#0f2442;font-size:21px}
+  .pay-muted{color:#475569;font-size:14px;line-height:1.6;margin:0}
+  .pay-box{border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;padding:12px 14px}
+  .pay-lines{display:grid;gap:10px;margin-top:14px}
+  .pay-line{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed #e2e8f0;padding-bottom:10px;color:#475569;font-size:14.5px}
+  .pay-line strong{color:#0f2442}
+  .pay-line--total{border:1px solid #cbd5e1;border-radius:12px;background:#f1f5f9;padding:13px 15px;color:#0f2442;font-size:16px;font-weight:800}
+  .pay-line--deposit{border:1px solid #a7f3d0;border-radius:12px;background:#ecfdf5;padding:13px 15px;color:#065f46;font-size:17px;font-weight:800}
+  .pay-line--deposit strong{color:#047857;font-size:18.5px}
+  .pay-qr{width:100%;border-radius:14px;border:1px solid #cbd5e1;background:#ffffff;padding:10px;display:block}
+  .pay-content{font-size:19px;font-weight:900;color:#047857;overflow-wrap:anywhere;margin-top:3px}
+  .pay-count{font-size:32px;color:#e11d48;font-weight:900;margin-top:2px}
+  .pay-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+  .pay-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;border:1px solid #cfd8e3;background:#ffffff;color:#0f2442;padding:10px 16px;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer}
+  .pay-button--primary{border-color:transparent;color:#ffffff;background:#006ce4;box-shadow:0 8px 18px rgba(0,108,228,.22)}
+  .pay-success{display:none;border-color:#86efac;background:#f0fdf4}
+  .pay-success.is-show{display:block}
+  .pay-pending.is-hide{display:none}
+  .pay-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+  .pay-flow div{border-radius:12px;border:1px solid #dbeafe;background:#f8fbff;padding:11px 12px}
+  .pay-flow span{display:block;color:#0057b8;font-size:11.5px;font-weight:800}
+  .pay-flow strong{display:block;margin-top:4px;color:#0f2442;font-size:13px;line-height:1.35}
+  .pay-copy{border-radius:12px;border:1px solid #fde68a;background:#fffbeb;padding:11px 12px;color:#92400e;font-size:12.5px;font-weight:700;line-height:1.45}
+  .pay-account{margin-top:14px;border:1px solid #86efac;border-radius:14px;background:#ffffff;padding:16px;display:grid;gap:10px}
+  .pay-account[hidden]{display:none}
+  .pay-account-row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed #e2e8f0;padding-bottom:9px;color:#475569}
+  .pay-account-row:last-child{border-bottom:0;padding-bottom:0}
+  .pay-account code{font-weight:900;color:#0f2442;background:#ecfdf5;border-radius:8px;padding:4px 8px;overflow-wrap:anywhere}
   @media(max-width:860px){.pay-grid,.pay-flow{grid-template-columns:1fr}}
 </style>
 
 <main class="pay-shell" data-hold-id="<%= hold.holdId %>" data-expires-at="<%= expiresAt %>">
+  <%- include("../partials/booking-steps", { current: 4 }) %>
   <section class="pay-card">
-    <span class="pay-chip">Giữ phòng <%= holdMinutes %> phút · Cọc 50%</span>
-    <h1>Thanh toán cọc để tạo đặt phòng.</h1>
-    <p class="pay-muted">Hệ thống chỉ tạo đặt phòng thật sau khi SePay xác nhận tiền cọc. Trong thời gian giữ chỗ, phòng này không hiển thị cho lượt đặt trùng lịch.</p>
-    <div class="pay-flow" aria-label="Quy trình thanh toán cọc">
-      <div><span>01</span><strong>Quét QR đúng số tiền</strong></div>
-      <div><span>02</span><strong>Giữ nguyên nội dung</strong></div>
-      <div><span>03</span><strong>SePay xác nhận cọc</strong></div>
-      <div><span>04</span><strong>Đặt phòng được tạo</strong></div>
+    <span class="pay-chip">Đang giữ phòng riêng cho bạn <%= holdMinutes %> phút · Đặt cọc 50%</span>
+    <h1>Mở ứng dụng ngân hàng quét mã QR để đặt cọc</h1>
+    <p class="pay-muted">Mở ứng dụng ngân hàng bất kỳ trên điện thoại và quét mã QR ở khung bên phải. Số tiền và nội dung sẽ tự điền sẵn — vừa chuyển khoản xong màn hình sẽ tự báo thành công!</p>
+    <div class="pay-flow" aria-label="4 bước quét mã QR">
+      <div><span>Bước 1</span><strong>Mở app ngân hàng trên ĐT</strong></div>
+      <div><span>Bước 2</span><strong>Quét mã QR ở khung bên phải</strong></div>
+      <div><span>Bước 3</span><strong>Giữ nguyên nội dung chuyển khoản</strong></div>
+      <div><span>Bước 4</span><strong>Màn hình tự báo thành công</strong></div>
     </div>
   </section>
 
   <section class="pay-card pay-success" id="paySuccess">
-    <span class="pay-chip">Thanh toán thành công</span>
-    <h2>Đặt phòng đã được tạo</h2>
-    <p class="pay-muted" id="successText">SePay đã xác nhận cọc. Bạn có thể xem hóa đơn và lịch sử đặt phòng.</p>
+    <span class="pay-chip">✓ Đã nhận tiền đặt cọc</span>
+    <h2>Chúc mừng! Bạn đã đặt phòng thành công</h2>
+    <p class="pay-muted" id="successText">Hệ thống đã nhận đủ tiền cọc và giữ chắc chắn phòng cho bạn. Bạn có thể bấm Xem hóa đơn bên dưới để lưu lại.</p>
     <div class="pay-account" id="accountBox" hidden>
-      <strong>Tài khoản khách hàng đã được tạo tự động</strong>
-      <div class="pay-account-row"><span>Tên đăng nhập</span><code id="accountUsername"></code></div>
-      <div class="pay-account-row"><span>Mật khẩu tạm</span><code id="accountPassword"></code></div>
-      <p class="pay-muted" style="margin:0">Tài khoản mặc định dùng để theo dõi đặt phòng sau khi đặt ở trang chủ: tên đăng nhập là SĐT, mật khẩu mặc định là <strong>123456</strong>. Hệ thống đã tự đăng nhập phiên này.</p>
+      <strong>Thông tin đăng nhập để bạn xem lại đơn bất cứ lúc nào</strong>
+      <div class="pay-account-row"><span>Tên đăng nhập (SĐT)</span><code id="accountUsername"></code></div>
+      <div class="pay-account-row"><span>Mật khẩu mặc định</span><code id="accountPassword"></code></div>
+      <p class="pay-muted" style="margin:0">Hệ thống đã tự đăng nhập sẵn cho bạn. Lần sau mở lại web, bạn chỉ cần nhập Số điện thoại và mật khẩu <strong>123456</strong> để xem đơn đặt phòng.</p>
     </div>
     <div class="pay-actions">
-      <a class="pay-button pay-button--primary" id="invoiceLink" href="#">Xem hóa đơn</a>
-      <a class="pay-button" href="/customer/bookings">Lịch sử đặt phòng</a>
-      <a class="pay-button" href="/customer/dashboard">Trang khách hàng</a>
-      <a class="pay-button" href="/auth/login">Đăng nhập lần sau</a>
+      <a class="pay-button pay-button--primary" id="invoiceLink" href="#">Xem phiếu xác nhận &amp; hóa đơn →</a>
+      <a class="pay-button" href="/customer/bookings">Xem đơn đã đặt</a>
+      <a class="pay-button" href="/customer/dashboard">Trang cá nhân</a>
     </div>
   </section>
 
   <section class="pay-grid pay-pending" id="payPending">
     <div class="pay-card">
-      <span class="pay-chip"><%= room.tinhThanh %> · <%= room.khachSan %></span>
-      <h2><%= room.loaiPhong %> · Phòng <%= room.soPhong %></h2>
+      <span class="pay-chip"><%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
+      <h2><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h2>
       <div class="pay-lines">
-        <div class="pay-line"><span>Khách</span><strong><%= booking.ten_khach %></strong></div>
-        <div class="pay-line"><span>Thời gian</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
+        <div class="pay-line"><span>Họ tên người ở</span><strong><%= booking.ten_khach %></strong></div>
+        <div class="pay-line"><span>Ngày đến → Ngày về</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
         <div class="pay-line"><span>Tiền phòng</span><strong><%= summary.subtotalFormatted %></strong></div>
-        <div class="pay-line"><span>Dịch vụ</span><strong><%= summary.serviceAmountFormatted %></strong></div>
-        <div class="pay-line"><span>Khuyến mãi</span><strong>-<%= summary.discountFormatted %></strong></div>
+        <div class="pay-line"><span>Dịch vụ thêm</span><strong><%= summary.serviceAmountFormatted %></strong></div>
+        <div class="pay-line"><span>Được giảm giá</span><strong>-<%= summary.discountFormatted %></strong></div>
         <div class="pay-line pay-line--total"><span>Tổng hóa đơn</span><strong><%= summary.totalFormatted %></strong></div>
-        <div class="pay-line pay-line--total"><span>Cọc 50%</span><strong><%= summary.depositAmountFormatted %></strong></div>
+        <div class="pay-line pay-line--deposit"><span>Số tiền cần chuyển khoản ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
       </div>
       <div class="pay-actions">
-        <a class="pay-button" href="<%= roomDetailUrl %>">Xem chi tiết phòng</a>
+        <a class="pay-button" href="<%= roomDetailUrl %>">Xem lại thông tin phòng</a>
       </div>
     </div>
 
     <aside class="pay-card">
-      <img class="pay-qr" src="<%= transfer.qrImageUrl %>" alt="QR thanh toán SePay" />
+      <img class="pay-qr" src="<%= transfer.qrImageUrl %>" alt="Mã QR ngân hàng đặt cọc" />
       <div class="pay-box" style="margin-top:14px">
-        <div class="pay-muted">Nội dung chuyển khoản</div>
-        <div class="pay-content"><%= transfer.content %></div>
-      </div>
-      <div class="pay-copy" style="margin-top:12px">Không sửa nội dung chuyển khoản. SePay dùng mã này để khớp đúng giao dịch giữ phòng.</div>
-      <div class="pay-box" style="margin-top:12px">
-        <div class="pay-muted">Số tiền</div>
+        <div class="pay-muted">Số tiền cần chuyển</div>
         <div class="pay-content"><%= transfer.amountFormatted %></div>
       </div>
-      <div class="pay-box" style="margin-top:12px">
-        <div class="pay-muted">Hạn giữ phòng</div>
+      <div class="pay-box" style="margin-top:10px">
+        <div class="pay-muted">Nội dung chuyển khoản (tự điền khi quét QR)</div>
+        <div class="pay-content"><%= transfer.content %></div>
+      </div>
+      <div class="pay-copy" style="margin-top:10px">Lưu ý quan trọng: Vui lòng <strong>không xóa hay sửa</strong> dòng Nội dung chuyển khoản bên trên để hệ thống tự nhận ra đơn của bạn.</div>
+      <div class="pay-box" style="margin-top:10px">
+        <div class="pay-muted">Thời gian giữ phòng còn lại</div>
         <div class="pay-count" id="countdown">10:00</div>
       </div>
-      <p class="pay-muted"><%= transfer.bankName %> · <%= transfer.accountNo %> · <%= transfer.accountName %></p>
+      <p class="pay-muted" style="margin-top:10px;font-size:12.5px">Ngân hàng nhận: <strong><%= transfer.bankName %></strong> · STK: <strong><%= transfer.accountNo %></strong> · <strong><%= transfer.accountName %></strong></p>
     </aside>
   </section>
 </main>
@@ -135,7 +154,7 @@ document.addEventListener("DOMContentLoaded", function () {
         success?.classList.add("is-show");
         if (invoiceLink) invoiceLink.href = `/booking/invoice/${data.transactionId}`;
         if (data.customerAccount?.username && data.customerAccount?.password) {
-          if (successText) successText.textContent = "SePay đã xác nhận cọc. Booking và tài khoản khách hàng đã được tạo. Tên đăng nhập là SĐT, mật khẩu mặc định 123456.";
+          if (successText) successText.textContent = "Đã nhận đủ tiền cọc và giữ phòng thành công! Bạn có thể xem lại đơn bằng Số điện thoại của mình (mật khẩu mặc định 123456).";
           if (accountUsername) accountUsername.textContent = data.customerAccount.username;
           if (accountPassword) accountPassword.textContent = data.customerAccount.password;
           if (accountBox) accountBox.hidden = false;
@@ -144,7 +163,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       if (data.status === "EXPIRED" || Date.now() >= expiresAt) {
         done = true;
-        if (countdown) countdown.textContent = "Hết hạn";
+        if (countdown) countdown.textContent = "Hết thời gian giữ chỗ";
       }
     } catch {}
   }

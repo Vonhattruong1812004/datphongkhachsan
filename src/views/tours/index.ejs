@@ -487,12 +487,12 @@
   <div class="tour-shell">
     <section class="tour-hero">
       <div class="tour-hero__copy">
-        <span class="tour-kicker">Bento Travel · Gói tour trải nghiệm</span>
-        <h1>Chọn tour, giữ phòng gần điểm đến</h1>
-        <p>Khám phá các lịch trình tham quan trong ngày và nghỉ dưỡng chọn lọc, dễ kết nối trực tiếp với khách sạn hoặc resort gần điểm khởi hành.</p>
+        <span class="tour-kicker">Đi tour trọn gói · Có xe đón tận nơi</span>
+        <h1>Tour tham quan gọn nhẹ cho gia đình &amp; nhóm bạn</h1>
+        <p>Có sẵn xe đưa đón và hướng dẫn viên lo trọn lịch trình — bạn chỉ cần chọn tour muốn đi và để lại số điện thoại, nhân viên sẽ gọi xác nhận giờ đón.</p>
         <div class="tour-hero__actions">
-          <a class="tour-hero__btn tour-hero__btn--primary" href="#tour-list">Xem danh sách tour ↓</a>
-          <a class="tour-hero__btn tour-hero__btn--ghost" href="/booking/search">Tìm phòng lưu trú →</a>
+          <a class="tour-hero__btn tour-hero__btn--primary" href="#tour-list">Xem các gói tour ↓</a>
+          <a class="tour-hero__btn tour-hero__btn--ghost" href="/booking/search">Tìm phòng khách sạn →</a>
         </div>
       </div>
     </section>
@@ -502,10 +502,10 @@
     <section class="tour-panel tour-filter">
       <div class="tour-filter__head">
         <div class="tour-filter__title-group">
-          <h2>Tìm gói tour phù hợp</h2>
+          <h2>Chọn nơi bạn muốn đi tham quan</h2>
           <span class="tour-filter__count"><%= tours.length %> gói tour</span>
         </div>
-        <div class="tour-filter__quick" aria-label="Lọc nhanh theo điểm đến">
+        <div class="tour-filter__quick" aria-label="Chọn nhanh tỉnh thành">
           <a class="tour-quick-chip <%= !hasActiveFilter ? "is-active" : "" %>" href="/tours">Tất cả</a>
           <% quickCities.forEach((city) => { %>
             <a class="tour-quick-chip <%= String(filters.hotel_city || "") === String(city) ? "is-active" : "" %>" href="/tours?hotel_city=<%= encodeURIComponent(city) %>"><%= formatCityLabel(city) %></a>
@@ -518,26 +518,26 @@
 
       <form action="/tours" method="get">
         <div class="tour-field">
-          <label for="tour_q">Từ khoá tour</label>
-          <input id="tour_q" name="q" value="<%= filters.q || "" %>" placeholder="Tên tour, lịch trình, điểm đến..." />
+          <label for="tour_q">Tên tour muốn tìm</label>
+          <input id="tour_q" name="q" value="<%= filters.q || "" %>" placeholder="VD: Bà Nà, Chợ nổi, Câu mực..." />
         </div>
         <div class="tour-field">
-          <label for="tour_dia_diem">Gần địa điểm</label>
-          <input id="tour_dia_diem" name="dia_diem" value="<%= filters.dia_diem || "" %>" placeholder="VD: Chợ nổi, Bà Nà..." />
+          <label for="tour_dia_diem">Điểm tham quan</label>
+          <input id="tour_dia_diem" name="dia_diem" value="<%= filters.dia_diem || "" %>" placeholder="VD: Chợ nổi, Phố cổ..." />
         </div>
         <div class="tour-field">
-          <label for="tour_city">Tỉnh/thành</label>
+          <label for="tour_city">Tỉnh / Thành phố</label>
           <select id="tour_city" name="hotel_city">
-            <option value="">Tất cả tỉnh/thành</option>
+            <option value="">Tất cả tỉnh thành</option>
             <% options.cities.forEach((city) => { %>
               <option value="<%= city %>" <%= selectedAttr(filters.hotel_city, city) %>><%= formatCityLabel(city) %></option>
             <% }) %>
           </select>
         </div>
         <div class="tour-field">
-          <label for="tour_type">Loại hình tour</label>
+          <label for="tour_type">Kiểu tour</label>
           <select id="tour_type" name="loai_tour">
-            <option value="">Tất cả loại hình</option>
+            <option value="">Tất cả kiểu tour</option>
             <% options.types.forEach((type) => { %>
               <option value="<%= type %>" <%= selectedAttr(filters.loai_tour, type) %>><%= type %></option>
             <% }) %>
@@ -548,14 +548,14 @@
             <circle cx="11" cy="11" r="7"></circle>
             <path d="m20 20-3.5-3.5"></path>
           </svg>
-          <span>Tìm tour</span>
+          <span>Xem tour</span>
         </button>
       </form>
     </section>
 
     <section id="tour-list">
       <% if (!tours.length) { %>
-        <div class="tour-empty">Chưa có gói tour phù hợp với tiêu chí đang chọn. Hãy thử đổi địa điểm hoặc bấm <a href="/tours" style="color:#0065d1;font-weight:700">Xoá bộ lọc</a>.</div>
+        <div class="tour-empty">Chưa có tour nào theo lựa chọn này. Bạn bấm <a href="/tours" style="color:#0065d1;font-weight:700">Xem tất cả tour</a> để chọn lại nhé.</div>
       <% } else { %>
         <div class="tour-grid">
           <% tours.forEach((tour) => { %>
@@ -567,11 +567,11 @@
                   <span class="tour-chip"><%= tour.duration %></span>
                 </div>
                 <h2><a href="/tours/<%= tour.slug %>"><%= tour.name %></a></h2>
-                <p class="tour-muted"><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật") %><%= tour.hotelName ? ` · Khởi hành từ ${fmtHotel(tour.hotelName)}` : "" %></p>
-                <div class="tour-price"><%= tour.priceFormatted %> / khách</div>
+                <p class="tour-muted"><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến") %><%= tour.hotelName ? ` · Đón gần ${fmtHotel(tour.hotelName)}` : "" %></p>
+                <div class="tour-price"><%= tour.priceFormatted %> / người</div>
                 <div class="tour-actions">
-                  <a class="tour-button tour-button--primary" href="<%= tour.bookingHref %>">Xem & đặt tour</a>
-                  <a class="tour-button" href="<%= tour.roomSearchHref %>">Phòng gần đây</a>
+                  <a class="tour-button tour-button--primary" href="<%= tour.bookingHref %>">Xem &amp; đặt tour</a>
+                  <a class="tour-button" href="<%= tour.roomSearchHref %>">Tìm phòng gần đây</a>
                 </div>
               </div>
             </article>
