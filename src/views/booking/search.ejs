@@ -90,7 +90,10 @@
   });
   const roomMapJson = JSON.stringify(roomMapItems).replace(/</g, "\\u003c");
   const numberFilterValue = (value) => Number(value || 0) > 0 ? value : "";
-  const activeDestinationLabel = filters.dia_diem || filters.hotel_city || "Toàn quốc";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+  const activeDestinationLabel = fmtLoc(filters.dia_diem || filters.hotel_city || "Toàn quốc");
   const promoTypeLabel = (value) => value === "PERCENT" ? "Giảm %" : "Giảm tiền";
   const formatPromoDate = (value) => {
     if (!value) return "";
@@ -233,11 +236,61 @@
   .guest-hero {
     min-height: 0;
     margin: 0;
-    padding: 22px 24px;
-    border-radius: 10px;
+    padding: 24px 28px;
+    border-radius: 16px;
     border-color: #bfdbfe;
-    background: linear-gradient(135deg, #0071e8, #0047a8) !important;
-    box-shadow: 0 18px 42px rgba(0, 59, 149, .16);
+    background: linear-gradient(135deg, #0b2545 0%, #0057b8 58%, #0284c7 100%) !important;
+    box-shadow: 0 14px 36px rgba(0, 59, 149, .14);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px 28px;
+    flex-wrap: wrap;
+  }
+
+  .guest-hero__copy {
+    min-width: 0;
+    flex: 1 1 420px;
+  }
+
+  .guest-hero .guest-hero__sub {
+    display: block !important;
+    margin: 8px 0 0;
+    color: rgba(226, 232, 240, 0.92) !important;
+    font-size: 14.5px;
+    line-height: 1.55;
+    max-width: 640px;
+  }
+
+  .guest-hero__metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .guest-hero__metric {
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    min-width: 128px;
+  }
+
+  .guest-hero__metric span {
+    display: block;
+    font-size: 11.5px;
+    color: rgba(224, 242, 254, 0.9);
+    font-weight: 600;
+  }
+
+  .guest-hero__metric strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #ffffff;
   }
 
   .guest-kicker {
@@ -471,13 +524,19 @@
 
   .guest-filter-panel .guest-actions {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
   .guest-filter-panel .guest-actions .guest-button--primary {
     grid-column: 1 / -1;
     width: 100%;
+  }
+
+  .guest-filter-panel .guest-actions .guest-button {
+    width: 100%;
+    padding-inline: 10px;
+    font-size: 13px;
   }
 
   .guest-button {
@@ -512,29 +571,63 @@
 
   .room-fresh {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
-    min-height: 220px;
-    border-radius: 10px;
+    grid-template-columns: 256px minmax(0, 1fr);
+    min-height: 224px;
+    border-radius: 14px;
+    border-color: #d8e4f2;
     background: #ffffff;
-    box-shadow: 0 14px 34px rgba(15, 36, 66, .08);
+    box-shadow: 0 8px 24px rgba(15, 36, 66, .06);
   }
 
   .room-fresh:hover {
     transform: translateY(-2px);
-    box-shadow: 0 20px 46px rgba(15, 36, 66, .12);
+    box-shadow: 0 16px 36px rgba(15, 36, 66, .11);
+  }
+
+  .room-fresh__media {
+    position: relative;
+    min-height: 224px;
+    height: 100%;
+    overflow: hidden;
+    background: #e2e8f0;
   }
 
   .room-fresh img {
     height: 100%;
-    min-height: 220px;
+    min-height: 224px;
+  }
+
+  .room-fresh__credit {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    z-index: 2;
+  }
+
+  .room-fresh__credit:empty {
+    display: none;
+  }
+
+  .room-fresh__credit .room-image-note {
+    margin: 0;
+    display: inline-flex;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.58);
+    font-size: 11px;
+  }
+
+  .room-fresh__credit .room-image-note a {
+    color: rgba(248, 250, 252, 0.94) !important;
+    text-decoration: none;
   }
 
   .room-fresh__body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 236px;
+    grid-template-columns: minmax(0, 1fr) 244px;
     gap: 10px 18px;
     align-items: stretch;
-    padding: 16px 18px;
+    padding: 18px 20px;
   }
 
   .room-main {
@@ -543,18 +636,55 @@
     flex-direction: column;
   }
 
-  .room-main > .room-image-note {
-    margin: 0 0 6px;
-  }
-
   .room-booking-side {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     border-left: 1px solid #edf2f7;
     padding-left: 18px;
+  }
+
+  .room-price-block {
+    text-align: right;
+    width: 100%;
+  }
+
+  .room-tax-note {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+    color: #64748b;
+  }
+
+  .room-deposit-preview {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    text-align: right;
+    display: grid;
+    gap: 2px;
+  }
+
+  .room-deposit-preview span {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #64748b;
+  }
+
+  .room-deposit-preview strong {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f2442;
+  }
+
+  .room-deposit-preview small {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #047857;
   }
 
   .room-badge {
@@ -634,6 +764,34 @@
   .promo-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     gap: 14px;
+  }
+
+  .promo-grid--single {
+    grid-template-columns: 1fr;
+  }
+
+  .promo-grid--single .promo-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+    padding: 18px 22px;
+    background: linear-gradient(135deg, #f8fbff 0%, #f0fdf4 100%) !important;
+  }
+
+  .promo-card__main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .promo-card__side {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
   }
 
   .promo-card {
@@ -737,14 +895,24 @@
 <main class="guest-booking-shell">
   <%- include("../partials/booking-steps", { current: 1 }) %>
   <section class="guest-hero">
-    <div class="guest-kicker"><%= isCskhAssist ? "CSKH hỗ trợ" : "Đặt phòng trực tuyến" %></div>
-    <h1>Tìm nơi lưu trú <span><%= activeDestinationLabel %></span></h1>
-    <p>Lọc phòng theo ngày ở, điểm đến, loại cơ sở lưu trú, hạng phòng, view, loại giường và ngân sách. Khi khách xác nhận, hệ thống tạo QR cọc SePay 50%, giữ phòng 10 phút và tự tạo đặt phòng sau khi tiền về đúng nội dung.</p>
-    <div class="guest-journey" aria-label="Luồng đặt phòng trực tuyến">
-      <div class="guest-step"><span>01</span><strong>Tìm phòng trống theo lịch</strong></div>
-      <div class="guest-step"><span>02</span><strong>Kiểm tra giá và khuyến mãi</strong></div>
-      <div class="guest-step"><span>03</span><strong>Tạo QR cọc SePay 50%</strong></div>
-      <div class="guest-step"><span>04</span><strong>SePay xác nhận đặt phòng</strong></div>
+    <div class="guest-hero__copy">
+      <div class="guest-kicker"><%= isCskhAssist ? "CSKH hỗ trợ" : "Đặt phòng trực tuyến" %></div>
+      <h1>Tìm nơi lưu trú <span><%= activeDestinationLabel %></span></h1>
+      <p class="guest-hero__sub">So sánh phòng trống theo lịch thực tế, tự động áp ưu đãi đang mở và giữ phòng ngay 10 phút qua mã VietQR SePay.</p>
+    </div>
+    <div class="guest-hero__metrics" aria-label="Thông tin nhanh">
+      <div class="guest-hero__metric">
+        <span>Kết quả hiện tại</span>
+        <strong><%= rooms.length ? `${rooms.length} phòng trống` : "60+ cơ sở toàn quốc" %></strong>
+      </div>
+      <div class="guest-hero__metric">
+        <span>Giữ chỗ trực tuyến</span>
+        <strong>10 phút tự động</strong>
+      </div>
+      <div class="guest-hero__metric">
+        <span>Thanh toán cọc</span>
+        <strong>50% VietQR SePay</strong>
+      </div>
     </div>
   </section>
 
@@ -813,7 +981,7 @@
       </div>
 
       <details class="guest-extra-filters" <%= hasAdvancedSearchFilters ? "open" : "" %>>
-        <summary>Bộ lọc nâng cao (Tỉnh/thành, loại phòng, view...)</summary>
+        <summary>Bộ lọc nâng cao</summary>
         <div class="guest-form-grid">
           <div class="guest-field"><label>Loại lưu trú</label>
             <select name="loai_luu_tru">
@@ -841,8 +1009,8 @@
         </div>
       </details>
       <div class="guest-actions">
-        <button class="guest-button guest-button--primary" type="submit">Tìm phòng phù hợp</button>
-        <button class="guest-button" type="button" id="useCurrentLocation">Dùng vị trí của tôi</button>
+        <button class="guest-button guest-button--primary" type="submit">🔍 Tìm phòng phù hợp</button>
+        <button class="guest-button" type="button" id="useCurrentLocation">📍 Vị trí của tôi</button>
         <a class="guest-button" href="/booking/search<%= staffMode ? `?staff_mode=${staffMode}` : "" %>">Nhập lại</a>
       </div>
       <div class="geo-row">
@@ -936,14 +1104,16 @@
       <div class="room-grid-fresh">
         <% rooms.forEach((room, roomIndex) => { %>
           <article class="room-fresh" data-search-card <%- roomIndex >= 8 ? 'data-collapsed="true"' : "" %>>
-            <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
+            <div class="room-fresh__media">
+              <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
+              <span class="room-fresh__credit"><%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %></span>
+            </div>
             <div class="room-fresh__body">
               <div class="room-main">
-                <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
-                <span class="room-badge" style="width:fit-content"><%= room.loaiLuuTruTen || "Hotel" %> · <%= room.quanHuyen || room.tinhThanh || "Điểm đến" %></span>
-                <h3><%= room.khachSan || `${room.loaiPhong} phòng ${room.soPhong}` %></h3>
-                <p><%= room.loaiPhong %> · Phòng <%= room.soPhong %> · <%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong || "View nội khu" %></p>
-                <p class="room-address"><%= room.diaChi || "Địa chỉ đang được cập nhật" %><%= room.tinhThanh ? ` · ${room.tinhThanh}` : "" %></p>
+                <span class="room-badge" style="width:fit-content"><%= room.loaiLuuTruTen || "Hotel" %> · <%= fmtLoc(room.quanHuyen || room.tinhThanh || "Điểm đến") %></span>
+                <h3><%= fmtHotel(room.khachSan || `${room.loaiPhong} phòng ${room.soPhong}`) %></h3>
+                <p><%= room.loaiPhong %> · Phòng <%= room.soPhong %> · <%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong ? `View ${room.viewPhong}` : "View nội khu" %></p>
+                <p class="room-address">📍 <%= fmtAddr(room.diaChi, room.tinhThanh) %></p>
                 <% if (room.userDistanceLabel) { %>
                   <div class="room-distance">
                     <span>⌖</span> Cách bạn khoảng <%= room.userDistanceLabel %>
@@ -952,29 +1122,41 @@
                 <% } %>
                 <% if (room.nearbyPlaceName) { %>
                   <div class="room-nearby">
-                    <span class="room-nearby__pin">G</span>
+                    <span class="room-nearby__pin" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                    </span>
                     <div>
-                      <strong>Gần <%= room.nearbyPlaceName %></strong>
+                      <strong>Gần <%= fmtLoc(room.nearbyPlaceName) %></strong>
                       <span><%= room.nearbyDistanceLabel || "Đang cập nhật khoảng cách" %><%= room.nearbyTravelTimeLabel ? ` · ${room.nearbyTravelTimeLabel}` : "" %><%= room.nearbyPlaceType ? ` · ${room.nearbyPlaceType}` : "" %></span>
                     </div>
                   </div>
                 <% } %>
                 <div class="room-signal">
-                  <span><%= room.capacityFitLabel || `Tối đa ${room.soKhachToiDa} khách` %></span>
-                  <span>Cọc SePay 50%</span>
+                  <span>✓ <%= room.capacityFitLabel || `Tối đa ${room.soKhachToiDa} khách` %></span>
+                  <span>✓ Cọc SePay 50%</span>
+                  <span>✓ Giữ chỗ 10 phút</span>
                 </div>
               </div>
               <div class="room-booking-side">
-                <strong class="room-price"><%= room.priceFormatted || `${Number(room.gia).toLocaleString("vi-VN")} đ` %> / đêm</strong>
+                <div class="room-price-block">
+                  <strong class="room-price"><%= room.priceFormatted || `${Number(room.gia).toLocaleString("vi-VN")} đ` %> / đêm</strong>
+                  <small class="room-tax-note">Giá trực tiếp · Áp ưu đãi ở bước đặt</small>
+                </div>
                 <% if (room.estimatedNights) { %>
                   <div class="room-money-grid">
                     <div class="room-money"><span>Tổng <%= room.estimatedNights %> đêm</span><strong><%= room.estimatedTotalFormatted %></strong></div>
                     <div class="room-money"><span>Cọc 50%</span><strong><%= room.estimatedDepositFormatted %></strong></div>
                   </div>
+                <% } else { %>
+                  <div class="room-deposit-preview">
+                    <span>Mức cọc giữ chỗ (50%)</span>
+                    <strong><%= Math.ceil(Number(room.gia || 0) * 0.5).toLocaleString("vi-VN") %> đ / đêm</strong>
+                    <small>✓ Tự động xác nhận VietQR</small>
+                  </div>
                 <% } %>
                 <div class="guest-actions">
                   <a class="guest-button" href="<%= roomDetailHref(room) %>">Chi tiết</a>
-                  <a class="guest-button guest-button--primary" href="<%= roomHref(room) %>"><%= isCskhAssist ? "Hỗ trợ đặt" : "Đặt phòng" %></a>
+                  <a class="guest-button guest-button--primary" href="<%= roomHref(room) %>"><%= isCskhAssist ? "Hỗ trợ đặt" : "Đặt phòng →" %></a>
                 </div>
               </div>
             </div>
@@ -999,15 +1181,19 @@
     <% if (!promotions.length) { %>
       <div class="guest-empty">Chưa có chương trình khuyến mãi đang áp dụng.</div>
     <% } else { %>
-      <div class="promo-grid">
+      <div class="promo-grid <%= promotions.length === 1 ? "promo-grid--single" : "" %>">
         <% promotions.forEach((promotion) => { %>
           <article class="promo-card">
-            <span class="room-badge"><%= promoTypeLabel(promotion.loaiUuDai) %></span>
-            <h3><%= promotion.tenChuongTrinh %></h3>
-            <% if (promotion.maGiamGia) { %><p class="guest-muted" style="margin:0;">Mã: <strong><%= promotion.maGiamGia %></strong></p><% } %>
-            <strong class="room-price">-<%= Number(promotion.mucUuDai).toLocaleString("vi-VN") %><%= String(promotion.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></strong>
-            <p class="guest-muted" style="margin:0;"><%= formatPromoDate(promotion.ngayBatDau) || "Từ hôm nay" %> → <%= formatPromoDate(promotion.ngayKetThuc) || "Không giới hạn" %></p>
-            <a class="promo-apply-link" href="/booking/multi?ma_km=<%= promotion.id %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">Áp dụng &amp; Đặt phòng →</a>
+            <div class="promo-card__main">
+              <span class="room-badge"><%= promoTypeLabel(promotion.loaiUuDai) %></span>
+              <h3><%= promotion.tenChuongTrinh %></h3>
+              <% if (promotion.maGiamGia) { %><p class="guest-muted" style="margin:0;">Mã ưu đãi: <strong><%= promotion.maGiamGia %></strong></p><% } %>
+              <p class="guest-muted" style="margin:0;">Hiệu lực: <%= formatPromoDate(promotion.ngayBatDau) || "Từ hôm nay" %> → <%= formatPromoDate(promotion.ngayKetThuc) || "Không giới hạn" %></p>
+            </div>
+            <div class="promo-card__side">
+              <strong class="room-price">-<%= Number(promotion.mucUuDai).toLocaleString("vi-VN") %><%= String(promotion.loaiUuDai).toUpperCase() === "PERCENT" ? "%" : " đ" %></strong>
+              <a class="promo-apply-link" style="margin-top:0;" href="/booking/multi?ma_km=<%= promotion.id %><%= staffMode ? `&staff_mode=${encodeURIComponent(staffMode)}` : "" %>">Áp dụng &amp; Đặt phòng →</a>
+            </div>
           </article>
         <% }) %>
       </div>

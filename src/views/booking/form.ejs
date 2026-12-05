@@ -5,6 +5,8 @@
   const backSearchUrl = `/booking/search${searchQuery ? `?${searchQuery}` : ""}`;
   const roomDetailUrl = `/booking/rooms/${room.id}/detail${searchQuery ? `?${searchQuery}` : ""}`;
   const isCskhAssist = String((filters && filters.staff_mode) || (typeof query !== "undefined" && query && query.staff_mode) || "") === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
 %>
 <style>
   .book-shell{max-width:1180px;margin:0 auto;padding:16px 18px 72px;color:#0f172a}
@@ -13,7 +15,12 @@
   .book-head h1{margin:0;font-size:24px;line-height:1.25;color:#0f172a;letter-spacing:-.01em}
   .book-head .book-muted{margin:6px 0 0}
   .book-room{overflow:hidden;padding:0;position:sticky;top:96px}
-  .book-room img{width:100%;height:200px;object-fit:cover;display:block;background:#e2e8f0}
+  .book-room__media{position:relative;overflow:hidden;background:#e2e8f0}
+  .book-room img{width:100%;height:212px;object-fit:cover;display:block;background:#e2e8f0}
+  .book-room__credit{position:absolute;left:10px;bottom:10px;z-index:2}
+  .book-room__credit:empty{display:none}
+  .book-room__credit .room-image-note{margin:0;display:inline-flex;padding:3px 8px;border-radius:999px;background:rgba(15,23,42,.58);font-size:11px}
+  .book-room__credit .room-image-note a{color:rgba(248,250,252,.94)!important;text-decoration:none}
   .book-room__body{padding:18px}
   .book-chip{display:inline-flex;border-radius:999px;padding:4px 10px;background:#eef4ff;color:#0b4fa8;font-size:12.5px;font-weight:700;line-height:1.4}
   .book-card h2{margin:10px 0 4px;font-size:19px;line-height:1.3;color:#0f172a}
@@ -177,12 +184,14 @@
     </section>
 
     <aside class="book-card book-room">
-      <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
+      <div class="book-room__media">
+        <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
+        <span class="book-room__credit"><%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %></span>
+      </div>
       <div class="book-room__body">
-        <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
-        <span class="book-chip"><%= room.tinhThanh %> · <%= room.khachSan %></span>
+        <span class="book-chip"><%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
         <h2><%= room.loaiPhong %> · Phòng <%= room.soPhong %></h2>
-        <p class="book-muted"><%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong || "View nội khu" %> · tối đa <%= room.soKhachToiDa %> khách.</p>
+        <p class="book-muted"><%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong ? `View ${room.viewPhong}` : "View nội khu" %> · tối đa <%= room.soKhachToiDa %> khách.</p>
         <strong class="book-price"><%= Number(room.gia).toLocaleString("vi-VN") %> đ / đêm</strong>
         <div class="book-estimate" id="bookEstimate" hidden>
           <div><span id="bookEstNights">0 đêm</span><strong id="bookEstRoom">0 đ</strong></div>

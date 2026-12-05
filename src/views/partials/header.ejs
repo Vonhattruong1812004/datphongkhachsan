@@ -153,10 +153,17 @@
     </button>
 
     <div class="header-utility">
+      <% if ( currentUser || roleId !== 0 ) { %>
       <div class="header-clock" aria-label="Đồng hồ và lịch">
         <span class="header-clock__date" id="globalHeaderDate">--/--/----</span>
         <strong class="header-clock__time" id="globalHeaderTime">--:--:--</strong>
       </div>
+      <% } else { %>
+      <div class="header-clock header-clock--public" aria-label="Lịch hôm nay">
+        <span class="header-clock__date" id="globalHeaderDate">--/--/----</span>
+        <strong class="header-clock__time" id="globalHeaderTime" hidden>--:--</strong>
+      </div>
+      <% } %>
 
       <% if (showHeaderNotifications) { %>
         <details class="header-notification" data-header-notification>
@@ -262,7 +269,11 @@
           </div>
         </details>
       <% } else { %>
-        <a class="chip nav-auth-login nav-right-push <%= activePath.startsWith("/auth/login") ? "is-active" : "" %>" href="/auth/login" <%- activePath.startsWith("/auth/login") ? 'aria-current="page"' : "" %>>Đăng nhập</a>
+        <span class="nav-trust-pill nav-right-push">
+          <span class="nav-trust-pill__dot" aria-hidden="true"></span>
+          Giữ chỗ VietQR 10 phút · Hotline <strong>1900 1234 567</strong>
+        </span>
+        <a class="chip nav-auth-login <%= activePath.startsWith("/auth/login") ? "is-active" : "" %>" href="/auth/login" <%- activePath.startsWith("/auth/login") ? 'aria-current="page"' : "" %>>Đăng nhập</a>
         <a class="button button--primary nav-auth-register" href="/auth/register">Đăng ký</a>
       <% } %>
     </nav>

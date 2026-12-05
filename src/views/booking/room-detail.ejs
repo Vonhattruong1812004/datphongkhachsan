@@ -62,6 +62,9 @@
     && String(room.tinhTrangPhong || "") === "Tot"
     && !["Stayed", "Cleaning", "Maintenance"].includes(String(room.trangThaiRealtime || ""));
   const latestBooking = room.latestBooking || null;
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
 %>
 <style>
   .room-detail-shell{max-width:1200px;margin:0 auto;padding:16px 18px 72px}
@@ -152,12 +155,12 @@
   <section class="rd-head">
     <div class="rd-chips">
       <span class="rd-chip"><%= room.loaiLuuTruTen || "Hotel" %></span>
-      <span class="rd-chip"><%= room.tinhThanh %></span>
+      <span class="rd-chip"><%= fmtLoc(room.tinhThanh) %></span>
       <span class="rd-chip <%= canBook ? "rd-chip--green" : "rd-chip--red" %>"><%= canBook ? "✓ Còn phòng" : "Tạm ngưng nhận đặt" %></span>
     </div>
-    <h1><%= room.khachSan %> · <%= room.loaiPhong %> <%= room.soPhong %></h1>
+    <h1><%= fmtHotel(room.khachSan) %> · <%= room.loaiPhong %> <%= room.soPhong %></h1>
     <div class="rd-address">
-      <span>📍 <%= room.diaChi || "Địa chỉ cơ sở đang được cập nhật" %></span>
+      <span>📍 <%= fmtAddr(room.diaChi, room.tinhThanh) %></span>
       <% if (room.userDistanceLabel) { %><span>Cách bạn khoảng <strong><%= room.userDistanceLabel %></strong></span><% } %>
       <% if (directionsHref) { %><a href="<%= directionsHref %>" target="_blank" rel="noopener">Xem đường đi ↗</a><% } %>
     </div>
@@ -192,7 +195,7 @@
         <div class="room-map" id="roomDetailMap"></div>
         <div class="rd-map-actions">
           <% if (directionsHref) { %><a class="rd-link-btn" href="<%= directionsHref %>" target="_blank" rel="noopener">Mở Google Maps</a><% } %>
-          <span><%= [room.quanHuyen, room.tinhThanh].filter(Boolean).join(", ") %></span>
+          <span><%= [fmtLoc(room.quanHuyen), fmtLoc(room.tinhThanh)].filter(Boolean).join(", ") %></span>
         </div>
       </section>
 

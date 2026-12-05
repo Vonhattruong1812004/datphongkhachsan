@@ -68,7 +68,9 @@
     "Vinh Phuc": "Vĩnh Phúc",
     "Yen Bai": "Yên Bái"
   };
-  const formatCityLabel = (c) => cityLabelMap[String(c || "").trim()] || c;
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (c) => cityLabelMap[String(c || "").trim()] || c;
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const formatCityLabel = (c) => fmtLoc(c);
   const preferredCities = ["Can Tho", "Da Nang", "Kien Giang", "Quang Nam", "Lao Cai", "Khanh Hoa", "Lam Dong"];
   const allCities = options.cities || [];
   const quickCities = preferredCities.filter((c) => allCities.includes(c)).concat(allCities.filter((c) => !preferredCities.includes(c))).slice(0, 5);
@@ -565,7 +567,7 @@
                   <span class="tour-chip"><%= tour.duration %></span>
                 </div>
                 <h2><a href="/tours/<%= tour.slug %>"><%= tour.name %></a></h2>
-                <p class="tour-muted"><%= tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật" %><%= tour.hotelName ? ` · khởi hành từ ${tour.hotelName}` : "" %></p>
+                <p class="tour-muted"><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật") %><%= tour.hotelName ? ` · Khởi hành từ ${fmtHotel(tour.hotelName)}` : "" %></p>
                 <div class="tour-price"><%= tour.priceFormatted %> / khách</div>
                 <div class="tour-actions">
                   <a class="tour-button tour-button--primary" href="<%= tour.bookingHref %>">Xem & đặt tour</a>

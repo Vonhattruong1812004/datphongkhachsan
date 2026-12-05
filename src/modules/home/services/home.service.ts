@@ -65,32 +65,88 @@ export class HomeService {
   async getFeaturedRooms(limit = 6): Promise<FeaturedRoom[]> {
     const result = await query<FeaturedRoom>(
       `
+        WITH ranked_rooms AS (
+          SELECT
+            p.maphong AS id,
+            p.sophong AS "soPhong",
+            p.loaiphong AS "loaiPhong",
+            p.gia,
+            p.viewphong AS "viewPhong",
+            p.loaigiuong AS "loaiGiuong",
+            p.sokhachtoida AS "soKhachToiDa",
+            ks.tenkhachsan AS "khachSan",
+            lt.tenloai AS "loaiLuuTruTen",
+            ks.tinhthanh AS "tinhThanh",
+            p.hinhanh AS "hinhAnh",
+            p.douutienhienthi,
+            ROW_NUMBER() OVER (
+              PARTITION BY ks.tinhthanh
+              ORDER BY
+                CASE WHEN ks.tenkhachsan ILIKE '%demo%' THEN 1 ELSE 0 END ASC,
+                CASE WHEN p.gia >= 300000 THEN 0 ELSE 1 END ASC,
+                p.douutienhienthi DESC,
+                p.gia DESC,
+                p.maphong ASC
+            ) AS city_rank
+          FROM phong p
+          INNER JOIN khachsan ks ON ks.makhachsan = p.makhachsan
+          LEFT JOIN loaicosoluutru lt ON lt.maloai = ks.maloailuutru
+          WHERE p.trangthai = 'Trong'
+        )
         SELECT
-          p.maphong AS id,
-          p.sophong AS "soPhong",
-          p.loaiphong AS "loaiPhong",
-          p.gia,
-          p.viewphong AS "viewPhong",
-          p.loaigiuong AS "loaiGiuong",
-          p.sokhachtoida AS "soKhachToiDa",
-          ks.tenkhachsan AS "khachSan",
-          lt.tenloai AS "loaiLuuTruTen",
-          ks.tinhthanh AS "tinhThanh",
-          p.hinhanh AS "hinhAnh"
-        FROM phong p
-        INNER JOIN khachsan ks ON ks.makhachsan = p.makhachsan
-        LEFT JOIN loaicosoluutru lt ON lt.maloai = ks.maloailuutru
-        WHERE p.trangthai = 'Trong'
-        ORDER BY p.douutienhienthi DESC, p.gia ASC, p.maphong DESC
+          id,
+          "soPhong",
+          "loaiPhong",
+          gia,
+          "viewPhong",
+          "loaiGiuong",
+          "soKhachToiDa",
+          "khachSan",
+          "loaiLuuTruTen",
+          "tinhThanh",
+          "hinhAnh"
+        FROM ranked_rooms
+        ORDER BY
+          CASE WHEN "khachSan" ILIKE '%demo%' THEN 1 ELSE 0 END ASC,
+          CASE WHEN gia >= 300000 THEN 0 ELSE 1 END ASC,
+          city_rank ASC,
+          CASE
+            WHEN "tinhThanh" IN ('Da Nang', 'Đà Nẵng') THEN 0
+            WHEN "tinhThanh" IN ('Kien Giang', 'Kiên Giang', 'Phu Quoc', 'Phú Quốc') THEN 1
+            WHEN "tinhThanh" IN ('Khanh Hoa', 'Khánh Hòa', 'Nha Trang') THEN 2
+            WHEN "tinhThanh" IN ('Quang Nam', 'Quảng Nam', 'Hoi An', 'Hội An') THEN 3
+            WHEN "tinhThanh" IN ('Can Tho', 'Cần Thơ') THEN 4
+            WHEN "tinhThanh" IN ('Quang Ninh', 'Quảng Ninh') THEN 5
+            WHEN "tinhThanh" IN ('Lam Dong', 'Lâm Đồng') THEN 6
+            WHEN "tinhThanh" IN ('Ba Ria - Vung Tau', 'Bà Rịa - Vũng Tàu') THEN 7
+            ELSE 8
+          END ASC,
+          douutienhienthi DESC,
+          gia DESC,
+          id ASC
         LIMIT $1
       `,
-      [limit]
+      [Math.max(limit * 3, 18)]
     );
 
-    return result.rows.map((room) => ({
+    const mapped = result.rows.map((room) => ({
       ...room,
       imageUrl: resolveRoomImage(room.hinhAnh, room.id, room.loaiPhong)
     }));
+
+    const seenImages = new Set<string>();
+    const uniqueByImage: FeaturedRoom[] = [];
+    const overflow: FeaturedRoom[] = [];
+    for (const room of mapped) {
+      if (room.imageUrl && !seenImages.has(room.imageUrl)) {
+        seenImages.add(room.imageUrl);
+        uniqueByImage.push(room);
+      } else {
+        overflow.push(room);
+      }
+    }
+
+    return uniqueByImage.concat(overflow).slice(0, limit);
   }
 
   async getHomePageData(): Promise<HomePageData> {

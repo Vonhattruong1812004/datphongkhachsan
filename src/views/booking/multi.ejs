@@ -5,7 +5,12 @@
   const selectedIds = new Set((formValues?.room_ids || []).map((id) => String(id)));
   const accommodationTypeItems = typeof accommodationTypes !== "undefined" && Array.isArray(accommodationTypes) ? accommodationTypes : [];
   const hotelCityItems = typeof hotelCities !== "undefined" && Array.isArray(hotelCities) ? hotelCities : [];
-  const hotelDistrictItems = typeof hotelDistricts !== "undefined" && Array.isArray(hotelDistricts) ? hotelDistricts : [];
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const hotelDistrictItems = (typeof hotelDistricts !== "undefined" && Array.isArray(hotelDistricts) ? hotelDistricts : []).map((d) => ({
+    ...d,
+    label: fmtLoc(d.value)
+  }));
   const hotelDistrictJson = JSON.stringify(hotelDistrictItems).replace(/</g, "\\u003c");
   const staff = String(staffMode || "");
   const backFilters = new URLSearchParams(filters || {});
@@ -723,16 +728,113 @@
   .total-line strong{
     color:#102033;
   }
-  .total-line--grand,
-  .total-line--grand:nth-last-child(1){
-    border-color:#006ce4;
-    background:#006ce4;
-    color:#ffffff;
+  .total-line--grand{
+    border:1px solid #cbd5e1;
+    background:#f1f5f9;
+    color:#0f2442;
+    font-weight:800;
   }
   .total-line--grand strong,
   .total-line--grand span{
-    color:#ffffff;
+    color:#0f2442;
     text-shadow:none;
+  }
+  .total-line--deposit{
+    border:1px solid #a7f3d0;
+    background:#ecfdf5;
+    color:#065f46;
+    font-weight:800;
+  }
+  .total-line--deposit span{
+    color:#065f46;
+    text-shadow:none;
+  }
+  .total-line--deposit strong{
+    color:#047857;
+    font-size:17px;
+    text-shadow:none;
+  }
+  .sticky-quick-dates{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:8px;
+    padding:12px;
+    border-radius:10px;
+    background:#f8fafc;
+    border:1px solid #e2e8f0;
+    margin-bottom:12px;
+  }
+  .sticky-quick-dates .online-field label{
+    font-size:11.5px;
+    color:#475569;
+  }
+  .sticky-quick-dates .online-field input{
+    height:40px !important;
+    min-height:40px !important;
+    padding:0 8px;
+    font-size:13px !important;
+  }
+  .sticky-selection-pill{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:8px 12px;
+    border-radius:999px;
+    background:#eff6ff;
+    border:1px solid #bfdbfe;
+    color:#0057b8;
+    font-size:12.5px;
+    font-weight:800;
+    margin-bottom:10px;
+  }
+  .sticky-guest-jump{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:100%;
+    margin-top:8px;
+    font-size:12.5px;
+    font-weight:700;
+    color:#0057b8;
+    text-decoration:none;
+  }
+  .sticky-guest-jump:hover{
+    text-decoration:underline;
+  }
+  .room-card__media{
+    position:relative;
+    overflow:hidden;
+    aspect-ratio:16 / 10;
+    background:#e2e8f0;
+  }
+  .room-card__media img{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    display:block;
+  }
+  .room-card__credit{
+    position:absolute;
+    left:8px;
+    bottom:8px;
+    z-index:2;
+    min-height:0 !important;
+  }
+  .room-card__credit:empty{
+    display:none;
+  }
+  .room-card__credit .room-image-note{
+    margin:0;
+    display:inline-flex;
+    padding:2px 8px;
+    border-radius:999px;
+    background:rgba(15,23,42,.58);
+    font-size:10.5px;
+  }
+  .room-card__credit .room-image-note a{
+    color:rgba(248,250,252,.94) !important;
+    text-decoration:none;
   }
   .capacity-alert,
   .empty,
@@ -810,19 +912,19 @@
       <input type="hidden" name="user_lat" id="multiUserLat" value="<%= filters.user_lat || "" %>" />
       <input type="hidden" name="user_lng" id="multiUserLng" value="<%= filters.user_lng || "" %>" />
       <div class="online-form-grid">
-        <div class="online-field"><label>Tỉnh/thành</label>
+        <div class="online-field"><label>Tỉnh / Thành phố</label>
           <select name="hotel_city" id="onlineHotelCity">
-            <option value="">Chọn tỉnh/thành</option>
+            <option value="">Tất cả tỉnh/thành</option>
             <% hotelCityItems.forEach((city) => { %>
-              <option value="<%= city %>" <%= filters.hotel_city === city ? "selected" : "" %>><%= city %></option>
+              <option value="<%= city %>" <%= filters.hotel_city === city ? "selected" : "" %>><%= fmtLoc(city) %></option>
             <% }) %>
           </select>
         </div>
-        <div class="online-field"><label>Quận/huyện</label>
+        <div class="online-field"><label>Quận / Huyện</label>
           <select name="hotel_district" id="onlineHotelDistrict" data-selected-district="<%= filters.hotel_district || "" %>">
             <option value="">Chọn quận/huyện</option>
             <% hotelDistrictItems.forEach((district) => { %>
-              <option value="<%= district.value %>" data-city="<%= district.city %>" <%= filters.hotel_district === district.value ? "selected" : "" %>><%= district.value %></option>
+              <option value="<%= district.value %>" data-city="<%= district.city %>" <%= filters.hotel_district === district.value ? "selected" : "" %>><%= district.label %></option>
             <% }) %>
           </select>
         </div>
@@ -874,13 +976,13 @@
 
     <section class="booking-layout">
       <div>
-        <section class="online-panel online-booking-info">
-          <h2>Thông tin đặt phòng</h2>
+        <section class="online-panel online-booking-info" id="onlineGuestInfoSection">
+          <h2>Thông tin người đặt &amp; Lịch lưu trú</h2>
           <div class="online-form-grid">
-            <div class="online-field"><label>Họ tên</label><input name="ten_khach" required value="<%= formValues.ten_khach %>" /></div>
-            <div class="online-field"><label>CCCD/CMND</label><input name="cccd" required value="<%= formValues.cccd %>" /></div>
-            <div class="online-field"><label>Số điện thoại</label><input name="sdt" required value="<%= formValues.sdt %>" /></div>
-            <div class="online-field"><label>Email</label><input name="email" type="email" required value="<%= formValues.email %>" /></div>
+            <div class="online-field"><label>Họ tên *</label><input name="ten_khach" placeholder="Nguyễn Văn A" required value="<%= formValues.ten_khach %>" /></div>
+            <div class="online-field"><label>CCCD / CMND *</label><input name="cccd" placeholder="9–12 chữ số" required value="<%= formValues.cccd %>" /></div>
+            <div class="online-field"><label>Số điện thoại *</label><input name="sdt" placeholder="09xx..." required value="<%= formValues.sdt %>" /></div>
+            <div class="online-field"><label>Email *</label><input name="email" type="email" placeholder="ten@email.com" required value="<%= formValues.email %>" /></div>
             <div class="online-field" style="grid-column:1/-1">
               <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:0;font-size:13px;line-height:1.45">
                 <input type="checkbox" name="use_existing_customer" value="1" <%= ["1","true","on"].includes(String(formValues.use_existing_customer || "").toLowerCase()) ? "checked" : "" %> style="width:auto;min-height:auto;margin-top:3px" />
@@ -939,20 +1041,24 @@
             <div class="room-grid">
               <% rooms.forEach((room, index) => { %>
                 <article class="room-card <%= selectedIds.has(String(room.id)) ? "is-selected" : "" %>" data-room-card data-room-index="<%= index %>" data-room-collapsed="<%= index >= 12 && !selectedIds.has(String(room.id)) ? "true" : "false" %>">
-                  <img src="<%= room.imageUrl %>" alt="Phòng <%= room.soPhong %>" />
-                  <div class="room-card__body">
+                  <div class="room-card__media">
+                    <img src="<%= room.imageUrl %>" alt="Phòng <%= room.soPhong %>" />
                     <div class="room-card__credit"><%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %></div>
-                    <span class="online-kicker"><%= room.loaiLuuTruTen || "Hotel" %> · <%= room.tinhThanh %> · <%= room.khachSan %></span>
+                  </div>
+                  <div class="room-card__body">
+                    <span class="online-kicker"><%= room.loaiLuuTruTen || "Hotel" %> · <%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
                     <h3><%= room.loaiPhong %> · Phòng <%= room.soPhong %></h3>
-                    <p><%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong || "View lưu trú" %> · tối đa <%= room.soKhachToiDa %> khách</p>
+                    <p><%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong ? `View ${room.viewPhong}` : "View lưu trú" %> · tối đa <%= room.soKhachToiDa %> khách</p>
                     <% if (room.userDistanceLabel) { %>
                       <div class="room-distance"><span>⌖</span> Cách vị trí của bạn khoảng <%= room.userDistanceLabel %></div>
                     <% } %>
                     <% if (room.nearbyPlaceName) { %>
                       <div class="room-nearby">
-                        <span class="room-nearby__pin">G</span>
+                        <span class="room-nearby__pin" aria-hidden="true">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                        </span>
                         <div>
-                          <strong>Gần <%= room.nearbyPlaceName %></strong>
+                          <strong>Gần <%= fmtLoc(room.nearbyPlaceName) %></strong>
                           <span><%= room.nearbyDistanceLabel || "Đang cập nhật khoảng cách" %><%= room.nearbyTravelTimeLabel ? ` · khoảng ${room.nearbyTravelTimeLabel}` : "" %></span>
                         </div>
                       </div>
@@ -1001,19 +1107,34 @@
 
       <aside class="sticky-total">
         <section class="online-panel">
-          <h2>Tạm tính</h2>
+          <h2>Tạm tính đơn đặt</h2>
+          <div class="sticky-selection-pill" id="stickySelectionSummary">
+            <span>Chưa chọn phòng</span>
+            <strong id="stickyNightsBadge">Chọn ngày ở</strong>
+          </div>
+          <div class="sticky-quick-dates" aria-label="Chọn nhanh ngày lưu trú">
+            <div class="online-field">
+              <label for="quickCheckinDate">Nhận phòng</label>
+              <input id="quickCheckinDate" type="date" value="<%= formValues.ngay_nhan || filters.ngay_nhan %>" />
+            </div>
+            <div class="online-field">
+              <label for="quickCheckoutDate">Trả phòng</label>
+              <input id="quickCheckoutDate" type="date" value="<%= formValues.ngay_tra || filters.ngay_tra %>" />
+            </div>
+          </div>
           <div class="total-lines">
             <div class="total-line"><span>Tiền phòng</span><strong id="roomAmount">0 đ</strong></div>
-            <div class="total-line"><span>Dịch vụ</span><strong id="serviceAmount">0 đ</strong></div>
+            <div class="total-line"><span>Dịch vụ đi kèm</span><strong id="serviceAmount">0 đ</strong></div>
             <div class="total-line"><span>Khuyến mãi</span><strong id="discountAmount">0 đ</strong></div>
             <div class="total-line"><span>Sức chứa đã chọn</span><strong id="capacityTotal">0 khách</strong></div>
             <div class="total-line total-line--grand"><span>Tổng hóa đơn</span><strong id="grandTotal">0 đ</strong></div>
-            <div class="total-line total-line--grand"><span>Cọc 50%</span><strong id="depositAmount">0 đ</strong></div>
+            <div class="total-line total-line--deposit"><span>Cọc trước 50% (VietQR)</span><strong id="depositAmount">0 đ</strong></div>
           </div>
           <div class="capacity-alert" id="capacityAlert" hidden></div>
           <div class="booking-payment-action booking-payment-action--inline">
-            <button id="submitBookingButton" type="submit" form="multiBookingForm">Tạo QR cọc SePay</button>
+            <button id="submitBookingButton" type="submit" form="multiBookingForm">Tạo QR cọc SePay →</button>
           </div>
+          <a class="sticky-guest-jump" href="#onlineGuestInfoSection">↓ Điền thông tin người đặt bên dưới</a>
         </section>
       </aside>
     </section>
@@ -1064,7 +1185,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const selectedDistrict = districtSelect.dataset.selectedDistrict || districtSelect.value;
     const districts = selectedCity ? getDistrictData().filter((item) => item.city === selectedCity) : [];
     districtSelect.innerHTML = '<option value="">Chọn quận/huyện</option>' + districts
-      .map((item) => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.value)}</option>`)
+      .map((item) => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label || item.value)}</option>`)
       .join("");
     districtSelect.value = districts.some((item) => item.value === selectedDistrict) ? selectedDistrict : "";
     districtSelect.disabled = !selectedCity;
@@ -1233,7 +1354,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function recalc() {
     const stayNights = nights();
-    const roomAmount = selectedRooms().reduce((sum, room) => sum + room.price * stayNights, 0);
+    const chosenRooms = selectedRooms();
+    const roomAmount = chosenRooms.reduce((sum, room) => sum + room.price * stayNights, 0);
     const services = collectServices();
     const serviceAmount = services.reduce((sum, item) => {
       const row = serviceRows.find((node) => Number(node.dataset.serviceId || 0) === item.service_id);
@@ -1249,6 +1371,12 @@ document.addEventListener("DOMContentLoaded", function () {
     renderMoney("discountAmount", discount);
     renderMoney("grandTotal", total);
     renderMoney("depositAmount", Math.ceil(total * .5));
+    const summaryPill = document.getElementById("stickySelectionSummary");
+    if (summaryPill) {
+      const firstSpan = summaryPill.querySelector("span");
+      if (firstSpan) firstSpan.textContent = chosenRooms.length ? `Đã chọn ${chosenRooms.length} phòng` : "Chưa chọn phòng";
+    }
+    renderText("stickyNightsBadge", stayNights > 0 ? `${stayNights} đêm` : "Chọn ngày ở");
     const serviceBadge = document.getElementById("selectedServicesBadge");
     if (serviceBadge) {
       serviceBadge.textContent = services.length ? `Đã chọn ${services.length} dịch vụ ▾` : "Bấm để chọn thêm ▾";
@@ -1289,7 +1417,29 @@ document.addEventListener("DOMContentLoaded", function () {
       recalc();
     });
   });
-  ["checkinDate", "checkoutDate", "guestCount"].forEach((id) => document.getElementById(id)?.addEventListener("change", recalc));
+  const mainCheckin = document.getElementById("checkinDate");
+  const mainCheckout = document.getElementById("checkoutDate");
+  const quickCheckin = document.getElementById("quickCheckinDate");
+  const quickCheckout = document.getElementById("quickCheckoutDate");
+  const todayIso = new Date().toISOString().slice(0, 10);
+  [mainCheckin, mainCheckout, quickCheckin, quickCheckout].forEach((el) => { if (el) el.min = todayIso; });
+  quickCheckin?.addEventListener("change", () => {
+    if (mainCheckin) mainCheckin.value = quickCheckin.value;
+    recalc();
+  });
+  quickCheckout?.addEventListener("change", () => {
+    if (mainCheckout) mainCheckout.value = quickCheckout.value;
+    recalc();
+  });
+  mainCheckin?.addEventListener("change", () => {
+    if (quickCheckin) quickCheckin.value = mainCheckin.value;
+    recalc();
+  });
+  mainCheckout?.addEventListener("change", () => {
+    if (quickCheckout) quickCheckout.value = mainCheckout.value;
+    recalc();
+  });
+  document.getElementById("guestCount")?.addEventListener("change", recalc);
   promotionSelect?.addEventListener("change", () => {
     promoTouched = true;
     promoAutoPicked = false;

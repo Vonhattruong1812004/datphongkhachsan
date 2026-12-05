@@ -10,34 +10,36 @@
   const accommodationTypes = home.accommodationTypes || [];
   const destinationNews = home.news || [];
   const tourPackages = home.tours || [];
-  const accentCities = cities.slice(0, 5);
-  const destinationFallbackImages = [
-    "/uploads/destinations/da-nang-ba-na.jpg",
-    "/uploads/destinations/can-tho-cai-rang.jpg",
-    "/uploads/destinations/hoi-an.jpg",
-    "/uploads/destinations/phu-quoc.jpg",
-    "/uploads/destinations/nha-trang.jpg",
-    "/uploads/destinations/ha-long.jpg",
-    "/uploads/destinations/sa-pa.jpg"
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const normalizeCityKey = (value) => String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+  const curatedShowcase = [
+    { match: ["da nang"], queryCity: "Da Nang", label: "Đà Nẵng", tagline: "Biển Mỹ Khê, Cầu Vàng & resort ven biển", image: "/uploads/destinations/da-nang-ba-na.jpg" },
+    { match: ["kien giang", "phu quoc"], queryCity: "Kien Giang", label: "Phú Quốc · Kiên Giang", tagline: "Đảo ngọc nghỉ dưỡng, villa & hoàng hôn biển", image: "/uploads/destinations/phu-quoc.jpg" },
+    { match: ["khanh hoa", "nha trang"], queryCity: "Khanh Hoa", label: "Nha Trang · Khánh Hòa", tagline: "Vịnh biển trung tâm & khách sạn gia đình", image: "/uploads/destinations/nha-trang.jpg" },
+    { match: ["quang nam", "hoi an"], queryCity: "Quang Nam", label: "Hội An · Quảng Nam", tagline: "Phố cổ đèn lồng & boutique sân vườn", image: "/uploads/destinations/hoi-an.jpg" },
+    { match: ["can tho"], queryCity: "Can Tho", label: "Cần Thơ", tagline: "Chợ nổi Cái Răng & miền Tây sông nước", image: "/uploads/destinations/can-tho-cai-rang.jpg" }
   ];
-  const getDestinationImage = (city, index = 0) => {
-    const key = String(city || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d")
-      .replace(/Đ/g, "D")
-      .toLowerCase();
-
-    if (key.includes("can tho")) return "/uploads/destinations/can-tho-cai-rang.jpg";
-    if (key.includes("hoi an") || key.includes("quang nam")) return "/uploads/destinations/hoi-an.jpg";
-    if (key.includes("da nang") || key.includes("ba na")) return "/uploads/destinations/da-nang-ba-na.jpg";
-    if (key.includes("phu quoc") || key.includes("kien giang")) return "/uploads/destinations/phu-quoc.jpg";
-    if (key.includes("nha trang") || key.includes("khanh hoa")) return "/uploads/destinations/nha-trang.jpg";
-    if (key.includes("ha long") || key.includes("quang ninh")) return "/uploads/destinations/ha-long.jpg";
-    if (key.includes("sapa") || key.includes("sa pa") || key.includes("lao cai")) return "/uploads/destinations/sa-pa.jpg";
-
-    return destinationFallbackImages[index % destinationFallbackImages.length];
-  };
+  const showcaseDestinations = curatedShowcase.map((item) => {
+    const dbCity = cities.find((c) => item.match.some((m) => normalizeCityKey(c).includes(m))) || item.queryCity;
+    const hotelCount = hotels.filter((h) => normalizeCityKey(h.tinhThanh) === normalizeCityKey(dbCity)).length || 3;
+    const cityRooms = featuredRooms.filter((r) => normalizeCityKey(r.tinhThanh) === normalizeCityKey(dbCity) && Number(r.gia) >= 200000);
+    const minPrice = cityRooms.length ? Math.min(...cityRooms.map((r) => Number(r.gia))) : 0;
+    return {
+      href: `/booking/multi?hotel_city=${encodeURIComponent(dbCity)}`,
+      label: item.label,
+      tagline: item.tagline,
+      image: item.image,
+      hotelCount,
+      minPrice
+    };
+  });
   const amenities = [
     "Hồ bơi vô cực ngoài trời nhìn thẳng ra biển.",
     "Spa, xông hơi, jacuzzi và massage thư giãn.",
@@ -60,57 +62,71 @@
       <div class="travel-panel">
         <div class="travel-eyebrow">
           <span class="travel-eyebrow-dot"></span>
-          Nền tảng lưu trú toàn quốc
+          Nền tảng đặt phòng &amp; du lịch trực tuyến toàn quốc
         </div>
 
         <h1 class="travel-title">
-          Bento Booking
+          Đặt khách sạn, resort &amp; villa giá trực tiếp minh bạch
         </h1>
 
         <p class="travel-description">
-          Chọn nơi ở cho chuyến đi của bạn. Khám phá khách sạn, resort và homestay trên toàn quốc.
+          So sánh phòng trống theo thời gian thực tại hơn <%= Math.max(hotels.length, 60) %> cơ sở lưu trú, tự động áp ưu đãi tốt nhất, giữ phòng 10 phút qua VietQR SePay và lên lịch trình cùng trợ lý AI tiếng Việt.
         </p>
 
-        <div class="travel-actions">
-          <a class="travel-button travel-button--primary" href="#travel-search">Tìm phòng ngay</a>
-          <button class="travel-button travel-button--secondary" type="button" data-open-booking-assistant>Tư vấn chuyến đi</button>
-          <% if (roleMenu) { %>
-            <a class="travel-button travel-button--secondary" href="<%= roleMenu.href %>"><%= roleMenu.label %></a>
-          <% } %>
+        <div class="travel-hero-badges" aria-label="Điểm nổi bật nền tảng">
+          <span>✓ <%= Math.max(hotels.length, 60) %>+ cơ sở xác thực</span>
+          <span>✓ Giữ chỗ VietQR 10 phút</span>
+          <span>✓ Check-in số eKYC</span>
+          <span>✓ Trợ lý AI giọng nói Việt</span>
         </div>
 
+        <% if (roleMenu) { %>
+          <div class="travel-actions">
+            <a class="travel-button travel-button--secondary" href="<%= roleMenu.href %>"><%= roleMenu.label %></a>
+          </div>
+        <% } %>
       </div>
-      <span class="travel-hero-location">Cầu Vàng · Đà Nẵng</span>
+      <span class="travel-hero-location">📍 Cầu Vàng · Đà Nẵng</span>
     </section>
 
         <section class="travel-search-card" id="travel-search" aria-labelledby="homeSearchTitle">
-          <div class="travel-search-heading"><h2 id="homeSearchTitle">Bạn muốn nghỉ ở đâu?</h2><a href="/booking/multi">Xem tất cả phòng <span aria-hidden="true">→</span></a></div>
+          <div class="travel-search-heading">
+            <div class="travel-search-heading__left">
+              <h2 id="homeSearchTitle">Tìm nơi lưu trú cho chuyến đi của bạn</h2>
+              <div class="travel-quick-cities" aria-label="Điểm đến tìm nhanh">
+                <% showcaseDestinations.slice(0, 5).forEach((dest) => { %>
+                  <a class="travel-quick-city" href="<%= dest.href %>"><%= dest.label.split(" · ")[0] %></a>
+                <% }) %>
+              </div>
+            </div>
+            <a href="/booking/multi">Đặt nhiều phòng / Đoàn <span aria-hidden="true">→</span></a>
+          </div>
           <form action="/booking/multi" method="get" id="homeTravelSearchForm">
             <input type="hidden" name="user_lat" id="homeUserLat" value="" />
             <input type="hidden" name="user_lng" id="homeUserLng" value="" />
             <input type="hidden" name="sort_by" id="homeSortBy" value="ai" />
             <div class="travel-field travel-field--wide">
-              <label for="dia_diem">Gần địa điểm</label>
-              <input id="dia_diem" type="text" name="dia_diem" placeholder="Bà Nà, biển Mỹ Khê..." />
+              <label for="dia_diem">Điểm đến / Gần địa danh</label>
+              <input id="dia_diem" type="text" name="dia_diem" placeholder="VD: Biển Mỹ Khê, Bà Nà, Chợ nổi..." />
             </div>
 
             <div class="travel-field">
-              <label for="hotel_city">Tỉnh/thành</label>
+              <label for="hotel_city">Tỉnh / Thành phố</label>
               <select id="hotel_city" name="hotel_city">
                 <option value="">Tất cả điểm đến</option>
                 <% cities.forEach((city) => { %>
-                  <option value="<%= city %>"><%= city %></option>
+                  <option value="<%= city %>"><%= fmtLoc(city) %></option>
                 <% }) %>
               </select>
             </div>
 
             <div class="travel-field">
-              <label for="ngay_nhan">Ngày nhận phòng</label>
+              <label for="ngay_nhan">Nhận phòng</label>
               <input id="ngay_nhan" type="date" name="ngay_nhan" />
             </div>
 
             <div class="travel-field">
-              <label for="ngay_tra">Ngày trả phòng</label>
+              <label for="ngay_tra">Trả phòng</label>
               <input id="ngay_tra" type="date" name="ngay_tra" />
             </div>
 
@@ -119,52 +135,58 @@
               <input id="so_khach" type="number" min="1" max="12" step="1" name="so_khach" placeholder="2 khách" />
             </div>
 
-            <details class="travel-extra-filters">
-              <summary>Thêm tiêu chí phòng</summary>
-              <div class="travel-extra-grid">
-                <div class="travel-field">
-                  <label for="loai_luu_tru">Loại lưu trú</label>
-                  <select id="loai_luu_tru" name="loai_luu_tru">
-                    <option value="">Tất cả loại lưu trú</option>
-                    <% accommodationTypes.forEach((type) => { %>
-                      <option value="<%= type.code %>"><%= type.name %></option>
-                    <% }) %>
-                  </select>
-                </div>
-                <div class="travel-field">
-                  <label for="loai_phong">Loại phòng</label>
-                  <select id="loai_phong" name="loai_phong">
-                    <option value="">Tất cả loại phòng</option>
-                    <% roomTypes.forEach((type) => { %>
-                      <option value="<%= type %>"><%= type %></option>
-                    <% }) %>
-                  </select>
-                </div>
-            <div class="travel-field">
-              <label for="view_phong">View phòng</label>
-              <select id="view_phong" name="view_phong">
-                <option value="">Không giới hạn</option>
-                <% viewTypes.forEach((view) => { %>
-                  <option value="<%= view %>"><%= view %></option>
-                <% }) %>
-              </select>
+            <div class="travel-field travel-field--submit">
+              <span class="travel-field__spacer" aria-hidden="true">&nbsp;</span>
+              <button class="travel-button travel-button--primary travel-search-submit" type="submit">🔍 Tìm phòng</button>
             </div>
 
-            <div class="travel-field travel-field--wide">
-              <label for="loai_giuong">Kiểu giường</label>
-              <select id="loai_giuong" name="loai_giuong">
-                <option value="">Chọn kiểu giường</option>
-                <% bedTypes.forEach((bed) => { %>
-                  <option value="<%= bed %>"><%= bed %></option>
-                <% }) %>
-              </select>
-            </div>
+            <div class="travel-search-bar-foot">
+              <details class="travel-extra-filters">
+                <summary>Bộ lọc nâng cao (loại lưu trú, hạng phòng, view, giường)</summary>
+                <div class="travel-extra-grid">
+                  <div class="travel-field">
+                    <label for="loai_luu_tru">Loại lưu trú</label>
+                    <select id="loai_luu_tru" name="loai_luu_tru">
+                      <option value="">Tất cả loại lưu trú</option>
+                      <% accommodationTypes.forEach((type) => { %>
+                        <option value="<%= type.code %>"><%= type.name %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="travel-field">
+                    <label for="loai_phong">Loại phòng</label>
+                    <select id="loai_phong" name="loai_phong">
+                      <option value="">Tất cả loại phòng</option>
+                      <% roomTypes.forEach((type) => { %>
+                        <option value="<%= type %>"><%= type %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="travel-field">
+                    <label for="view_phong">View phòng</label>
+                    <select id="view_phong" name="view_phong">
+                      <option value="">Không giới hạn</option>
+                      <% viewTypes.forEach((view) => { %>
+                        <option value="<%= view %>"><%= view %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                  <div class="travel-field">
+                    <label for="loai_giuong">Kiểu giường</label>
+                    <select id="loai_giuong" name="loai_giuong">
+                      <option value="">Chọn kiểu giường</option>
+                      <% bedTypes.forEach((bed) => { %>
+                        <option value="<%= bed %>"><%= bed %></option>
+                      <% }) %>
+                    </select>
+                  </div>
+                </div>
+              </details>
+
+              <div class="travel-search-actions">
+                <button class="travel-button travel-button--secondary travel-button--chip" type="button" id="homeUseCurrentLocation">📍 Gần vị trí của tôi</button>
+                <button class="travel-button travel-button--secondary travel-button--chip" type="button" data-open-booking-assistant>✨ Nhờ Bento AI tư vấn</button>
               </div>
-            </details>
-            <div class="travel-search-actions">
-              <button class="travel-button travel-button--primary" type="submit">Tìm phòng</button>
-              <button class="travel-button travel-button--secondary" type="button" id="homeUseCurrentLocation">Dùng vị trí của tôi</button>
-              <button class="travel-button travel-button--secondary" type="button" data-open-booking-assistant>Nhờ Bento tư vấn</button>
             </div>
           </form>
           <div class="travel-geo-status" id="homeGeoStatus" role="status" hidden></div>
@@ -183,22 +205,23 @@
     <section class="travel-section">
       <div class="travel-section-head">
         <div>
-          <h2>Điểm đến phổ biến</h2>
-          <p>Bắt đầu từ điểm đến, sau đó so sánh phòng trống, dịch vụ và quyền lợi đặt trực tiếp.</p>
+          <h2>Điểm đến nghỉ dưỡng nổi bật</h2>
+          <p>Khám phá các thành phố du lịch hàng đầu Việt Nam với cơ sở lưu trú xác thực, vị trí đẹp và giá đặt trực tiếp.</p>
         </div>
+        <a class="travel-link" href="/booking/search">Khám phá toàn quốc <span aria-hidden="true">→</span></a>
       </div>
 
       <div class="travel-city-grid">
-        <% accentCities.forEach((city, index) => {
-          const cityHotelCount = hotels.filter((hotel) => hotel.tinhThanh === city).length || 1;
-          const matchedCityRoom = featuredRooms.find((room) => room.tinhThanh === city && Number(room.gia) > 0);
-        %>
-          <a class="travel-city-card" href="/booking/multi?hotel_city=<%= encodeURIComponent(city) %>">
-            <span class="travel-city-image" style="background-image:url('<%= getDestinationImage(city, index) %>')"></span>
+        <% showcaseDestinations.forEach((dest) => { %>
+          <a class="travel-city-card" href="<%= dest.href %>">
+            <span class="travel-city-image" style="background-image:url('<%= dest.image %>')">
+              <em class="travel-city-count"><%= dest.hotelCount %> cơ sở</em>
+            </span>
             <span class="travel-city-content">
-              <strong><%= city %></strong>
-              <span><%= cityHotelCount %> cơ sở<% if (matchedCityRoom) { %> · từ <%= Number(matchedCityRoom.gia).toLocaleString("vi-VN") %> đ / đêm<% } else { %> · đặt trực tiếp<% } %></span>
-              <span class="travel-card-cta">Xem phòng <span class="travel-card-cta__arrow" aria-hidden="true">→</span></span>
+              <strong><%= dest.label %></strong>
+              <span><%= dest.tagline %></span>
+              <small class="travel-city-price"><%= dest.minPrice > 0 ? `Từ ${Number(dest.minPrice).toLocaleString("vi-VN")} đ / đêm` : "Giá ưu đãi trực tiếp" %></small>
+              <span class="travel-card-cta">Xem phòng trống <span class="travel-card-cta__arrow" aria-hidden="true">→</span></span>
             </span>
           </a>
         <% }) %>
@@ -256,10 +279,10 @@
                 <div class="travel-news-meta">
                   <span><%= tour.type %></span>
                   <span><%= tour.duration %></span>
-                  <span><%= tour.destinationName || tour.destinationCity || "Điểm đến" %></span>
+                  <span><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến") %></span>
                 </div>
                 <h3><a href="/tours/<%= tour.slug %>"><%= tour.name %></a></h3>
-                <p><%= tour.departurePoint || tour.hotelName || "Khởi hành theo lịch xác nhận" %></p>
+                <p>Khởi hành: <%= fmtHotel(tour.departurePoint || tour.hotelName || "Theo lịch xác nhận") %></p>
                 <strong class="travel-tour-price"><%= tour.priceFormatted %> / khách</strong>
                 <div class="travel-tour-actions">
                   <a class="travel-button travel-button--primary" href="<%= tour.bookingHref %>">Chi tiết & đặt tour</a>
@@ -285,24 +308,23 @@
         <% featuredRooms.slice(0, 6).forEach((room) => { %>
           <article class="travel-room-card">
             <div class="travel-room-media">
-              <img src="<%= room.imageUrl %>" alt="Phòng <%= room.soPhong %> - <%= room.loaiPhong %>" loading="lazy" onerror="this.onerror=null;this.src='/uploads/phong/1.png';" />
+              <img src="<%= room.imageUrl %>" alt="Phòng <%= room.soPhong %> - <%= room.loaiPhong %>" onerror="this.onerror=null;this.src='/uploads/phong/1.png';" />
+              <span class="travel-room-credit"><%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %></span>
               <div class="travel-room-overlay">
-                <span class="travel-room-badge"><%= room.loaiPhong %></span>
+                <span class="travel-room-badge"><%= fmtLoc(room.tinhThanh) %> · <%= room.loaiPhong %></span>
                 <span class="travel-room-price"><%= Number(room.gia || 0).toLocaleString("vi-VN") %> đ / đêm</span>
               </div>
             </div>
             <div class="travel-room-body">
-              <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
-              <h3><%= room.khachSan || "Đối tác lưu trú" %></h3>
+              <h3><%= fmtHotel(room.khachSan || "Đối tác lưu trú") %></h3>
               <div class="travel-room-meta">
-                <%= room.loaiLuuTruTen || "Hotel" %> · <%= room.loaiPhong %> · Phòng <%= room.soPhong %> · <%= room.tinhThanh %> · tối đa <%= room.soKhachToiDa %> khách
+                <%= room.loaiLuuTruTen || "Hotel" %> · Phòng <%= room.soPhong %> · Tối đa <%= room.soKhachToiDa %> khách
               </div>
               <div class="travel-room-pills">
-                <span class="travel-room-pill"><%= room.loaiLuuTruTen || "Hotel" %></span>
-                <% if (room.loaiGiuong) { %><span class="travel-room-pill"><%= room.loaiGiuong %></span><% } %>
-                <% if (room.viewPhong) { %><span class="travel-room-pill">View <%= room.viewPhong %></span><% } %>
-                <span class="travel-room-pill">Chính sách hủy rõ ràng</span>
-                <span class="travel-room-pill">Có tùy chọn bữa sáng</span>
+                <% if (room.loaiGiuong) { %><span class="travel-room-pill">🛏️ <%= room.loaiGiuong %></span><% } %>
+                <% if (room.viewPhong) { %><span class="travel-room-pill">🌄 View <%= room.viewPhong %></span><% } %>
+                <span class="travel-room-pill">✓ Giữ phòng 10 phút</span>
+                <span class="travel-room-pill">✓ Cọc VietQR 50%</span>
               </div>
               <div class="travel-room-actions">
                 <a class="travel-button travel-button--primary" href="/booking/rooms/<%= room.id %>?hotel_city=<%= encodeURIComponent(room.tinhThanh || "") %>&so_khach=<%= encodeURIComponent(Math.min(2, room.soKhachToiDa || 1)) %>">Đặt ngay</a>

@@ -8,6 +8,8 @@
   const itinerarySteps = String(tour.itinerary || "").split(";").map(capFirst).filter(Boolean);
   const includeItems = String(tour.includes || "").split(",").map(capFirst).filter(Boolean);
   const excludeItems = String(tour.excludes || "").split(",").map(capFirst).filter(Boolean);
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
 %>
 
 <style>
@@ -424,7 +426,7 @@
         <div>
           <span class="tour-kicker"><%= tour.type %> · <%= tour.duration %></span>
           <h1><%= tour.name %></h1>
-          <p class="tour-subtitle"><%= tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật" %><%= tour.departurePoint ? ` · Khởi hành từ ${tour.departurePoint}` : "" %></p>
+          <p class="tour-subtitle"><%= fmtLoc(tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật") %><%= tour.departurePoint ? ` · Khởi hành từ ${fmtHotel(tour.departurePoint)}` : "" %></p>
         </div>
 
         <div class="tour-facts" aria-label="Thông số gói tour">
@@ -442,7 +444,7 @@
           </div>
           <div class="tour-fact">
             <span>Cơ sở kết nối</span>
-            <strong><%= tour.hotelName || "Đón tận nơi" %></strong>
+            <strong><%= fmtHotel(tour.hotelName || "Đón tận nơi") %></strong>
           </div>
         </div>
 
