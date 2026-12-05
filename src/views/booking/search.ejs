@@ -8,18 +8,29 @@
   const staffMode = String((typeof query !== "undefined" && query && query.staff_mode) || "");
   const selectedPromoId = String((typeof query !== "undefined" && query && query.ma_km) || "");
   const isCskhAssist = staffMode === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
-  const searchQueryParams = new URLSearchParams(filters || {});
+  const cleanFilterParams = (rawFilters) => {
+    const params = new URLSearchParams();
+    const zeroKeys = new Set(["so_khach", "gia_goi_y", "gia_tu", "gia_den", "user_lat", "user_lng"]);
+    Object.entries(rawFilters || {}).forEach(([k, v]) => {
+      const s = String(v ?? "").trim();
+      if (!s) return;
+      if (zeroKeys.has(k) && Number(s) <= 0) return;
+      params.set(k, s);
+    });
+    return params;
+  };
+  const searchQueryParams = cleanFilterParams(filters || {});
   if (staffMode) searchQueryParams.set("staff_mode", staffMode);
   if (selectedPromoId) searchQueryParams.set("ma_km", selectedPromoId);
   const searchQuery = searchQueryParams.toString();
   const roomHref = (room) => {
-    const params = new URLSearchParams(filters || {});
+    const params = cleanFilterParams(filters || {});
     if (staffMode) params.set("staff_mode", staffMode);
     if (selectedPromoId) params.set("ma_km", selectedPromoId);
     return `/booking/rooms/${room.id}${params.toString() ? `?${params.toString()}` : ""}`;
   };
   const roomDetailHref = (room) => {
-    const params = new URLSearchParams(filters || {});
+    const params = cleanFilterParams(filters || {});
     if (staffMode) params.set("staff_mode", staffMode);
     if (selectedPromoId) params.set("ma_km", selectedPromoId);
     return `/booking/rooms/${room.id}/detail${params.toString() ? `?${params.toString()}` : ""}`;
@@ -342,11 +353,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
     margin-top: 14px;
+    align-items: stretch;
   }
 
   .guest-dest-card {
     display: flex;
     flex-direction: column;
+    height: 100%;
     overflow: hidden;
     border-radius: 12px;
     border: 1px solid #d5e6fa;
@@ -365,14 +378,17 @@
   .guest-dest-card img {
     width: 100%;
     height: 136px;
+    flex-shrink: 0;
     object-fit: cover;
     display: block;
   }
 
   .guest-dest-card__body {
-    padding: 12px;
-    display: grid;
-    gap: 4px;
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 5px;
   }
 
   .guest-dest-card__body strong {
@@ -384,6 +400,27 @@
     font-size: 12.5px;
     color: #52657b;
     line-height: 1.45;
+  }
+
+  .guest-dest-card__cta {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid #eef2f7;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #0057b8 !important;
+    font-size: 13px !important;
+    font-weight: 800;
+  }
+
+  .guest-dest-card__cta em {
+    font-style: normal;
+    transition: transform 0.15s ease;
+  }
+
+  .guest-dest-card:hover .guest-dest-card__cta em {
+    transform: translateX(4px);
   }
 
   @media (max-width: 900px) {
@@ -400,18 +437,23 @@
 
   .guest-field {
     gap: 5px;
+    align-content: start;
   }
 
   .guest-field label {
     color: #52657b;
     font-size: 12px;
+    line-height: 1.3;
     letter-spacing: 0;
     text-transform: none;
   }
 
   .guest-field input,
   .guest-field select {
+    height: 42px;
     min-height: 42px;
+    padding: 0 10px;
+    font-size: 13.5px;
     border-radius: 8px;
     border-color: #d8e4f2;
     background: #ffffff;
@@ -425,6 +467,17 @@
   .guest-actions {
     gap: 8px;
     margin-top: 14px;
+  }
+
+  .guest-filter-panel .guest-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .guest-filter-panel .guest-actions .guest-button--primary {
+    grid-column: 1 / -1;
+    width: 100%;
   }
 
   .guest-button {
@@ -478,28 +531,30 @@
 
   .room-fresh__body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 240px;
+    grid-template-columns: minmax(0, 1fr) 236px;
     gap: 10px 18px;
-    align-content: start;
+    align-items: stretch;
     padding: 16px 18px;
   }
 
   .room-main {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
 
-  /* The "Ảnh minh họa" note is the first grid child: give it a full row so
-     room info stays in the left column and price/actions in the right column. */
-  .room-fresh__body > .room-image-note {
-    grid-column: 1 / -1;
-    margin: 0;
+  .room-main > .room-image-note {
+    margin: 0 0 6px;
   }
 
   .room-booking-side {
-    display: grid;
-    justify-items: end;
-    align-content: start;
-    gap: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    border-left: 1px solid #edf2f7;
+    padding-left: 18px;
   }
 
   .room-badge {
@@ -530,6 +585,9 @@
     margin: 8px 0;
     border-radius: 8px;
     background: #f8fbff;
+    align-items: center;
+    width: 100%;
+    max-width: 420px;
   }
 
   .room-nearby__pin {
@@ -537,7 +595,8 @@
   }
 
   .room-signal {
-    margin: 8px 0 0;
+    margin-top: auto;
+    padding-top: 8px;
   }
 
   .room-signal span {
@@ -651,7 +710,11 @@
     }
 
     .room-booking-side {
-      justify-items: start;
+      align-items: flex-start;
+      border-left: 0;
+      border-top: 1px solid #edf2f7;
+      padding-left: 0;
+      padding-top: 12px;
     }
 
     .room-price {
@@ -843,6 +906,7 @@
             <div class="guest-dest-card__body">
               <strong><%= dest.name %></strong>
               <span><%= dest.subtitle %></span>
+              <span class="guest-dest-card__cta">Xem phòng trống <em aria-hidden="true">→</em></span>
             </div>
           </a>
         <% }) %>
@@ -874,9 +938,9 @@
           <article class="room-fresh" data-search-card <%- roomIndex >= 8 ? 'data-collapsed="true"' : "" %>>
             <img src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
             <div class="room-fresh__body">
-              <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
               <div class="room-main">
-                <span class="room-badge"><%= room.loaiLuuTruTen || "Hotel" %> · <%= room.quanHuyen || room.tinhThanh || "Điểm đến" %></span>
+                <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
+                <span class="room-badge" style="width:fit-content"><%= room.loaiLuuTruTen || "Hotel" %> · <%= room.quanHuyen || room.tinhThanh || "Điểm đến" %></span>
                 <h3><%= room.khachSan || `${room.loaiPhong} phòng ${room.soPhong}` %></h3>
                 <p><%= room.loaiPhong %> · Phòng <%= room.soPhong %> · <%= room.loaiGiuong || "Giường tiêu chuẩn" %> · <%= room.viewPhong || "View nội khu" %></p>
                 <p class="room-address"><%= room.diaChi || "Địa chỉ đang được cập nhật" %><%= room.tinhThanh ? ` · ${room.tinhThanh}` : "" %></p>

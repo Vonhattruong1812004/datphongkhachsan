@@ -41,7 +41,7 @@
   const amenities = [
     "Hồ bơi vô cực ngoài trời nhìn thẳng ra biển.",
     "Spa, xông hơi, jacuzzi và massage thư giãn.",
-    "Nhà hàng buffet sáng cùng thực đơn Au - A.",
+    "Nhà hàng buffet sáng cùng thực đơn Âu - Á.",
     "Rooftop bar và nhạc live cuối tuần.",
     "Khu vui chơi trẻ em và phòng gym hiện đại.",
     "Tour tham quan, thuê xe và đưa đón sân bay."
@@ -84,7 +84,7 @@
     </section>
 
         <section class="travel-search-card" id="travel-search" aria-labelledby="homeSearchTitle">
-          <div class="travel-search-heading"><h2 id="homeSearchTitle">Bạn muốn nghỉ ở đâu?</h2><a href="/booking/multi">Xem tất cả phòng</a></div>
+          <div class="travel-search-heading"><h2 id="homeSearchTitle">Bạn muốn nghỉ ở đâu?</h2><a href="/booking/multi">Xem tất cả phòng <span aria-hidden="true">→</span></a></div>
           <form action="/booking/multi" method="get" id="homeTravelSearchForm">
             <input type="hidden" name="user_lat" id="homeUserLat" value="" />
             <input type="hidden" name="user_lng" id="homeUserLng" value="" />
@@ -189,12 +189,16 @@
       </div>
 
       <div class="travel-city-grid">
-        <% accentCities.forEach((city, index) => { %>
+        <% accentCities.forEach((city, index) => {
+          const cityHotelCount = hotels.filter((hotel) => hotel.tinhThanh === city).length || 1;
+          const matchedCityRoom = featuredRooms.find((room) => room.tinhThanh === city && Number(room.gia) > 0);
+        %>
           <a class="travel-city-card" href="/booking/multi?hotel_city=<%= encodeURIComponent(city) %>">
             <span class="travel-city-image" style="background-image:url('<%= getDestinationImage(city, index) %>')"></span>
             <span class="travel-city-content">
               <strong><%= city %></strong>
-              <span><%= hotels.filter((hotel) => hotel.tinhThanh === city).length || 1 %> cơ sở · từ <%= Number((featuredRooms.find((room) => room.tinhThanh === city)?.gia) || 5000).toLocaleString("vi-VN") %> đ / đêm</span>
+              <span><%= cityHotelCount %> cơ sở<% if (matchedCityRoom) { %> · từ <%= Number(matchedCityRoom.gia).toLocaleString("vi-VN") %> đ / đêm<% } else { %> · đặt trực tiếp<% } %></span>
+              <span class="travel-card-cta">Xem phòng <span class="travel-card-cta__arrow" aria-hidden="true">→</span></span>
             </span>
           </a>
         <% }) %>
@@ -208,7 +212,7 @@
             <h2>Tin tức du lịch</h2>
             <p>Điểm đến đang được bàn tán, có ảnh, cảm xúc và bình luận cộng đồng.</p>
           </div>
-          <a class="travel-link" href="/news">Xem chuyên mục tin tức</a>
+          <a class="travel-link" href="/news">Xem chuyên mục tin tức <span aria-hidden="true">→</span></a>
         </div>
 
         <div class="travel-news-grid">
@@ -226,6 +230,7 @@
                 </div>
                 <h3><%= article.title %></h3>
                 <p><%= article.summary %></p>
+                <span class="travel-card-cta">Đọc bài viết <span class="travel-card-cta__arrow" aria-hidden="true">→</span></span>
               </div>
             </a>
           <% }) %>
@@ -240,25 +245,25 @@
             <h2>Gói tour du lịch</h2>
             <p>Tour theo điểm đến, dễ ghép với phòng gần khu tham quan.</p>
           </div>
-          <a class="travel-link" href="/tours">Xem tất cả tour</a>
+          <a class="travel-link" href="/tours">Xem tất cả tour <span aria-hidden="true">→</span></a>
         </div>
 
         <div class="travel-tour-grid">
           <% tourPackages.forEach((tour) => { %>
             <article class="travel-tour-card">
-              <img src="<%= tour.imageUrl %>" alt="<%= tour.name %>" loading="lazy" />
+              <a class="travel-tour-media" href="/tours/<%= tour.slug %>"><img src="<%= tour.imageUrl %>" alt="<%= tour.name %>" loading="lazy" /></a>
               <div class="travel-tour-body">
                 <div class="travel-news-meta">
                   <span><%= tour.type %></span>
                   <span><%= tour.duration %></span>
                   <span><%= tour.destinationName || tour.destinationCity || "Điểm đến" %></span>
                 </div>
-                <h3><%= tour.name %></h3>
+                <h3><a href="/tours/<%= tour.slug %>"><%= tour.name %></a></h3>
                 <p><%= tour.departurePoint || tour.hotelName || "Khởi hành theo lịch xác nhận" %></p>
                 <strong class="travel-tour-price"><%= tour.priceFormatted %> / khách</strong>
                 <div class="travel-tour-actions">
-                  <a class="travel-button travel-button--primary" href="<%= tour.bookingHref %>">Yêu cầu tour</a>
-                  <a class="travel-button travel-button--secondary" href="<%= tour.roomSearchHref %>">Tìm phòng gần đây</a>
+                  <a class="travel-button travel-button--primary" href="<%= tour.bookingHref %>">Chi tiết & đặt tour</a>
+                  <a class="travel-button travel-button--secondary" href="<%= tour.roomSearchHref %>">Phòng gần đây</a>
                 </div>
               </div>
             </article>
@@ -273,7 +278,7 @@
           <h2>Phòng nổi bật</h2>
           <p>Phòng được trình bày rõ giá, vị trí, tiện ích và có lối đặt nhanh.</p>
         </div>
-        <a class="travel-link" href="/booking/multi">Xem tất cả phòng</a>
+        <a class="travel-link" href="/booking/multi">Xem tất cả phòng <span aria-hidden="true">→</span></a>
       </div>
 
       <div class="travel-room-grid">
@@ -300,8 +305,8 @@
                 <span class="travel-room-pill">Có tùy chọn bữa sáng</span>
               </div>
               <div class="travel-room-actions">
-                <a class="travel-button travel-button--primary" href="/booking/rooms/<%= room.id %>/detail?hotel_city=<%= encodeURIComponent(room.tinhThanh || "") %>&so_khach=<%= encodeURIComponent(room.soKhachToiDa || 1) %>">Đặt ngay</a>
-                <a class="travel-room-link" href="/booking/multi?hotel_city=<%= encodeURIComponent(room.tinhThanh) %>">Xem chi tiết</a>
+                <a class="travel-button travel-button--primary" href="/booking/rooms/<%= room.id %>?hotel_city=<%= encodeURIComponent(room.tinhThanh || "") %>&so_khach=<%= encodeURIComponent(Math.min(2, room.soKhachToiDa || 1)) %>">Đặt ngay</a>
+                <a class="travel-room-link" href="/booking/rooms/<%= room.id %>/detail?hotel_city=<%= encodeURIComponent(room.tinhThanh || "") %>">Xem chi tiết <span aria-hidden="true">→</span></a>
               </div>
             </div>
           </article>
@@ -355,7 +360,7 @@
           <h2>Dành cho đối tác lưu trú</h2>
           <p>Khách sạn, resort, homestay, penthouse và villa có thể đăng cơ sở lên hệ thống để bán phòng toàn quốc.</p>
         </div>
-        <a class="travel-link" href="mailto:partners@bentobooking.vn">Liên hệ đăng cơ sở</a>
+        <a class="travel-link" href="mailto:partners@bentobooking.vn">Liên hệ đăng cơ sở <span aria-hidden="true">→</span></a>
       </div>
 
       <div class="travel-trust-grid" aria-label="Quy trình dành cho đối tác">

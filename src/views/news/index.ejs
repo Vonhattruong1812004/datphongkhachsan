@@ -70,26 +70,36 @@
   }
 
   .news-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     overflow: hidden;
     text-decoration: none;
     color: inherit;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
   }
 
   .news-card:hover {
     border-color: #006ce4;
     box-shadow: 0 18px 42px rgba(0, 108, 228, .14);
+    transform: translateY(-2px);
   }
 
   .news-card img {
     width: 100%;
-    height: 100%;
-    min-height: 245px;
+    height: 320px;
+    min-height: 220px;
+    flex-shrink: 0;
     object-fit: cover;
     display: block;
     background: #dbeafe;
   }
 
   .news-card__body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
     padding: 16px;
   }
 
@@ -97,23 +107,52 @@
   .news-card__body h3 {
     margin: 8px 0;
     color: #102033 !important;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.02em;
   }
 
   .news-card__body h2 {
-    font-size: 30px;
-    line-height: 1.1;
+    font-size: 26px;
+    line-height: 1.24;
   }
 
   .news-card__body h3 {
-    font-size: 18px;
-    line-height: 1.18;
+    font-size: 17px;
+    line-height: 1.32;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .news-card__body p {
     margin: 0;
     color: #64748b !important;
     line-height: 1.55;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .news-card__cta {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid #edf2f7;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #0057b8;
+    font-size: 13.5px;
+    font-weight: 800;
+  }
+
+  .news-card:hover .news-card__cta span {
+    transform: translateX(4px);
+  }
+
+  .news-card__cta span {
+    display: inline-block;
+    transition: transform 0.16s ease;
   }
 
   .news-meta,
@@ -154,18 +193,26 @@
 
   .news-side .news-card {
     display: grid;
-    grid-template-columns: 132px minmax(0, 1fr);
+    grid-template-columns: 136px minmax(0, 1fr);
+    align-items: stretch;
   }
 
   .news-side .news-card img {
-    min-height: 0;
+    min-height: 140px;
     height: 100%;
+  }
+
+  .news-side .news-card__cta {
+    padding-top: 8px;
+    border-top: 0;
+    font-size: 12.5px;
   }
 
   .news-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+    align-items: stretch;
   }
 
   .news-grid .news-card img {
@@ -173,16 +220,30 @@
     min-height: 168px;
   }
 
-  @media (max-width: 980px) {
-    .news-hero,
+  @media (max-width: 1080px) {
     .news-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 980px) {
+    .news-hero {
       grid-template-columns: 1fr;
+    }
+    .news-card img {
+      height: 220px;
     }
     .news-titlebar {
       display: block;
     }
     .news-link {
       margin-top: 12px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .news-grid {
+      grid-template-columns: 1fr;
     }
   }
 </style>
@@ -194,7 +255,7 @@
         <h1>Tin tức du lịch</h1>
         <p>Điểm đến hot, ảnh đẹp, nguồn tham khảo rõ ràng và thảo luận như một diễn đàn nhỏ.</p>
       </div>
-      <a class="news-link" href="/booking/multi">Tìm phòng theo điểm đến</a>
+      <a class="news-link" href="/booking/multi">Tìm phòng theo điểm đến <span aria-hidden="true" style="margin-left:5px;">→</span></a>
     </section>
 
     <% if (mainArticle) { %>
@@ -214,6 +275,7 @@
                 <span class="news-pill"><%= reactionLabels[key] %>: <%= mainArticle.reactions[key] %></span>
               <% }) %>
             </div>
+            <span class="news-card__cta" style="margin-top:14px;">Đọc bài viết đầy đủ <span aria-hidden="true">→</span></span>
           </div>
         </a>
 
@@ -225,6 +287,7 @@
                 <div class="news-meta"><span><%= article.location %></span><span><%= article.viralScore %> hot score</span></div>
                 <h3><%= article.title %></h3>
                 <p><%= article.comments.length %> bình luận đang bàn tán</p>
+                <span class="news-card__cta">Đọc tiếp <span aria-hidden="true">→</span></span>
               </div>
             </a>
           <% }) %>
@@ -240,6 +303,7 @@
             <div class="news-meta"><span class="news-pill"><%= article.location %></span><span><%= article.readingMinutes %> phút</span></div>
             <h3><%= article.title %></h3>
             <p><%= article.summary %></p>
+            <span class="news-card__cta">Đọc bài viết <span aria-hidden="true">→</span></span>
           </div>
         </a>
       <% }) %>

@@ -23,14 +23,21 @@
   .tour-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;border:1px solid #bfdbfe;background:#eff6ff;color:#003b95;padding:9px 14px;font-weight:900;text-decoration:none;cursor:pointer}
   .tour-button--primary{border-color:#006ce4;background:#006ce4;color:#fff}
   .tour-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-  .tour-card{overflow:hidden;text-decoration:none;color:inherit;display:flex;flex-direction:column}
-  .tour-card img{width:100%;height:190px;object-fit:cover;display:block;background:#dbeafe}
+  .tour-card{overflow:hidden;text-decoration:none;color:inherit;display:flex;flex-direction:column;height:100%;transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+  .tour-card:hover{border-color:#60a5fa;box-shadow:0 16px 36px rgba(0,108,228,.12);transform:translateY(-2px)}
+  .tour-card__media{display:block;overflow:hidden;flex-shrink:0}
+  .tour-card img{width:100%;height:190px;object-fit:cover;display:block;background:#dbeafe;transition:transform .24s ease}
+  .tour-card:hover img{transform:scale(1.04)}
   .tour-card__body{padding:16px;display:flex;flex-direction:column;gap:10px;flex:1}
-  .tour-card h2{margin:0;color:#102033;font-size:22px;line-height:1.15;letter-spacing:-.025em}
+  .tour-card h2{margin:0;color:#102033;font-size:20px;line-height:1.28;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .tour-card h2 a{color:inherit;text-decoration:none}
+  .tour-card h2 a:hover{color:#0057b8}
   .tour-meta,.tour-chip-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .tour-chip{border:1px solid #bae6fd;border-radius:999px;background:#eff6ff;color:#075985;padding:5px 9px;font-size:12px;font-weight:850}
-  .tour-price{margin-top:auto;color:#047857;font-size:23px;font-weight:1000;letter-spacing:-.03em}
+  .tour-price{margin-top:auto;color:#047857;font-size:22px;font-weight:1000;letter-spacing:-.02em}
   .tour-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .tour-card .tour-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tour-card .tour-actions .tour-button{padding:9px 10px;font-size:13.5px;white-space:nowrap}
   .tour-empty{padding:20px;border:1px dashed #bfdbfe;border-radius:8px;background:#f8fbff;color:#64748b}
   .tour-alert{padding:12px 14px;border-radius:8px;background:#ecfdf5;border:1px solid #bbf7d0;color:#047857;font-weight:850}
   @media(max-width:1000px){.tour-hero,.tour-filter form,.tour-grid{grid-template-columns:1fr}.tour-hero__media{min-height:220px}}
@@ -44,8 +51,8 @@
         <h1>Chọn tour, giữ phòng gần điểm đến.</h1>
         <p>Khách có thể xem tour nổi bật, lọc theo địa điểm, loại tour và ngân sách. Mỗi tour đều nối sang tìm phòng gần điểm tham quan để tạo combo nghỉ dưỡng rõ ràng hơn.</p>
         <div class="tour-actions">
-          <a class="tour-button tour-button--primary" href="#tour-list">Xem tour</a>
-          <a class="tour-button" href="/booking/search">Tìm phòng trước</a>
+          <a class="tour-button tour-button--primary" href="#tour-list">Xem danh sách tour ↓</a>
+          <a class="tour-button" href="/booking/search">Tìm phòng trước →</a>
         </div>
       </div>
       <div class="tour-hero__media" aria-hidden="true"></div>
@@ -92,18 +99,18 @@
         <div class="tour-grid">
           <% tours.forEach((tour) => { %>
             <article class="tour-card">
-              <a href="/tours/<%= tour.slug %>"><img src="<%= tour.imageUrl %>" alt="<%= tour.name %>" /></a>
+              <a class="tour-card__media" href="/tours/<%= tour.slug %>"><img src="<%= tour.imageUrl %>" alt="<%= tour.name %>" /></a>
               <div class="tour-card__body">
                 <div class="tour-chip-row">
                   <span class="tour-chip"><%= tour.type %></span>
                   <span class="tour-chip"><%= tour.duration %></span>
                 </div>
-                <h2><%= tour.name %></h2>
+                <h2><a href="/tours/<%= tour.slug %>"><%= tour.name %></a></h2>
                 <p class="tour-muted"><%= tour.destinationName || tour.destinationCity || "Điểm đến đang cập nhật" %><%= tour.hotelName ? ` · khởi hành từ ${tour.hotelName}` : "" %></p>
                 <div class="tour-price"><%= tour.priceFormatted %> / khách</div>
                 <div class="tour-actions">
-                  <a class="tour-button tour-button--primary" href="<%= tour.bookingHref %>">Yêu cầu tour</a>
-                  <a class="tour-button" href="<%= tour.roomSearchHref %>">Tìm phòng gần đây</a>
+                  <a class="tour-button tour-button--primary" href="<%= tour.bookingHref %>">Xem & đặt tour</a>
+                  <a class="tour-button" href="<%= tour.roomSearchHref %>">Phòng gần đây</a>
                 </div>
               </div>
             </article>
