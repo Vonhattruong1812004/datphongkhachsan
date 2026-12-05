@@ -35,7 +35,7 @@
   .fd-customer-panel {
     display: none;
     margin-top: 10px;
-    padding: 14px;
+    padding: 12px 14px;
     border-radius: 12px;
     border: 1px solid #dbe4f0;
     background: #f8fafc;
@@ -43,21 +43,67 @@
   .fd-customer-panel.is-active {
     display: block;
   }
-  .fd-customer-results {
+  .fd-customer-search-wrap {
+    position: relative;
+  }
+  .fd-customer-search-wrap[hidden] {
+    display: none !important;
+  }
+  .fd-customer-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 60;
+    max-height: 310px;
+    overflow-y: auto;
+    padding: 8px;
+    border-radius: 12px;
+    border: 1px solid #93c5fd;
+    background: #ffffff;
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.18);
     display: grid;
-    gap: 8px;
-    margin-top: 10px;
+    gap: 6px;
+  }
+  .fd-customer-popover[hidden] {
+    display: none !important;
+  }
+  .fd-customer-popover__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 6px 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #475569;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .fd-customer-popover__close {
+    border: 0 !important;
+    background: transparent !important;
+    color: #64748b !important;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 2px 6px !important;
+    min-height: 0 !important;
+    height: auto !important;
+    cursor: pointer;
+    box-shadow: none !important;
+  }
+  .fd-customer-popover__close:hover {
+    color: #0f172a !important;
   }
   .fd-customer-card {
     width: 100%;
     text-align: left;
     padding: 10px 12px;
     border-radius: 10px !important;
-    border: 1px solid #cbd5e1 !important;
+    border: 1px solid #dbe4f0 !important;
     background: #ffffff !important;
     color: #0f172a !important;
     cursor: pointer;
     box-shadow: none !important;
+    transition: border-color 0.14s ease, background 0.14s ease;
   }
   .fd-customer-card:hover {
     border-color: #0066cc !important;
@@ -77,16 +123,37 @@
   }
   .fd-customer-selected {
     display: none;
-    margin-top: 10px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
     padding: 10px 12px;
     border-radius: 10px;
-    border: 1px solid #a7f3d0;
+    border: 1px solid #86efac;
     background: #ecfdf5;
     color: #065f46;
     font-size: 13px;
   }
   .fd-customer-selected.is-visible {
+    display: flex;
+  }
+  .fd-customer-selected__info strong {
     display: block;
+    color: #065f46;
+    font-size: 13.5px;
+  }
+  .fd-customer-selected__info span {
+    display: block;
+    margin-top: 2px;
+    color: #047857;
+    font-size: 12.5px;
+  }
+  @keyframes fdFieldFlash {
+    0% { background-color: #ecfdf5; border-color: #34d399; }
+    100% { background-color: #ffffff; border-color: #cbd5e1; }
+  }
+  .fd-input-filled-flash {
+    animation: fdFieldFlash 1.2s ease;
   }
   .fd-room-guest-box {
     margin-top: 12px;
@@ -303,20 +370,27 @@
               <button class="adm-seg-tab <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="existing">Khách cũ đã lưu trú</button>
             </div>
 
+            <% const hasPreselectedExisting = form.customer_mode === 'existing' && Boolean(form.existing_customer_id); %>
             <div class="fd-customer-panel <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" id="existingCustomerPanel">
-              <div class="adm-search-inline">
-                <div class="adm-field" style="grid-column:auto">
-                  <label for="existingCustomerKeyword">Tìm khách cũ theo SĐT, CCCD, Email hoặc Họ tên</label>
-                  <input id="existingCustomerKeyword" type="search" placeholder="Nhập ít nhất 2 ký tự rồi bấm Tìm khách..." autocomplete="off" />
+              <div class="fd-customer-search-wrap" id="existingCustomerSearchWrap" <%= hasPreselectedExisting ? 'hidden' : '' %>>
+                <div class="adm-search-inline">
+                  <div class="adm-field" style="grid-column:auto">
+                    <label for="existingCustomerKeyword">Tìm khách cũ theo SĐT, CCCD, Email hoặc Họ tên</label>
+                    <input id="existingCustomerKeyword" type="search" placeholder="Gõ ít nhất 2 ký tự (VD: 0333 hoặc tên khách) để chọn nhanh..." autocomplete="off" />
+                  </div>
+                  <div class="adm-search-inline__actions">
+                    <button class="adm-btn adm-btn--primary" type="button" id="btnLookupExistingCustomer">Tìm khách</button>
+                  </div>
                 </div>
-                <div class="adm-search-inline__actions">
-                  <button class="adm-btn adm-btn--primary" type="button" id="btnLookupExistingCustomer">Tìm khách</button>
-                </div>
+                <div class="fd-customer-popover" id="existingCustomerResults" role="listbox" aria-label="Kết quả tìm khách cũ" hidden></div>
               </div>
-              <div class="fd-customer-results" id="existingCustomerResults"></div>
-              <div class="fd-customer-selected <%= form.customer_mode === 'existing' && form.existing_customer_id ? 'is-visible' : '' %>" id="selectedCustomerCard">
-                <strong>Đã chọn hồ sơ khách hàng cũ</strong>
-                <div id="selectedCustomerText" style="margin-top:2px">Mã hồ sơ #<%= form.existing_customer_id || '' %> sẽ đứng tên người đại diện đơn này.</div>
+
+              <div class="fd-customer-selected <%= hasPreselectedExisting ? 'is-visible' : '' %>" id="selectedCustomerCard">
+                <div class="fd-customer-selected__info">
+                  <strong id="selectedCustomerTitle">✓ Đã chọn khách cũ: <%= form.leader_ten_kh || `Mã KH #${form.existing_customer_id || ''}` %><% if (form.existing_customer_id) { %> (Mã KH #<%= form.existing_customer_id %>)<% } %></strong>
+                  <span id="selectedCustomerText">CCCD: <%= form.leader_cccd || 'chưa có' %> · SĐT: <%= form.leader_sdt || 'chưa có' %> · Thông tin đã điền sẵn ngay bên dưới</span>
+                </div>
+                <button class="adm-btn adm-btn--sm" type="button" id="btnChangeExistingCustomer">Đổi khách khác</button>
               </div>
             </div>
 
@@ -616,11 +690,14 @@
     const modeTabs = document.querySelectorAll("[data-customer-mode-tab]");
     const existingPanel = document.getElementById("existingCustomerPanel");
     const newPanel = document.getElementById("newCustomerPanel");
+    const existingSearchWrap = document.getElementById("existingCustomerSearchWrap");
     const existingKeyword = document.getElementById("existingCustomerKeyword");
     const lookupExistingButton = document.getElementById("btnLookupExistingCustomer");
     const existingResults = document.getElementById("existingCustomerResults");
     const selectedCustomerCard = document.getElementById("selectedCustomerCard");
+    const selectedCustomerTitle = document.getElementById("selectedCustomerTitle");
     const selectedCustomerText = document.getElementById("selectedCustomerText");
+    const changeExistingButton = document.getElementById("btnChangeExistingCustomer");
     const quickRoomFilter = document.getElementById("quickRoomFilter");
 
     quickRoomFilter?.addEventListener("input", () => {
@@ -724,6 +801,23 @@
       return map[status] || "Chưa gửi ảnh CCCD";
     }
 
+    function closeCustomerPopup() {
+      if (!existingResults) return;
+      existingResults.hidden = true;
+      existingResults.innerHTML = "";
+    }
+
+    function openCustomerSearchInput(focusInput = false) {
+      if (existingSearchWrap) existingSearchWrap.hidden = false;
+      selectedCustomerCard?.classList.remove("is-visible");
+      if (focusInput) {
+        window.setTimeout(() => {
+          existingKeyword?.focus();
+          existingKeyword?.select();
+        }, 20);
+      }
+    }
+
     function setCustomerMode(mode) {
       const nextMode = mode === "existing" ? "existing" : "new";
       if (customerModeInput) customerModeInput.value = nextMode;
@@ -732,41 +826,62 @@
       });
       existingPanel?.classList.toggle("is-active", nextMode === "existing");
       newPanel?.classList.toggle("is-active", nextMode === "new");
+      closeCustomerPopup();
       if (nextMode === "new") {
         if (existingCustomerIdInput) existingCustomerIdInput.value = "";
         selectedCustomerCard?.classList.remove("is-visible");
+        if (existingSearchWrap) existingSearchWrap.hidden = false;
+      } else if (!existingCustomerIdInput?.value) {
+        openCustomerSearchInput(true);
       }
     }
 
     function applyExistingCustomer(customer) {
       if (!customer) return;
       setCustomerMode("existing");
-      if (existingCustomerIdInput) existingCustomerIdInput.value = customer.id || "";
+      closeCustomerPopup();
+      if (existingCustomerIdInput) existingCustomerIdInput.value = String(customer.id || "");
       if (fields.leader_ten_kh) fields.leader_ten_kh.value = customer.tenKhach || "";
       if (fields.leader_cccd) fields.leader_cccd.value = customer.cccd || "";
       if (fields.leader_sdt) fields.leader_sdt.value = customer.sdt || "";
       if (fields.leader_email) fields.leader_email.value = customer.email || "";
       const addressInput = form?.querySelector('[name="leader_diachi"]');
       if (addressInput) addressInput.value = customer.diaChi || "";
+
+      if (existingSearchWrap) existingSearchWrap.hidden = true;
       selectedCustomerCard?.classList.add("is-visible");
-      if (selectedCustomerText) {
-        selectedCustomerText.textContent = `${customer.tenKhach || "Khách hàng"} · CCCD ${customer.cccd || "chưa có"} · Đã đặt ${customer.bookingCount || 0} lần${customer.hasAccount ? " · Đã có tài khoản" : " · Chưa có tài khoản"}`;
+      if (selectedCustomerTitle) {
+        selectedCustomerTitle.textContent = `✓ Đã chọn khách cũ: ${customer.tenKhach || "Khách hàng"} (Mã KH #${customer.id})`;
       }
+      if (selectedCustomerText) {
+        selectedCustomerText.textContent = `CCCD: ${customer.cccd || "chưa có"} · SĐT: ${customer.sdt || "chưa có"} · Đã đặt ${customer.bookingCount || 0} lần — Thông tin đã điền sẵn bên dưới`;
+      }
+
       ["leader_ten_kh", "leader_cccd", "leader_sdt", "leader_email"].forEach((name) => {
         touched[name] = true;
         validateField(name, true);
+        const inputEl = fields[name];
+        if (inputEl) {
+          inputEl.classList.remove("fd-input-filled-flash");
+          void inputEl.offsetWidth;
+          inputEl.classList.add("fd-input-filled-flash");
+        }
       });
     }
+
+    let lookupDebounceTimer = null;
+    let lookupRequestSeq = 0;
 
     async function lookupExistingCustomers() {
       if (!existingResults || !existingKeyword) return;
       const keyword = existingKeyword.value.trim();
-      existingResults.innerHTML = "";
       if (keyword.length < 2) {
-        existingResults.innerHTML = '<div style="font-size:12.5px;color:#64748b">Vui lòng nhập ít nhất 2 ký tự để tra cứu khách cũ.</div>';
+        existingResults.hidden = false;
+        existingResults.innerHTML = '<div style="padding:8px 10px;font-size:12.5px;color:#64748b">Vui lòng nhập ít nhất 2 ký tự (SĐT, CCCD hoặc tên khách) để tìm.</div>';
         return;
       }
 
+      const seq = ++lookupRequestSeq;
       lookupExistingButton.disabled = true;
       lookupExistingButton.textContent = "Đang tìm...";
       try {
@@ -774,41 +889,82 @@
           headers: { Accept: "application/json" }
         });
         const payload = await response.json();
+        if (seq !== lookupRequestSeq) return;
         const customers = Array.isArray(payload?.data) ? payload.data : [];
+        existingResults.hidden = false;
         if (!customers.length) {
-          existingResults.innerHTML = '<div style="font-size:12.5px;color:#64748b">Không tìm thấy hồ sơ khách cũ phù hợp. Bạn có thể chuyển sang mục Khách mới lần đầu.</div>';
+          existingResults.innerHTML = '<div style="padding:10px 12px;font-size:12.5px;color:#64748b">Không tìm thấy khách cũ phù hợp. Nếu khách lần đầu đến ở, hãy chọn mục <strong>Khách mới lần đầu</strong>.</div>';
           return;
         }
 
-        existingResults.innerHTML = customers.map((customer, index) => `
-          <button class="fd-customer-card" type="button" data-customer-index="${index}">
-            <strong>${escapeHtml(customer.tenKhach)} · Mã KH #${escapeHtml(customer.id)}</strong>
-            <span>CCCD: ${escapeHtml(customer.cccd || "chưa có")} · SĐT: ${escapeHtml(customer.sdt || "chưa có")} · Email: ${escapeHtml(customer.email || "chưa có")}</span>
-            <span>${escapeHtml(translateEkyc(customer.trangThaiEkyc))} · ${Number(customer.bookingCount || 0)} lần lưu trú · ${customer.hasAccount ? "Đã có tài khoản" : "Chưa có tài khoản"}</span>
-          </button>
-        `).join("");
+        existingResults.innerHTML = `
+          <div class="fd-customer-popover__head">
+            <span>Bấm chọn 1 hồ sơ bên dưới (${customers.length} kết quả)</span>
+            <button type="button" class="fd-customer-popover__close" data-close-customer-popup>Đóng ✕</button>
+          </div>
+          ${customers.map((customer, index) => `
+            <button class="fd-customer-card" type="button" role="option" data-customer-index="${index}">
+              <strong>${escapeHtml(customer.tenKhach)} · Mã KH #${escapeHtml(customer.id)}</strong>
+              <span>CCCD: ${escapeHtml(customer.cccd || "chưa có")} · SĐT: ${escapeHtml(customer.sdt || "chưa có")} · Email: ${escapeHtml(customer.email || "chưa có")}</span>
+              <span>${escapeHtml(translateEkyc(customer.trangThaiEkyc))} · ${Number(customer.bookingCount || 0)} lần lưu trú · ${customer.hasAccount ? "Đã có tài khoản" : "Chưa có tài khoản"}</span>
+            </button>
+          `).join("")}
+        `;
+
+        existingResults.querySelector("[data-close-customer-popup]")?.addEventListener("click", () => {
+          closeCustomerPopup();
+        });
 
         existingResults.querySelectorAll("[data-customer-index]").forEach((button) => {
-          button.addEventListener("click", () => {
+          button.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
             applyExistingCustomer(customers[Number(button.getAttribute("data-customer-index") || 0)]);
           });
         });
       } catch (_error) {
-        existingResults.innerHTML = '<div style="font-size:12.5px;color:#be123c">Không thể tra cứu khách hàng lúc này.</div>';
+        existingResults.hidden = false;
+        existingResults.innerHTML = '<div style="padding:10px 12px;font-size:12.5px;color:#be123c">Không thể tra cứu khách hàng lúc này.</div>';
       } finally {
-        lookupExistingButton.disabled = false;
-        lookupExistingButton.textContent = "Tìm khách";
+        if (seq === lookupRequestSeq) {
+          lookupExistingButton.disabled = false;
+          lookupExistingButton.textContent = "Tìm khách";
+        }
       }
     }
 
     modeTabs.forEach((button) => {
       button.addEventListener("click", () => setCustomerMode(button.getAttribute("data-customer-mode-tab")));
     });
+    changeExistingButton?.addEventListener("click", () => {
+      if (existingCustomerIdInput) existingCustomerIdInput.value = "";
+      openCustomerSearchInput(true);
+    });
     lookupExistingButton?.addEventListener("click", lookupExistingCustomers);
+    existingKeyword?.addEventListener("input", () => {
+      if (lookupDebounceTimer) clearTimeout(lookupDebounceTimer);
+      const val = existingKeyword.value.trim();
+      if (!val) {
+        closeCustomerPopup();
+        return;
+      }
+      if (val.length >= 2) {
+        lookupDebounceTimer = setTimeout(lookupExistingCustomers, 220);
+      }
+    });
     existingKeyword?.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
+        if (lookupDebounceTimer) clearTimeout(lookupDebounceTimer);
         lookupExistingCustomers();
+      } else if (event.key === "Escape") {
+        closeCustomerPopup();
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (!existingResults || existingResults.hidden) return;
+      if (existingSearchWrap && !existingSearchWrap.contains(event.target)) {
+        closeCustomerPopup();
       }
     });
 

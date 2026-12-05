@@ -2310,35 +2310,60 @@ export class FrontdeskService {
     const like = `%${normalized.replace(/[%_]/g, "\\$&")}%`;
     const result = await query<DirectBookingCustomerRow>(
       `
+        WITH matched AS (
+          SELECT
+            kh.makhachhang AS id,
+            kh.tenkh AS "tenKhach",
+            kh.sdt,
+            kh.email,
+            kh.cccd,
+            kh.diachi AS "diaChi",
+            kh.loaikhach AS "loaiKhach",
+            kh.trangthaiekyc AS "trangThaiEkyc",
+            EXISTS (
+              SELECT 1
+              FROM taikhoan tk
+              WHERE tk.makhachhang = kh.makhachhang
+              LIMIT 1
+            ) AS "hasAccount",
+            COUNT(gd.magiaodich)::int AS "bookingCount",
+            MAX(gd.ngaygiaodich)::text AS "lastBookingAt",
+            CASE WHEN $1 <> '' AND kh.cccd = $1 THEN 0 ELSE 1 END AS "exactRank"
+          FROM khachhang kh
+          LEFT JOIN giaodich gd ON gd.makhachhang = kh.makhachhang
+          WHERE ($1 <> '' AND kh.cccd = $1)
+             OR kh.tenkh ILIKE $2 ESCAPE '\\'
+             OR kh.email ILIKE $2 ESCAPE '\\'
+             OR kh.sdt ILIKE $2 ESCAPE '\\'
+             OR kh.cccd ILIKE $2 ESCAPE '\\'
+          GROUP BY kh.makhachhang
+        ),
+        deduped AS (
+          SELECT DISTINCT ON (
+            CASE
+              WHEN COALESCE(TRIM(cccd), '') <> '' THEN 'CCCD:' || TRIM(cccd)
+              ELSE 'ID:' || id::text
+            END
+          ) *
+          FROM matched
+          ORDER BY
+            CASE
+              WHEN COALESCE(TRIM(cccd), '') <> '' THEN 'CCCD:' || TRIM(cccd)
+              ELSE 'ID:' || id::text
+            END,
+            "hasAccount" DESC,
+            "bookingCount" DESC,
+            id ASC
+        )
         SELECT
-          kh.makhachhang AS id,
-          kh.tenkh AS "tenKhach",
-          kh.sdt,
-          kh.email,
-          kh.cccd,
-          kh.diachi AS "diaChi",
-          kh.loaikhach AS "loaiKhach",
-          kh.trangthaiekyc AS "trangThaiEkyc",
-          EXISTS (
-            SELECT 1
-            FROM taikhoan tk
-            WHERE tk.makhachhang = kh.makhachhang
-            LIMIT 1
-          ) AS "hasAccount",
-          COUNT(gd.magiaodich)::int AS "bookingCount",
-          MAX(gd.ngaygiaodich)::text AS "lastBookingAt"
-        FROM khachhang kh
-        LEFT JOIN giaodich gd ON gd.makhachhang = kh.makhachhang
-        WHERE ($1 <> '' AND kh.cccd = $1)
-           OR kh.tenkh ILIKE $2 ESCAPE '\\'
-           OR kh.email ILIKE $2 ESCAPE '\\'
-           OR kh.sdt ILIKE $2 ESCAPE '\\'
-           OR kh.cccd ILIKE $2 ESCAPE '\\'
-        GROUP BY kh.makhachhang
+          id, "tenKhach", sdt, email, cccd, "diaChi", "loaiKhach", "trangThaiEkyc",
+          "hasAccount", "bookingCount", "lastBookingAt"
+        FROM deduped
         ORDER BY
-          CASE WHEN $1 <> '' AND kh.cccd = $1 THEN 0 ELSE 1 END,
-          MAX(gd.ngaygiaodich) DESC NULLS LAST,
-          kh.makhachhang DESC
+          "exactRank" ASC,
+          "bookingCount" DESC,
+          "lastBookingAt" DESC NULLS LAST,
+          id ASC
         LIMIT 8
       `,
       [exactCccd, like]
@@ -2532,61 +2557,99 @@ export class FrontdeskService {
     };
   }
 
+  private async resolveExistingDirectBookingCustomer(
+    customerMode: string | undefined,
+    rawExistingId: number | undefined,
+    leader: { cccd: string; sdt: string; email: string }
+  ): Promise<{ id: number; cccd: string | null; sdt: string | null; email: string | null } | null> {
+    if (String(customerMode || "") !== "existing") {
+      return null;
+    }
+
+    const explicitId = Math.max(0, Number(rawExistingId || 0));
+    if (explicitId > 0) {
+      const selectedCustomer = await query<{ id: number; cccd: string | null; sdt: string | null; email: string | null }>(
+        `
+          SELECT makhachhang AS id, cccd, sdt, email
+          FROM khachhang
+          WHERE makhachhang = $1
+          LIMIT 1
+        `,
+        [explicitId]
+      );
+      if (!selectedCustomer.rows[0]) {
+        throw new HttpError(404, "Hồ sơ khách hàng cũ đã chọn không tồn tại.");
+      }
+      if (String(selectedCustomer.rows[0].cccd || "").trim() && String(selectedCustomer.rows[0].cccd || "").trim() !== leader.cccd) {
+        throw new HttpError(409, "Số CCCD trên biểu mẫu không khớp với hồ sơ khách hàng cũ đã chọn.");
+      }
+      return selectedCustomer.rows[0];
+    }
+
+    const fallbackMatch = await query<{ id: number; cccd: string | null; sdt: string | null; email: string | null }>(
+      `
+        SELECT kh.makhachhang AS id, kh.cccd, kh.sdt, kh.email
+        FROM khachhang kh
+        WHERE kh.cccd = $1
+        ORDER BY
+          EXISTS (SELECT 1 FROM taikhoan tk WHERE tk.makhachhang = kh.makhachhang) DESC,
+          kh.makhachhang ASC
+        LIMIT 1
+      `,
+      [leader.cccd]
+    );
+    if (!fallbackMatch.rows[0]) {
+      throw new HttpError(422, "Vui lòng tìm và bấm chọn hồ sơ khách cũ trong danh sách gợi ý.");
+    }
+    return fallbackMatch.rows[0];
+  }
+
   private async validateDirectBookingIdentity(input: DirectBookingHoldInput) {
-    const existingCustomerId = Math.max(0, Number(input.existing_customer_id || 0));
-    const useExistingCustomer = String(input.customer_mode || "") === "existing" && existingCustomerId > 0;
     const leader = {
       tenKhach: String(input.leader_ten_kh || "").trim(),
       cccd: String(input.leader_cccd || "").trim(),
       sdt: String(input.leader_sdt || "").trim(),
       email: String(input.leader_email || "").trim()
     };
-    if (!leader.tenKhach) throw new HttpError(422, "Thieu ten truong doan.");
-    if (!/^\d{9,12}$/.test(leader.cccd)) throw new HttpError(422, "CCCD truong doan khong hop le.");
-    if (!leader.sdt || !/^(0|\+84)\d{8,10}$/.test(leader.sdt)) throw new HttpError(422, "SDT truong doan khong hop le.");
-    if (!leader.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leader.email)) throw new HttpError(422, "Email truong doan khong hop le.");
+    if (!leader.tenKhach) throw new HttpError(422, "Vui lòng nhập họ tên người đại diện.");
+    if (!/^\d{9,12}$/.test(leader.cccd)) throw new HttpError(422, "Số CCCD người đại diện không hợp lệ.");
+    if (!leader.sdt || !/^(0|\+84)\d{8,10}$/.test(leader.sdt)) throw new HttpError(422, "Số điện thoại người đại diện không hợp lệ.");
+    if (!leader.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leader.email)) throw new HttpError(422, "Địa chỉ Email người đại diện không hợp lệ.");
 
     const usedCccds = new Set<string>([leader.cccd]);
     for (const guest of input.room_guests || []) {
       const cccd = String(guest?.cccd || "").trim();
       if (cccd) {
-        if (!/^\d{9,12}$/.test(cccd)) throw new HttpError(422, `CCCD khach phong ${guest.room_id} khong hop le.`);
-        if (usedCccds.has(cccd)) throw new HttpError(422, `CCCD bi trung trong form: ${cccd}`);
+        if (!/^\d{9,12}$/.test(cccd)) throw new HttpError(422, `Số CCCD khách phòng ${guest.room_id} không hợp lệ.`);
+        if (usedCccds.has(cccd)) throw new HttpError(422, `Số CCCD bị trùng trên biểu mẫu: ${cccd}`);
         usedCccds.add(cccd);
       }
     }
     for (const member of input.members || []) {
       const cccd = String(member?.cccd || "").trim();
       if (cccd) {
-        if (!/^\d{9,12}$/.test(cccd)) throw new HttpError(422, `CCCD thanh vien khong hop le: ${cccd}`);
-        if (usedCccds.has(cccd)) throw new HttpError(422, `CCCD bi trung trong form: ${cccd}`);
+        if (!/^\d{9,12}$/.test(cccd)) throw new HttpError(422, `Số CCCD thành viên đoàn không hợp lệ: ${cccd}`);
+        if (usedCccds.has(cccd)) throw new HttpError(422, `Số CCCD bị trùng trên biểu mẫu: ${cccd}`);
         usedCccds.add(cccd);
       }
     }
 
-    if (useExistingCustomer) {
-      const selectedCustomer = await query<{ id: number; cccd: string | null }>(
-        `
-          SELECT makhachhang AS id, cccd
-          FROM khachhang
-          WHERE makhachhang = $1
-          LIMIT 1
-        `,
-        [existingCustomerId]
-      );
-      if (!selectedCustomer.rows[0]) {
-        throw new HttpError(404, "Khach hang cu da chon khong ton tai.");
-      }
-      if (String(selectedCustomer.rows[0].cccd || "") && String(selectedCustomer.rows[0].cccd || "") !== leader.cccd) {
-        throw new HttpError(409, "CCCD tren form khong khop voi ho so khach hang cu da chon.");
-      }
+    const existingCustomer = await this.resolveExistingDirectBookingCustomer(
+      input.customer_mode,
+      input.existing_customer_id,
+      leader
+    );
+    if (existingCustomer) {
+      input.customer_mode = "existing";
+      input.existing_customer_id = existingCustomer.id;
     }
 
     await this.assertDirectBookingIdentifiersAvailable({
       leader,
       roomGuests: input.room_guests || [],
       members: input.members || [],
-      excludedCustomerId: useExistingCustomer ? existingCustomerId : 0
+      excludedCustomerId: existingCustomer ? existingCustomer.id : 0,
+      existingCustomer
     });
   }
 
@@ -2595,12 +2658,14 @@ export class FrontdeskService {
     roomGuests?: Array<{ cccd?: string; sdt?: string; email?: string }>;
     members?: Array<{ cccd?: string; sdt?: string; email?: string }>;
     excludedCustomerId?: number;
+    existingCustomer?: { id: number; cccd: string | null; sdt: string | null; email: string | null } | null;
   }) {
-    const excludedCustomerId = Math.max(0, Number(input.excludedCustomerId || 0));
+    const excludedCustomerId = Math.max(0, Number(input.excludedCustomerId || input.existingCustomer?.id || 0));
+    const existingCustomer = input.existingCustomer || null;
     const people = [input.leader, ...(input.roomGuests || []), ...(input.members || [])];
-    const cccds = new Set<string>();
-    const phones = new Set<string>();
-    const emails = new Set<string>();
+    const formCccds = new Set<string>();
+    const formPhones = new Set<string>();
+    const formEmails = new Set<string>();
 
     for (const person of people) {
       const cccd = String(person?.cccd || "").trim();
@@ -2608,63 +2673,107 @@ export class FrontdeskService {
       const email = String(person?.email || "").trim().toLowerCase();
 
       if (cccd) {
-        if (cccds.has(cccd)) {
-          throw new HttpError(422, `CCCD bi trung trong form: ${cccd}`);
+        if (formCccds.has(cccd)) {
+          throw new HttpError(422, `Số CCCD bị trùng trên biểu mẫu: ${cccd}`);
         }
-        cccds.add(cccd);
+        formCccds.add(cccd);
       }
       if (phone) {
-        if (phones.has(phone)) {
-          throw new HttpError(422, `So dien thoai bi trung trong form: ${phone}`);
+        if (formPhones.has(phone)) {
+          throw new HttpError(422, `Số điện thoại bị trùng trên biểu mẫu: ${phone}`);
         }
-        phones.add(phone);
+        formPhones.add(phone);
       }
       if (email) {
-        if (emails.has(email)) {
-          throw new HttpError(422, `Email bi trung trong form: ${email}`);
+        if (formEmails.has(email)) {
+          throw new HttpError(422, `Địa chỉ Email bị trùng trên biểu mẫu: ${email}`);
         }
-        emails.add(email);
+        formEmails.add(email);
       }
     }
 
-    const conflicts = await query<{
-      makhachhang: number;
-      tenkh: string | null;
-      cccd: string | null;
-      sdt: string | null;
-      email: string | null;
-    }>(
-      `
-        SELECT makhachhang, tenkh, cccd, sdt, email
-        FROM khachhang
-        WHERE ($1::int = 0 OR makhachhang <> $1::int)
-          AND (
-            (cardinality($2::varchar[]) > 0 AND cccd = ANY($2::varchar[]))
-            OR (cardinality($3::varchar[]) > 0 AND regexp_replace(COALESCE(sdt, ''), '[^0-9]', '', 'g') = ANY($3::varchar[]))
-            OR (cardinality($4::varchar[]) > 0 AND lower(COALESCE(email, '')) = ANY($4::varchar[]))
-          )
-        LIMIT 5
-      `,
-      [excludedCustomerId, [...cccds], [...phones], [...emails]]
-    );
+    const dbCccds = new Set<string>();
+    const dbPhones = new Set<string>();
+    const dbEmails = new Set<string>();
 
-    if (conflicts.rows.length) {
-      const conflictLabels = new Set<string>();
-      for (const row of conflicts.rows) {
-        if (row.cccd && cccds.has(String(row.cccd))) conflictLabels.add(`CCCD ${row.cccd}`);
-        const phone = this.normalizePhoneForCompare(row.sdt || "");
-        if (phone && phones.has(phone)) conflictLabels.add(`SĐT ${row.sdt}`);
-        const email = String(row.email || "").trim().toLowerCase();
-        if (email && emails.has(email)) conflictLabels.add(`email ${row.email}`);
+    if (!existingCustomer) {
+      const leaderCccd = String(input.leader?.cccd || "").trim();
+      const leaderPhone = this.normalizePhoneForCompare(input.leader?.sdt || "");
+      const leaderEmail = String(input.leader?.email || "").trim().toLowerCase();
+      if (leaderCccd) dbCccds.add(leaderCccd);
+      if (leaderPhone) dbPhones.add(leaderPhone);
+      if (leaderEmail) dbEmails.add(leaderEmail);
+    } else {
+      const leaderPhone = this.normalizePhoneForCompare(input.leader?.sdt || "");
+      const savedPhone = this.normalizePhoneForCompare(existingCustomer.sdt || "");
+      if (leaderPhone && leaderPhone !== savedPhone) {
+        dbPhones.add(leaderPhone);
       }
+      const leaderEmail = String(input.leader?.email || "").trim().toLowerCase();
+      const savedEmail = String(existingCustomer.email || "").trim().toLowerCase();
+      if (leaderEmail && leaderEmail !== savedEmail) {
+        dbEmails.add(leaderEmail);
+      }
+    }
 
-      throw new HttpError(
-        409,
-        `Thông tin khách mới đã tồn tại trong CSDL (${[...conflictLabels].join(", ") || "CCCD/SĐT/email"}). Vui lòng nhập lại thông tin mới hoặc chuyển sang tab Khách hàng cũ.`
+    for (const extra of [...(input.roomGuests || []), ...(input.members || [])]) {
+      const cccd = String(extra?.cccd || "").trim();
+      const phone = this.normalizePhoneForCompare(extra?.sdt || "");
+      const email = String(extra?.email || "").trim().toLowerCase();
+      if (cccd) dbCccds.add(cccd);
+      if (phone) dbPhones.add(phone);
+      if (email) dbEmails.add(email);
+    }
+
+    if (dbCccds.size > 0 || dbPhones.size > 0 || dbEmails.size > 0) {
+      const sameCitizenCccd = String(existingCustomer?.cccd || "").trim();
+      const conflicts = await query<{
+        makhachhang: number;
+        tenkh: string | null;
+        cccd: string | null;
+        sdt: string | null;
+        email: string | null;
+      }>(
+        `
+          SELECT makhachhang, tenkh, cccd, sdt, email
+          FROM khachhang
+          WHERE ($1::int = 0 OR makhachhang <> $1::int)
+            AND ($5::varchar = '' OR COALESCE(TRIM(cccd), '') <> $5::varchar)
+            AND (
+              (cardinality($2::varchar[]) > 0 AND cccd = ANY($2::varchar[]))
+              OR (cardinality($3::varchar[]) > 0 AND regexp_replace(COALESCE(sdt, ''), '[^0-9]', '', 'g') = ANY($3::varchar[]))
+              OR (cardinality($4::varchar[]) > 0 AND lower(COALESCE(email, '')) = ANY($4::varchar[]))
+            )
+          LIMIT 5
+        `,
+        [excludedCustomerId, [...dbCccds], [...dbPhones], [...dbEmails], sameCitizenCccd]
       );
+
+      if (conflicts.rows.length) {
+        const conflictLabels = new Set<string>();
+        for (const row of conflicts.rows) {
+          if (row.cccd && dbCccds.has(String(row.cccd))) conflictLabels.add(`CCCD ${row.cccd}`);
+          const phone = this.normalizePhoneForCompare(row.sdt || "");
+          if (phone && dbPhones.has(phone)) conflictLabels.add(`SĐT ${row.sdt}`);
+          const email = String(row.email || "").trim().toLowerCase();
+          if (email && dbEmails.has(email)) conflictLabels.add(`Email ${row.email}`);
+        }
+
+        if (existingCustomer) {
+          throw new HttpError(
+            409,
+            `Thông tin vừa nhập thêm (${[...conflictLabels].join(", ") || "CCCD/SĐT/Email"}) đang trùng với một khách hàng khác. Vui lòng kiểm tra lại.`
+          );
+        }
+
+        throw new HttpError(
+          409,
+          `Khách hàng này đã có hồ sơ trên hệ thống (${[...conflictLabels].join(", ") || "CCCD/SĐT/Email"}). Vui lòng chuyển sang mục "Khách cũ đã lưu trú" để chọn nhanh hồ sơ có sẵn.`
+        );
+      }
     }
 
-    const usernameCandidates = [...phones];
+    const usernameCandidates = [...dbPhones];
     if (!excludedCustomerId && usernameCandidates.length) {
       const accountConflicts = await query<{ username: string }>(
         `
@@ -2679,7 +2788,7 @@ export class FrontdeskService {
       if (accountConflicts.rows.length) {
         throw new HttpError(
           409,
-          `Số điện thoại ${accountConflicts.rows.map((item) => item.username).join(", ")} đã được dùng làm tên đăng nhập. Vui lòng nhập lại SĐT mới hoặc chọn Khách hàng cũ.`
+          `Số điện thoại ${accountConflicts.rows.map((item) => item.username).join(", ")} đã có tài khoản khách hàng. Vui lòng chuyển sang mục "Khách cũ đã lưu trú" để chọn hồ sơ.`
         );
       }
     }
@@ -2704,8 +2813,6 @@ export class FrontdeskService {
     members?: Array<{ ten_khach?: string; cccd?: string; sdt?: string; email?: string; dia_chi?: string }>;
     services?: Array<{ service_id?: number; room_id?: number; quantity?: number; note?: string }>;
   }, payment?: { hold: DirectBookingHold; paidAmount: number }) {
-    const existingCustomerId = Math.max(0, Number(rawInput.existing_customer_id || 0));
-    const useExistingCustomer = String(rawInput.customer_mode || "") === "existing" && existingCustomerId > 0;
     const { ngayDen, ngayDi } = this.validateDirectBookingDates(rawInput.ngay_den, rawInput.ngay_di);
     const soNguoi = Math.max(1, Number(rawInput.so_nguoi || 1));
     const roomIds = Array.from(new Set((rawInput.room_ids || []).map(Number).filter(Boolean)));
@@ -2792,29 +2899,20 @@ export class FrontdeskService {
       usedCccds.add(String(member.cccd));
     }
 
-    if (useExistingCustomer) {
-      const selectedCustomer = await query<{ id: number; cccd: string | null }>(
-        `
-          SELECT makhachhang AS id, cccd
-          FROM khachhang
-          WHERE makhachhang = $1
-          LIMIT 1
-        `,
-        [existingCustomerId]
-      );
-      if (!selectedCustomer.rows[0]) {
-        throw new HttpError(404, "Khach hang cu da chon khong ton tai.");
-      }
-      if (String(selectedCustomer.rows[0].cccd || "") && String(selectedCustomer.rows[0].cccd || "") !== leader.cccd) {
-        throw new HttpError(409, "CCCD tren form khong khop voi ho so khach hang cu da chon.");
-      }
-    }
+    const resolvedExistingCustomer = await this.resolveExistingDirectBookingCustomer(
+      rawInput.customer_mode,
+      rawInput.existing_customer_id,
+      leader
+    );
+    const resolvedExistingCustomerId = resolvedExistingCustomer ? resolvedExistingCustomer.id : 0;
+    const useExistingCustomer = Boolean(resolvedExistingCustomer && resolvedExistingCustomerId > 0);
 
     await this.assertDirectBookingIdentifiersAvailable({
       leader,
       roomGuests,
       members,
-      excludedCustomerId: useExistingCustomer ? existingCustomerId : 0
+      excludedCustomerId: resolvedExistingCustomerId,
+      existingCustomer: resolvedExistingCustomer
     });
 
     const roomSearch = await this.searchDirectBookingRooms({ ngay_den: ngayDen, ngay_di: ngayDi, so_nguoi: soNguoi }, payment?.hold.id);
@@ -2839,7 +2937,7 @@ export class FrontdeskService {
             WHERE makhachhang = $1
             RETURNING makhachhang
           `,
-          [existingCustomerId, leader.tenKhach, leader.sdt || "", leader.email || "", leader.diaChi || ""]
+          [resolvedExistingCustomerId, leader.tenKhach, leader.sdt || "", leader.email || "", leader.diaChi || ""]
         ) as { rows: Array<{ makhachhang: number }> };
         if (!existingLeader.rows[0]) {
           throw new HttpError(404, "Khach hang cu da chon khong ton tai.");
