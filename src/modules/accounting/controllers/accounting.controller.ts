@@ -345,51 +345,151 @@ function financialStatementToCsv(payload: any) {
   return `\uFEFF${lines.join("\n")}`;
 }
 
-export async function renderAccountingDashboard(req: Request, res: Response) {
-  const payload = await accountingService.buildReport(req.query);
-  return res.render("accounting/reports", {
-    title: "Thong ke tai chinh",
-    payload,
-    accountingShell: true
+function buildPeriodPresets(now = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const year = now.getFullYear();
+  const monthStart = new Date(year, now.getMonth(), 1);
+  const monthEnd = new Date(year, now.getMonth() + 1, 0);
+  const days90 = new Date(now);
+  days90.setDate(now.getDate() - 90);
+
+  return [
+    { key: "month", label: "Tháng này", tu_ngay: fmt(monthStart), den_ngay: fmt(monthEnd) },
+    { key: "90d", label: "90 ngày qua", tu_ngay: fmt(days90), den_ngay: fmt(now) },
+    { key: "year", label: `Cả năm ${year}`, tu_ngay: `${year}-01-01`, den_ngay: `${year}-12-31` },
+    { key: "all", label: "Toàn bộ dữ liệu", tu_ngay: "2025-01-01", den_ngay: `${year + 1}-12-31` }
+  ];
+}
+
+function hasExplicitDateQuery(query: Request["query"]) {
+  return Boolean(String(query?.tu_ngay || "").trim() || String(query?.den_ngay || "").trim());
+}
+
+function formatRefundActionError(raw: unknown) {
+  const msg = String(raw || "Không thể xử lý hoàn tiền.");
+  if (msg.includes("ma giao dich ngan hang")) {
+    return "Vui lòng nhập mã giao dịch ngân hàng (tối thiểu 4 ký tự) trước khi xác nhận đã chuyển khoản hoàn tiền.";
+  }
+  if (msg.includes("Khong tim thay yeu cau hoan tien")) {
+    return "Không tìm thấy yêu cầu hoàn tiền phù hợp.";
+  }
+  return msg;
+}
+
+export async function renderAccountingDashboard(_req: Request, res: Response) {
+  const yearEnd = `${new Date().getFullYear() + 1}-12-31`;
+  const [dashboard, wideReport, pendingRefunds, openDebts] = await Promise.all([
+    accountingService.buildDashboard(),
+    accountingService.buildReport({ ky_han: "khoang", tu_ngay: "2025-01-01", den_ngay: yearEnd }),
+    accountingService.getRefundList({ tu_ngay: "2025-01-01", den_ngay: yearEnd, trang_thai: "ChoXuLy", page: 1, limit: 6 }),
+    accountingService.getDebtList({ tu_ngay: "2025-01-01", den_ngay: yearEnd, page: 1, limit: 6 })
+  ]);
+  return res.render("accounting/dashboard", {
+    title: "Bảng điều hành Kế toán",
+    payload: dashboard,
+    wideSummary: wideReport?.summary || {},
+    pendingRefundRows: pendingRefunds?.rows || [],
+    openDebtRows: (openDebts?.rows || []).filter((r: any) => Number(r.conLai || 0) > 0).slice(0, 5),
+    openDebtSummary: openDebts?.summary || {}
   });
 }
 
 export async function renderAccountingReports(req: Request, res: Response) {
-  const payload = await accountingService.buildReport(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.buildReport(req.query);
+  let autoWidenedPeriod = false;
+  if (!hasExplicitDateQuery(req.query) && !(payload.dailySummary || []).length && Number(payload.summary?.totalRevenue || 0) === 0 && Number(payload.summary?.totalExpense || 0) === 0) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.buildReport({
+      ...req.query,
+      ky_han: "khoang",
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/reports", {
-    title: "Thong ke tai chinh",
-    payload
+    title: "Thống kê thu – chi & lợi nhuận",
+    payload,
+    periodPresets: presets,
+    autoWidenedPeriod
   });
 }
 
 export async function renderFinancialReportsPage(req: Request, res: Response) {
-  const payload = await accountingService.buildFinancialStatement(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.buildFinancialStatement(req.query);
+  let autoWidenedPeriod = false;
+  const rowsZero = !(payload.statementRows || []).some((r: any) => Number(r.value || 0) !== 0);
+  if (!hasExplicitDateQuery(req.query) && rowsZero) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.buildFinancialStatement({
+      ...req.query,
+      ky_han: "khoang",
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/financial-reports", {
-    title: "Lap bao cao tai chinh",
-    payload
+    title: "Lập báo cáo tài chính",
+    payload,
+    periodPresets: presets,
+    autoWidenedPeriod
   });
 }
 
 export async function renderRevenuePage(req: Request, res: Response) {
-  const payload = await accountingService.getRevenueList(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.getRevenueList(req.query);
+  let autoWidenedPeriod = false;
+  if (!hasExplicitDateQuery(req.query) && !payload.hasData) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.getRevenueList({
+      ...req.query,
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/revenue", {
-    title: "Quản lý doanh thu",
-    payload
+    title: "Sổ doanh thu đặt phòng",
+    payload,
+    periodPresets: presets,
+    autoWidenedPeriod
   });
 }
 
 export async function renderExpensePage(req: Request, res: Response) {
-  const payload = await accountingService.getExpenseList(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.getExpenseList(req.query);
+  let autoWidenedPeriod = false;
+  if (!hasExplicitDateQuery(req.query) && !payload.hasData) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.getExpenseList({
+      ...req.query,
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/expenses", {
-    title: "Quan ly chi phi",
-    payload
+    title: "Quản lý phiếu chi",
+    payload,
+    periodPresets: presets,
+    autoWidenedPeriod,
+    notice: {
+      success: req.query.success ? String(req.query.success) : "",
+      error: req.query.error ? String(req.query.error) : ""
+    }
   });
 }
 
 export async function renderExpenseDetailPage(req: Request, res: Response) {
   const payload = await accountingService.getExpenseDetail(req.params.id);
   return res.render("accounting/expense-detail", {
-    title: "Chi tiet phieu chi",
+    title: "Chi tiết phiếu chi",
     payload,
     notice: {
       success: req.query.success ? String(req.query.success) : "",
@@ -399,26 +499,65 @@ export async function renderExpenseDetailPage(req: Request, res: Response) {
 }
 
 export async function renderCashflowPage(req: Request, res: Response) {
-  const payload = await accountingService.getCashflowList(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.getCashflowList(req.query);
+  let autoWidenedPeriod = false;
+  if (!hasExplicitDateQuery(req.query) && !payload.hasData) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.getCashflowList({
+      ...req.query,
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/cashflow", {
-    title: "Thu chi hop nhat",
-    payload
+    title: "Đối soát thu – chi tổng hợp",
+    payload,
+    periodPresets: presets,
+    autoWidenedPeriod
   });
 }
 
 export async function renderDebtPage(req: Request, res: Response) {
-  const payload = await accountingService.getDebtList(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.getDebtList(req.query);
+  let autoWidenedPeriod = false;
+  if (!hasExplicitDateQuery(req.query) && !(payload.rows || []).length) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.getDebtList({
+      ...req.query,
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/debts", {
-    title: "Cong no phai thu",
-    payload
+    title: "Theo dõi công nợ khách",
+    payload,
+    periodPresets: presets,
+    autoWidenedPeriod
   });
 }
 
 export async function renderRefundPage(req: Request, res: Response) {
-  const payload = await accountingService.getRefundList(req.query);
+  const presets = buildPeriodPresets();
+  let payload = await accountingService.getRefundList(req.query);
+  let autoWidenedPeriod = false;
+  if (!hasExplicitDateQuery(req.query) && !(payload.rows || []).length) {
+    const allPreset = presets[presets.length - 1];
+    payload = await accountingService.getRefundList({
+      ...req.query,
+      tu_ngay: allPreset.tu_ngay,
+      den_ngay: allPreset.den_ngay
+    });
+    autoWidenedPeriod = true;
+  }
   return res.render("accounting/refunds", {
-    title: "Quan ly hoan tien",
+    title: "Xử lý hoàn tiền cọc",
     payload,
+    periodPresets: presets,
+    autoWidenedPeriod,
     notice: {
       success: req.query.success ? String(req.query.success) : "",
       error: req.query.error ? String(req.query.error) : ""
@@ -429,7 +568,7 @@ export async function renderRefundPage(req: Request, res: Response) {
 export async function renderRefundDetailPage(req: Request, res: Response) {
   const payload = await accountingService.getRefundDetail(req.params.id);
   return res.render("accounting/refund-detail", {
-    title: "Chi tiet hoan tien",
+    title: "Chi tiết hoàn tiền cọc",
     payload,
     notice: {
       success: req.query.success ? String(req.query.success) : "",
@@ -440,7 +579,7 @@ export async function renderRefundDetailPage(req: Request, res: Response) {
 
 export async function createExpenseAction(req: Request, res: Response) {
   await accountingService.createExpense(req.body);
-  return res.redirect("/accounting/expenses");
+  return res.redirect(`/accounting/expenses?success=${encodeURIComponent("Đã tạo phiếu chi mới thành công.")}`);
 }
 
 export async function updateExpenseAction(req: Request, res: Response) {
@@ -448,7 +587,7 @@ export async function updateExpenseAction(req: Request, res: Response) {
     ...req.body,
     id: req.params.id
   });
-  return res.redirect(`/accounting/expenses/${result.id}?success=${encodeURIComponent("Đã cập nhật phiếu chi")}`);
+  return res.redirect(`/accounting/expenses/${result.id}?success=${encodeURIComponent("Đã lưu cập nhật phiếu chi.")}`);
 }
 
 export async function updateExpenseStatusAction(req: Request, res: Response) {
@@ -467,10 +606,10 @@ export async function processRefundAction(req: Request, res: Response) {
       ...req.body,
       actor_username: req.session.user?.username || "ketoan"
     });
-    const actionLabel = payload.action === "approve" ? "Đã xác nhận hoàn tiền" : "Đã từ chối hoàn tiền";
+    const actionLabel = payload.action === "approve" ? "Đã xác nhận chuyển khoản hoàn tiền" : "Đã từ chối yêu cầu hoàn tiền";
     return res.redirect(appendNoticeToRefundReturn(returnTo, "success", `${actionLabel} ${payload.refundCode}.`));
   } catch (error: any) {
-    return res.redirect(appendNoticeToRefundReturn(returnTo, "error", String(error?.message || "Không thể xử lý hoàn tiền.")));
+    return res.redirect(appendNoticeToRefundReturn(returnTo, "error", formatRefundActionError(error?.message)));
   }
 }
 

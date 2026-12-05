@@ -2,1899 +2,255 @@
 <%- include("../partials/header") %>
 <%
   const filters = payload.filters || {};
+  const summary = payload.summary || {};
   const rows = payload.rows || [];
   const statusOptions = payload.statusOptions || [];
   const hotelOptions = payload.hotelOptions || [];
+  const presets = Array.isArray(typeof periodPresets !== "undefined" ? periodPresets : null) ? periodPresets : [];
+  const widened = Boolean(typeof autoWidenedPeriod !== "undefined" && autoWidenedPeriod);
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
+  const fmtMoney = (n) => `${Math.round(Number(n || 0)).toLocaleString("vi-VN")} đ`;
+
   const page = Number(payload.currentPage || 1);
   const totalPages = Number(payload.totalPages || 1);
+  const totalRecords = Number(payload.totalRecords || 0);
   const makeQuery = (overrides = {}) => new URLSearchParams({ ...filters, ...overrides }).toString();
   const csvQuery = makeQuery({ format: "csv" });
+
   const pages = [];
   const firstPage = Math.max(1, page - 2);
   const lastPage = Math.min(totalPages, page + 2);
   for (let i = firstPage; i <= lastPage; i += 1) pages.push(i);
+
+  const mapTone = (t) => {
+    if (t === "green" || t === "mint") return "ok";
+    if (t === "sun" || t === "orange" || t === "amber") return "warn";
+    if (t === "rose" || t === "pink" || t === "red") return "danger";
+    if (t === "cyan" || t === "blue") return "info";
+    return "neutral";
+  };
 %>
 
-<style>
-  .rev-home {
-    --ink: #102033;
-    --muted: #637083;
-    --line: rgba(16, 32, 51, .10);
-    --glass: rgba(255, 255, 255, .80);
-    --strong: rgba(255, 255, 255, .94);
-    --cyan: #12bff3;
-    --mint: #20d6a3;
-    --lime: #b8f24b;
-    --sun: #ffd166;
-    --pink: #ff6aa2;
-    --violet: #8068ff;
-    --shadow: 0 24px 70px rgba(16, 32, 51, .14);
-    min-height: calc(100vh - 84px);
-    padding: 34px 18px 58px;
-    color: var(--ink);
-    background:
-      linear-gradient(120deg, rgba(18, 191, 243, .18), transparent 31%),
-      linear-gradient(250deg, rgba(255, 106, 162, .16), transparent 34%),
-      repeating-linear-gradient(135deg, rgba(255,255,255,.70) 0 12px, rgba(239,253,255,.72) 12px 24px),
-      linear-gradient(135deg, #fafffd 0%, #eefcff 42%, #fff7ea 100%);
-  }
-
-  .rev-wrap {
-    max-width: 1260px;
-    margin: 0 auto;
-  }
-
-  .rev-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(320px, .82fr);
-    gap: 16px;
-    align-items: stretch;
-    margin-bottom: 16px;
-  }
-
-  .rev-hero-main,
-  .rev-kpi,
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel,
-  .rev-alert {
-    border: 1px solid var(--line);
-    background: var(--glass);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(24px);
-  }
-
-  .rev-hero-main {
-    position: relative;
-    overflow: hidden;
-    border-radius: 30px;
-    padding: 30px;
-  }
-
-  .rev-hero-main::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      linear-gradient(94deg, rgba(18, 191, 243, .22), transparent 36%),
-      linear-gradient(172deg, transparent 0 52%, rgba(184, 242, 75, .25) 52% 67%, transparent 67%),
-      linear-gradient(28deg, transparent 0 72%, rgba(255, 106, 162, .18) 72% 86%, transparent 86%);
-  }
-
-  .rev-hero-content {
-    position: relative;
-    z-index: 1;
-  }
-
-  .rev-chip,
-  .rev-tag,
-  .rev-pill,
-  .rev-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-
-  .rev-chip {
-    padding: 7px 12px;
-    border: 1px solid rgba(32, 214, 163, .28);
-    background: rgba(32, 214, 163, .14);
-    color: #087763;
-    font-size: 12px;
-    font-weight: 1000;
-    text-transform: uppercase;
-  }
-
-  .rev-spark {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: var(--mint);
-    box-shadow: 0 0 0 7px rgba(32, 214, 163, .13);
-  }
-
-  .rev-hero h1 {
-    max-width: 720px;
-    margin: 24px 0 12px;
-    font-size: 56px;
-    line-height: 1;
-    letter-spacing: 0;
-  }
-
-  .rev-hero h1 span {
-    color: transparent;
-    background: linear-gradient(96deg, #0891b2 0%, #10b981 35%, #f59e0b 68%, #ec4899 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .rev-lead {
-    max-width: 760px;
-    margin: 0;
-    color: var(--muted);
-    font-size: 16px;
-    line-height: 1.7;
-  }
-
-  .rev-tags,
-  .rev-actions,
-  .rev-form-actions,
-  .rev-pagination {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .rev-tags {
-    margin-top: 20px;
-  }
-
-  .rev-tag {
-    padding: 8px 11px;
-    border: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .70);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .rev-actions {
-    margin-top: 22px;
-  }
-
-  .rev-button {
-    min-height: 43px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(16, 32, 51, .12);
-    border-radius: 999px;
-    padding: 10px 17px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .78);
-    font-size: 14px;
-    font-weight: 950;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .rev-button--primary {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #08a5c8, #20d6a3);
-    box-shadow: 0 16px 36px rgba(32, 214, 163, .26);
-  }
-
-  .rev-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 18px 42px rgba(18, 191, 243, .16);
-  }
-
-  .rev-kpi-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    height: 100%;
-  }
-
-  .rev-kpi {
-    min-height: 142px;
-    border-radius: 24px;
-    padding: 18px;
-    background: var(--strong);
-  }
-
-  .rev-kpi strong {
-    display: block;
-    margin-top: 12px;
-    font-size: 23px;
-    line-height: 1.1;
-  }
-
-  .rev-kpi span {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-  }
-
-  .rev-kpi.is-cyan { border-color: rgba(18, 191, 243, .28); }
-  .rev-kpi.is-green { border-color: rgba(32, 214, 163, .30); }
-  .rev-kpi.is-sun { border-color: rgba(255, 209, 102, .40); }
-  .rev-kpi.is-pink { border-color: rgba(255, 106, 162, .30); }
-
-  .rev-score-strip {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    margin: 0 0 16px;
-  }
-
-  .rev-score {
-    border: 1px solid var(--line);
-    border-radius: 22px;
-    padding: 16px;
-    background: rgba(255,255,255,.76);
-    box-shadow: 0 16px 42px rgba(16,32,51,.09);
-  }
-
-  .rev-score span {
-    display: block;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .rev-score strong {
-    display: block;
-    margin-top: 8px;
-    font-size: 22px;
-    line-height: 1.05;
-    overflow-wrap: anywhere;
-  }
-
-  .rev-command {
-    display: grid;
-    grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
-    gap: 16px;
-    margin-bottom: 16px;
-  }
-
-  .rev-command-panel {
-    border: 1px solid var(--line);
-    border-radius: 26px;
-    padding: 20px;
-    background: rgba(255,255,255,.78);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(22px);
-  }
-
-  .rev-command-panel h2 {
-    margin: 0 0 6px;
-    font-size: 21px;
-  }
-
-  .rev-command-panel > p {
-    margin: 0 0 16px;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.55;
-  }
-
-  .rev-action-list,
-  .rev-compare-grid {
-    display: grid;
-    gap: 10px;
-  }
-
-  .rev-action-item {
-    --action:#12bff3;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: center;
-    padding: 14px;
-    border: 1px solid rgba(16,32,51,.09);
-    border-left: 5px solid var(--action);
-    border-radius: 18px;
-    background: rgba(255,255,255,.72);
-  }
-
-  .rev-action-item[data-tone="danger"] { --action:#e11d48; }
-  .rev-action-item[data-tone="warn"] { --action:#f59e0b; }
-  .rev-action-item[data-tone="good"] { --action:#10b981; }
-  .rev-action-item[data-tone="info"] { --action:#12bff3; }
-  .rev-action-item strong,
-  .rev-compare-card strong {
-    display: block;
-  }
-
-  .rev-action-item p {
-    margin: 4px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.48;
-  }
-
-  .rev-action-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 36px;
-    border-radius: 999px;
-    padding: 8px 12px;
-    color: #fff;
-    background: var(--action);
-    text-decoration: none;
-    font-size: 12px;
-    font-weight: 1000;
-    white-space: nowrap;
-  }
-
-  .rev-compare-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .rev-compare-card {
-    border: 1px solid rgba(16,32,51,.09);
-    border-radius: 18px;
-    padding: 14px;
-    background: rgba(255,255,255,.70);
-  }
-
-  .rev-compare-card span {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .rev-compare-card strong {
-    margin-top: 7px;
-    font-size: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  .rev-delta {
-    margin-top: 7px;
-    font-size: 12px;
-    font-weight: 1000;
-  }
-
-  .rev-delta[data-direction="up"] { color:#047857; }
-  .rev-delta[data-direction="down"] { color:#be123c; }
-  .rev-delta[data-direction="flat"] { color:#64748b; }
-
-  .rev-layout {
-    display: grid;
-    grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr);
-    gap: 16px;
-    align-items: start;
-  }
-
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel,
-  .rev-alert {
-    border-radius: 26px;
-  }
-
-  .rev-filter {
-    padding: 20px;
-  }
-
-  .rev-filter h2,
-  .rev-panel h2,
-  .rev-table-panel h2 {
-    margin: 0;
-    font-size: 20px;
-  }
-
-  .rev-filter-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 16px;
-  }
-
-  .rev-field {
-    display: grid;
-    gap: 7px;
-  }
-
-  .rev-field.is-wide {
-    grid-column: 1 / -1;
-  }
-
-  .rev-field label {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .rev-field input,
-  .rev-field select {
-    width: 100%;
-    min-height: 43px;
-    border: 1px solid rgba(16, 32, 51, .12);
-    border-radius: 14px;
-    padding: 10px 12px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .88);
-    font: inherit;
-    font-size: 14px;
-  }
-
-  .rev-form-actions {
-    margin-top: 16px;
-  }
-
-  .rev-alert {
-    padding: 14px 16px;
-    margin-bottom: 16px;
-    background: rgba(255, 246, 214, .88);
-    border-color: rgba(245, 158, 11, .25);
-    color: #8a4b00;
-    font-weight: 800;
-  }
-
-  .rev-alert p {
-    margin: 0;
-  }
-
-  .rev-side-stack {
-    display: grid;
-    gap: 16px;
-  }
-
-  .rev-panel {
-    padding: 20px;
-  }
-
-  .rev-breakdown {
-    display: grid;
-    gap: 10px;
-    margin-top: 16px;
-  }
-
-  .rev-break-row {
-    display: grid;
-    grid-template-columns: minmax(90px, .7fr) minmax(0, 1fr) auto;
-    gap: 10px;
-    align-items: center;
-  }
-
-  .rev-meter {
-    height: 9px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(16, 32, 51, .08);
-  }
-
-  .rev-meter span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--cyan), var(--mint), var(--sun));
-  }
-
-  .rev-pill {
-    padding: 7px 10px;
-    background: rgba(255, 255, 255, .72);
-    border: 1px solid rgba(16, 32, 51, .08);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .rev-trend {
-    display: grid;
-    gap: 9px;
-    margin-top: 16px;
-  }
-
-  .rev-trend-row {
-    display: grid;
-    grid-template-columns: 52px minmax(0, 1fr) minmax(96px, auto);
-    gap: 10px;
-    align-items: center;
-    font-size: 13px;
-  }
-
-  .rev-hotels {
-    display: grid;
-    gap: 10px;
-    margin-top: 16px;
-  }
-
-  .rev-hotel,
-  .rev-payment,
-  .rev-source,
-  .rev-weekday,
-  .rev-mix-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px;
-    border-radius: 18px;
-    border: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .64);
-  }
-
-  .rev-hotel strong,
-  .rev-hotel span,
-  .rev-payment strong,
-  .rev-payment span,
-  .rev-source strong,
-  .rev-source span,
-  .rev-weekday strong,
-  .rev-weekday span,
-  .rev-mix-row strong,
-  .rev-mix-row span {
-    display: block;
-  }
-
-  .rev-hotel span,
-  .rev-payment span,
-  .rev-source span,
-  .rev-weekday span,
-  .rev-muted {
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .rev-mix,
-  .rev-payments,
-  .rev-sources,
-  .rev-weekdays {
-    display: grid;
-    gap: 10px;
-    margin-top: 16px;
-  }
-
-  .rev-mix-meter {
-    flex: 1;
-    min-width: 90px;
-    align-self: center;
-  }
-
-  .rev-table-panel {
-    padding: 20px;
-  }
-
-  .rev-table-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    align-items: flex-start;
-    margin-bottom: 12px;
-  }
-
-  .rev-table-head p {
-    margin: 6px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .rev-table-wrap {
-    overflow-x: auto;
-  }
-
-  .rev-table {
-    width: 100%;
-    min-width: 980px;
-    border-collapse: separate;
-    border-spacing: 0 9px;
-  }
-
-  .rev-table th {
-    padding: 0 12px 6px;
-    color: var(--muted);
-    font-size: 12px;
-    text-align: left;
-    text-transform: uppercase;
-  }
-
-  .rev-table td {
-    padding: 13px 12px;
-    border-top: 1px solid rgba(16, 32, 51, .08);
-    border-bottom: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .75);
-    font-size: 14px;
-    vertical-align: middle;
-  }
-
-  .rev-table td:first-child {
-    border-left: 1px solid rgba(16, 32, 51, .08);
-    border-radius: 18px 0 0 18px;
-  }
-
-  .rev-table td:last-child {
-    border-right: 1px solid rgba(16, 32, 51, .08);
-    border-radius: 0 18px 18px 0;
-  }
-
-  .rev-code {
-    display: grid;
-    gap: 3px;
-    font-weight: 950;
-  }
-
-  .rev-money {
-    font-weight: 1000;
-    color: #047857;
-  }
-
-  .rev-status {
-    padding: 7px 10px;
-    border: 1px solid rgba(16, 32, 51, .08);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .rev-status--sky { color: #0369a1; background: rgba(18, 191, 243, .14); }
-  .rev-status--blue { color: #1d4ed8; background: rgba(59, 130, 246, .13); }
-  .rev-status--violet { color: #6d28d9; background: rgba(128, 104, 255, .14); }
-  .rev-status--green { color: #047857; background: rgba(32, 214, 163, .16); }
-  .rev-status--rose { color: #be123c; background: rgba(255, 106, 162, .14); }
-  .rev-status--slate { color: #475569; background: rgba(100, 116, 139, .14); }
-
-  .rev-empty {
-    border: 1px dashed rgba(16, 32, 51, .18);
-    border-radius: 22px;
-    padding: 22px;
-    color: var(--muted);
-    background: rgba(255, 255, 255, .62);
-  }
-
-  .rev-pagination {
-    justify-content: center;
-    margin-top: 18px;
-  }
-
-  .rev-page {
-    min-width: 40px;
-    min-height: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    border: 1px solid rgba(16, 32, 51, .10);
-    color: var(--ink);
-    background: rgba(255,255,255,.78);
-    text-decoration: none;
-    font-weight: 950;
-  }
-
-  .rev-page.is-active {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #08a5c8, #20d6a3);
-  }
-
-  @media (max-width: 1080px) {
-    .rev-hero,
-    .rev-layout,
-    .rev-command {
-      grid-template-columns: 1fr;
-    }
-    .rev-score-strip {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 720px) {
-    .rev-home {
-      padding: 20px 12px 42px;
-    }
-    .rev-hero-main,
-    .rev-filter,
-    .rev-panel,
-    .rev-table-panel {
-      border-radius: 24px;
-      padding: 18px;
-    }
-    .rev-hero h1 {
-      font-size: 40px;
-    }
-    .rev-kpi-grid,
-    .rev-filter-grid,
-    .rev-score-strip {
-      grid-template-columns: 1fr;
-    }
-    .rev-table-head,
-    .rev-hotel {
-      display: block;
-    }
-    .rev-break-row,
-    .rev-trend-row,
-    .rev-action-item,
-    .rev-compare-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  /* UC2 visual separation pass: keep revenue logic intact, make every block distinct */
-  body {
-    background:
-      radial-gradient(circle at 12% 10%, rgba(45, 212, 191, .18), transparent 28%),
-      radial-gradient(circle at 88% 14%, rgba(139, 92, 246, .22), transparent 30%),
-      radial-gradient(circle at 48% 112%, rgba(251, 191, 36, .12), transparent 36%),
-      linear-gradient(135deg, #020617 0%, #071426 46%, #160b2f 100%);
-  }
-
-  .rev-home {
-    --ink: #0f2d42;
-    --muted: #587083;
-    --line: rgba(125, 211, 252, .24);
-    --shadow: 0 30px 90px rgba(0, 0, 0, .28);
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    background:
-      radial-gradient(circle at 7% 8%, rgba(45, 212, 191, .16), transparent 24%),
-      radial-gradient(circle at 88% 10%, rgba(139, 92, 246, .20), transparent 28%),
-      radial-gradient(circle at 52% 105%, rgba(251, 191, 36, .10), transparent 34%),
-      linear-gradient(135deg, rgba(2, 6, 23, .88) 0%, rgba(8, 20, 38, .90) 46%, rgba(23, 11, 48, .90) 100%);
-  }
-
-  .rev-home::before,
-  .rev-home::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .rev-home::before {
-    background:
-      radial-gradient(circle at 12% 20%, rgba(255, 255, 255, .86) 0 1px, transparent 2px),
-      radial-gradient(circle at 36% 13%, rgba(186, 230, 253, .82) 0 1px, transparent 2px),
-      radial-gradient(circle at 70% 28%, rgba(255, 255, 255, .70) 0 1px, transparent 2px),
-      radial-gradient(circle at 86% 72%, rgba(125, 211, 252, .74) 0 1px, transparent 2px),
-      radial-gradient(circle at 24% 80%, rgba(255, 255, 255, .66) 0 1px, transparent 2px);
-    background-size: 240px 190px;
-    opacity: .58;
-  }
-
-  .rev-home::after {
-    background:
-      linear-gradient(90deg, transparent, rgba(125, 211, 252, .12), transparent) 0 18% / 100% 1px no-repeat,
-      linear-gradient(90deg, transparent, rgba(251, 113, 133, .10), transparent) 0 68% / 100% 1px no-repeat;
-  }
-
-  .rev-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 26px;
-  }
-
-  .rev-hero,
-  .rev-score-strip,
-  .rev-command,
-  .rev-alert,
-  .rev-layout {
-    margin-bottom: 0;
-  }
-
-  .rev-hero {
-    gap: 24px;
-  }
-
-  .rev-hero-main {
-    border-radius: 28px;
-    padding: 34px;
-    border: 1px solid rgba(125, 211, 252, .28);
-    background:
-      radial-gradient(circle at 12% 0%, rgba(255, 255, 255, .14), transparent 28%),
-      linear-gradient(135deg, rgba(15, 23, 42, .94), rgba(14, 116, 144, .58) 50%, rgba(88, 28, 135, .58));
-    box-shadow: 0 30px 90px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .10);
-  }
-
-  .rev-hero-main::before {
-    background:
-      linear-gradient(120deg, rgba(255, 255, 255, .16), transparent 34%),
-      radial-gradient(circle at 88% 16%, rgba(45, 212, 191, .26), transparent 28%),
-      radial-gradient(circle at 16% 92%, rgba(251, 113, 133, .18), transparent 30%);
-  }
-
-  .rev-chip {
-    color: #ecfeff;
-    border-color: rgba(125, 211, 252, .30);
-    background: rgba(15, 23, 42, .60);
-  }
-
-  .rev-hero h1 {
-    color: #ffffff;
-    text-shadow: 0 16px 44px rgba(0, 0, 0, .24);
-  }
-
-  .rev-hero h1 span {
-    background: linear-gradient(96deg, #67e8f9 0%, #86efac 34%, #fde68a 66%, #f9a8d4 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .rev-lead {
-    color: #dbeafe;
-    font-size: 17px;
-  }
-
-  .rev-tag {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .92);
-    color: #0f2d42;
-    box-shadow: 0 12px 26px rgba(0, 0, 0, .16);
-  }
-
-  .rev-button {
-    min-height: 50px;
-    border-radius: 18px;
-    padding: 11px 20px;
-    border: 1px solid rgba(255, 255, 255, .62);
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .16);
-  }
-
-  .rev-button--primary {
-    color: #061826;
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 48%, #8b5cf6 100%);
-    box-shadow: 0 18px 38px rgba(251, 113, 133, .24);
-  }
-
-  .rev-kpi-grid {
-    gap: 18px;
-  }
-
-  .rev-kpi {
-    min-height: 154px;
-    border: 2px solid rgba(255, 255, 255, .44);
-    border-radius: 26px;
-    color: #ffffff;
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .18);
-  }
-
-  .rev-kpi.is-cyan {
-    background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%);
-  }
-
-  .rev-kpi.is-green {
-    background: linear-gradient(135deg, #34d399 0%, #22d3ee 52%, #3b82f6 100%);
-  }
-
-  .rev-kpi.is-sun {
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 56%, #8b5cf6 100%);
-  }
-
-  .rev-kpi.is-pink {
-    background: linear-gradient(135deg, #60a5fa 0%, #818cf8 52%, #c084fc 100%);
-  }
-
-  .rev-kpi span,
-  .rev-kpi strong {
-    color: #ffffff;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, .28);
-  }
-
-  .rev-score-strip,
-  .rev-command,
-  .rev-layout {
-    gap: 24px;
-  }
-
-  .rev-score {
-    border: 2px solid rgba(255, 255, 255, .42);
-    border-radius: 24px;
-    padding: 18px;
-    color: #ffffff;
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .22);
-  }
-
-  .rev-score:nth-child(1) {
-    background: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #2563eb 100%);
-  }
-
-  .rev-score:nth-child(2) {
-    background: linear-gradient(135deg, #fbbf24 0%, #fb7185 52%, #a855f7 100%);
-  }
-
-  .rev-score:nth-child(3) {
-    background: linear-gradient(135deg, #86efac 0%, #22c55e 46%, #14b8a6 100%);
-  }
-
-  .rev-score:nth-child(4) {
-    background: linear-gradient(135deg, #60a5fa 0%, #818cf8 52%, #c084fc 100%);
-  }
-
-  .rev-score span,
-  .rev-score strong,
-  .rev-score .rev-muted {
-    color: #ffffff;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, .26);
-  }
-
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel {
-    border: 1px solid rgba(125, 211, 252, .30);
-    background:
-      linear-gradient(135deg, rgba(15, 23, 42, .90), rgba(8, 47, 73, .78)),
-      radial-gradient(circle at 100% 0%, rgba(45, 212, 191, .20), transparent 36%);
-    box-shadow: 0 26px 70px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .08);
-  }
-
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel {
-    border-radius: 26px;
-    padding: 22px;
-  }
-
-  .rev-command-panel h2,
-  .rev-filter h2,
-  .rev-panel h2,
-  .rev-table-panel h2 {
-    color: #ffffff;
-    font-size: 24px;
-    text-shadow: 0 2px 14px rgba(15, 23, 42, .30);
-  }
-
-  .rev-command-panel > p,
-  .rev-table-head p {
-    color: #dbeafe;
-    font-size: 14px;
-    font-weight: 800;
-  }
-
-  .rev-action-list,
-  .rev-compare-grid,
-  .rev-side-stack,
-  .rev-breakdown,
-  .rev-hotels,
-  .rev-mix,
-  .rev-payments,
-  .rev-sources,
-  .rev-weekdays,
-  .rev-trend {
-    gap: 14px;
-  }
-
-  .rev-action-item,
-  .rev-compare-card,
-  .rev-hotel,
-  .rev-payment,
-  .rev-source,
-  .rev-weekday,
-  .rev-mix-row {
-    border: 2px solid rgba(186, 230, 253, .72);
-    background: rgba(255, 255, 255, .94);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .15);
-  }
-
-  .rev-action-item {
-    border-left-width: 7px;
-  }
-
-  .rev-action-item strong,
-  .rev-compare-card strong,
-  .rev-hotel strong,
-  .rev-payment strong,
-  .rev-source strong,
-  .rev-weekday strong,
-  .rev-mix-row strong {
-    color: #0f2d42;
-  }
-
-  .rev-action-item p,
-  .rev-compare-card span,
-  .rev-hotel span,
-  .rev-payment span,
-  .rev-source span,
-  .rev-weekday span,
-  .rev-muted {
-    color: #587083;
-  }
-
-  .rev-action-link {
-    border-radius: 16px;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, .16);
-  }
-
-  .rev-filter-grid {
-    gap: 16px;
-  }
-
-  .rev-field {
-    gap: 9px;
-  }
-
-  .rev-field label {
-    color: #e0f2fe;
-    font-size: 13px;
-    letter-spacing: 0;
-  }
-
-  .rev-field input,
-  .rev-field select {
-    min-height: 56px;
-    border: 2px solid rgba(186, 230, 253, .90);
-    border-radius: 18px;
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    font-weight: 900;
-    box-shadow: 0 16px 34px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .90);
-  }
-
-  .rev-form-actions {
-    gap: 10px;
-  }
-
-  .rev-alert {
-    border: 1px solid rgba(251, 191, 36, .40);
-    border-radius: 22px;
-    background: linear-gradient(135deg, #fef3c7, #ffffff);
-    box-shadow: 0 20px 44px rgba(0, 0, 0, .18);
-  }
-
-  .rev-alert p {
-    color: #8a4b00;
-  }
-
-  .rev-panel:nth-of-type(2n) {
-    background:
-      linear-gradient(135deg, rgba(30, 41, 59, .90), rgba(67, 56, 202, .62)),
-      radial-gradient(circle at 100% 0%, rgba(251, 113, 133, .18), transparent 36%);
-  }
-
-  .rev-panel:nth-of-type(3n) {
-    background:
-      linear-gradient(135deg, rgba(15, 23, 42, .90), rgba(20, 83, 45, .70)),
-      radial-gradient(circle at 100% 0%, rgba(134, 239, 172, .20), transparent 36%);
-  }
-
-  .rev-meter {
-    height: 12px;
-    border: 1px solid rgba(15, 23, 42, .08);
-    background: rgba(15, 23, 42, .10);
-  }
-
-  .rev-meter span {
-    background: linear-gradient(90deg, #38bdf8, #2dd4bf, #facc15);
-    box-shadow: 0 0 16px rgba(45, 212, 191, .32);
-  }
-
-  .rev-break-row {
-    border: 2px solid rgba(186, 230, 253, .72);
-    border-radius: 18px;
-    padding: 12px;
-    background: rgba(255, 255, 255, .94);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .15);
-  }
-
-  .rev-pill,
-  .rev-status {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .94);
-    color: #0f2d42;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, .12);
-  }
-
-  .rev-table-panel {
-    border-radius: 28px;
-    padding: 24px;
-  }
-
-  .rev-table-head {
-    margin-bottom: 18px;
-  }
-
-  .rev-table th {
-    color: #dbeafe;
-    font-size: 13px;
-    letter-spacing: 0;
-  }
-
-  .rev-table {
-    border-spacing: 0 12px;
-  }
-
-  .rev-table td {
-    padding: 16px 14px;
-    border-top: 2px solid rgba(186, 230, 253, .72);
-    border-bottom: 2px solid rgba(186, 230, 253, .72);
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, .08);
-  }
-
-  .rev-table tbody tr:nth-child(odd) td {
-    background: #effafe;
-  }
-
-  .rev-table tbody tr:nth-child(even) td {
-    background: #f8fffb;
-  }
-
-  .rev-table td:first-child {
-    border-left: 2px solid rgba(186, 230, 253, .72);
-  }
-
-  .rev-table td:last-child {
-    border-right: 2px solid rgba(186, 230, 253, .72);
-  }
-
-  .rev-money {
-    color: #047857;
-  }
-
-  .rev-empty {
-    border: 2px dashed rgba(186, 230, 253, .78);
-    border-radius: 20px;
-    background: rgba(255, 255, 255, .94);
-    color: #587083;
-    font-weight: 850;
-  }
-
-  .rev-page {
-    border: 1px solid rgba(255, 255, 255, .62);
-    background: #ffffff;
-    color: #0f2d42;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, .14);
-  }
-
-  .rev-page.is-active {
-    color: #061826;
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 48%, #8b5cf6 100%);
-  }
-
-  @media (max-width: 1080px) {
-    .rev-wrap {
-      gap: 22px;
-    }
-    .rev-hero,
-    .rev-score-strip,
-    .rev-command,
-    .rev-layout {
-      gap: 22px;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .rev-wrap {
-      gap: 20px;
-    }
-    .rev-hero-main,
-    .rev-command-panel,
-    .rev-filter,
-    .rev-panel,
-    .rev-table-panel {
-      border-radius: 22px;
-      padding: 20px;
-    }
-    .rev-kpi {
-      min-height: 132px;
-    }
-  }
-
-  /* Accounting revenue cleanup: stars live only in the fixed system galaxy. */
-  .rev-home {
-    width: 100%;
-    max-width: 100%;
-    overflow-x: hidden !important;
-    background:
-      linear-gradient(135deg, rgba(3,17,31,.86) 0%, rgba(7,22,52,.80) 48%, rgba(22,13,51,.84) 100%) !important;
-  }
-
-  .rev-home,
-  .rev-home * {
-    box-sizing: border-box;
-  }
-
-  .rev-wrap,
-  .rev-hero,
-  .rev-score-strip,
-  .rev-command,
-  .rev-layout,
-  .rev-side-stack,
-  .rev-hero-main,
-  .rev-kpi,
-  .rev-score,
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel,
-  .rev-alert,
-  .rev-filter-grid,
-  .rev-trend,
-  .rev-trend-row,
-  .rev-break-row,
-  .rev-table-wrap {
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .rev-home::before,
-  .rev-home::after {
-    display: none !important;
-    content: none !important;
-    animation: none !important;
-  }
-
-  .rev-hero-main,
-  .rev-kpi,
-  .rev-score,
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel,
-  .rev-alert {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    will-change: auto !important;
-  }
-
-  .rev-hero-main {
-    background:
-      radial-gradient(circle at 88% 16%, rgba(45,212,191,.16), transparent 30%),
-      linear-gradient(145deg, rgba(8,13,31,.95), rgba(15,23,42,.84)) !important;
-  }
-
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel {
-    background: linear-gradient(180deg, rgba(8,13,31,.94), rgba(9,20,40,.90)) !important;
-    overflow: hidden;
-  }
-
-  .rev-field input,
-  .rev-field select,
-  .rev-action-item,
-  .rev-compare-card,
-  .rev-hotel,
-  .rev-payment,
-  .rev-source,
-  .rev-weekday,
-  .rev-mix-row,
-  .rev-break-row,
-  .rev-empty {
-    background: #ffffff !important;
-  }
-
-  .rev-table td {
-    background: #ffffff !important;
-  }
-
-  .rev-table tbody tr:nth-child(odd) td {
-    background: #effafe !important;
-  }
-
-  .rev-table tbody tr:nth-child(even) td {
-    background: #f8fffb !important;
-  }
-
-  .rev-field input,
-  .rev-field select,
-  .rev-button,
-  .rev-page,
-  .rev-code,
-  .rev-money,
-  .rev-status,
-  .rev-pill,
-  .rev-hotel,
-  .rev-payment,
-  .rev-source,
-  .rev-weekday,
-  .rev-mix-row,
-  .rev-break-row,
-  .rev-table td {
-    overflow-wrap: anywhere;
-    word-break: break-word;
-  }
-
-  .rev-table-wrap {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  @media (max-width: 1080px) {
-    .rev-hero,
-    .rev-score-strip,
-    .rev-command,
-    .rev-layout {
-      grid-template-columns: 1fr !important;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .rev-wrap {
-      width: 100%;
-      max-width: 100%;
-    }
-    .rev-actions,
-    .rev-form-actions,
-    .rev-pagination {
-      display: grid;
-      grid-template-columns: 1fr;
-      width: 100%;
-    }
-    .rev-button,
-    .rev-page {
-      width: 100%;
-      min-width: 0;
-      text-align: center;
-    }
-    .rev-break-row,
-    .rev-trend-row,
-    .rev-action-item,
-    .rev-compare-grid,
-    .rev-filter-grid {
-      grid-template-columns: 1fr !important;
-    }
-    .rev-hotel,
-    .rev-payment,
-    .rev-source,
-    .rev-weekday,
-    .rev-mix-row {
-      display: grid;
-      grid-template-columns: 1fr;
-    }
-  }
-
-  /* Accounting revenue final UI: white-blue, compact, consistent with accounting home. */
-  body {
-    background: linear-gradient(180deg, #f6fbff 0%, #eef6ff 48%, #f8fbff 100%) !important;
-  }
-
-  .rev-home {
-    min-height: calc(100vh - 96px);
-    padding: 24px 18px 54px;
-    color: #0f2442;
-    background: linear-gradient(180deg, #f6fbff 0%, #eef6ff 52%, #f8fbff 100%) !important;
-  }
-
-  .rev-wrap {
-    max-width: 1320px;
-    margin: 0 auto;
-    width: 100%;
-    display: grid;
-    gap: 14px;
-  }
-
-  .rev-home .rev-hero,
-  .rev-home .rev-score-strip,
-  .rev-home .rev-command,
-  .rev-home .rev-layout {
-    display: grid;
-    gap: 14px;
-    margin: 0;
-    max-width: 100%;
-  }
-
-  .rev-home .rev-hero {
-    grid-template-columns: 1fr;
-  }
-
-  .rev-home .rev-layout {
-    grid-template-columns: 320px minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .rev-home .rev-command {
-    grid-template-columns: 1fr;
-  }
-
-  .rev-home .rev-score-strip {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .rev-hero-main,
-  .rev-kpi,
-  .rev-score,
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel,
-  .rev-table-panel,
-  .rev-alert {
-    border: 1px solid #c9e0fb !important;
-    border-radius: 10px !important;
-    background: #ffffff !important;
-    color: #0f2442 !important;
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07) !important;
-    backdrop-filter: none !important;
-  }
-
-  .rev-hero-main {
-    padding: 22px 24px !important;
-    overflow: hidden;
-  }
-
-  .rev-hero-main::before {
-    display: none !important;
-  }
-
-  .rev-chip {
-    border-radius: 999px;
-    border-color: #bae6fd;
-    background: #eff6ff;
-    color: #0057b8;
-    text-transform: none;
-    letter-spacing: 0;
-  }
-
-  .rev-spark {
-    background: #10b981;
-    box-shadow: 0 0 0 6px rgba(16, 185, 129, .14);
-  }
-
-  .rev-hero h1 {
-    margin: 12px 0 8px;
-    color: #0f2442;
-    font-size: clamp(32px, 3vw, 46px);
-    line-height: 1.08;
-    text-shadow: none !important;
-  }
-
-  .rev-hero h1 span {
-    color: #006ce4;
-    background: none;
-    -webkit-background-clip: initial;
-    background-clip: initial;
-  }
-
-  .rev-lead,
-  .rev-command-panel > p,
-  .rev-table-head p,
-  .rev-muted {
-    color: #64748b !important;
-    text-shadow: none !important;
-  }
-
-  .rev-tags,
-  .rev-actions,
-  .rev-form-actions,
-  .rev-pagination {
-    gap: 8px;
-  }
-
-  .rev-tag,
-  .rev-pill,
-  .rev-status {
-    border: 1px solid #c9e0fb !important;
-    background: #f4f9ff !important;
-    color: #003b95 !important;
-    box-shadow: none !important;
-  }
-
-  .rev-button,
-  .rev-page,
-  .rev-action-link {
-    min-height: 40px;
-    border-radius: 8px !important;
-    border: 1px solid #b9d8ff !important;
-    background: #ffffff !important;
-    color: #003b95 !important;
-    box-shadow: none !important;
-    text-decoration: none;
-  }
-
-  .rev-button--primary,
-  .rev-page.is-active,
-  .rev-action-link {
-    border-color: transparent !important;
-    background: #006ce4 !important;
-    color: #ffffff !important;
-  }
-
-  .rev-button:hover,
-  .rev-page:hover,
-  .rev-action-link:hover {
-    transform: translateY(-1px);
-    border-color: #006ce4 !important;
-  }
-
-  .rev-kpi-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .rev-kpi {
-    min-height: 92px;
-    padding: 15px 16px !important;
-    border-left-width: 5px !important;
-  }
-
-  .rev-kpi.is-cyan { border-left-color: #006ce4 !important; }
-  .rev-kpi.is-green { border-left-color: #10b981 !important; }
-  .rev-kpi.is-sun { border-left-color: #f59e0b !important; }
-  .rev-kpi.is-pink { border-left-color: #7c3aed !important; }
-
-  .rev-kpi span,
-  .rev-kpi strong,
-  .rev-score span,
-  .rev-score strong,
-  .rev-score .rev-muted {
-    color: #0f2442 !important;
-    text-shadow: none !important;
-  }
-
-  .rev-kpi span,
-  .rev-score span {
-    color: #64748b !important;
-    font-size: 12px;
-  }
-
-  .rev-kpi strong {
-    font-size: 24px;
-    overflow-wrap: anywhere;
-  }
-
-  .rev-score {
-    min-height: 104px;
-    padding: 15px 16px !important;
-  }
-
-  .rev-score strong {
-    font-size: 22px;
-  }
-
-  .rev-command-panel,
-  .rev-filter,
-  .rev-panel {
-    padding: 18px !important;
-  }
-
-  .rev-table-panel {
-    padding: 18px !important;
-  }
-
-  .rev-command-panel h2,
-  .rev-filter h2,
-  .rev-panel h2,
-  .rev-table-panel h2 {
-    margin: 0 0 10px;
-    color: #0f2442 !important;
-    font-size: 22px;
-    text-shadow: none !important;
-  }
-
-  .rev-filter-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .rev-field {
-    gap: 6px;
-  }
-
-  .rev-field label {
-    color: #0f2442 !important;
-    font-size: 12px;
-    text-shadow: none;
-  }
-
-  .rev-field input,
-  .rev-field select {
-    min-height: 46px;
-    border: 1px solid #c9e0fb !important;
-    border-radius: 8px !important;
-    background: #ffffff !important;
-    color: #0f2442 !important;
-    box-shadow: none !important;
-    font-size: 14px;
-    font-weight: 850;
-  }
-
-  .rev-field input:focus,
-  .rev-field select:focus {
-    border-color: #006ce4 !important;
-    outline: 3px solid rgba(0, 108, 228, .12);
-  }
-
-  .rev-action-item,
-  .rev-compare-card,
-  .rev-hotel,
-  .rev-payment,
-  .rev-source,
-  .rev-weekday,
-  .rev-mix-row,
-  .rev-break-row,
-  .rev-empty {
-    border: 1px solid #d7e8fb !important;
-    border-radius: 8px !important;
-    background: #f8fbff !important;
-    box-shadow: none !important;
-    color: #0f2442 !important;
-  }
-
-  .rev-action-item {
-    border-left: 5px solid var(--action, #006ce4) !important;
-  }
-
-  .rev-action-item strong,
-  .rev-compare-card strong,
-  .rev-hotel strong,
-  .rev-payment strong,
-  .rev-source strong,
-  .rev-weekday strong,
-  .rev-mix-row strong,
-  .rev-money {
-    color: #0f2442 !important;
-  }
-
-  .rev-meter {
-    height: 9px;
-    border: 0;
-    border-radius: 999px;
-    background: #e6f1ff;
-  }
-
-  .rev-meter span {
-    background: linear-gradient(90deg, #006ce4, #10b981);
-    box-shadow: none;
-  }
-
-  .rev-table-wrap {
-    border: 1px solid #c9e0fb;
-    border-radius: 10px;
-    background: #ffffff;
-  }
-
-  .rev-table {
-    min-width: 920px;
-    border-collapse: collapse;
-    border-spacing: 0;
-  }
-
-  .rev-table th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 13px 14px;
-    background: #f1f7ff;
-    color: #0f2442 !important;
-    border-bottom: 1px solid #c9e0fb;
-    font-size: 12px;
-    letter-spacing: 0;
-  }
-
-  .rev-table td {
-    padding: 14px !important;
-    border: 0 !important;
-    border-bottom: 1px solid #e0edfb !important;
-    background: #ffffff !important;
-    color: #0f2442 !important;
-    box-shadow: none !important;
-    font-size: 14px;
-  }
-
-  .rev-table tbody tr:hover td {
-    background: #f4f9ff !important;
-  }
-
-  .rev-table .rev-button,
-  .rev-table .rev-action-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 34px;
-    padding: 0 12px;
-    font-size: 13px;
-    white-space: nowrap;
-  }
-
-  .rev-code {
-    color: #003b95;
-  }
-
-  @media (max-width: 1180px) {
-    .rev-home .rev-hero,
-    .rev-home .rev-command,
-    .rev-home .rev-layout {
-      grid-template-columns: 1fr !important;
-    }
-
-    .rev-kpi-grid,
-    .rev-home .rev-score-strip {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 760px) {
-    .rev-home {
-      padding: 18px 12px 42px;
-    }
-
-    .rev-kpi-grid,
-    .rev-home .rev-score-strip,
-    .rev-filter-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>
-<%- include("../partials/accounting-background") %>
-
-<main class="rev-home">
-  <section class="accounting-uc-layout">
+<main class="adm-page adm-page--accounting">
+  <div class="adm-shell">
     <%- include("../partials/accounting-uc-sidebar", { activeHref: "/accounting/revenue" }) %>
-    <div class="accounting-uc-main">
-  <div class="rev-wrap">
-    <section class="rev-hero" aria-label="Quản lý doanh thu">
-      <div class="rev-hero-main">
-        <div class="rev-hero-content">
-          <div class="rev-chip"><span class="rev-spark"></span> Sổ doanh thu</div>
-          <h1>Quản lý <span>doanh thu</span></h1>
-          <p class="rev-lead">Tra cứu sổ doanh thu chi tiết phát sinh từ đặt phòng, dịch vụ và thanh toán. Màn này chỉ dùng để xem nguồn phát sinh, lọc giao dịch và xuất dữ liệu.</p>
-          <div class="rev-tags">
-            <span class="rev-tag"><%= payload.rangeLabel %></span>
-            <span class="rev-tag"><%= payload.hotelContext.label %></span>
-            <span class="rev-tag"><%= payload.totalRecords %> giao dịch</span>
-            <span class="rev-tag">Cập nhật <%= payload.generatedAtLabel %></span>
-          </div>
-          <div class="rev-actions">
-            <a class="rev-button rev-button--primary" href="/api/accounting/revenue?<%= csvQuery %>">Xuất CSV</a>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Sổ cái doanh thu lưu trú &amp; dịch vụ</span>
+          <h1>Sổ doanh thu đặt phòng</h1>
+          <p>Tra cứu chi tiết nguồn tiền từ đặt phòng, dịch vụ đi kèm, phụ thu và bồi thường; tách rõ phần khách đã đóng và phần còn nợ chưa thu.</p>
+        </div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn adm-btn--primary" href="/api/accounting/revenue?<%= csvQuery %>">Xuất sổ CSV</a>
+            <a class="adm-btn" href="/accounting/debts">Mở sổ công nợ</a>
           </div>
         </div>
-      </div>
-    </section>
+      </header>
 
-    <% if (payload.warnings && payload.warnings.length) { %>
-      <section class="rev-alert">
-        <% payload.warnings.forEach((warning) => { %>
-          <p><%= warning %></p>
-        <% }) %>
+      <% if (widened) { %>
+        <div class="adm-alert adm-alert--ok">
+          <strong>Đang hiển thị toàn bộ sổ doanh thu (<%= payload.rangeLabel %>)</strong>
+          <p>90 ngày gần nhất chưa có giao dịch mới nên hệ thống tự mở toàn bộ dữ liệu để Kế toán tra cứu ngay.</p>
+        </div>
+      <% } %>
+
+      <% if (payload.warnings && payload.warnings.length) { %>
+        <div class="adm-alert adm-alert--warn">
+          <strong>Lưu ý bộ lọc:</strong>
+          <p><%= payload.warnings.join(" ") %></p>
+        </div>
+      <% } %>
+
+      <section class="adm-kpis" aria-label="Tổng hợp sổ doanh thu">
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Tổng doanh thu ghi nhận</span>
+          <strong class="adm-kpi__value"><%= fmtMoney(summary.totalRevenue || payload.totalRevenue || 0) %></strong>
+          <p class="adm-kpi__note"><%= totalRecords %> đơn đặt phòng hợp lệ trong kỳ</p>
+        </article>
+
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Tiền đã thu thực tế</span>
+          <strong class="adm-kpi__value"><%= fmtMoney(summary.paidRevenue || 0) %></strong>
+          <p class="adm-kpi__note">Tỷ lệ đã thu: <%= summary.paidCoverageFormatted || "0%" %></p>
+        </article>
+
+        <article class="adm-kpi <%= Number(summary.outstandingRevenue || 0) > 0 ? 'is-warn' : 'is-ok' %>">
+          <span class="adm-kpi__label">Còn phải thu khách</span>
+          <strong class="adm-kpi__value"><%= fmtMoney(summary.outstandingRevenue || 0) %></strong>
+          <p class="adm-kpi__note">Đơn đang lưu trú hoặc trả phòng từng phần</p>
+        </article>
+
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Tiền phòng &amp; Dịch vụ</span>
+          <strong class="adm-kpi__value"><%= fmtMoney(summary.roomRevenue || 0) %></strong>
+          <p class="adm-kpi__note">Dịch vụ: <%= fmtMoney(summary.serviceRevenue || 0) %> · Phụ thu: <%= fmtMoney((summary.surchargeRevenue || 0) + (summary.damageRevenue || 0)) %></p>
+        </article>
       </section>
-    <% } %>
 
-    <section class="rev-layout">
-      <aside class="rev-side-stack">
-        <section class="rev-filter">
-          <h2>Bộ lọc</h2>
-          <form method="get" action="/accounting/revenue">
-            <div class="rev-filter-grid">
-              <div class="rev-field">
-                <label for="tu_ngay">Từ ngày</label>
-                <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-              </div>
-              <div class="rev-field">
-                <label for="den_ngay">Đến ngày</label>
-                <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
-              </div>
-              <div class="rev-field">
-                <label for="trang_thai">Trạng thái</label>
-                <select id="trang_thai" name="trang_thai">
-                  <% statusOptions.forEach((option) => { %>
-                    <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="rev-field">
-                <label for="limit">Hiển thị</label>
-                <select id="limit" name="limit">
-                  <% [15, 25, 50, 100].forEach((limit) => { %>
-                    <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> dòng</option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="rev-field is-wide">
-                <label for="hotel_id">Cơ sở</label>
-                <select id="hotel_id" name="hotel_id">
-                  <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở</option>
-                  <% hotelOptions.forEach((hotel) => { %>
-                    <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                      <%= hotel.tenKhachSan %><%= hotel.tinhThanh ? ` · ${hotel.tinhThanh}` : "" %>
-                    </option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="rev-field is-wide">
-                <label for="search">Tìm kiếm</label>
-                <input id="search" name="search" value="<%= filters.search %>" placeholder="Mã giao dịch, mã đặt chỗ, tên khách, email, số điện thoại..." />
-              </div>
+      <section class="adm-card">
+        <form method="get" action="/accounting/revenue">
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--3">
+              <label for="tu_ngay">Từ ngày</label>
+              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
             </div>
-            <input type="hidden" name="page" value="1" />
-            <div class="rev-form-actions">
-              <button class="rev-button rev-button--primary" type="submit">Lọc doanh thu</button>
-              <a class="rev-button" href="/accounting/revenue">Đặt lại</a>
-            </div>
-          </form>
-        </section>
-      </aside>
 
-      <section class="rev-side-stack">
-        <section class="rev-table-panel">
-          <div class="rev-table-head">
-            <div>
-              <h2>Chi tiết doanh thu</h2>
-              <p>Dữ liệu chỉ đọc, không thêm sửa xóa hoặc điều chỉnh trực tiếp tại màn này.</p>
+            <div class="adm-field adm-field--3">
+              <label for="den_ngay">Đến ngày</label>
+              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
             </div>
-            <span class="rev-pill">Trang <%= page %>/<%= totalPages %> · <%= rows.length %>/<%= payload.totalRecords %> bản ghi</span>
+
+            <div class="adm-field adm-field--3">
+              <label for="trang_thai">Trạng thái đơn</label>
+              <select id="trang_thai" name="trang_thai">
+                <% statusOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="limit">Số dòng / trang</label>
+              <select id="limit" name="limit">
+                <% [15, 25, 50, 100].forEach((lim) => { %>
+                  <option value="<%= lim %>" <%= Number(filters.limit) === lim ? "selected" : "" %>><%= lim %> dòng</option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--5">
+              <label for="hotel_id">Cơ sở lưu trú</label>
+              <select id="hotel_id" name="hotel_id">
+                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở trong chuỗi</option>
+                <% hotelOptions.forEach((hotel) => { %>
+                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
+                  </option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--7">
+              <label for="search">Tìm theo mã đơn, mã đặt chỗ, họ tên khách, SĐT hoặc email</label>
+              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="Nhập mã đơn, tên khách hoặc số điện thoại..." />
+            </div>
           </div>
 
-          <% if (!payload.hasData) { %>
-            <div class="rev-empty">Không có giao dịch phù hợp với bộ lọc hiện tại.</div>
-          <% } else { %>
-            <div class="rev-table-wrap">
-              <table class="rev-table">
-                <thead>
-                  <tr>
-                    <th>Mã giao dịch</th>
-                    <th>Ngày</th>
-                    <th>Khách hàng</th>
-                    <th>Nguồn phát sinh</th>
-                    <th>Phương thức</th>
-                    <th>Giá trị ghi nhận</th>
-                    <th>Trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <% rows.forEach((row) => { %>
-                    <tr>
-                      <td>
-                        <span class="rev-code">
-                          <%= row.bookingCode || `GD-${row.id}` %>
-                          <span class="rev-muted">#<%= row.id %></span>
-                        </span>
-                      </td>
-                      <td><%= row.ngayGiaoDichLabel %></td>
-                      <td>
-                        <strong><%= row.tenKh || "Khách lẻ" %></strong>
-                        <div class="rev-muted"><%= row.email || row.sdt || "Chưa có liên hệ" %></div>
-                      </td>
-                      <td>
-                        <strong><%= row.roomLabel %></strong>
-                        <div class="rev-muted"><%= row.hotelLabel %><%= row.provinceLabel ? ` · ${row.provinceLabel}` : "" %></div>
-                      </td>
-                      <td><%= row.phuongThucThanhToanLabel %></td>
-                      <td class="rev-money"><%= row.tongTienFormatted %></td>
-                      <td>
-                        <span class="rev-status rev-status--<%= row.statusMeta.tone %>"><%= row.statusMeta.label %></span>
-                        <div class="rev-muted" style="margin-top:5px"><%= row.statusMeta.hint %></div>
-                      </td>
-                    </tr>
-                  <% }) %>
-                </tbody>
-              </table>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
+              <% presets.forEach((preset) => {
+                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+              %>
+                <a
+                  class="adm-chip <%= active ? 'is-active' : '' %>"
+                  href="/accounting/revenue?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                ><%= preset.label %></a>
+              <% }) %>
             </div>
+            <div class="adm-row-actions">
+              <a class="adm-btn" href="/accounting/revenue">Đặt lại</a>
+              <button class="adm-btn adm-btn--primary" type="submit">Lọc sổ doanh thu</button>
+            </div>
+          </div>
+        </form>
+      </section>
 
-            <% if (totalPages > 1) { %>
-              <nav class="rev-pagination" aria-label="Phân trang doanh thu">
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Danh sách giao dịch doanh thu (<%= totalRecords %>)</h2>
+            <p>Dữ liệu kế toán chỉ đọc từ nghiệp vụ đặt phòng và trả phòng thực tế để bảo toàn tính toàn vẹn chứng từ.</p>
+          </div>
+          <span class="adm-badge adm-badge--neutral">Trang <%= page %> / <%= totalPages %></span>
+        </div>
+
+        <% if (!payload.hasData) { %>
+          <div class="adm-empty">
+            <strong>Không tìm thấy giao dịch phù hợp với điều kiện lọc</strong>
+            Hãy bấm <strong>Toàn bộ dữ liệu</strong> ở thanh chọn nhanh phía trên hoặc xóa từ khóa tìm kiếm.
+          </div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Mã đơn</th>
+                  <th>Ngày ghi nhận</th>
+                  <th>Khách hàng</th>
+                  <th>Cơ sở &amp; Phòng</th>
+                  <th>Hình thức thu</th>
+                  <th style="text-align:right">Đã thu / Còn nợ</th>
+                  <th style="text-align:right">Tổng ghi nhận</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% rows.forEach((row) => { %>
+                  <tr>
+                    <td>
+                      <strong><%= row.bookingCode || `GD-${row.id}` %></strong>
+                      <div style="font-size:12px;color:#64748b">Đơn #<%= row.id %></div>
+                    </td>
+                    <td style="white-space:nowrap"><%= row.ngayGiaoDichLabel %></td>
+                    <td>
+                      <strong><%= row.tenKh || "Khách lẻ" %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= row.sdt || row.email || "Chưa cập nhật liên hệ" %></div>
+                    </td>
+                    <td>
+                      <strong><%= row.roomLabel %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= fmtHotel(row.hotelLabel) %><%= row.provinceLabel ? ` · ${fmtLoc(row.provinceLabel)}` : "" %></div>
+                    </td>
+                    <td><%= row.phuongThucThanhToanLabel %></td>
+                    <td style="text-align:right">
+                      <span class="adm-money adm-money--in"><%= fmtMoney(row.paidAmount || 0) %></span>
+                      <% if (Number(row.outstandingAmount || 0) > 0) { %>
+                        <div style="font-size:12px;color:#be123c;font-weight:700">Còn nợ: <%= fmtMoney(row.outstandingAmount) %></div>
+                      <% } else { %>
+                        <div style="font-size:12px;color:#64748b">Đã thu đủ</div>
+                      <% } %>
+                    </td>
+                    <td style="text-align:right" class="adm-money"><%= row.tongTienFormatted %></td>
+                    <td>
+                      <span class="adm-badge adm-badge--<%= mapTone(row.statusMeta?.tone) %>"><%= row.statusMeta?.label || row.trangThai %></span>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+
+          <% if (totalPages > 1) { %>
+            <div class="adm-pagination">
+              <span>Trang <strong><%= page %></strong> / <strong><%= totalPages %></strong> · Tổng <strong><%= totalRecords %></strong> đơn</span>
+              <div class="adm-pagination__pages">
                 <% if (page > 1) { %>
-                  <a class="rev-page" href="/accounting/revenue?<%= makeQuery({ page: page - 1 }) %>">Trước</a>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/revenue?<%= makeQuery({ page: page - 1 }) %>">← Trước</a>
                 <% } %>
                 <% if (firstPage > 1) { %>
-                  <a class="rev-page" href="/accounting/revenue?<%= makeQuery({ page: 1 }) %>">1</a>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/revenue?<%= makeQuery({ page: 1 }) %>">1</a>
                 <% } %>
                 <% pages.forEach((item) => { %>
-                  <a class="rev-page <%= item === page ? "is-active" : "" %>" href="/accounting/revenue?<%= makeQuery({ page: item }) %>"><%= item %></a>
+                  <a class="adm-btn adm-btn--sm <%= item === page ? 'adm-btn--primary' : '' %>" href="/accounting/revenue?<%= makeQuery({ page: item }) %>"><%= item %></a>
                 <% }) %>
                 <% if (lastPage < totalPages) { %>
-                  <a class="rev-page" href="/accounting/revenue?<%= makeQuery({ page: totalPages }) %>"><%= totalPages %></a>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/revenue?<%= makeQuery({ page: totalPages }) %>"><%= totalPages %></a>
                 <% } %>
                 <% if (page < totalPages) { %>
-                  <a class="rev-page" href="/accounting/revenue?<%= makeQuery({ page: page + 1 }) %>">Tiếp</a>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/revenue?<%= makeQuery({ page: page + 1 }) %>">Tiếp →</a>
                 <% } %>
-              </nav>
-            <% } %>
+              </div>
+            </div>
           <% } %>
-        </section>
+        <% } %>
       </section>
-    </section>
-  </div>
     </div>
-  </section>
+  </div>
 </main>
 
 <%- include("../partials/footer") %>

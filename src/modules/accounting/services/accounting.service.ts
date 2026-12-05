@@ -2609,8 +2609,11 @@ export class AccountingService {
           COALESCE(kh.tenkh, 'Khách lẻ') AS "doiTuong",
           'datphong'::text AS "nhom",
           CONCAT(
-            'Thu từ giao dịch ',
-            COALESCE(gd.loaigiaodich, 'DatPhong'),
+            'Thu từ ',
+            CASE
+              WHEN gd.loaigiaodich = 'ThueTrucTiep' THEN 'đặt phòng tại quầy'
+              ELSE 'đơn đặt phòng'
+            END,
             CASE WHEN COUNT(DISTINCT ct.maphong) > 0 THEN ' · ' || COUNT(DISTINCT ct.maphong)::text || ' phòng' ELSE '' END
           ) AS "noiDung",
           COALESCE(gd.tongtien, 0)::numeric AS "soTien",
@@ -4539,12 +4542,23 @@ export class AccountingService {
       throw new HttpError(404, "Khong tim thay yeu cau hoan tien.");
     }
 
+    const roleLabelMap: Record<string, string> = {
+      LeTan: "Lễ tân",
+      KhachHang: "Khách hàng",
+      QuanLy: "Quản lý cơ sở",
+      KeToan: "Kế toán",
+      Admin: "Quản trị viên"
+    };
+    const creatorLabel = refund.createdByRole
+      ? `Tạo bởi ${roleLabelMap[refund.createdByRole] || refund.createdByRole}`
+      : "Đã ghi nhận yêu cầu";
+
     const timeline = [
       {
         label: "Tạo yêu cầu",
         value: refund.createdAtLabel,
         done: true,
-        note: refund.createdByRole ? `Tạo bởi ${refund.createdByRole}` : "Đã ghi nhận yêu cầu"
+        note: creatorLabel
       },
       {
         label: "Quản lý duyệt",
@@ -5161,22 +5175,31 @@ export class AccountingService {
   }
 
   private getExpenseCategoryMeta(categoryKey: string) {
+    const key = String(categoryKey || "").trim().toLowerCase();
     const map: Record<string, { label: string; tone: string }> = {
       utilities: { label: "Điện nước", tone: "cyan" },
+      diennuoc: { label: "Điện nước", tone: "cyan" },
       payroll: { label: "Nhân sự", tone: "violet" },
-      maintenance: { label: "Bảo trì", tone: "orange" },
-      supplies: { label: "Vật tư & linen", tone: "lime" },
+      nhansu: { label: "Nhân sự", tone: "violet" },
+      maintenance: { label: "Bảo trì thiết bị", tone: "orange" },
+      baotri: { label: "Bảo trì thiết bị", tone: "orange" },
+      supplies: { label: "Vật tư buồng phòng", tone: "lime" },
+      vattu: { label: "Vật tư buồng phòng", tone: "lime" },
       housekeeping: { label: "Buồng phòng", tone: "green" },
-      fnb: { label: "F&B", tone: "sun" },
-      marketing: { label: "Marketing/OTA", tone: "pink" },
+      fnb: { label: "Ẩm thực & Bếp", tone: "sun" },
+      marketing: { label: "Tiếp thị & Đối tác", tone: "pink" },
+      hoahong: { label: "Hoa hồng đối tác", tone: "pink" },
+      vanchuyen: { label: "Xe đưa đón", tone: "cyan" },
+      vanhanh: { label: "Chi vận hành", tone: "cyan" },
       admin: { label: "Hành chính & pháp lý", tone: "slate" },
-      it: { label: "IT/phần mềm", tone: "cyan" },
+      it: { label: "Phần mềm & Hạ tầng", tone: "cyan" },
       tax_insurance: { label: "Thuế & bảo hiểm", tone: "violet" },
-      refund: { label: "Hoàn tiền", tone: "cyan" },
-      other: { label: "Khác", tone: "slate" }
+      refund: { label: "Hoàn tiền cọc", tone: "cyan" },
+      hoantien: { label: "Hoàn tiền cọc", tone: "cyan" },
+      other: { label: "Chi phí khác", tone: "slate" }
     };
 
-    return map[categoryKey] ?? map.other;
+    return map[key] ?? map.other;
   }
 
   private getExpenseEvidenceMeta(status: string) {
@@ -5310,28 +5333,33 @@ export class AccountingService {
   }
 
   private getCashflowGroupMeta(group: string) {
+    const key = String(group || "").trim().toLowerCase();
     const map: Record<string, { label: string; tone: string }> = {
       datphong: { label: "Đặt phòng", tone: "green" },
+      booking: { label: "Đặt phòng", tone: "green" },
       payroll: { label: "Nhân sự", tone: "violet" },
-      utilities: { label: "Điện nước", tone: "cyan" },
-      maintenance: { label: "Bảo trì", tone: "orange" },
-      supplies: { label: "Vật tư & linen", tone: "lime" },
-      housekeeping: { label: "Buồng phòng", tone: "green" },
-      fnb: { label: "F&B", tone: "sun" },
-      marketing: { label: "Marketing", tone: "pink" },
-      admin: { label: "Hành chính & pháp lý", tone: "slate" },
-      it: { label: "IT/phần mềm", tone: "cyan" },
-      tax_insurance: { label: "Thuế & bảo hiểm", tone: "violet" },
-      refund: { label: "Hoàn tiền", tone: "cyan" },
-      other: { label: "Khác", tone: "slate" },
       nhansu: { label: "Nhân sự", tone: "violet" },
-      baotri: { label: "Bảo trì", tone: "orange" },
-      vanhanh: { label: "Vận hành", tone: "cyan" },
-      hoantien: { label: "Hoàn tiền", tone: "cyan" },
-      vattu: { label: "Vật tư", tone: "lime" }
+      utilities: { label: "Điện nước", tone: "cyan" },
+      diennuoc: { label: "Điện nước", tone: "cyan" },
+      maintenance: { label: "Bảo trì thiết bị", tone: "orange" },
+      baotri: { label: "Bảo trì thiết bị", tone: "orange" },
+      supplies: { label: "Vật tư buồng phòng", tone: "lime" },
+      vattu: { label: "Vật tư buồng phòng", tone: "lime" },
+      housekeeping: { label: "Buồng phòng", tone: "green" },
+      fnb: { label: "Ẩm thực & Bếp", tone: "sun" },
+      marketing: { label: "Tiếp thị & Đối tác", tone: "pink" },
+      hoahong: { label: "Hoa hồng đối tác", tone: "pink" },
+      vanchuyen: { label: "Xe đưa đón", tone: "cyan" },
+      admin: { label: "Hành chính & pháp lý", tone: "slate" },
+      it: { label: "Phần mềm & Hạ tầng", tone: "cyan" },
+      tax_insurance: { label: "Thuế & bảo hiểm", tone: "violet" },
+      refund: { label: "Hoàn tiền cọc", tone: "cyan" },
+      hoantien: { label: "Hoàn tiền cọc", tone: "cyan" },
+      vanhanh: { label: "Chi vận hành", tone: "cyan" },
+      other: { label: "Chi phí khác", tone: "slate" }
     };
 
-    return map[group] ?? { label: group || "Khác", tone: "slate" };
+    return map[key] ?? { label: group || "Khác", tone: "slate" };
   }
 
   private getCashflowEvidenceMeta(status: string) {

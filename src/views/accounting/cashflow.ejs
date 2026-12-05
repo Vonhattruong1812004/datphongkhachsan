@@ -7,1289 +7,399 @@
   const typeOptions = payload.typeOptions || [];
   const groupOptions = payload.groupOptions || [];
   const statusOptions = payload.statusOptions || [];
-  const typeBreakdown = payload.typeBreakdown || [];
   const groupBreakdown = payload.groupBreakdown || [];
-  const statusBreakdown = payload.statusBreakdown || [];
-  const dailyTrend = payload.dailyTrend || [];
-  const methodBreakdown = payload.methodBreakdown || [];
-  const hotelBreakdown = payload.hotelBreakdown || [];
-  const riskBreakdown = payload.riskBreakdown || [];
-  const actionItems = payload.actionItems || [];
   const reviewRows = payload.reviewRows || [];
   const chartPayload = payload.chartPayload || { trend: [], groups: [], methods: [], hotels: [], risks: [] };
   const hotelOptions = payload.hotelOptions || [];
+  const presets = Array.isArray(typeof periodPresets !== "undefined" ? periodPresets : null) ? periodPresets : [];
+  const widened = Boolean(typeof autoWidenedPeriod !== "undefined" && autoWidenedPeriod);
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
+
   const page = Number(payload.currentPage || 1);
   const totalPages = Number(payload.totalPages || 1);
+  const totalRecords = Number(payload.totalRecords || 0);
   const makeQuery = (overrides = {}) => new URLSearchParams({ ...filters, ...overrides }).toString();
   const csvQuery = makeQuery({ format: "csv" });
-  const jsonQuery = makeQuery({ format: "json" });
+
   const pages = [];
   const firstPage = Math.max(1, page - 2);
   const lastPage = Math.min(totalPages, page + 2);
   for (let i = firstPage; i <= lastPage; i += 1) pages.push(i);
-  const maxTrend = Math.max(...dailyTrend.map((item) => Math.max(Number(item.tongThu || 0), Number(item.tongChi || 0))), 1);
-  const maxHotelNet = Math.max(...hotelBreakdown.map((item) => Math.abs(Number(item.net || 0))), 1);
+
+  const mapTone = (t) => {
+    if (t === "green" || t === "mint") return "ok";
+    if (t === "sun" || t === "orange" || t === "amber") return "warn";
+    if (t === "rose" || t === "pink" || t === "red") return "danger";
+    if (t === "cyan" || t === "blue") return "info";
+    return "neutral";
+  };
 %>
 
-<style>
-  .flow-home {
-    --ink: #102033;
-    --muted: #667085;
-    --line: rgba(16, 32, 51, .10);
-    --glass: rgba(255, 255, 255, .80);
-    --strong: rgba(255, 255, 255, .94);
-    --cyan: #12bff3;
-    --mint: #20d6a3;
-    --lime: #b7ef4a;
-    --sun: #ffd166;
-    --orange: #ff9f7a;
-    --pink: #ff6aa2;
-    --violet: #8068ff;
-    --shadow: 0 18px 48px rgba(16, 32, 51, .11);
-    min-height: calc(100vh - 84px);
-    padding: 30px 18px 58px;
-    color: var(--ink);
-    background:
-      linear-gradient(120deg, rgba(32, 214, 163, .20), transparent 32%),
-      linear-gradient(250deg, rgba(255, 159, 122, .18), transparent 34%),
-      repeating-linear-gradient(135deg, rgba(255,255,255,.72) 0 12px, rgba(240,253,250,.72) 12px 24px),
-      linear-gradient(135deg, #fbfffd 0%, #eefcff 44%, #fff8eb 100%);
-  }
-
-  .flow-home *,
-  .flow-home *::before,
-  .flow-home *::after {
-    box-sizing: border-box;
-  }
-
-  .flow-wrap {
-    max-width: 1200px;
-    margin: 0 auto;
-  }
-
-  .flow-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(360px, 420px);
-    gap: 18px;
-    align-items: stretch;
-    margin-bottom: 18px;
-  }
-
-  .flow-hero-main,
-  .flow-kpi,
-  .flow-filter,
-  .flow-panel,
-  .flow-table-panel,
-  .flow-alert {
-    border: 1px solid var(--line);
-    background: var(--glass);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(24px);
-  }
-
-  .flow-hero-main {
-    position: relative;
-    overflow: hidden;
-    min-height: 318px;
-    border-radius: 24px;
-    padding: 28px;
-  }
-
-  .flow-hero-main::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      linear-gradient(98deg, rgba(18, 191, 243, .20), transparent 34%),
-      linear-gradient(164deg, transparent 0 53%, rgba(255, 209, 102, .24) 53% 68%, transparent 68%),
-      linear-gradient(28deg, transparent 0 72%, rgba(255, 106, 162, .16) 72% 86%, transparent 86%);
-  }
-
-  .flow-hero-content {
-    position: relative;
-    z-index: 1;
-  }
-
-  .flow-chip,
-  .flow-tag,
-  .flow-pill,
-  .flow-status,
-  .flow-type,
-  .flow-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border-radius: 999px;
-    max-width: 100%;
-    white-space: nowrap;
-  }
-
-  .flow-chip {
-    padding: 7px 12px;
-    border: 1px solid rgba(18, 191, 243, .28);
-    background: rgba(18, 191, 243, .13);
-    color: #03657c;
-    font-size: 12px;
-    font-weight: 1000;
-    text-transform: uppercase;
-  }
-
-  .flow-spark {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: var(--cyan);
-    box-shadow: 0 0 0 7px rgba(18, 191, 243, .13);
-  }
-
-  .flow-hero h1 {
-    max-width: 760px;
-    margin: 24px 0 12px;
-    font-size: clamp(38px, 5vw, 54px);
-    line-height: 1;
-    letter-spacing: 0;
-  }
-
-  .flow-hero h1 span {
-    color: transparent;
-    background: linear-gradient(96deg, #0891b2 0%, #10b981 32%, #f59e0b 62%, #ec4899 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .flow-lead {
-    max-width: 760px;
-    margin: 0;
-    color: var(--muted);
-    font-size: 16px;
-    line-height: 1.7;
-  }
-
-  .flow-tags,
-  .flow-actions,
-  .flow-form-actions,
-  .flow-pagination {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .flow-tags {
-    margin-top: 20px;
-  }
-
-  .flow-tag {
-    padding: 8px 11px;
-    border: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .70);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .flow-actions {
-    margin-top: 22px;
-  }
-
-  .flow-button {
-    min-height: 43px;
-    max-width: 100%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(16, 32, 51, .12);
-    border-radius: 999px;
-    padding: 10px 17px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .78);
-    font-size: 14px;
-    font-weight: 950;
-    text-decoration: none;
-    text-align: center;
-    cursor: pointer;
-  }
-
-  .flow-button--primary {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #08a5c8, #20d6a3);
-    box-shadow: 0 16px 36px rgba(32, 214, 163, .25);
-  }
-
-  .flow-button--hot {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #ff9f7a, #ff6aa2);
-    box-shadow: 0 16px 36px rgba(255, 106, 162, .22);
-  }
-
-  .flow-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 18px 42px rgba(18, 191, 243, .16);
-  }
-
-  .flow-kpi-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-auto-rows: 1fr;
-    gap: 12px;
-    height: 100%;
-  }
-
-  .flow-kpi {
-    min-height: 153px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    border-radius: 22px;
-    padding: 18px;
-    background: var(--strong);
-  }
-
-  .flow-kpi strong {
-    display: block;
-    margin-top: 12px;
-    font-size: clamp(20px, 2vw, 23px);
-    line-height: 1.1;
-    overflow-wrap: anywhere;
-  }
-
-  .flow-kpi span {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-  }
-
-  .flow-kpi.is-green { border-color: rgba(32, 214, 163, .30); }
-  .flow-kpi.is-orange { border-color: rgba(255, 159, 122, .34); }
-  .flow-kpi.is-cyan { border-color: rgba(18, 191, 243, .30); }
-  .flow-kpi.is-violet { border-color: rgba(128, 104, 255, .30); }
-
-  .flow-layout {
-    display: grid;
-    grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
-    gap: 18px;
-    align-items: start;
-  }
-
-  .flow-side-stack {
-    display: grid;
-    min-width: 0;
-    gap: 18px;
-  }
-
-  .flow-filter,
-  .flow-panel,
-  .flow-table-panel,
-  .flow-alert {
-    min-width: 0;
-    border-radius: 22px;
-    padding: 18px;
-  }
-
-  .flow-filter h2,
-  .flow-panel h2,
-  .flow-table-panel h2 {
-    margin: 0;
-    font-size: 20px;
-  }
-
-  .flow-field-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 16px;
-  }
-
-  .flow-field {
-    display: grid;
-    gap: 7px;
-  }
-
-  .flow-field.is-wide {
-    grid-column: 1 / -1;
-  }
-
-  .flow-field label {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .flow-field input,
-  .flow-field select {
-    width: 100%;
-    min-height: 43px;
-    border: 1px solid rgba(16, 32, 51, .12);
-    border-radius: 14px;
-    padding: 10px 12px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .88);
-    font: inherit;
-    font-size: 14px;
-  }
-
-  .flow-form-actions {
-    margin-top: 16px;
-  }
-
-  .flow-alert {
-    margin-bottom: 16px;
-    background: rgba(255, 246, 214, .88);
-    border-color: rgba(245, 158, 11, .25);
-    color: #8a4b00;
-    font-weight: 800;
-  }
-
-  .flow-alert p {
-    margin: 0;
-  }
-
-  .flow-breakdown,
-  .flow-trend,
-  .flow-groups,
-  .flow-insights,
-  .flow-review-list,
-  .flow-hotel-list {
-    display: grid;
-    gap: 10px;
-    margin-top: 16px;
-  }
-
-  .flow-insight-grid,
-  .flow-chart-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 16px;
-  }
-
-  .flow-insight-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin: 18px 0;
-  }
-
-  .flow-insight,
-  .flow-chart,
-  .flow-review,
-  .flow-hotel-row {
-    border: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .68);
-  }
-
-  .flow-insight {
-    min-height: 126px;
-    border-radius: 18px;
-    padding: 14px;
-  }
-
-  .flow-insight span,
-  .flow-chart span {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .flow-insight strong {
-    display: block;
-    margin-top: 10px;
-    font-size: clamp(18px, 1.8vw, 21px);
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-
-  .flow-insight p,
-  .flow-review p {
-    margin: 7px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.45;
-  }
-
-  .flow-insight.is-green { border-color: rgba(32, 214, 163, .24); }
-  .flow-insight.is-sun { border-color: rgba(255, 209, 102, .36); }
-  .flow-insight.is-rose { border-color: rgba(255, 106, 162, .28); }
-  .flow-insight.is-cyan { border-color: rgba(18, 191, 243, .25); }
-
-  .flow-chart {
-    min-height: 248px;
-    border-radius: 18px;
-    padding: 14px;
-  }
-
-  .flow-chart.is-wide {
-    grid-column: 1 / -1;
-  }
-
-  .flow-chart-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-
-  .flow-chart-head > div {
-    min-width: 0;
-  }
-
-  .flow-chart-head h3 {
-    margin: 4px 0 0;
-    font-size: 16px;
-  }
-
-  .flow-chart canvas {
-    width: 100%;
-    height: 210px;
-    display: block;
-  }
-
-  .flow-review {
-    border-radius: 16px;
-    padding: 12px;
-  }
-
-  .flow-review-head,
-  .flow-hotel-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    align-items: flex-start;
-  }
-
-  .flow-hotel-row {
-    min-width: 0;
-    border-radius: 16px;
-    padding: 12px;
-  }
-
-  .flow-review-head > *,
-  .flow-hotel-row > *,
-  .flow-group-row > * {
-    min-width: 0;
-  }
-
-  .flow-hotel-meter {
-    width: 110px;
-    height: 8px;
-    margin-top: 8px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(16, 32, 51, .08);
-  }
-
-  .flow-hotel-meter span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--mint), var(--cyan));
-  }
-
-  .flow-break-row,
-  .flow-trend-row {
-    display: grid;
-    grid-template-columns: minmax(86px, 112px) minmax(0, 1fr) minmax(116px, max-content);
-    gap: 10px;
-    align-items: center;
-  }
-
-  .flow-meter {
-    height: 9px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(16, 32, 51, .08);
-  }
-
-  .flow-meter span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--cyan), var(--mint), var(--sun));
-  }
-
-  .flow-pill {
-    padding: 7px 10px;
-    background: rgba(255, 255, 255, .72);
-    border: 1px solid rgba(16, 32, 51, .08);
-    font-size: 12px;
-    font-weight: 950;
-    justify-content: center;
-  }
-
-  .flow-group-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 12px;
-    border-radius: 18px;
-    border: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .64);
-  }
-
-  .flow-group-row span,
-  .flow-muted {
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .flow-type,
-  .flow-status,
-  .flow-group {
-    padding: 7px 10px;
-    border: 1px solid rgba(16, 32, 51, .08);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .flow-type--green,
-  .flow-status--green,
-  .flow-group--green { color: #047857; background: rgba(32, 214, 163, .16); }
-  .flow-type--orange,
-  .flow-status--orange,
-  .flow-group--orange { color: #9a3412; background: rgba(255, 159, 122, .18); }
-  .flow-status--sun { color: #92400e; background: rgba(255, 209, 102, .22); }
-  .flow-status--rose { color: #be123c; background: rgba(255, 106, 162, .14); }
-  .flow-status--blue { color: #1d4ed8; background: rgba(59, 130, 246, .13); }
-  .flow-status--sky,
-  .flow-group--sky { color: #0369a1; background: rgba(14, 165, 233, .14); }
-  .flow-status--violet,
-  .flow-group--violet { color: #6d28d9; background: rgba(128, 104, 255, .14); }
-  .flow-group--cyan { color: #0369a1; background: rgba(18, 191, 243, .14); }
-  .flow-group--pink { color: #be185d; background: rgba(255, 106, 162, .14); }
-  .flow-group--lime { color: #3f6212; background: rgba(183, 239, 74, .20); }
-  .flow-type--slate,
-  .flow-status--slate,
-  .flow-group--slate { color: #475569; background: rgba(100, 116, 139, .14); }
-
-  .flow-table-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    align-items: flex-start;
-    margin-bottom: 12px;
-  }
-
-  .flow-table-head p {
-    margin: 6px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .flow-table-wrap {
-    overflow-x: auto;
-    max-width: 100%;
-    padding-bottom: 4px;
-  }
-
-  .flow-table {
-    width: 100%;
-    min-width: 1180px;
-    border-collapse: separate;
-    border-spacing: 0 9px;
-  }
-
-  .flow-table th {
-    padding: 0 12px 6px;
-    color: var(--muted);
-    font-size: 12px;
-    text-align: left;
-    text-transform: uppercase;
-  }
-
-  .flow-table td {
-    padding: 13px 12px;
-    border-top: 1px solid rgba(16, 32, 51, .08);
-    border-bottom: 1px solid rgba(16, 32, 51, .08);
-    background: rgba(255, 255, 255, .75);
-    font-size: 14px;
-    vertical-align: middle;
-  }
-
-  .flow-table td:first-child {
-    border-left: 1px solid rgba(16, 32, 51, .08);
-    border-radius: 18px 0 0 18px;
-  }
-
-  .flow-table td:last-child {
-    border-right: 1px solid rgba(16, 32, 51, .08);
-    border-radius: 0 18px 18px 0;
-  }
-
-  .flow-code {
-    display: grid;
-    gap: 3px;
-    font-weight: 950;
-    overflow-wrap: anywhere;
-  }
-
-  .flow-money {
-    font-weight: 1000;
-  }
-
-  .flow-money.is-in { color: #047857; }
-  .flow-money.is-out { color: #c2410c; }
-  .flow-money.is-net { color: #0369a1; }
-
-  .flow-empty {
-    border: 1px dashed rgba(16, 32, 51, .18);
-    border-radius: 22px;
-    padding: 22px;
-    color: var(--muted);
-    background: rgba(255, 255, 255, .62);
-  }
-
-  .flow-pagination {
-    justify-content: center;
-    margin-top: 18px;
-  }
-
-  .flow-page {
-    min-width: 40px;
-    min-height: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    border: 1px solid rgba(16, 32, 51, .10);
-    color: var(--ink);
-    background: rgba(255,255,255,.78);
-    text-decoration: none;
-    font-weight: 950;
-  }
-
-  .flow-page.is-active {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #08a5c8, #20d6a3);
-  }
-
-  @media (max-width: 1080px) {
-    .flow-hero,
-    .flow-layout {
-      grid-template-columns: 1fr;
-    }
-
-    .flow-insight-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 720px) {
-    .flow-home {
-      padding: 20px 12px 42px;
-    }
-    .flow-hero-main,
-    .flow-filter,
-    .flow-panel,
-    .flow-table-panel {
-      border-radius: 18px;
-      padding: 16px;
-    }
-
-    .flow-hero-main {
-      min-height: auto;
-    }
-
-    .flow-hero h1 {
-      font-size: 38px;
-    }
-
-    .flow-actions,
-    .flow-form-actions {
-      display: grid;
-      grid-template-columns: 1fr;
-    }
-
-    .flow-button {
-      width: 100%;
-    }
-
-    .flow-chip,
-    .flow-tag,
-    .flow-pill,
-    .flow-status,
-    .flow-type,
-    .flow-group {
-      white-space: normal;
-    }
-
-    .flow-kpi-grid,
-    .flow-field-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .flow-kpi,
-    .flow-insight {
-      min-height: auto;
-    }
-
-    .flow-table-head,
-    .flow-group-row,
-    .flow-review-head,
-    .flow-hotel-row {
-      display: block;
-    }
-
-    .flow-group-row > strong,
-    .flow-hotel-row > strong {
-      display: block;
-      margin-top: 10px;
-    }
-
-    .flow-break-row,
-    .flow-trend-row {
-      grid-template-columns: 1fr;
-    }
-
-    .flow-insight-grid,
-    .flow-chart-grid {
-      grid-template-columns: 1fr;
-      margin-top: 12px;
-    }
-
-    .flow-chart.is-wide {
-      grid-column: auto;
-    }
-
-    .flow-chart canvas {
-      height: 190px;
-    }
-  }
-</style>
-<%- include("../partials/accounting-background") %>
-
-<main class="flow-home">
-  <div class="flow-wrap">
-    <section class="flow-hero" aria-label="Đối soát thu chi hợp nhất">
-      <div class="flow-hero-main">
-        <div class="flow-hero-content">
-          <div class="flow-chip"><span class="flow-spark"></span> Unified cashflow</div>
-          <h1>Đối soát <span>thu chi</span></h1>
-          <p class="flow-lead">Một timeline duy nhất cho dòng thu từ giao dịch đặt phòng và dòng chi vận hành, hỗ trợ đối chiếu nhanh theo cơ sở, nhóm, trạng thái và kỳ kế toán.</p>
-          <div class="flow-tags">
-            <span class="flow-tag"><%= payload.rangeLabel %></span>
-            <span class="flow-tag"><%= payload.hotelContext.label %></span>
-            <span class="flow-tag"><%= payload.totalRecords %> dòng tiền</span>
-            <span class="flow-tag">Cập nhật <%= payload.generatedAtLabel %></span>
-          </div>
-          <div class="flow-actions">
-            <a class="flow-button flow-button--primary" href="/api/accounting/cashflow?<%= csvQuery %>">Xuất CSV</a>
-            <a class="flow-button" href="/api/accounting/cashflow?<%= jsonQuery %>">JSON</a>
-            <a class="flow-button flow-button--hot" href="/accounting/reports?loai_baocao=tonghop&tu_ngay=<%= filters.tu_ngay %>&den_ngay=<%= filters.den_ngay %>&hotel_id=<%= filters.hotel_id %>">Xem báo cáo tổng hợp</a>
+<main class="adm-page adm-page--accounting">
+  <div class="adm-shell">
+    <%- include("../partials/accounting-uc-sidebar", { activeHref: "/accounting/cashflow" }) %>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Sổ quỹ hợp nhất Thu &amp; Chi</span>
+          <h1>Đối soát thu – chi tổng hợp</h1>
+          <p>Gộp chung toàn bộ khoản tiền thu từ đặt phòng và khoản tiền chi vận hành / hoàn cọc trên cùng một sổ để đối chiếu chứng từ trước khi khóa kỳ.</p>
+        </div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn adm-btn--primary" href="/api/accounting/cashflow?<%= csvQuery %>">Xuất sổ thu chi CSV</a>
+            <a class="adm-btn" href="/accounting/reports">Xem thống kê lãi lỗ</a>
           </div>
         </div>
+      </header>
+
+      <% if (widened) { %>
+        <div class="adm-alert adm-alert--ok">
+          <strong>Đang hiển thị toàn bộ dòng tiền phát sinh (<%= payload.rangeLabel %>)</strong>
+          <p>Tháng hiện tại chưa có phát sinh mới nên hệ thống tự mở toàn bộ dữ liệu để Kế toán đối soát ngay.</p>
+        </div>
+      <% } %>
+      <% if (payload.warnings && payload.warnings.length) { %>
+        <div class="adm-alert adm-alert--warn">
+          <strong>Lưu ý:</strong>
+          <p><%= payload.warnings.join(" ") %></p>
+        </div>
+      <% } %>
+
+      <section class="adm-kpis" aria-label="Tổng hợp thu chi">
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Tổng tiền thu đã chốt</span>
+          <strong class="adm-kpi__value"><%= summary.tongThuFormatted || summary.thuDaChotFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note"><%= summary.soDongThu || 0 %> khoản thu · Chờ đối soát: <%= summary.thuChoDoiSoatFormatted || "0 đ" %></p>
+        </article>
+
+        <article class="adm-kpi is-warn">
+          <span class="adm-kpi__label">Tổng tiền chi hợp lệ</span>
+          <strong class="adm-kpi__value"><%= summary.tongChiFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note"><%= summary.soDongChi || 0 %> khoản chi · Chờ duyệt: <%= summary.chiChoDuyetFormatted || "0 đ" %></p>
+        </article>
+
+        <article class="adm-kpi <%= Number(summary.dongTienThuan || 0) >= 0 ? 'is-ok' : 'is-danger' %>">
+          <span class="adm-kpi__label">Dòng tiền ròng (Thu – Chi)</span>
+          <strong class="adm-kpi__value"><%= summary.dongTienThuanFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note">Tỷ lệ dòng tiền giữ lại: <%= summary.cashflowRatioFormatted || "0%" %></p>
+        </article>
+
+        <article class="adm-kpi <%= Number(summary.needsReviewCount || 0) > 0 ? 'is-danger' : 'is-info' %>">
+          <span class="adm-kpi__label">Khoản cần kiểm tra chứng từ</span>
+          <strong class="adm-kpi__value"><%= summary.needsReviewCount || 0 %> dòng</strong>
+          <p class="adm-kpi__note"><%= summary.missingEvidenceCount || 0 %> dòng thiếu số hóa đơn</p>
+        </article>
+      </section>
+
+      <section class="adm-card">
+        <form method="get" action="/accounting/cashflow">
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--2">
+              <label for="tu_ngay">Từ ngày</label>
+              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
+            </div>
+
+            <div class="adm-field adm-field--2">
+              <label for="den_ngay">Đến ngày</label>
+              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
+            </div>
+
+            <div class="adm-field adm-field--2">
+              <label for="loai_dong_tien">Loại thu / chi</label>
+              <select id="loai_dong_tien" name="loai_dong_tien">
+                <% typeOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.loai_dong_tien === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="nhom">Nhóm nghiệp vụ</label>
+              <select id="nhom" name="nhom">
+                <% groupOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.nhom === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="trang_thai">Trạng thái chứng từ</label>
+              <select id="trang_thai" name="trang_thai">
+                <% statusOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--5">
+              <label for="hotel_id">Cơ sở lưu trú</label>
+              <select id="hotel_id" name="hotel_id">
+                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở trong chuỗi</option>
+                <% hotelOptions.forEach((hotel) => { %>
+                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
+                  </option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--5">
+              <label for="search">Tìm theo mã đơn, mã phiếu chi, tên khách hoặc nội dung</label>
+              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="VD: GD-782, CP-1, hoàn cọc..." />
+            </div>
+
+            <div class="adm-field adm-field--2">
+              <label for="limit">Hiển thị</label>
+              <select id="limit" name="limit">
+                <% [15, 25, 50, 100].forEach((lim) => { %>
+                  <option value="<%= lim %>" <%= Number(filters.limit) === lim ? "selected" : "" %>><%= lim %> dòng</option>
+                <% }) %>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
+              <% presets.forEach((preset) => {
+                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+              %>
+                <a
+                  class="adm-chip <%= active ? 'is-active' : '' %>"
+                  href="/accounting/cashflow?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                ><%= preset.label %></a>
+              <% }) %>
+            </div>
+            <div class="adm-row-actions">
+              <a class="adm-btn" href="/accounting/cashflow">Đặt lại</a>
+              <button class="adm-btn adm-btn--primary" type="submit">Lọc dòng tiền</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <div class="adm-grid-2">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Biểu đồ Thu – Chi theo ngày</h2>
+              <p>Theo dõi trực quan các ngày có dòng tiền vào cao hoặc chi ra lớn.</p>
+            </div>
+            <span class="adm-badge adm-badge--info"><%= (payload.dailyTrend || []).length %> mốc ngày</span>
+          </div>
+          <div class="adm-chart-box adm-chart-box--sm">
+            <canvas id="cashflowTrendCanvas" aria-label="Biểu đồ thu chi theo ngày"></canvas>
+          </div>
+          <div class="adm-chart-legend">
+            <span><i class="adm-chart-dot" style="background:#059669"></i> Tiền thu vào</span>
+            <span><i class="adm-chart-dot" style="background:#e11d48"></i> Tiền chi ra</span>
+          </div>
+        </section>
+
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Tổng hợp theo nhóm nghiệp vụ</h2>
+              <p>Phân tách rõ nguồn thu đặt phòng và từng hạng mục chi phí vận hành.</p>
+            </div>
+          </div>
+          <% if (!groupBreakdown.length) { %>
+            <div class="adm-empty">Chưa có dữ liệu phân nhóm trong kỳ đang chọn.</div>
+          <% } else { %>
+            <div style="display:grid;gap:8px;max-height:230px;overflow-y:auto">
+              <% groupBreakdown.forEach((item) => { %>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">
+                  <div>
+                    <strong><%= item.meta?.label || item.nhom %></strong>
+                    <span style="margin-left:6px;font-size:12px;color:#64748b">(<%= item.count %> dòng)</span>
+                  </div>
+                  <strong class="adm-money <%= item.nhom === 'datphong' ? 'adm-money--in' : 'adm-money--out' %>"><%= item.totalFormatted %></strong>
+                </div>
+              <% }) %>
+            </div>
+          <% } %>
+        </section>
       </div>
 
-      <aside class="flow-kpi-grid" aria-label="KPI thu chi">
-        <article class="flow-kpi is-green"><span>Thu đã ghi nhận</span><strong><%= summary.tongThuFormatted %></strong></article>
-        <article class="flow-kpi is-orange"><span>Chi có hiệu lực</span><strong><%= summary.tongChiFormatted %></strong></article>
-        <article class="flow-kpi is-cyan"><span>Dòng tiền thuần</span><strong><%= summary.dongTienThuanFormatted %></strong></article>
-        <article class="flow-kpi is-violet"><span>Coverage đối soát</span><strong><%= summary.reconciledCoverageFormatted %></strong></article>
-      </aside>
-    </section>
-
-    <% if (payload.warnings && payload.warnings.length) { %>
-      <section class="flow-alert">
-        <% payload.warnings.forEach((warning) => { %>
-          <p><%= warning %></p>
-        <% }) %>
-      </section>
-    <% } %>
-
-    <section class="flow-insight-grid" aria-label="Tín hiệu đối soát">
-      <article class="flow-insight is-green">
-        <span>Thu đã chốt</span>
-        <strong><%= summary.thuDaChotFormatted %></strong>
-        <p><%= summary.soDongThu || 0 %> dòng thu, phần chờ đối soát <%= summary.thuChoDoiSoatFormatted %>.</p>
-      </article>
-      <article class="flow-insight is-sun">
-        <span>Chi chờ duyệt</span>
-        <strong><%= summary.chiChoDuyetFormatted %></strong>
-        <p>Chi đã duyệt <%= summary.chiDaDuyetFormatted %>, cần khóa chứng từ trước khi chốt kỳ.</p>
-      </article>
-      <article class="flow-insight is-rose">
-        <span>Cần rà soát</span>
-        <strong><%= summary.needsReviewCount || 0 %> dòng</strong>
-        <p><%= summary.missingEvidenceCount || 0 %> dòng thiếu chứng từ, <%= summary.negativeNetDays || 0 %> ngày âm dòng tiền.</p>
-      </article>
-      <article class="flow-insight is-cyan">
-        <span>Net / thu</span>
-        <strong><%= summary.cashflowRatioFormatted %></strong>
-        <p>Chỉ số thanh khoản nhanh cho kỳ <%= payload.rangeLabel %>.</p>
-      </article>
-    </section>
-
-    <section class="flow-layout">
-      <aside class="flow-side-stack">
-        <section class="flow-filter">
-          <h2>Bộ lọc</h2>
-          <form method="get" action="/accounting/cashflow">
-            <div class="flow-field-grid">
-              <div class="flow-field">
-                <label for="tu_ngay">Từ ngày</label>
-                <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-              </div>
-              <div class="flow-field">
-                <label for="den_ngay">Đến ngày</label>
-                <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
-              </div>
-              <div class="flow-field">
-                <label for="loai_dong_tien">Loại dòng tiền</label>
-                <select id="loai_dong_tien" name="loai_dong_tien">
-                  <% typeOptions.forEach((option) => { %>
-                    <option value="<%= option.value %>" <%= filters.loai_dong_tien === option.value ? "selected" : "" %>><%= option.label %></option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="flow-field">
-                <label for="nhom">Nhóm</label>
-                <select id="nhom" name="nhom">
-                  <% groupOptions.forEach((option) => { %>
-                    <option value="<%= option.value %>" <%= filters.nhom === option.value ? "selected" : "" %>><%= option.label %></option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="flow-field">
-                <label for="trang_thai">Trạng thái</label>
-                <select id="trang_thai" name="trang_thai">
-                  <% statusOptions.forEach((option) => { %>
-                    <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="flow-field">
-                <label for="limit">Hiển thị</label>
-                <select id="limit" name="limit">
-                  <% [15, 25, 50, 100].forEach((limit) => { %>
-                    <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> dòng</option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="flow-field is-wide">
-                <label for="hotel_id">Cơ sở</label>
-                <select id="hotel_id" name="hotel_id">
-                  <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở</option>
-                  <% hotelOptions.forEach((hotel) => { %>
-                    <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                      <%= hotel.tenKhachSan %><%= hotel.tinhThanh ? ` · ${hotel.tinhThanh}` : "" %>
-                    </option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="flow-field is-wide">
-                <label for="search">Tìm kiếm</label>
-                <input id="search" name="search" value="<%= filters.search %>" placeholder="Mã, khách hàng, chi phí, nội dung, cơ sở..." />
-              </div>
-            </div>
-            <input type="hidden" name="page" value="1" />
-            <div class="flow-form-actions">
-              <button class="flow-button flow-button--primary" type="submit">Lọc thu chi</button>
-              <a class="flow-button" href="/accounting/cashflow">Đặt lại</a>
-            </div>
-          </form>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Cơ cấu thu chi</h2>
-          <div class="flow-breakdown">
-            <% if (!typeBreakdown.length) { %>
-              <div class="flow-empty">Chưa có dữ liệu thu chi trong kỳ này.</div>
-            <% } %>
-            <% typeBreakdown.forEach((item) => {
-              const base = Math.max(Number(summary.tongThu || 0), Number(summary.tongChi || 0), 1);
-              const pct = Math.round((Number(item.total || 0) / base) * 100);
-            %>
-              <div class="flow-break-row">
-                <span class="flow-type flow-type--<%= item.meta.tone %>"><%= item.meta.label %></span>
-                <div class="flow-meter"><span style="width:<%= Math.max(5, pct) %>%"></span></div>
-                <span class="flow-pill"><%= item.count %> · <%= item.totalFormatted %></span>
-              </div>
-            <% }) %>
-          </div>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Việc cần xử lý</h2>
-          <div class="flow-review-list">
-            <% if (!actionItems.length) { %>
-              <div class="flow-empty">Không có cảnh báo lớn trong bộ lọc hiện tại.</div>
-            <% } %>
-            <% actionItems.forEach((item) => { %>
-              <article class="flow-review">
-                <div class="flow-review-head">
-                  <strong><%= item.title %></strong>
-                  <span class="flow-status flow-status--<%= item.tone %>">Ưu tiên</span>
-                </div>
-                <p><%= item.note %></p>
-              </article>
-            <% }) %>
-          </div>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Trạng thái</h2>
-          <div class="flow-breakdown">
-            <% if (!statusBreakdown.length) { %>
-              <div class="flow-empty">Chưa có dữ liệu trạng thái.</div>
-            <% } %>
-            <% statusBreakdown.slice(0, 6).forEach((item) => { %>
-              <div class="flow-break-row">
-                <span class="flow-status flow-status--<%= item.meta.tone %>"><%= item.meta.label %></span>
-                <div class="flow-meter"><span style="width:<%= Math.max(5, Math.round((Number(item.total || 0) / Math.max(Number(summary.tongThu || 0), Number(summary.tongChi || 0), 1)) * 100)) %>%"></span></div>
-                <span class="flow-pill"><%= item.count %> · <%= item.totalFormatted %></span>
-              </div>
-            <% }) %>
-          </div>
-        </section>
-      </aside>
-
-      <section class="flow-side-stack">
-        <section class="flow-panel">
-          <h2>Phân tích trực quan</h2>
-          <div class="flow-chart-grid">
-            <article class="flow-chart is-wide">
-              <div class="flow-chart-head">
-                <div>
-                  <span>Daily cash position</span>
-                  <h3>Thu, chi và net theo ngày</h3>
-                </div>
-                <span class="flow-pill"><%= dailyTrend.length %> ngày</span>
-              </div>
-              <canvas id="cashflowTrendChart" height="210"></canvas>
-            </article>
-            <article class="flow-chart">
-              <div class="flow-chart-head">
-                <div>
-                  <span>Payment mix</span>
-                  <h3>Phương thức thu chi</h3>
-                </div>
-              </div>
-              <canvas id="cashflowMethodChart" height="210"></canvas>
-            </article>
-            <article class="flow-chart">
-              <div class="flow-chart-head">
-                <div>
-                  <span>Exception map</span>
-                  <h3>Cảnh báo đối soát</h3>
-                </div>
-              </div>
-              <canvas id="cashflowRiskChart" height="210"></canvas>
-            </article>
-          </div>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Nhóm dòng tiền</h2>
-          <div class="flow-groups">
-            <% if (!groupBreakdown.length) { %>
-              <div class="flow-empty">Chưa có dữ liệu nhóm.</div>
-            <% } %>
-            <% groupBreakdown.forEach((item) => { %>
-              <article class="flow-group-row">
-                <div>
-                  <span class="flow-group flow-group--<%= item.meta.tone %>"><%= item.meta.label %></span>
-                  <div class="flow-muted" style="margin-top:7px"><%= item.count %> dòng tiền</div>
-                </div>
-                <strong class="<%= item.nhom === 'datphong' ? 'flow-money is-in' : 'flow-money is-out' %>"><%= item.totalFormatted %></strong>
-              </article>
-            <% }) %>
-          </div>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Xu hướng theo ngày</h2>
-          <div class="flow-trend">
-            <% if (!dailyTrend.length) { %>
-              <div class="flow-empty">Không có xu hướng để hiển thị.</div>
-            <% } %>
-            <% dailyTrend.slice(-10).forEach((item) => { %>
-              <div class="flow-trend-row">
-                <strong><%= item.dateLabel %></strong>
-                <div>
-                  <div class="flow-meter"><span style="width:<%= Math.max(5, Math.round((Number(item.tongThu || 0) / maxTrend) * 100)) %>%"></span></div>
-                  <div class="flow-meter" style="margin-top:5px"><span style="width:<%= Math.max(5, Math.round((Number(item.tongChi || 0) / maxTrend) * 100)) %>%; background:linear-gradient(90deg, var(--orange), var(--pink))"></span></div>
-                </div>
-                <span class="flow-money is-net"><%= item.dongTienThuanFormatted %></span>
-              </div>
-            <% }) %>
-          </div>
-          <% if (payload.bestNetDay) { %>
-            <p class="flow-muted" style="margin:14px 0 0">Ngày net tốt nhất: <strong><%= payload.bestNetDay.dateLabel %></strong> với <strong><%= payload.bestNetDay.dongTienThuanFormatted %></strong>.</p>
-          <% } %>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Net theo cơ sở</h2>
-          <div class="flow-hotel-list">
-            <% if (!hotelBreakdown.length) { %>
-              <div class="flow-empty">Chưa có dữ liệu cơ sở để phân tích.</div>
-            <% } %>
-            <% hotelBreakdown.forEach((item) => {
-              const width = Math.max(6, Math.round((Math.abs(Number(item.net || 0)) / maxHotelNet) * 100));
-            %>
-              <article class="flow-hotel-row">
-                <div>
-                  <strong><%= item.hotelLabel %></strong>
-                  <div class="flow-muted" style="margin-top:5px">Thu <%= item.tongThuFormatted %> · Chi <%= item.tongChiFormatted %></div>
-                  <div class="flow-hotel-meter"><span style="width:<%= width %>%; background:<%= Number(item.net || 0) >= 0 ? 'linear-gradient(90deg, var(--mint), var(--cyan))' : 'linear-gradient(90deg, var(--orange), var(--pink))' %>"></span></div>
-                </div>
-                <strong class="<%= Number(item.net || 0) >= 0 ? 'flow-money is-in' : 'flow-money is-out' %>"><%= item.netFormatted %></strong>
-              </article>
-            <% }) %>
-          </div>
-        </section>
-
-        <section class="flow-panel">
-          <h2>Dòng cần đối soát trước</h2>
-          <div class="flow-review-list">
-            <% if (!reviewRows.length) { %>
-              <div class="flow-empty">Không có dòng rủi ro cao trong bộ lọc hiện tại.</div>
-            <% } %>
-            <% reviewRows.forEach((row) => { %>
-              <article class="flow-review">
-                <div class="flow-review-head">
-                  <div>
-                    <span class="flow-type flow-type--<%= row.typeMeta.tone %>"><%= row.typeMeta.label %></span>
-                    <strong style="display:block;margin-top:8px"><%= row.maThamChieu %> · <%= row.doiTuong %></strong>
-                  </div>
-                  <strong class="<%= row.loaiDongTien === 'thu' ? 'flow-money is-in' : 'flow-money is-out' %>"><%= row.typeMeta.symbol %><%= row.soTienFormatted %></strong>
-                </div>
-                <p><span class="flow-status flow-status--<%= row.riskMeta.tone %>"><%= row.riskMeta.label %></span> <%= row.reconcileAction %></p>
-              </article>
-            <% }) %>
-          </div>
-        </section>
-
-        <section class="flow-table-panel">
-          <div class="flow-table-head">
+      <% if (reviewRows.length) { %>
+        <section class="adm-card">
+          <div class="adm-card__head">
             <div>
-              <h2>Timeline thu chi</h2>
-              <p>Trang <%= page %>/<%= totalPages %>, đang hiển thị <%= rows.length %> trên <%= payload.totalRecords %> dòng tiền.</p>
+              <h2>Khoản cần ưu tiên kiểm tra chứng từ (<%= reviewRows.length %>)</h2>
+              <p>Các dòng thiếu số hóa đơn, chờ duyệt chi hoặc khoản chi lớn cần rà soát trước khi khóa sổ.</p>
             </div>
-            <span class="flow-pill">Thu: <%= summary.soDongThu %> · Chi: <%= summary.soDongChi %></span>
+          </div>
+          <div class="adm-grid-2">
+            <% reviewRows.slice(0, 6).forEach((row) => { %>
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #fde68a;border-radius:11px;background:#fffbeb">
+                <div>
+                  <span class="adm-badge adm-badge--<%= mapTone(row.riskMeta?.tone) %>"><%= row.riskMeta?.label || "Cần rà soát" %></span>
+                  <strong style="display:block;margin-top:6px;color:#0f172a"><%= row.maThamChieu %> · <%= row.doiTuong %></strong>
+                  <span style="display:block;margin-top:2px;font-size:12.5px;color:#64748b"><%= row.reconcileAction %></span>
+                </div>
+                <strong class="adm-money <%= row.loaiDongTien === 'thu' ? 'adm-money--in' : 'adm-money--out' %>"><%= row.typeMeta?.symbol || '' %><%= row.soTienFormatted %></strong>
+              </div>
+            <% }) %>
+          </div>
+        </section>
+      <% } %>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Sổ nhật ký dòng tiền thu – chi (<%= totalRecords %>)</h2>
+            <p>Thu: <strong><%= summary.soDongThu || 0 %></strong> dòng · Chi: <strong><%= summary.soDongChi || 0 %></strong> dòng.</p>
+          </div>
+          <span class="adm-badge adm-badge--neutral">Trang <%= page %> / <%= totalPages %></span>
+        </div>
+
+        <% if (!payload.hasData) { %>
+          <div class="adm-empty">
+            <strong>Không có dòng thu – chi phù hợp với bộ lọc hiện tại</strong>
+            Hãy chọn <strong>Toàn bộ dữ liệu</strong> ở thanh chọn nhanh phía trên để xem toàn bộ lịch sử.
+          </div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Loại</th>
+                  <th>Mã tham chiếu</th>
+                  <th>Ngày</th>
+                  <th>Đối tượng &amp; Nội dung</th>
+                  <th>Nhóm</th>
+                  <th>Cơ sở</th>
+                  <th>Hình thức &amp; Chứng từ</th>
+                  <th style="text-align:right">Số tiền</th>
+                  <th>Đối soát</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% rows.forEach((row) => { %>
+                  <tr>
+                    <td>
+                      <span class="adm-badge <%= row.loaiDongTien === 'thu' ? 'adm-badge--ok' : 'adm-badge--warn' %>">
+                        <%= row.loaiDongTien === 'thu' ? '+ Khoản thu' : '- Khoản chi' %>
+                      </span>
+                    </td>
+                    <td style="white-space:nowrap">
+                      <strong><%= row.maThamChieu %></strong>
+                      <div style="font-size:12px;color:#64748b">#<%= row.maSo %></div>
+                    </td>
+                    <td style="white-space:nowrap"><%= row.ngayLabel %></td>
+                    <td>
+                      <strong><%= row.doiTuong %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= row.noiDung %></div>
+                    </td>
+                    <td><span class="adm-badge adm-badge--neutral"><%= row.groupMeta?.label || row.nhom %></span></td>
+                    <td><%= fmtHotel(row.hotelLabel) %></td>
+                    <td>
+                      <strong><%= row.paymentLabel %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= row.soChungTu %> · <%= row.evidenceMeta?.label || "" %></div>
+                    </td>
+                    <td style="text-align:right" class="adm-money <%= row.loaiDongTien === 'thu' ? 'adm-money--in' : 'adm-money--out' %>">
+                      <%= row.signedAmountFormatted %>
+                    </td>
+                    <td>
+                      <span class="adm-badge adm-badge--<%= mapTone(row.statusMeta?.tone) %>"><%= row.statusMeta?.label || row.trangThai %></span>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
           </div>
 
-          <% if (!payload.hasData) { %>
-            <div class="flow-empty">Không có dòng thu chi phù hợp với bộ lọc hiện tại.</div>
-          <% } else { %>
-            <div class="flow-table-wrap">
-              <table class="flow-table">
-                <thead>
-                  <tr>
-                    <th>Loại</th>
-                    <th>Mã</th>
-                    <th>Ngày</th>
-                    <th>Đối tượng</th>
-                    <th>Nhóm</th>
-                    <th>Cơ sở</th>
-                    <th>Thanh toán</th>
-                    <th>Chứng từ</th>
-                    <th>Số tiền</th>
-                    <th>Đối soát</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <% rows.forEach((row) => { %>
-                    <tr>
-                      <td><span class="flow-type flow-type--<%= row.typeMeta.tone %>"><%= row.typeMeta.symbol %> <%= row.typeMeta.label %></span></td>
-                      <td>
-                        <span class="flow-code">
-                          <%= row.maThamChieu %>
-                          <span class="flow-muted">#<%= row.maSo %></span>
-                        </span>
-                      </td>
-                      <td><%= row.ngayLabel %></td>
-                      <td>
-                        <strong><%= row.doiTuong %></strong>
-                        <div class="flow-muted"><%= row.noiDung %></div>
-                      </td>
-                      <td><span class="flow-group flow-group--<%= row.groupMeta.tone %>"><%= row.groupMeta.label %></span></td>
-                      <td><%= row.hotelLabel %></td>
-                      <td><%= row.paymentLabel %></td>
-                      <td>
-                        <strong><%= row.soChungTu %></strong>
-                        <div class="flow-muted" style="margin-top:5px">
-                          <span class="flow-status flow-status--<%= row.evidenceMeta.tone %>"><%= row.evidenceMeta.label %></span>
-                        </div>
-                      </td>
-                      <td class="<%= row.loaiDongTien === 'thu' ? 'flow-money is-in' : 'flow-money is-out' %>"><%= row.signedAmountFormatted %></td>
-                      <td>
-                        <span class="flow-status flow-status--<%= row.statusMeta.tone %>"><%= row.statusMeta.label %></span>
-                        <div class="flow-muted" style="margin-top:5px">
-                          <span class="flow-status flow-status--<%= row.riskMeta.tone %>"><%= row.riskMeta.label %></span>
-                        </div>
-                        <div class="flow-muted" style="margin-top:5px"><%= row.reconcileAction %></div>
-                      </td>
-                    </tr>
-                  <% }) %>
-                </tbody>
-              </table>
-            </div>
-
-            <% if (totalPages > 1) { %>
-              <nav class="flow-pagination" aria-label="Phân trang thu chi">
+          <% if (totalPages > 1) { %>
+            <div class="adm-pagination">
+              <span>Trang <strong><%= page %></strong> / <strong><%= totalPages %></strong> · Tổng <strong><%= totalRecords %></strong> dòng tiền</span>
+              <div class="adm-pagination__pages">
                 <% if (page > 1) { %>
-                  <a class="flow-page" href="/accounting/cashflow?<%= makeQuery({ page: page - 1 }) %>">Trước</a>
-                <% } %>
-                <% if (firstPage > 1) { %>
-                  <a class="flow-page" href="/accounting/cashflow?<%= makeQuery({ page: 1 }) %>">1</a>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/cashflow?<%= makeQuery({ page: page - 1 }) %>">← Trước</a>
                 <% } %>
                 <% pages.forEach((item) => { %>
-                  <a class="flow-page <%= item === page ? "is-active" : "" %>" href="/accounting/cashflow?<%= makeQuery({ page: item }) %>"><%= item %></a>
+                  <a class="adm-btn adm-btn--sm <%= item === page ? 'adm-btn--primary' : '' %>" href="/accounting/cashflow?<%= makeQuery({ page: item }) %>"><%= item %></a>
                 <% }) %>
-                <% if (lastPage < totalPages) { %>
-                  <a class="flow-page" href="/accounting/cashflow?<%= makeQuery({ page: totalPages }) %>"><%= totalPages %></a>
-                <% } %>
                 <% if (page < totalPages) { %>
-                  <a class="flow-page" href="/accounting/cashflow?<%= makeQuery({ page: page + 1 }) %>">Tiếp</a>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/cashflow?<%= makeQuery({ page: page + 1 }) %>">Tiếp →</a>
                 <% } %>
-              </nav>
-            <% } %>
+              </div>
+            </div>
           <% } %>
-        </section>
+        <% } %>
       </section>
-    </section>
+    </div>
   </div>
 </main>
 
 <script>
   (() => {
     const data = <%- JSON.stringify(chartPayload).replace(/</g, "\\u003c") %>;
-    const palette = ["#12bff3", "#20d6a3", "#ffd166", "#ff6aa2", "#8068ff", "#f97316", "#14b8a6", "#84cc16"];
-    const ink = "#102033";
-    const muted = "#667085";
-
-    const money = (value) => `${Math.round(Number(value || 0)).toLocaleString("vi-VN")} đ`;
-    const setup = (id) => {
-      const canvas = document.getElementById(id);
-      if (!canvas) return null;
-      const ratio = window.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.floor(rect.width * ratio));
-      canvas.height = Math.max(1, Math.floor(rect.height * ratio));
-      const ctx = canvas.getContext("2d");
-      ctx.scale(ratio, ratio);
-      ctx.clearRect(0, 0, rect.width, rect.height);
-      ctx.font = "12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-      return { canvas, ctx, width: rect.width, height: rect.height };
-    };
-    const empty = (ctx, width, height, label) => {
-      ctx.fillStyle = "rgba(16, 32, 51, .08)";
-      ctx.fillRect(0, height / 2 - 1, width, 2);
-      ctx.fillStyle = muted;
-      ctx.textAlign = "center";
-      ctx.fillText(label, width / 2, height / 2 - 10);
-    };
-
     const drawTrend = () => {
-      const chart = setup("cashflowTrendChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = (data.trend || []).slice(-14);
-      if (!rows.length) return empty(ctx, width, height, "Chưa có dữ liệu xu hướng");
-      const pad = { top: 16, right: 18, bottom: 30, left: 48 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const values = rows.flatMap((row) => [Number(row.tongThu || 0), Number(row.tongChi || 0), Math.abs(Number(row.dongTienThuan || 0))]);
-      const max = Math.max(...values, 1);
-      const x = (index) => pad.left + (rows.length === 1 ? plotW / 2 : (plotW / (rows.length - 1)) * index);
-      const y = (value) => pad.top + plotH - (Number(value || 0) / max) * plotH;
+      const canvas = document.getElementById("cashflowTrendCanvas");
+      if (!canvas || !canvas.parentElement) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const w = Math.max(240, rect.width - 16);
+      const h = Math.max(160, rect.height - 16);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
 
-      ctx.strokeStyle = "rgba(16, 32, 51, .08)";
-      ctx.lineWidth = 1;
-      for (let i = 0; i <= 4; i += 1) {
-        const yy = pad.top + (plotH / 4) * i;
+      const rows = (data.trend || []).slice(-14);
+      if (!rows.length) {
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "center";
+        ctx.fillText("Chưa có dữ liệu xu hướng trong kỳ này", w / 2, h / 2);
+        return;
+      }
+
+      const pad = { l: 52, r: 16, t: 16, b: 26 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+      const maxVal = Math.max(1, ...rows.flatMap((r) => [Number(r.tongThu || 0), Number(r.tongChi || 0)]));
+      const xAt = (i) => pad.l + (rows.length === 1 ? pw / 2 : (i / (rows.length - 1)) * pw);
+      const yAt = (v) => pad.t + ph - (Math.max(0, Number(v || 0)) / maxVal) * ph;
+
+      ctx.strokeStyle = "#e2e8f0";
+      for (let g = 0; g <= 3; g += 1) {
+        const yy = pad.t + (ph / 3) * g;
         ctx.beginPath();
-        ctx.moveTo(pad.left, yy);
-        ctx.lineTo(width - pad.right, yy);
+        ctx.moveTo(pad.l, yy);
+        ctx.lineTo(w - pad.r, yy);
         ctx.stroke();
       }
 
-      const line = (key, color) => {
+      const drawLine = (key, color) => {
         ctx.beginPath();
-        rows.forEach((row, index) => {
-          const xx = x(index);
-          const yy = y(row[key]);
-          if (index === 0) ctx.moveTo(xx, yy);
-          else ctx.lineTo(xx, yy);
+        rows.forEach((r, idx) => {
+          if (idx === 0) ctx.moveTo(xAt(idx), yAt(r[key]));
+          else ctx.lineTo(xAt(idx), yAt(r[key]));
         });
         ctx.strokeStyle = color;
-        ctx.lineWidth = 3;
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
+        ctx.lineWidth = 2.6;
         ctx.stroke();
-        rows.forEach((row, index) => {
-          ctx.beginPath();
-          ctx.arc(x(index), y(row[key]), 3.5, 0, Math.PI * 2);
-          ctx.fillStyle = "#fff";
-          ctx.fill();
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-        });
       };
-      line("tongThu", "#20d6a3");
-      line("tongChi", "#ff6aa2");
+      drawLine("tongThu", "#059669");
+      drawLine("tongChi", "#e11d48");
 
-      ctx.fillStyle = muted;
-      ctx.textAlign = "left";
-      ctx.fillText(money(max), 4, pad.top + 4);
+      ctx.fillStyle = "#475569";
       ctx.textAlign = "center";
-      rows.forEach((row, index) => {
-        if (index % Math.ceil(rows.length / 5) === 0 || index === rows.length - 1) {
-          ctx.fillText(row.dateLabel || "", x(index), height - 9);
+      const step = Math.max(1, Math.ceil(rows.length / 5));
+      rows.forEach((r, idx) => {
+        if (idx % step === 0 || idx === rows.length - 1) {
+          ctx.fillText(r.dateLabel || "", xAt(idx), h - 8);
         }
       });
-      ctx.textAlign = "left";
-      ctx.fillStyle = ink;
-      ctx.fillText("Thu", pad.left, 12);
-      ctx.fillStyle = "#ff6aa2";
-      ctx.fillText("Chi", pad.left + 42, 12);
     };
-
-    const drawBars = (id, rows, valueKey, labelKey, emptyLabel) => {
-      const chart = setup(id);
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const source = (rows || []).filter((item) => Number(item[valueKey] || 0) > 0).slice(0, 7);
-      if (!source.length) return empty(ctx, width, height, emptyLabel);
-      const max = Math.max(...source.map((item) => Number(item[valueKey] || 0)), 1);
-      const pad = { top: 10, right: 18, bottom: 16, left: 112 };
-      const rowH = Math.min(24, (height - pad.top - pad.bottom) / source.length - 7);
-      source.forEach((item, index) => {
-        const y = pad.top + index * (rowH + 9);
-        const value = Number(item[valueKey] || 0);
-        const barW = Math.max(8, ((width - pad.left - pad.right) * value) / max);
-        ctx.fillStyle = muted;
-        ctx.textAlign = "right";
-        ctx.fillText(String(item[labelKey] || "Khác").slice(0, 18), pad.left - 10, y + rowH - 6);
-        const gradient = ctx.createLinearGradient(pad.left, 0, pad.left + barW, 0);
-        gradient.addColorStop(0, palette[index % palette.length]);
-        gradient.addColorStop(1, palette[(index + 1) % palette.length]);
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.roundRect(pad.left, y, barW, rowH, 999);
-        ctx.fill();
-        ctx.fillStyle = ink;
-        ctx.textAlign = "left";
-        ctx.fillText(valueKey === "value" ? money(value) : value.toLocaleString("vi-VN"), pad.left + barW + 8, y + rowH - 6);
-      });
-    };
-
     drawTrend();
-    drawBars("cashflowMethodChart", data.methods || [], "value", "label", "Chưa có dữ liệu phương thức");
-    drawBars("cashflowRiskChart", data.risks || [], "value", "label", "Không có cảnh báo đối soát");
-    window.addEventListener("resize", () => {
-      drawTrend();
-      drawBars("cashflowMethodChart", data.methods || [], "value", "label", "Chưa có dữ liệu phương thức");
-      drawBars("cashflowRiskChart", data.risks || [], "value", "label", "Không có cảnh báo đối soát");
-    });
+    window.addEventListener("resize", () => window.requestAnimationFrame(drawTrend), { passive: true });
   })();
 </script>
 

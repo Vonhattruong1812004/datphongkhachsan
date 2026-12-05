@@ -2,10 +2,17 @@
 <%- include("../partials/header") %>
 <%
   const filters = payload.filters || {};
+  const summary = payload.summary || {};
   const rows = payload.rows || [];
   const statusOptions = payload.statusOptions || [];
   const categoryOptions = payload.categoryOptions || [];
   const hotelOptions = payload.hotelOptions || [];
+  const presets = Array.isArray(typeof periodPresets !== "undefined" ? periodPresets : null) ? periodPresets : [];
+  const widened = Boolean(typeof autoWidenedPeriod !== "undefined" && autoWidenedPeriod);
+  const pageNotice = typeof notice !== "undefined" && notice ? notice : {};
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
+
   const page = Number(payload.currentPage || 1);
   const totalPages = Number(payload.totalPages || 1);
   const totalRecords = Number(payload.totalRecords || 0);
@@ -14,2276 +21,356 @@
   const displayTo = totalRecords > 0 ? Math.min(displayFrom + rows.length - 1, totalRecords) : 0;
   const makeQuery = (overrides = {}) => new URLSearchParams({ ...filters, ...overrides }).toString();
   const csvQuery = makeQuery({ format: "csv" });
+  const returnHere = `/accounting/expenses?${makeQuery({})}`;
+
   const pages = [];
   const firstPage = Math.max(1, page - 2);
   const lastPage = Math.min(totalPages, page + 2);
   for (let i = firstPage; i <= lastPage; i += 1) pages.push(i);
+
+  const mapTone = (t) => {
+    if (t === "green" || t === "mint") return "ok";
+    if (t === "sun" || t === "orange" || t === "amber") return "warn";
+    if (t === "rose" || t === "pink" || t === "red") return "danger";
+    if (t === "cyan" || t === "blue") return "info";
+    return "neutral";
+  };
 %>
 
-<style>
-  .exp-home {
-    --ink: #132033;
-    --muted: #667085;
-    --line: rgba(19, 32, 51, .10);
-    --glass: rgba(255, 255, 255, .80);
-    --strong: rgba(255, 255, 255, .94);
-    --cyan: #12bff3;
-    --mint: #20d6a3;
-    --lime: #b7ef4a;
-    --sun: #ffd166;
-    --orange: #ff9f7a;
-    --pink: #ff6aa2;
-    --violet: #8068ff;
-    --shadow: 0 24px 70px rgba(19, 32, 51, .14);
-    min-height: calc(100vh - 84px);
-    padding: 34px 18px 58px;
-    color: var(--ink);
-    background:
-      linear-gradient(115deg, rgba(255, 159, 122, .18), transparent 30%),
-      linear-gradient(245deg, rgba(18, 191, 243, .16), transparent 36%),
-      repeating-linear-gradient(45deg, rgba(255,255,255,.72) 0 13px, rgba(250,253,239,.72) 13px 26px),
-      linear-gradient(135deg, #fffdf8 0%, #effcff 46%, #f9fff0 100%);
-  }
-
-  .exp-wrap {
-    max-width: 1260px;
-    margin: 0 auto;
-  }
-
-  .exp-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.14fr) minmax(320px, .86fr);
-    gap: 16px;
-    align-items: stretch;
-    margin-bottom: 16px;
-  }
-
-  .exp-hero-main,
-  .exp-kpi,
-  .exp-form,
-  .exp-panel,
-  .exp-table-panel,
-  .exp-alert {
-    border: 1px solid var(--line);
-    background: var(--glass);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(24px);
-  }
-
-  .exp-hero-main {
-    position: relative;
-    overflow: hidden;
-    border-radius: 30px;
-    padding: 30px;
-  }
-
-  .exp-hero-main::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      linear-gradient(96deg, rgba(255, 209, 102, .26), transparent 34%),
-      linear-gradient(164deg, transparent 0 54%, rgba(32, 214, 163, .20) 54% 68%, transparent 68%),
-      linear-gradient(28deg, transparent 0 70%, rgba(128, 104, 255, .18) 70% 86%, transparent 86%);
-  }
-
-  .exp-hero-content {
-    position: relative;
-    z-index: 1;
-  }
-
-  .exp-chip,
-  .exp-tag,
-  .exp-pill,
-  .exp-status,
-  .exp-cat {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-
-  .exp-chip {
-    padding: 7px 12px;
-    border: 1px solid rgba(255, 159, 122, .30);
-    background: rgba(255, 159, 122, .15);
-    color: #9a3412;
-    font-size: 12px;
-    font-weight: 1000;
-    text-transform: uppercase;
-  }
-
-  .exp-spark {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: var(--orange);
-    box-shadow: 0 0 0 7px rgba(255, 159, 122, .14);
-  }
-
-  .exp-hero h1 {
-    max-width: 720px;
-    margin: 24px 0 12px;
-    font-size: 56px;
-    line-height: 1;
-    letter-spacing: 0;
-  }
-
-  .exp-hero h1 span {
-    color: transparent;
-    background: linear-gradient(96deg, #f97316 0%, #f59e0b 25%, #10b981 52%, #0891b2 76%, #8068ff 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .exp-lead {
-    max-width: 760px;
-    margin: 0;
-    color: var(--muted);
-    font-size: 16px;
-    line-height: 1.7;
-  }
-
-  .exp-tags,
-  .exp-actions,
-  .exp-form-actions,
-  .exp-pagination {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .exp-tags {
-    margin-top: 20px;
-  }
-
-  .exp-tag {
-    padding: 8px 11px;
-    border: 1px solid rgba(19, 32, 51, .08);
-    background: rgba(255, 255, 255, .70);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .exp-actions {
-    margin-top: 22px;
-  }
-
-  .exp-button {
-    min-height: 43px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(19, 32, 51, .12);
-    border-radius: 999px;
-    padding: 10px 17px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .78);
-    font-size: 14px;
-    font-weight: 950;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .exp-button--primary {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #f97316, #ff6aa2);
-    box-shadow: 0 16px 36px rgba(255, 106, 162, .24);
-  }
-
-  .exp-button--mint {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #10b981, #12bff3);
-    box-shadow: 0 16px 36px rgba(18, 191, 243, .20);
-  }
-
-  .exp-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 18px 42px rgba(255, 159, 122, .16);
-  }
-
-  .exp-kpi-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    height: 100%;
-  }
-
-  .exp-kpi {
-    min-height: 142px;
-    border-radius: 24px;
-    padding: 18px;
-    background: var(--strong);
-  }
-
-  .exp-kpi strong {
-    display: block;
-    margin-top: 12px;
-    font-size: 23px;
-    line-height: 1.1;
-  }
-
-  .exp-kpi span {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-  }
-
-  .exp-kpi.is-orange { border-color: rgba(255, 159, 122, .34); }
-  .exp-kpi.is-green { border-color: rgba(32, 214, 163, .30); }
-  .exp-kpi.is-sun { border-color: rgba(255, 209, 102, .44); }
-  .exp-kpi.is-violet { border-color: rgba(128, 104, 255, .30); }
-
-  .exp-layout {
-    display: grid;
-    grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr);
-    gap: 16px;
-    align-items: start;
-  }
-
-  .exp-side-stack {
-    display: grid;
-    gap: 16px;
-  }
-
-  .exp-form,
-  .exp-panel,
-  .exp-table-panel,
-  .exp-alert {
-    border-radius: 26px;
-    padding: 20px;
-  }
-
-  .exp-form h2,
-  .exp-panel h2,
-  .exp-table-panel h2 {
-    margin: 0;
-    font-size: 20px;
-  }
-
-  .exp-field-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 16px;
-  }
-
-  .exp-field {
-    display: grid;
-    gap: 7px;
-  }
-
-  .exp-field.is-wide {
-    grid-column: 1 / -1;
-  }
-
-  .exp-field label {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .exp-field input,
-  .exp-field select {
-    width: 100%;
-    min-height: 43px;
-    border: 1px solid rgba(19, 32, 51, .12);
-    border-radius: 14px;
-    padding: 10px 12px;
-    color: var(--ink);
-    background: rgba(255, 255, 255, .88);
-    font: inherit;
-    font-size: 14px;
-  }
-
-  .exp-form-actions {
-    margin-top: 16px;
-  }
-
-  .exp-alert {
-    margin-bottom: 16px;
-    background: rgba(255, 246, 214, .88);
-    border-color: rgba(245, 158, 11, .25);
-    color: #8a4b00;
-    font-weight: 800;
-  }
-
-  .exp-alert p {
-    margin: 0;
-  }
-
-  .exp-breakdown,
-  .exp-trend,
-  .exp-cats {
-    display: grid;
-    gap: 10px;
-    margin-top: 16px;
-  }
-
-  .exp-break-row,
-  .exp-trend-row {
-    display: grid;
-    grid-template-columns: minmax(96px, .7fr) minmax(0, 1fr) auto;
-    gap: 10px;
-    align-items: center;
-  }
-
-  .exp-meter {
-    height: 9px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(19, 32, 51, .08);
-  }
-
-  .exp-meter span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--orange), var(--sun), var(--mint));
-  }
-
-  .exp-pill {
-    padding: 7px 10px;
-    background: rgba(255, 255, 255, .72);
-    border: 1px solid rgba(19, 32, 51, .08);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .exp-cat-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px;
-    border-radius: 18px;
-    border: 1px solid rgba(19, 32, 51, .08);
-    background: rgba(255, 255, 255, .64);
-  }
-
-  .exp-cat-row span {
-    display: block;
-  }
-
-  .exp-muted,
-  .exp-cat-row span {
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .exp-status,
-  .exp-cat {
-    padding: 7px 10px;
-    border: 1px solid rgba(19, 32, 51, .08);
-    font-size: 12px;
-    font-weight: 950;
-  }
-
-  .exp-status--sun { color: #92400e; background: rgba(255, 209, 102, .22); }
-  .exp-status--green { color: #047857; background: rgba(32, 214, 163, .16); }
-  .exp-status--rose { color: #be123c; background: rgba(255, 106, 162, .14); }
-  .exp-status--slate { color: #475569; background: rgba(100, 116, 139, .14); }
-  .exp-cat--cyan { color: #0369a1; background: rgba(18, 191, 243, .14); }
-  .exp-cat--violet { color: #6d28d9; background: rgba(128, 104, 255, .14); }
-  .exp-cat--orange { color: #9a3412; background: rgba(255, 159, 122, .18); }
-  .exp-cat--lime { color: #3f6212; background: rgba(183, 239, 74, .20); }
-  .exp-cat--pink { color: #be185d; background: rgba(255, 106, 162, .14); }
-  .exp-cat--green { color: #047857; background: rgba(32, 214, 163, .16); }
-  .exp-cat--sun { color: #92400e; background: rgba(255, 209, 102, .22); }
-  .exp-cat--slate { color: #475569; background: rgba(100, 116, 139, .14); }
-
-  .exp-insight-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    margin-bottom: 16px;
-  }
-
-  .exp-insight {
-    border: 1px solid rgba(19, 32, 51, .10);
-    border-radius: 24px;
-    padding: 16px;
-    background: rgba(255,255,255,.78);
-    box-shadow: 0 16px 42px rgba(19,32,51,.09);
-  }
-
-  .exp-insight strong {
-    display: block;
-    margin-top: 8px;
-    color: var(--ink);
-    font-size: 18px;
-    line-height: 1.2;
-  }
-
-  .exp-insight p {
-    margin: 7px 0 0;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-
-  .exp-chart-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr);
-    gap: 16px;
-  }
-
-  .exp-chart-card {
-    border: 1px solid rgba(19,32,51,.10);
-    border-radius: 26px;
-    padding: 18px;
-    background:
-      linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.72)),
-      radial-gradient(circle at 92% 0%, rgba(255,159,122,.18), transparent 34%),
-      radial-gradient(circle at 10% 100%, rgba(32,214,163,.14), transparent 34%);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(24px);
-  }
-
-  .exp-chart-card h2 {
-    margin: 0;
-    font-size: 20px;
-  }
-
-  .exp-chart-card p {
-    margin: 6px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .exp-chart-box {
-    position: relative;
-    min-height: 300px;
-    margin-top: 14px;
-    border: 1px solid rgba(19,32,51,.08);
-    border-radius: 22px;
-    background: linear-gradient(180deg, rgba(255,255,255,.58), rgba(248,250,252,.48));
-  }
-
-  .exp-chart-box.is-compact {
-    min-height: 250px;
-  }
-
-  .exp-chart-box::before {
-    content: "";
-    position: absolute;
-    inset: 14px;
-    border-radius: 16px;
-    pointer-events: none;
-    background:
-      linear-gradient(rgba(19,32,51,.045) 1px, transparent 1px) 0 0 / 100% 25%,
-      linear-gradient(90deg, rgba(19,32,51,.035) 1px, transparent 1px) 0 0 / 16.66% 100%;
-  }
-
-  .exp-chart-box canvas {
-    position: relative;
-    z-index: 1;
-    display: block;
-    width: 100%;
-    height: 100%;
-    min-height: inherit;
-  }
-
-  .exp-analysis-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 16px;
-  }
-
-  .exp-mini-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: center;
-    padding: 12px;
-    border: 1px solid rgba(19,32,51,.08);
-    border-radius: 18px;
-    background: rgba(255,255,255,.64);
-  }
-
-  .exp-mini-row strong,
-  .exp-mini-row span {
-    display: block;
-  }
-
-  .exp-mini-row small {
-    color: var(--muted);
-    font-weight: 850;
-  }
-
-  .exp-meter.is-thin {
-    height: 7px;
-    margin-top: 8px;
-  }
-
-  .exp-table-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    align-items: flex-start;
-    margin-bottom: 12px;
-  }
-
-  .exp-table-head p {
-    margin: 6px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .exp-table-wrap {
-    overflow-x: auto;
-  }
-
-  .exp-table {
-    width: 100%;
-    min-width: 1120px;
-    border-collapse: separate;
-    border-spacing: 0 9px;
-  }
-
-  .exp-table th {
-    padding: 0 12px 6px;
-    color: var(--muted);
-    font-size: 12px;
-    text-align: left;
-    text-transform: uppercase;
-  }
-
-  .exp-table td {
-    padding: 13px 12px;
-    border-top: 1px solid rgba(19, 32, 51, .08);
-    border-bottom: 1px solid rgba(19, 32, 51, .08);
-    background: rgba(255, 255, 255, .75);
-    font-size: 14px;
-    vertical-align: middle;
-  }
-
-  .exp-table td:first-child {
-    border-left: 1px solid rgba(19, 32, 51, .08);
-    border-radius: 18px 0 0 18px;
-  }
-
-  .exp-table td:last-child {
-    border-right: 1px solid rgba(19, 32, 51, .08);
-    border-radius: 0 18px 18px 0;
-  }
-
-  .exp-code {
-    display: grid;
-    gap: 3px;
-    font-weight: 950;
-  }
-
-  .exp-money {
-    font-weight: 1000;
-    color: #c2410c;
-  }
-
-  .exp-empty {
-    border: 1px dashed rgba(19, 32, 51, .18);
-    border-radius: 22px;
-    padding: 22px;
-    color: var(--muted);
-    background: rgba(255, 255, 255, .62);
-  }
-
-  .exp-pagination {
-    justify-content: center;
-    margin-top: 18px;
-  }
-
-  .exp-page {
-    min-width: 40px;
-    min-height: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    border: 1px solid rgba(19, 32, 51, .10);
-    color: var(--ink);
-    background: rgba(255,255,255,.78);
-    text-decoration: none;
-    font-weight: 950;
-  }
-
-  .exp-page.is-active {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #f97316, #ff6aa2);
-  }
-
-  @media (max-width: 1080px) {
-    .exp-hero,
-    .exp-layout,
-    .exp-chart-grid {
-      grid-template-columns: 1fr;
-    }
-    .exp-insight-grid,
-    .exp-analysis-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 720px) {
-    .exp-home {
-      padding: 20px 12px 42px;
-    }
-    .exp-hero-main,
-    .exp-form,
-    .exp-panel,
-    .exp-table-panel {
-      border-radius: 24px;
-      padding: 18px;
-    }
-    .exp-hero h1 {
-      font-size: 40px;
-    }
-    .exp-kpi-grid,
-    .exp-field-grid,
-    .exp-insight-grid,
-    .exp-analysis-grid {
-      grid-template-columns: 1fr;
-    }
-    .exp-table-head,
-    .exp-cat-row {
-      display: block;
-    }
-    .exp-break-row,
-    .exp-trend-row {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  /* UC3 visual separation pass: keep expense workflow intact, improve scanability */
-  body {
-    background:
-      radial-gradient(circle at 12% 10%, rgba(45, 212, 191, .18), transparent 28%),
-      radial-gradient(circle at 88% 14%, rgba(139, 92, 246, .22), transparent 30%),
-      radial-gradient(circle at 48% 112%, rgba(251, 191, 36, .12), transparent 36%),
-      linear-gradient(135deg, #020617 0%, #071426 46%, #160b2f 100%);
-  }
-
-  .exp-home {
-    --ink: #0f2d42;
-    --muted: #587083;
-    --line: rgba(125, 211, 252, .24);
-    --shadow: 0 30px 90px rgba(0, 0, 0, .28);
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    background:
-      radial-gradient(circle at 7% 8%, rgba(45, 212, 191, .16), transparent 24%),
-      radial-gradient(circle at 88% 10%, rgba(139, 92, 246, .20), transparent 28%),
-      radial-gradient(circle at 52% 105%, rgba(251, 191, 36, .10), transparent 34%),
-      linear-gradient(135deg, rgba(2, 6, 23, .88) 0%, rgba(8, 20, 38, .90) 46%, rgba(23, 11, 48, .90) 100%);
-  }
-
-  .exp-home::before,
-  .exp-home::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .exp-home::before {
-    background:
-      radial-gradient(circle at 12% 20%, rgba(255, 255, 255, .86) 0 1px, transparent 2px),
-      radial-gradient(circle at 36% 13%, rgba(186, 230, 253, .82) 0 1px, transparent 2px),
-      radial-gradient(circle at 70% 28%, rgba(255, 255, 255, .70) 0 1px, transparent 2px),
-      radial-gradient(circle at 86% 72%, rgba(125, 211, 252, .74) 0 1px, transparent 2px),
-      radial-gradient(circle at 24% 80%, rgba(255, 255, 255, .66) 0 1px, transparent 2px);
-    background-size: 240px 190px;
-    opacity: .58;
-  }
-
-  .exp-home::after {
-    background:
-      linear-gradient(90deg, transparent, rgba(125, 211, 252, .12), transparent) 0 18% / 100% 1px no-repeat,
-      linear-gradient(90deg, transparent, rgba(251, 113, 133, .10), transparent) 0 68% / 100% 1px no-repeat;
-  }
-
-  .exp-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 26px;
-  }
-
-  .exp-hero,
-  .exp-alert,
-  .exp-insight-grid,
-  .exp-layout {
-    margin-bottom: 0;
-  }
-
-  .exp-hero,
-  .exp-layout,
-  .exp-chart-grid {
-    gap: 24px;
-  }
-
-  .exp-side-stack {
-    gap: 24px;
-  }
-
-  .exp-hero-main {
-    border-radius: 28px;
-    padding: 34px;
-    border: 1px solid rgba(125, 211, 252, .28);
-    background:
-      radial-gradient(circle at 12% 0%, rgba(255, 255, 255, .14), transparent 28%),
-      linear-gradient(135deg, rgba(15, 23, 42, .94), rgba(14, 116, 144, .58) 50%, rgba(88, 28, 135, .58));
-    box-shadow: 0 30px 90px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .10);
-  }
-
-  .exp-hero-main::before {
-    background:
-      linear-gradient(120deg, rgba(255, 255, 255, .16), transparent 34%),
-      radial-gradient(circle at 88% 16%, rgba(251, 191, 36, .22), transparent 28%),
-      radial-gradient(circle at 16% 92%, rgba(45, 212, 191, .20), transparent 30%);
-  }
-
-  .exp-chip {
-    color: #ecfeff;
-    border-color: rgba(251, 191, 36, .34);
-    background: rgba(15, 23, 42, .60);
-  }
-
-  .exp-hero h1 {
-    color: #ffffff;
-    text-shadow: 0 16px 44px rgba(0, 0, 0, .24);
-  }
-
-  .exp-hero h1 span {
-    background: linear-gradient(96deg, #fde68a 0%, #fb7185 34%, #86efac 66%, #67e8f9 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .exp-lead {
-    color: #dbeafe;
-    font-size: 17px;
-  }
-
-  .exp-tag {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .92);
-    color: #0f2d42;
-    box-shadow: 0 12px 26px rgba(0, 0, 0, .16);
-  }
-
-  .exp-button {
-    min-height: 50px;
-    border-radius: 18px;
-    padding: 11px 20px;
-    border: 1px solid rgba(255, 255, 255, .62);
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .16);
-  }
-
-  .exp-button--primary {
-    color: #061826;
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 48%, #8b5cf6 100%);
-    box-shadow: 0 18px 38px rgba(251, 113, 133, .24);
-  }
-
-  .exp-button--mint {
-    color: #061826;
-    background: linear-gradient(135deg, #67e8f9 0%, #86efac 52%, #fde68a 100%);
-    box-shadow: 0 18px 38px rgba(45, 212, 191, .22);
-  }
-
-  .exp-kpi-grid {
-    gap: 18px;
-  }
-
-  .exp-kpi {
-    min-height: 154px;
-    border: 2px solid rgba(255, 255, 255, .44);
-    border-radius: 26px;
-    color: #ffffff;
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .18);
-  }
-
-  .exp-kpi.is-orange {
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 56%, #8b5cf6 100%);
-  }
-
-  .exp-kpi.is-green {
-    background: linear-gradient(135deg, #34d399 0%, #22d3ee 52%, #3b82f6 100%);
-  }
-
-  .exp-kpi.is-sun {
-    background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%);
-  }
-
-  .exp-kpi.is-violet {
-    background: linear-gradient(135deg, #60a5fa 0%, #818cf8 52%, #c084fc 100%);
-  }
-
-  .exp-kpi span,
-  .exp-kpi strong {
-    color: #ffffff;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, .28);
-  }
-
-  .exp-alert {
-    border: 1px solid rgba(251, 191, 36, .40);
-    border-radius: 22px;
-    background: linear-gradient(135deg, #fef3c7, #ffffff);
-    box-shadow: 0 20px 44px rgba(0, 0, 0, .18);
-  }
-
-  .exp-alert p {
-    color: #8a4b00;
-  }
-
-  .exp-insight-grid {
-    gap: 18px;
-  }
-
-  .exp-insight {
-    border: 2px solid rgba(255, 255, 255, .42);
-    border-radius: 24px;
-    color: #ffffff;
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .22);
-  }
-
-  .exp-insight:nth-child(1) {
-    background: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #2563eb 100%);
-  }
-
-  .exp-insight:nth-child(2) {
-    background: linear-gradient(135deg, #fbbf24 0%, #fb7185 52%, #a855f7 100%);
-  }
-
-  .exp-insight:nth-child(3) {
-    background: linear-gradient(135deg, #86efac 0%, #22c55e 46%, #14b8a6 100%);
-  }
-
-  .exp-insight:nth-child(4) {
-    background: linear-gradient(135deg, #60a5fa 0%, #818cf8 52%, #c084fc 100%);
-  }
-
-  .exp-insight strong,
-  .exp-insight p {
-    color: #ffffff;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, .26);
-  }
-
-  .exp-form,
-  .exp-panel,
-  .exp-table-panel {
-    border: 1px solid rgba(125, 211, 252, .30);
-    background:
-      linear-gradient(135deg, rgba(15, 23, 42, .90), rgba(8, 47, 73, .78)),
-      radial-gradient(circle at 100% 0%, rgba(45, 212, 191, .20), transparent 36%);
-    box-shadow: 0 26px 70px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .08);
-  }
-
-  .exp-form,
-  .exp-panel {
-    border-radius: 26px;
-    padding: 22px;
-  }
-
-  .exp-side-stack > .exp-form:nth-child(2),
-  .exp-panel:nth-of-type(2n) {
-    background:
-      linear-gradient(135deg, rgba(30, 41, 59, .90), rgba(67, 56, 202, .62)),
-      radial-gradient(circle at 100% 0%, rgba(251, 113, 133, .18), transparent 36%);
-  }
-
-  .exp-panel:nth-of-type(3n) {
-    background:
-      linear-gradient(135deg, rgba(15, 23, 42, .90), rgba(20, 83, 45, .70)),
-      radial-gradient(circle at 100% 0%, rgba(134, 239, 172, .20), transparent 36%);
-  }
-
-  .exp-form h2,
-  .exp-panel h2,
-  .exp-table-panel h2,
-  .exp-chart-card h2 {
-    color: #ffffff;
-    font-size: 24px;
-    text-shadow: 0 2px 14px rgba(15, 23, 42, .30);
-  }
-
-  .exp-chart-card p,
-  .exp-table-head p {
-    color: #dbeafe;
-    font-size: 14px;
-    font-weight: 800;
-  }
-
-  .exp-field-grid {
-    gap: 16px;
-  }
-
-  .exp-field {
-    gap: 9px;
-  }
-
-  .exp-field label {
-    color: #e0f2fe;
-    font-size: 13px;
-    letter-spacing: 0;
-  }
-
-  .exp-field input,
-  .exp-field select {
-    min-height: 56px;
-    border: 2px solid rgba(186, 230, 253, .90);
-    border-radius: 18px;
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    font-weight: 900;
-    box-shadow: 0 16px 34px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .90);
-  }
-
-  .exp-form-actions {
-    gap: 10px;
-  }
-
-  .exp-breakdown,
-  .exp-trend,
-  .exp-cats,
-  .exp-analysis-grid {
-    gap: 14px;
-  }
-
-  .exp-break-row,
-  .exp-trend-row,
-  .exp-cat-row,
-  .exp-mini-row {
-    border: 2px solid rgba(186, 230, 253, .72);
-    border-radius: 18px;
-    padding: 12px;
-    background: rgba(255, 255, 255, .94);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .15);
-  }
-
-  .exp-cat-row strong,
-  .exp-mini-row strong {
-    color: #0f2d42;
-  }
-
-  .exp-muted,
-  .exp-cat-row span,
-  .exp-mini-row small {
-    color: #587083;
-  }
-
-  .exp-meter {
-    height: 12px;
-    border: 1px solid rgba(15, 23, 42, .08);
-    background: rgba(15, 23, 42, .10);
-  }
-
-  .exp-meter span {
-    background: linear-gradient(90deg, #facc15, #fb7185, #2dd4bf);
-    box-shadow: 0 0 16px rgba(251, 113, 133, .28);
-  }
-
-  .exp-pill,
-  .exp-status,
-  .exp-cat {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .94);
-    color: #0f2d42;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, .12);
-  }
-
-  .exp-chart-card {
-    border: 2px solid rgba(255, 255, 255, .42);
-    border-radius: 28px;
-    padding: 24px;
-    background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%);
-    box-shadow: 0 26px 64px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .18);
-  }
-
-  .exp-chart-card:nth-child(2) {
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 56%, #8b5cf6 100%);
-  }
-
-  .exp-chart-box {
-    min-height: 330px;
-    margin-top: 18px;
-    border-radius: 20px;
-    border: 2px solid rgba(255, 255, 255, .82);
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(248, 250, 252, .92)),
-      linear-gradient(rgba(15, 23, 42, .045) 1px, transparent 1px) 0 0 / 100% 25%;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .96), 0 16px 34px rgba(15, 23, 42, .18);
-  }
-
-  .exp-chart-box.is-compact {
-    min-height: 270px;
-  }
-
-  .exp-table-panel {
-    border-radius: 28px;
-    padding: 24px;
-  }
-
-  .exp-table-head {
-    margin-bottom: 18px;
-  }
-
-  .exp-table th {
-    color: #dbeafe;
-    font-size: 13px;
-    letter-spacing: 0;
-  }
-
-  .exp-table {
-    border-spacing: 0 12px;
-  }
-
-  .exp-table td {
-    padding: 16px 14px;
-    border-top: 2px solid rgba(186, 230, 253, .72);
-    border-bottom: 2px solid rgba(186, 230, 253, .72);
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, .08);
-  }
-
-  .exp-table tbody tr:nth-child(odd) td {
-    background: #fff7ed;
-  }
-
-  .exp-table tbody tr:nth-child(even) td {
-    background: #f0fdf4;
-  }
-
-  .exp-table td:first-child {
-    border-left: 2px solid rgba(186, 230, 253, .72);
-  }
-
-  .exp-table td:last-child {
-    border-right: 2px solid rgba(186, 230, 253, .72);
-  }
-
-  .exp-money {
-    color: #c2410c;
-  }
-
-  .exp-empty {
-    border: 2px dashed rgba(186, 230, 253, .78);
-    border-radius: 20px;
-    background: rgba(255, 255, 255, .94);
-    color: #587083;
-    font-weight: 850;
-  }
-
-  .exp-page {
-    border: 1px solid rgba(255, 255, 255, .62);
-    background: #ffffff;
-    color: #0f2d42;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, .14);
-  }
-
-  .exp-page.is-active {
-    color: #061826;
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 48%, #8b5cf6 100%);
-  }
-
-  @media (max-width: 1080px) {
-    .exp-wrap,
-    .exp-side-stack {
-      gap: 22px;
-    }
-    .exp-hero,
-    .exp-layout,
-    .exp-chart-grid {
-      gap: 22px;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .exp-wrap,
-    .exp-side-stack {
-      gap: 20px;
-    }
-    .exp-hero-main,
-    .exp-form,
-    .exp-panel,
-    .exp-chart-card,
-    .exp-table-panel {
-      border-radius: 22px;
-      padding: 20px;
-    }
-    .exp-kpi {
-      min-height: 132px;
-    }
-    .exp-chart-box,
-    .exp-chart-box.is-compact {
-      min-height: 250px;
-    }
-  }
-
-  /* Accounting expenses cleanup: stars live only in the fixed system galaxy. */
-  .exp-home {
-    overflow: visible !important;
-    background:
-      linear-gradient(135deg, rgba(3,17,31,.86) 0%, rgba(7,22,52,.80) 48%, rgba(22,13,51,.84) 100%) !important;
-  }
-
-  .exp-home::before,
-  .exp-home::after {
-    display: none !important;
-    content: none !important;
-    animation: none !important;
-  }
-
-  .exp-hero-main,
-  .exp-kpi,
-  .exp-form,
-  .exp-panel,
-  .exp-table-panel,
-  .exp-alert,
-  .exp-chart-card {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    will-change: auto !important;
-  }
-
-  .exp-hero-main {
-    background:
-      radial-gradient(circle at 88% 16%, rgba(251,191,36,.16), transparent 30%),
-      linear-gradient(145deg, rgba(8,13,31,.95), rgba(15,23,42,.84)) !important;
-  }
-
-  .exp-form,
-  .exp-panel,
-  .exp-table-panel {
-    background: linear-gradient(180deg, rgba(8,13,31,.94), rgba(9,20,40,.90)) !important;
-  }
-
-  .exp-field input,
-  .exp-field select,
-  .exp-break-row,
-  .exp-trend-row,
-  .exp-cat-row,
-  .exp-mini-row,
-  .exp-chart-box,
-  .exp-empty {
-    background: #ffffff !important;
-  }
-
-  .exp-table td {
-    background: #ffffff !important;
-  }
-
-  .exp-table tbody tr:nth-child(odd) td {
-    background: #fff7ed !important;
-  }
-
-  .exp-table tbody tr:nth-child(even) td {
-    background: #f0fdf4 !important;
-  }
-
-  /* Accounting expense final scope: operation-first, no dashboard duplication. */
-  body {
-    background: linear-gradient(180deg, #f6fbff 0%, #eef6ff 48%, #f8fbff 100%) !important;
-  }
-
-  .exp-home {
-    min-height: calc(100vh - 96px);
-    padding: 24px 18px 54px;
-    color: #0f2442;
-    background: linear-gradient(180deg, #f6fbff 0%, #eef6ff 52%, #f8fbff 100%) !important;
-  }
-
-  .exp-wrap {
-    max-width: 1320px;
-    margin: 0 auto;
-    display: grid;
-    gap: 14px;
-  }
-
-  .exp-hero,
-  .exp-layout {
-    display: grid;
-    gap: 14px;
-    margin: 0;
-  }
-
-  .exp-hero {
-    grid-template-columns: 1fr;
-  }
-
-  .exp-layout {
-    grid-template-columns: 380px minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .exp-hero-main,
-  .exp-form,
-  .exp-table-panel,
-  .exp-alert {
-    border: 1px solid #c9e0fb !important;
-    border-radius: 10px !important;
-    background: #ffffff !important;
-    color: #0f2442 !important;
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07) !important;
-    backdrop-filter: none !important;
-  }
-
-  .exp-hero-main {
-    padding: 12px 18px !important;
-    border: 1px solid #9cc9ff !important;
-    border-radius: 10px !important;
-    background: linear-gradient(135deg, #0078f0 0%, #0049a8 100%) !important;
-    box-shadow: 0 14px 30px rgba(0, 82, 180, .18) !important;
-  }
-
-  .exp-hero-main::before {
-    display: none !important;
-  }
-
-  .exp-chip,
-  .exp-tag,
-  .exp-pill,
-  .exp-status,
-  .exp-cat {
-    border: 1px solid #c9e0fb !important;
-    background: #f4f9ff !important;
-    color: #003b95 !important;
-    box-shadow: none !important;
-  }
-
-  .exp-spark {
-    background: #10b981;
-    box-shadow: 0 0 0 6px rgba(16, 185, 129, .14);
-  }
-
-  .exp-hero h1 {
-    margin: 0;
-    display: inline-flex;
-    align-items: center;
-    min-height: 42px;
-    padding: 0 0 0 16px;
-    border-left: 5px solid rgba(255, 255, 255, .9);
-    border-radius: 0;
-    background: transparent;
-    color: #ffffff;
-    font-size: clamp(22px, 2vw, 30px);
-    line-height: 1;
-    box-shadow: none;
-    text-shadow: none !important;
-  }
-
-  .exp-hero h1 span {
-    color: #006ce4;
-    background: none;
-    -webkit-background-clip: initial;
-    background-clip: initial;
-  }
-
-  .exp-lead,
-  .exp-table-head p,
-  .exp-muted {
-    color: #64748b !important;
-    text-shadow: none !important;
-  }
-
-  .exp-form,
-  .exp-table-panel {
-    padding: 18px !important;
-  }
-
-  .exp-hero-content {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px 18px;
-    align-items: center;
-  }
-
-  .exp-hero-copy {
-    min-width: 0;
-  }
-
-  .exp-hero-content .exp-actions {
-    align-self: center;
-    justify-content: flex-end;
-  }
-
-  .exp-lead {
-    max-width: 780px;
-    margin-bottom: 10px;
-  }
-
-  .exp-form h2,
-  .exp-table-panel h2 {
-    margin: 0 0 10px;
-    color: #0f2442 !important;
-    font-size: 22px;
-    text-shadow: none !important;
-  }
-
-  .exp-field-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .exp-field label {
-    color: #0f2442 !important;
-    font-size: 12px;
-    text-shadow: none;
-  }
-
-  .exp-field input,
-  .exp-field select,
-  .exp-status-form select {
-    min-height: 44px;
-    border: 1px solid #c9e0fb !important;
-    border-radius: 8px !important;
-    background: #ffffff !important;
-    color: #0f2442 !important;
-    box-shadow: none !important;
-    font-size: 14px;
-    font-weight: 850;
-  }
-
-  .exp-field input:focus,
-  .exp-field select:focus,
-  .exp-status-form select:focus {
-    border-color: #006ce4 !important;
-    outline: 3px solid rgba(0, 108, 228, .12);
-  }
-
-  .exp-button,
-  .exp-page {
-    min-height: 40px;
-    border-radius: 8px !important;
-    border: 1px solid #b9d8ff !important;
-    background: #ffffff !important;
-    color: #003b95 !important;
-    box-shadow: none !important;
-    text-decoration: none;
-  }
-
-  .exp-button--primary,
-  .exp-page.is-active {
-    border-color: transparent !important;
-    background: #006ce4 !important;
-    color: #ffffff !important;
-  }
-
-  .exp-button--mini {
-    min-height: 34px;
-    padding: 0 12px;
-    font-size: 13px;
-  }
-
-  .exp-button:hover,
-  .exp-page:hover {
-    transform: translateY(-1px);
-    border-color: #006ce4 !important;
-  }
-
-  .exp-table-wrap {
-    border: 1px solid #c9e0fb;
-    border-radius: 10px;
-    background: #ffffff;
-  }
-
-  .exp-table {
-    min-width: 1040px;
-    border-collapse: collapse;
-    border-spacing: 0;
-  }
-
-  .exp-table th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 13px 14px;
-    background: #f1f7ff;
-    color: #0f2442 !important;
-    border-bottom: 1px solid #c9e0fb;
-    font-size: 12px;
-    letter-spacing: 0;
-  }
-
-  .exp-table td,
-  .exp-table tbody tr:nth-child(odd) td,
-  .exp-table tbody tr:nth-child(even) td {
-    padding: 14px !important;
-    border: 0 !important;
-    border-bottom: 1px solid #e0edfb !important;
-    background: #ffffff !important;
-    color: #0f2442 !important;
-    box-shadow: none !important;
-    font-size: 14px;
-  }
-
-  .exp-table tbody tr:hover td {
-    background: #f4f9ff !important;
-  }
-
-  .exp-status-form {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    margin-top: 8px;
-  }
-
-  .exp-status-form select {
-    min-width: 132px;
-    min-height: 34px;
-    font-size: 13px;
-  }
-
-  .exp-expense-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    overflow-x: auto;
-    border: 1px solid #d7e8fb;
-    border-radius: 10px;
-    background: #ffffff;
-  }
-
-  .exp-expense-header,
-  .exp-expense-item {
-    display: grid;
-    min-width: 1256px;
-    grid-template-columns: minmax(210px, 1.3fr) 120px 120px minmax(190px, 1fr) minmax(180px, .95fr) 130px 126px 56px;
-    gap: 14px;
-    align-items: center;
-  }
-
-  .exp-expense-header {
-    min-height: 50px;
-    padding: 0 14px;
-    border-bottom: 1px solid #d7e8fb;
-    background: #f1f7ff;
-    color: #475569;
-    font-size: 12px;
-    font-weight: 1000;
-    letter-spacing: 0;
-    text-transform: uppercase;
-  }
-
-  .exp-expense-sort {
-    color: #b8c4d4;
-    font-size: 11px;
-    margin-left: 4px;
-  }
-
-  .exp-expense-item {
-    min-height: 58px;
-    padding: 10px 14px;
-    border-bottom: 1px solid #e0edfb;
-    background: #ffffff;
-    color: inherit;
-    font-size: 14px;
-    font-weight: 800;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .exp-expense-item:last-child {
-    border-bottom: 0;
-  }
-
-  .exp-expense-item:hover {
-    background: #f8fbff;
-  }
-
-  .exp-expense-main,
-  .exp-expense-meta,
-  .exp-expense-status,
-  .exp-expense-item > span,
-  .exp-expense-item > strong {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .exp-expense-main strong,
-  .exp-expense-money {
-    display: block;
-    color: #0f2442;
-    font-weight: 1000;
-  }
-
-  .exp-expense-title {
-    display: block;
-    color: #0f2442;
-    font-weight: 1000;
-    text-decoration: none;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .exp-expense-title:hover {
-    color: #003b95;
-  }
-
-  .exp-expense-money {
-    color: #047857;
-    text-align: left;
-    white-space: nowrap;
-    font-weight: 1000;
-  }
-
-  .exp-expense-item .exp-cat,
-  .exp-expense-item .exp-status {
-    width: max-content;
-    max-width: 100%;
-    min-height: 28px;
-    padding: 0 12px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    line-height: 1;
-  }
-
-  .exp-expense-action {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #64748b;
-    font-size: 22px;
-    font-weight: 900;
-    line-height: 1;
-  }
-
-  .exp-expense-sub {
-    display: block;
-    margin-top: 3px;
-    color: #64748b;
-    font-size: 12px;
-    font-weight: 750;
-    line-height: 1.25;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .exp-expense-meta strong {
-    display: block;
-    min-width: 0;
-    color: #0f2442;
-    font-weight: 900;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .exp-list-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding-top: 14px;
-    color: #0f2442;
-    font-size: 14px;
-    font-weight: 750;
-  }
-
-  .exp-list-count strong {
-    font-weight: 1000;
-  }
-
-  .exp-list-controls,
-  .exp-limit-form {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .exp-list-controls {
-    justify-content: flex-end;
-    flex-wrap: wrap;
-  }
-
-  .exp-limit-label {
-    color: #94a3b8;
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .exp-limit-select {
-    min-height: 36px;
-    min-width: 72px;
-    border: 1px solid #d7e8fb;
-    border-radius: 8px;
-    padding: 0 10px;
-    background: #ffffff;
-    color: #0f2442;
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .exp-list-footer .exp-pagination {
-    margin-top: 0;
-    gap: 6px;
-  }
-
-  .exp-list-footer .exp-page {
-    min-height: 36px;
-    min-width: 40px;
-    padding: 0 12px;
-    border-radius: 8px !important;
-    font-size: 13px;
-  }
-
-  .exp-page.is-disabled {
-    pointer-events: none;
-    opacity: .48;
-    color: #94a3b8 !important;
-  }
-
-  .exp-expense-label {
-    display: block;
-    margin-bottom: 4px;
-    color: #64748b;
-    font-size: 11px;
-    font-weight: 900;
-    text-transform: uppercase;
-  }
-
-  .exp-workbench {
-    grid-template-columns: 1fr !important;
-    max-width: 1280px;
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .exp-hero {
-    max-width: 1280px;
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .exp-toolbar-panel {
-    position: relative;
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    align-items: flex-start;
-    border: 1px solid #c9e0fb;
-    border-radius: 10px;
-    padding: 12px;
-    background: #ffffff;
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07);
-  }
-
-  .exp-toolbar-panel > .exp-filter-menu {
-    flex: 0 0 auto;
-  }
-
-  .exp-toolbar-left {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .exp-quick-search {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-
-  .exp-quick-search input {
-    width: min(360px, 34vw);
-    min-height: 34px;
-    border: 1px solid #c9e0fb;
-    border-right: 0;
-    border-radius: 8px 0 0 8px;
-    padding: 0 12px;
-    background: #ffffff;
-    color: #0f2442;
-    font-size: 13px;
-    font-weight: 800;
-    outline: none;
-  }
-
-  .exp-quick-search input:focus {
-    border-color: #006ce4;
-    box-shadow: inset 0 0 0 2px rgba(0, 108, 228, .08);
-  }
-
-  .exp-search-button {
-    width: 38px;
-    min-width: 38px !important;
-    min-height: 34px !important;
-    padding: 0 !important;
-    border-radius: 0 8px 8px 0 !important;
-  }
-
-  .exp-search-button svg {
-    width: 16px;
-    height: 16px;
-    stroke-width: 2.6;
-  }
-
-  .exp-filter-menu > summary {
-    gap: 8px;
-  }
-
-  .exp-filter-menu > summary svg,
-  .exp-icon-button svg {
-    width: 17px;
-    height: 17px;
-    stroke-width: 2.2;
-  }
-
-  .exp-filter-inline {
-    position: absolute;
-    top: calc(100% + 10px);
-    left: 0;
-    z-index: 24;
-    width: min(860px, calc(100vw - 48px));
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    align-items: end;
-    min-width: 0;
-    padding: 14px;
-    border: 1px solid #c9e0fb;
-    border-radius: 10px;
-    background: #ffffff;
-    box-shadow: 0 20px 42px rgba(15, 36, 66, .14);
-  }
-
-  .exp-filter-inline .exp-field {
-    min-width: 0;
-  }
-
-  .exp-filter-inline .exp-field label {
-    margin-bottom: 4px;
-    font-size: 11px;
-  }
-
-  .exp-filter-inline .exp-field input,
-  .exp-filter-inline .exp-field select {
-    min-height: 38px;
-    padding: 0 10px;
-    font-size: 13px;
-  }
-
-  .exp-filter-inline .exp-button {
-    min-height: 38px;
-    padding: 0 14px;
-    white-space: nowrap;
-  }
-
-  .exp-filter-search input {
-    min-width: 0;
-  }
-
-  .exp-filter-menu,
-  .exp-create-menu {
-    position: relative;
-  }
-
-  .exp-filter-menu > summary,
-  .exp-create-menu > summary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 142px;
-    list-style: none;
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .exp-filter-menu > summary::-webkit-details-marker,
-  .exp-create-menu > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .exp-filter-menu[open] > summary {
-    border-color: transparent !important;
-    background: #006ce4 !important;
-    color: #ffffff !important;
-  }
-
-  .exp-create-menu {
-    justify-self: end;
-  }
-
-  .exp-toolbar-actions {
-    display: flex;
-    align-items: end;
-    justify-content: flex-end;
-    gap: 8px;
-    min-width: max-content;
-    margin-left: auto;
-  }
-
-  .exp-toolbar-actions .exp-button,
-  .exp-filter-menu > summary,
-  .exp-create-menu > summary {
-    min-height: 34px;
-    min-width: 112px;
-    padding: 0 12px;
-    border-radius: 8px !important;
-    font-size: 13px;
-  }
-
-  .exp-toolbar-actions .exp-icon-button,
-  .exp-create-menu > summary.exp-icon-button {
-    width: 40px;
-    min-width: 40px;
-    padding: 0;
-  }
-
-  .exp-icon-button {
-    gap: 0;
-  }
-
-  .exp-create-menu[open] > summary {
-    background: #0057bd !important;
-  }
-
-  .exp-form--create {
-    position: absolute;
-    top: calc(100% + 10px);
-    right: 0;
-    z-index: 25;
-    width: min(720px, calc(100vw - 48px));
-    padding: 16px !important;
-  }
-
-  .exp-form--create h2 {
-    font-size: 20px;
-  }
-
-  .exp-form--create .exp-field-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .exp-list-stack {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .exp-list-stack .exp-table-panel {
-    width: 100%;
-    margin: 0 auto;
-    overflow: hidden;
-  }
-
-  .exp-list-stack .exp-table-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .exp-list-stack .exp-table-head h2 {
-    margin-bottom: 2px;
-  }
-
-  @media (max-width: 1180px) {
-    .exp-layout {
-      grid-template-columns: 1fr !important;
-    }
-
-    .exp-toolbar-panel {
-      display: grid;
-      grid-template-columns: 1fr;
-    }
-
-    .exp-toolbar-left {
-      display: grid;
-      grid-template-columns: 1fr;
-    }
-
-    .exp-quick-search input {
-      width: 100%;
-    }
-
-    .exp-filter-menu,
-    .exp-create-menu {
-      justify-self: stretch;
-    }
-
-    .exp-toolbar-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      justify-content: stretch;
-    }
-
-    .exp-toolbar-actions > .exp-button,
-    .exp-filter-menu > summary,
-    .exp-create-menu > summary {
-      width: 100%;
-    }
-
-    .exp-filter-inline {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .exp-expense-item {
-      min-width: 0;
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
-    }
-
-    .exp-expense-header {
-      display: none;
-    }
-  }
-
-  @media (max-width: 760px) {
-    .exp-home {
-      padding: 18px 12px 42px;
-    }
-
-    .exp-field-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .exp-filter-inline,
-    .exp-form--create .exp-field-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .exp-filter-inline {
-      position: static;
-      width: 100%;
-      margin-top: 10px;
-    }
-
-    .exp-form--create {
-      width: calc(100vw - 64px);
-      max-height: 70dvh;
-      overflow-y: auto;
-    }
-
-    .exp-table-head,
-    .exp-status-form {
-      align-items: stretch;
-      flex-direction: column;
-    }
-
-    .exp-expense-item {
-      grid-template-columns: 1fr;
-    }
-
-    .exp-list-footer {
-      align-items: stretch;
-      flex-direction: column;
-    }
-
-    .exp-list-controls {
-      justify-content: flex-start;
-    }
-
-    .exp-hero-content {
-      grid-template-columns: 1fr;
-      align-items: stretch;
-    }
-
-    .exp-hero-content .exp-actions {
-      justify-content: flex-start;
-    }
-
-    .exp-expense-money {
-      text-align: left;
-    }
-  }
-</style>
-<%- include("../partials/accounting-background") %>
-
-<main class="exp-home">
-  <section class="accounting-uc-layout">
+<main class="adm-page adm-page--accounting">
+  <div class="adm-shell">
     <%- include("../partials/accounting-uc-sidebar", { activeHref: "/accounting/expenses" }) %>
-    <div class="accounting-uc-main">
-  <div class="exp-wrap">
-    <section class="exp-hero" aria-label="Quản lý chi phí">
-      <div class="exp-hero-main">
-        <div class="exp-hero-content">
-          <div class="exp-hero-copy">
-            <h1>Quản lý chi phí</h1>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Kiểm soát chi phí vận hành</span>
+          <h1>Quản lý phiếu chi</h1>
+          <p>Ghi nhận và kiểm duyệt các khoản chi điện nước, bảo trì, vật tư buồng phòng, nhân sự và hoàn cọc kèm đầy đủ hóa đơn, chứng từ.</p>
+        </div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <button type="button" class="adm-btn adm-btn--ok" id="btnToggleCreateExpense">+ Tạo phiếu chi mới</button>
+            <a class="adm-btn" href="/api/accounting/expenses?<%= csvQuery %>">Xuất phiếu chi CSV</a>
           </div>
         </div>
-      </div>
-    </section>
+      </header>
 
-    <% if (payload.warnings && payload.warnings.length) { %>
-      <section class="exp-alert">
-        <% payload.warnings.forEach((warning) => { %>
-          <p><%= warning %></p>
-        <% }) %>
-      </section>
-    <% } %>
+      <% if (pageNotice.success) { %>
+        <div class="adm-alert adm-alert--ok">
+          <strong>Thành công:</strong>
+          <p><%= pageNotice.success %></p>
+        </div>
+      <% } %>
+      <% if (pageNotice.error) { %>
+        <div class="adm-alert adm-alert--danger">
+          <strong>Chưa thể thực hiện:</strong>
+          <p><%= pageNotice.error %></p>
+        </div>
+      <% } %>
+      <% if (widened) { %>
+        <div class="adm-alert adm-alert--ok">
+          <strong>Đang hiển thị toàn bộ phiếu chi đã lập (<%= payload.rangeLabel %>)</strong>
+          <p>90 ngày gần nhất chưa có phiếu chi mới nên hệ thống tự mở toàn bộ lịch sử để bạn kiểm tra ngay.</p>
+        </div>
+      <% } %>
+      <% if (payload.warnings && payload.warnings.length) { %>
+        <div class="adm-alert adm-alert--warn">
+          <strong>Lưu ý:</strong>
+          <p><%= payload.warnings.join(" ") %></p>
+        </div>
+      <% } %>
 
-    <section class="exp-layout exp-workbench">
-      <section class="exp-toolbar-panel">
-        <div class="exp-toolbar-left">
-          <details class="exp-filter-menu">
-            <summary class="exp-button">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 5h16l-6 7v5l-4 2v-7L4 5Z" stroke="currentColor" stroke-linejoin="round"></path>
-              </svg>
-              Bộ lọc
-            </summary>
-            <form class="exp-filter-inline" method="get" action="/accounting/expenses">
-              <div class="exp-field">
-                <label for="tu_ngay">Từ ngày</label>
-                <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
+      <details class="adm-drawer-card" id="tao-phieu-chi">
+        <summary>
+          <span>+ Lập phiếu chi vận hành mới</span>
+          <span class="adm-badge adm-badge--info">Bấm để đóng / mở biểu mẫu</span>
+        </summary>
+        <div class="adm-drawer-card__body">
+          <form method="post" action="/accounting/expenses">
+            <input type="hidden" name="trang_thai" value="ChoDuyet" />
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--6">
+                <label for="ten_chi_phi">Tên khoản chi <span class="adm-req">*</span></label>
+                <input id="ten_chi_phi" name="ten_chi_phi" required placeholder="VD: Tiền điện nước tháng 11, Bảo trì điều hòa..." />
               </div>
-              <div class="exp-field">
-                <label for="den_ngay">Đến ngày</label>
-                <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
+
+              <div class="adm-field adm-field--3">
+                <label for="ngay_chi">Ngày chi <span class="adm-req">*</span></label>
+                <input id="ngay_chi" type="date" name="ngay_chi" required value="<%= new Date().toISOString().slice(0, 10) %>" />
               </div>
-              <div class="exp-field">
-                <label for="trang_thai">Trạng thái</label>
-                <select id="trang_thai" name="trang_thai">
-                  <% statusOptions.forEach((option) => { %>
-                    <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+
+              <div class="adm-field adm-field--3">
+                <label for="so_tien">Số tiền chi (VNĐ) <span class="adm-req">*</span></label>
+                <input id="so_tien" name="so_tien" type="number" min="0" step="1000" required placeholder="VD: 2500000" />
+              </div>
+
+              <div class="adm-field adm-field--3">
+                <label for="loai_chi_phi">Nhóm chi phí</label>
+                <select id="loai_chi_phi" name="loai_chi_phi">
+                  <% categoryOptions.filter((option) => option.value !== "all").forEach((option) => { %>
+                    <option value="<%= option.value %>"><%= option.label %></option>
                   <% }) %>
                 </select>
               </div>
-              <div class="exp-field">
-                <label for="nhom">Nhóm</label>
-                <select id="nhom" name="nhom">
-                  <% categoryOptions.forEach((option) => { %>
-                    <option value="<%= option.value %>" <%= filters.nhom === option.value ? "selected" : "" %>><%= option.label %></option>
-                  <% }) %>
+
+              <div class="adm-field adm-field--3">
+                <label for="phuong_thuc_chi">Hình thức thanh toán</label>
+                <select id="phuong_thuc_chi" name="phuong_thuc_chi">
+                  <option value="ChuyenKhoan">Chuyển khoản ngân hàng</option>
+                  <option value="TienMat">Tiền mặt tại quỹ</option>
+                  <option value="The">Thẻ công ty</option>
+                  <option value="ViDienTu">Ví điện tử</option>
+                  <option value="CongNo">Ghi công nợ nhà cung cấp</option>
                 </select>
               </div>
-              <div class="exp-field">
-                <label for="hotel_id">Cơ sở</label>
-                <select id="hotel_id" name="hotel_id">
-                  <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở</option>
+
+              <div class="adm-field adm-field--6">
+                <label for="hotel_id_create">Cơ sở chịu chi phí</label>
+                <select id="hotel_id_create" name="hotel_id">
+                  <option value="0">Chi phí dùng chung toàn chuỗi</option>
                   <% hotelOptions.forEach((hotel) => { %>
-                    <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                      <%= hotel.tenKhachSan %><%= hotel.tinhThanh ? ` · ${hotel.tinhThanh}` : "" %>
-                    </option>
+                    <option value="<%= hotel.id %>"><%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %></option>
                   <% }) %>
                 </select>
               </div>
-              <div class="exp-field">
-                <label for="limit">Hiển thị</label>
-                <select id="limit" name="limit">
-                  <% [10, 20, 30].forEach((limit) => { %>
-                    <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> dòng</option>
-                  <% }) %>
-                </select>
-              </div>
-              <div class="exp-field exp-filter-search">
-                <label for="search">Tìm kiếm</label>
-                <input id="search" name="search" value="<%= filters.search %>" placeholder="Mã phiếu, tên chi phí, chứng từ..." />
-              </div>
-              <input type="hidden" name="page" value="1" />
-              <button class="exp-button exp-button--primary" type="submit">Áp dụng</button>
-              <a class="exp-button" href="/accounting/expenses">Đặt lại</a>
-            </form>
-          </details>
-          <form class="exp-quick-search" method="get" action="/accounting/expenses">
-            <input type="hidden" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-            <input type="hidden" name="den_ngay" value="<%= filters.den_ngay %>" />
-            <input type="hidden" name="trang_thai" value="<%= filters.trang_thai %>" />
-            <input type="hidden" name="nhom" value="<%= filters.nhom %>" />
-            <input type="hidden" name="hotel_id" value="<%= filters.hotel_id %>" />
-            <input type="hidden" name="limit" value="<%= filters.limit %>" />
-            <input type="hidden" name="page" value="1" />
-            <input id="quick_search" name="search" value="<%= filters.search %>" placeholder="Tìm mã phiếu, tên chi phí..." aria-label="Tìm kiếm phiếu chi" />
-            <button class="exp-button exp-button--primary exp-search-button" type="submit" aria-label="Tìm kiếm">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" stroke="currentColor"></circle>
-                <path d="M16.5 16.5L21 21" stroke="currentColor" stroke-linecap="round"></path>
-              </svg>
-            </button>
-          </form>
-        </div>
 
-        <div class="exp-toolbar-actions">
-          <a class="exp-button exp-icon-button" href="/api/accounting/expenses?<%= csvQuery %>" aria-label="Xuất file CSV" title="Xuất file CSV">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 4v10" stroke="currentColor" stroke-linecap="round"></path>
-              <path d="M8 10l4 4 4-4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path>
-              <path d="M5 19h14" stroke="currentColor" stroke-linecap="round"></path>
-            </svg>
-          </a>
-          <details class="exp-create-menu">
-            <summary class="exp-button exp-button--primary exp-icon-button" aria-label="Thêm phiếu chi" title="Thêm phiếu chi">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M12 5v14" stroke="currentColor" stroke-linecap="round"></path>
-                <path d="M5 12h14" stroke="currentColor" stroke-linecap="round"></path>
-              </svg>
-            </summary>
-            <section class="exp-form exp-form--create">
-              <h2>Thêm phiếu chi</h2>
-              <form method="post" action="/accounting/expenses">
-                <div class="exp-field-grid">
-                  <div class="exp-field is-wide">
-                    <label for="ten_chi_phi">Tên chi phí</label>
-                    <input id="ten_chi_phi" name="ten_chi_phi" required placeholder="Ví dụ: Chi phí bảo trì phòng" />
-                  </div>
-                  <div class="exp-field">
-                    <label for="ngay_chi">Ngày chi</label>
-                    <input id="ngay_chi" type="date" name="ngay_chi" required value="<%= filters.den_ngay %>" />
-                  </div>
-                  <div class="exp-field">
-                    <label for="so_tien">Số tiền</label>
-                    <input id="so_tien" name="so_tien" type="number" min="0" step="1000" required placeholder="0" />
-                  </div>
-                  <div class="exp-field">
-                    <label for="loai_chi_phi">Nhóm chi phí</label>
-                    <select id="loai_chi_phi" name="loai_chi_phi">
-                      <% categoryOptions.filter((option) => option.value !== "all").forEach((option) => { %>
-                        <option value="<%= option.value %>"><%= option.label %></option>
-                      <% }) %>
-                    </select>
-                  </div>
-                  <input type="hidden" name="trang_thai" value="ChoDuyet" />
-                  <div class="exp-field">
-                    <label for="hotel_id_create">Cơ sở ghi nhận</label>
-                    <select id="hotel_id_create" name="hotel_id">
-                      <option value="0">Chi phí dùng chung</option>
-                      <% hotelOptions.forEach((hotel) => { %>
-                        <option value="<%= hotel.id %>"><%= hotel.tenKhachSan %><%= hotel.tinhThanh ? ` · ${hotel.tinhThanh}` : "" %></option>
-                      <% }) %>
-                    </select>
-                  </div>
-                  <div class="exp-field">
-                    <label for="phuong_thuc_chi">Phương thức chi</label>
-                    <select id="phuong_thuc_chi" name="phuong_thuc_chi">
-                      <option value="ChuyenKhoan">Chuyển khoản</option>
-                      <option value="TienMat">Tiền mặt</option>
-                      <option value="The">Thẻ</option>
-                      <option value="ViDienTu">Ví điện tử</option>
-                      <option value="CongNo">Công nợ NCC</option>
-                    </select>
-                  </div>
-                  <div class="exp-field">
-                    <label for="nha_cung_cap">Nhà cung cấp</label>
-                    <input id="nha_cung_cap" name="nha_cung_cap" placeholder="Tên nhà cung cấp..." />
-                  </div>
-                  <div class="exp-field">
-                    <label for="so_hoa_don">Số chứng từ</label>
-                    <input id="so_hoa_don" name="so_hoa_don" placeholder="Hóa đơn/phiếu chi..." />
-                  </div>
-                  <div class="exp-field is-wide">
-                    <label for="noi_dung">Nội dung</label>
-                    <input id="noi_dung" name="noi_dung" placeholder="Ghi chú chứng từ, nhà cung cấp hoặc lý do chi..." />
-                  </div>
-                </div>
-                <div class="exp-form-actions">
-                  <button class="exp-button exp-button--primary" type="submit">Lưu phiếu chi</button>
-                </div>
-              </form>
-            </section>
-          </details>
-        </div>
-      </section>
-
-      <section class="exp-side-stack exp-list-stack">
-        <section class="exp-table-panel">
-          <% if (!payload.hasData) { %>
-            <div class="exp-empty">Không có phiếu chi phù hợp với bộ lọc hiện tại.</div>
-          <% } else { %>
-            <div class="exp-expense-list">
-              <div class="exp-expense-header" aria-hidden="true">
-                <span>Phiếu chi <span class="exp-expense-sort">↕</span></span>
-                <span>Ngày chi <span class="exp-expense-sort">↕</span></span>
-                <span>Nhóm <span class="exp-expense-sort">↕</span></span>
-                <span>Cơ sở <span class="exp-expense-sort">↕</span></span>
-                <span>Chứng từ <span class="exp-expense-sort">↕</span></span>
-                <span>Số tiền <span class="exp-expense-sort">↕</span></span>
-                <span>Trạng thái <span class="exp-expense-sort">↕</span></span>
-                <span></span>
+              <div class="adm-field adm-field--4">
+                <label for="nha_cung_cap">Đơn vị nhận tiền / Nhà cung cấp</label>
+                <input id="nha_cung_cap" name="nha_cung_cap" placeholder="VD: Điện lực EVN, Công ty giặt ủi..." />
               </div>
-              <% rows.forEach((row) => { %>
-                <a class="exp-expense-item" href="/accounting/expenses/<%= row.id %>" aria-label="Mở phiếu chi CP-<%= row.id %>">
-                  <div class="exp-expense-main">
-                    <strong class="exp-expense-title"><%= row.tenChiPhi %></strong>
-                    <span class="exp-expense-sub">CP-<%= row.id %> · <%= row.noiDung || "Không có nội dung" %></span>
-                  </div>
-                  <span><%= row.ngayChiLabel %></span>
-                  <div class="exp-expense-meta">
-                    <span class="exp-cat exp-cat--<%= row.categoryMeta.tone %>"><%= row.categoryMeta.label %></span>
-                  </div>
-                  <span><%= row.hotelLabel %></span>
-                  <div class="exp-expense-meta">
-                    <strong><%= row.vendorLabel %></strong>
-                    <span class="exp-expense-sub"><%= row.phuongThucChiLabel %> · <%= row.invoiceLabel %></span>
-                  </div>
-                  <strong class="exp-expense-money"><%= row.soTienFormatted %></strong>
-                  <span class="exp-status exp-status--<%= row.statusMeta.tone %>"><%= row.statusMeta.label %></span>
-                  <span class="exp-expense-action" aria-hidden="true">☰</span>
-                </a>
-              <% }) %>
+
+              <div class="adm-field adm-field--4">
+                <label for="so_hoa_don">Số hóa đơn / Chứng từ gốc</label>
+                <input id="so_hoa_don" name="so_hoa_don" placeholder="VD: HD-001284, UNC-9921..." />
+              </div>
+
+              <div class="adm-field adm-field--4">
+                <label for="noi_dung">Diễn giải chi tiết</label>
+                <input id="noi_dung" name="noi_dung" placeholder="Ghi rõ lý do chi hoặc kỳ thanh toán..." />
+              </div>
             </div>
 
-            <div class="exp-list-footer">
-              <div class="exp-list-count">
-                Hiển thị <strong><%= displayFrom %>-<%= displayTo %></strong> trong tổng số <strong><%= totalRecords %></strong> bản ghi
-              </div>
-              <div class="exp-list-controls">
-                <form class="exp-limit-form" method="get" action="/accounting/expenses">
-                  <span class="exp-limit-label">Hiển thị</span>
-                  <input type="hidden" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-                  <input type="hidden" name="den_ngay" value="<%= filters.den_ngay %>" />
-                  <input type="hidden" name="trang_thai" value="<%= filters.trang_thai %>" />
-                  <input type="hidden" name="nhom" value="<%= filters.nhom %>" />
-                  <input type="hidden" name="hotel_id" value="<%= filters.hotel_id %>" />
-                  <input type="hidden" name="search" value="<%= filters.search %>" />
-                  <input type="hidden" name="page" value="1" />
-                  <select class="exp-limit-select" name="limit" onchange="this.form.submit()" aria-label="Số dòng hiển thị">
-                    <% [10, 20, 30].forEach((limit) => { %>
-                      <option value="<%= limit %>" <%= currentLimit === limit ? "selected" : "" %>><%= limit %></option>
-                    <% }) %>
-                  </select>
-                </form>
-                <nav class="exp-pagination" aria-label="Phân trang chi phí">
-                  <% if (page > 1) { %>
-                    <a class="exp-page" href="/accounting/expenses?<%= makeQuery({ page: page - 1 }) %>">Trước</a>
-                  <% } else { %>
-                    <span class="exp-page is-disabled">Trước</span>
-                  <% } %>
-                  <% if (firstPage > 1) { %>
-                    <a class="exp-page" href="/accounting/expenses?<%= makeQuery({ page: 1 }) %>">1</a>
-                  <% } %>
-                  <% pages.forEach((item) => { %>
-                    <a class="exp-page <%= item === page ? "is-active" : "" %>" href="/accounting/expenses?<%= makeQuery({ page: item }) %>"><%= item %></a>
-                  <% }) %>
-                  <% if (lastPage < totalPages) { %>
-                    <a class="exp-page" href="/accounting/expenses?<%= makeQuery({ page: totalPages }) %>"><%= totalPages %></a>
-                  <% } %>
-                  <% if (page < totalPages) { %>
-                    <a class="exp-page" href="/accounting/expenses?<%= makeQuery({ page: page + 1 }) %>">Sau</a>
-                  <% } else { %>
-                    <span class="exp-page is-disabled">Sau</span>
-                  <% } %>
-                </nav>
+            <div class="adm-row-actions" style="margin-top:14px">
+              <button type="button" class="adm-btn" id="btnCancelCreateExpense">Đóng biểu mẫu</button>
+              <button class="adm-btn adm-btn--ok" type="submit">✓ Lưu phiếu chi mới</button>
+            </div>
+          </form>
+        </div>
+      </details>
+
+      <section class="adm-kpis" aria-label="Tổng hợp chi phí">
+        <article class="adm-kpi is-warn">
+          <span class="adm-kpi__label">Tổng chi phí hợp lệ</span>
+          <strong class="adm-kpi__value"><%= summary.totalExpenseFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note"><%= totalRecords %> phiếu chi trong bộ lọc hiện tại</p>
+        </article>
+
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Phiếu chi đã duyệt</span>
+          <strong class="adm-kpi__value"><%= summary.approvedExpenseFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note">Tỷ lệ đã duyệt: <%= summary.approvalRateFormatted || "0%" %></p>
+        </article>
+
+        <article class="adm-kpi <%= Number(summary.pendingExpense || 0) > 0 ? 'is-warn' : 'is-info' %>">
+          <span class="adm-kpi__label">Đang chờ duyệt chi</span>
+          <strong class="adm-kpi__value"><%= summary.pendingExpenseFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note">Cần kiểm tra hóa đơn trước khi chốt kỳ</p>
+        </article>
+
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Trung bình mỗi phiếu</span>
+          <strong class="adm-kpi__value"><%= summary.averageExpenseFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note">Phiếu đã hủy: <%= summary.cancelledExpenseFormatted || "0 đ" %></p>
+        </article>
+      </section>
+
+      <section class="adm-card">
+        <form method="get" action="/accounting/expenses">
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--3">
+              <label for="tu_ngay">Từ ngày</label>
+              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="den_ngay">Đến ngày</label>
+              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="trang_thai">Trạng thái phiếu</label>
+              <select id="trang_thai" name="trang_thai">
+                <% statusOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="nhom">Nhóm chi phí</label>
+              <select id="nhom" name="nhom">
+                <% categoryOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.nhom === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--5">
+              <label for="hotel_id">Cơ sở ghi nhận</label>
+              <select id="hotel_id" name="hotel_id">
+                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở &amp; chi phí chung</option>
+                <% hotelOptions.forEach((hotel) => { %>
+                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
+                  </option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--5">
+              <label for="search">Tìm theo mã phiếu, tên khoản chi, nhà cung cấp hoặc chứng từ</label>
+              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="VD: CP-1, điện nước, EVN, HD-001..." />
+            </div>
+
+            <div class="adm-field adm-field--2">
+              <label for="limit">Hiển thị</label>
+              <select id="limit" name="limit">
+                <% [10, 20, 30].forEach((lim) => { %>
+                  <option value="<%= lim %>" <%= currentLimit === lim ? "selected" : "" %>><%= lim %> dòng</option>
+                <% }) %>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
+              <% presets.forEach((preset) => {
+                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+              %>
+                <a
+                  class="adm-chip <%= active ? 'is-active' : '' %>"
+                  href="/accounting/expenses?<%= makeQuery({ page: 1, tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                ><%= preset.label %></a>
+              <% }) %>
+            </div>
+            <div class="adm-row-actions">
+              <a class="adm-btn" href="/accounting/expenses">Đặt lại</a>
+              <button class="adm-btn adm-btn--primary" type="submit">Lọc phiếu chi</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Danh sách phiếu chi (<%= totalRecords %>)</h2>
+            <p>Bấm <strong>Chi tiết / Sửa</strong> để cập nhật chứng từ hoặc bấm <strong>Duyệt chi</strong> cho các phiếu đã đủ hóa đơn.</p>
+          </div>
+          <span class="adm-badge adm-badge--neutral">Hiển thị <%= displayFrom %>–<%= displayTo %> / <%= totalRecords %></span>
+        </div>
+
+        <% if (!payload.hasData) { %>
+          <div class="adm-empty">
+            <strong>Chưa có phiếu chi phù hợp với bộ lọc hiện tại</strong>
+            Bấm <strong>+ Tạo phiếu chi mới</strong> ở góc trên để lập phiếu chi đầu tiên hoặc chọn <strong>Toàn bộ dữ liệu</strong>.
+          </div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Mã &amp; Khoản chi</th>
+                  <th>Ngày chi</th>
+                  <th>Nhóm</th>
+                  <th>Cơ sở</th>
+                  <th>Nhà cung cấp &amp; Chứng từ</th>
+                  <th style="text-align:right">Số tiền chi</th>
+                  <th>Trạng thái</th>
+                  <th style="text-align:right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% rows.forEach((row) => { %>
+                  <tr>
+                    <td>
+                      <strong><%= row.tenChiPhi %></strong>
+                      <div style="font-size:12px;color:#64748b">CP-<%= row.id %> · <%= row.noiDung || "Không có ghi chú thêm" %></div>
+                    </td>
+                    <td style="white-space:nowrap"><%= row.ngayChiLabel %></td>
+                    <td><span class="adm-badge adm-badge--neutral"><%= row.categoryMeta?.label || "Khác" %></span></td>
+                    <td><%= fmtHotel(row.hotelLabel) %></td>
+                    <td>
+                      <strong><%= row.vendorLabel %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= row.phuongThucChiLabel %> · <%= row.invoiceLabel %></div>
+                    </td>
+                    <td style="text-align:right" class="adm-money adm-money--out"><%= row.soTienFormatted %></td>
+                    <td>
+                      <span class="adm-badge adm-badge--<%= mapTone(row.statusMeta?.tone) %>"><%= row.statusMeta?.label || row.trangThai %></span>
+                    </td>
+                    <td style="text-align:right">
+                      <div class="adm-row-actions">
+                        <% if (row.trangThai === "ChoDuyet") { %>
+                          <form method="post" action="/accounting/expenses/<%= row.id %>/status" style="margin:0">
+                            <input type="hidden" name="trang_thai" value="DaDuyet" />
+                            <input type="hidden" name="return_to" value="<%= returnHere %>" />
+                            <button type="submit" class="adm-btn adm-btn--ok adm-btn--sm">✓ Duyệt</button>
+                          </form>
+                        <% } %>
+                        <a class="adm-btn adm-btn--sm" href="/accounting/expenses/<%= row.id %>">Chi tiết / Sửa</a>
+                      </div>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+
+          <% if (totalPages > 1) { %>
+            <div class="adm-pagination">
+              <span>Hiển thị <strong><%= displayFrom %>–<%= displayTo %></strong> / <strong><%= totalRecords %></strong> phiếu chi</span>
+              <div class="adm-pagination__pages">
+                <% if (page > 1) { %>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/expenses?<%= makeQuery({ page: page - 1 }) %>">← Trước</a>
+                <% } %>
+                <% pages.forEach((item) => { %>
+                  <a class="adm-btn adm-btn--sm <%= item === page ? 'adm-btn--primary' : '' %>" href="/accounting/expenses?<%= makeQuery({ page: item }) %>"><%= item %></a>
+                <% }) %>
+                <% if (page < totalPages) { %>
+                  <a class="adm-btn adm-btn--sm" href="/accounting/expenses?<%= makeQuery({ page: page + 1 }) %>">Sau →</a>
+                <% } %>
               </div>
             </div>
           <% } %>
-        </section>
+        <% } %>
       </section>
-    </section>
-  </div>
     </div>
-  </section>
+  </div>
 </main>
+
+<script>
+  (() => {
+    const drawer = document.getElementById("tao-phieu-chi");
+    const toggleBtn = document.getElementById("btnToggleCreateExpense");
+    const cancelBtn = document.getElementById("btnCancelCreateExpense");
+    if (drawer && window.location.hash === "#tao-phieu-chi") {
+      drawer.open = true;
+    }
+    if (toggleBtn && drawer) {
+      toggleBtn.addEventListener("click", () => {
+        drawer.open = !drawer.open;
+        if (drawer.open) drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
+    if (cancelBtn && drawer) {
+      cancelBtn.addEventListener("click", () => {
+        drawer.open = false;
+      });
+    }
+  })();
+</script>
 
 <%- include("../partials/footer") %>

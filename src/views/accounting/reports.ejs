@@ -2,3116 +2,458 @@
 <%- include("../partials/header") %>
 <%
   const filters = payload.filters || {};
+  const summary = payload.summary || {};
   const reportType = filters.loai_baocao || "tonghop";
   const hotelOptions = payload.hotelOptions || [];
   const statusOptions = payload.statusOptions || [{ value: "all", label: "Tất cả" }];
-  const useAccountingShell = Boolean(typeof accountingShell !== "undefined" && accountingShell);
+  const presets = Array.isArray(typeof periodPresets !== "undefined" ? periodPresets : null) ? periodPresets : [];
+  const widened = Boolean(typeof autoWidenedPeriod !== "undefined" && autoWidenedPeriod);
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
+  const fmtMoney = (n) => `${Math.round(Number(n || 0)).toLocaleString("vi-VN")} đ`;
+
   const makeQuery = (overrides = {}) => new URLSearchParams({ ...filters, ...overrides }).toString();
   const csvQuery = makeQuery({ format: "csv" });
-  const activePath = typeof currentPath === "string" ? currentPath : "";
-  const accountingNavItems = [
-    { href: "/accounting", label: "Thống kê tài chính" },
-    { href: "/accounting/financial-reports", label: "Lập báo cáo tài chính" },
-    { href: "/accounting/revenue", label: "Quản lý doanh thu" },
-    { href: "/accounting/expenses", label: "Quản lý chi phí" },
-    { href: "/accounting/debts", label: "Quản lý công nợ" },
-    { href: "/accounting/refunds", label: "Xử lý hoàn tiền" }
-  ];
-  const isAccountingNavActive = (href) => {
-    if (href === "/accounting") return activePath === "/accounting" || activePath === "/accounting/reports";
-    return activePath === href || activePath.startsWith(`${href}/`);
-  };
+  const dailyRows = Array.isArray(payload.dailySummary) ? payload.dailySummary : [];
+  const revRows = Array.isArray(payload.revenue?.rows) ? payload.revenue.rows : [];
+  const expRows = Array.isArray(payload.expense?.rows) ? payload.expense.rows : [];
 %>
 
-<style>
-  .report-home {
-    --report-ink: #112233;
-    --report-muted: #667085;
-    --report-card: rgba(255, 255, 255, .76);
-    --report-card-strong: rgba(255, 255, 255, .92);
-    --report-line: rgba(17, 34, 51, .10);
-    --report-mint: #21cfa6;
-    --report-cyan: #18bff2;
-    --report-yellow: #ffd166;
-    --report-pink: #ff6fa3;
-    --report-violet: #8b6bff;
-    --report-shadow: 0 24px 56px rgba(15, 82, 112, .13);
-    --report-card-shadow: 0 14px 32px rgba(15, 82, 112, .09);
-    min-height: calc(100vh - 84px);
-    position: relative;
-    padding: 34px 18px 58px;
-    color: var(--report-ink);
-    background:
-      linear-gradient(115deg, rgba(24, 191, 242, .22) 0%, rgba(255, 255, 255, 0) 32%),
-      linear-gradient(245deg, rgba(33, 207, 166, .20) 0%, rgba(255, 255, 255, 0) 34%),
-      linear-gradient(35deg, rgba(255, 111, 163, .12) 0%, rgba(255, 255, 255, 0) 28%),
-      linear-gradient(180deg, #fbfffb 0%, #eafcff 42%, #fff7ed 100%);
-  }
-
-  .report-wrap {
-    max-width: 1240px;
-    margin: 0 auto;
-    position: relative;
-  }
-
-  .report-hero,
-  .report-card,
-  .report-form-card,
-  .report-table-card,
-  .report-warning {
-    border: 1px solid var(--report-line);
-    background: var(--report-card);
-    box-shadow: var(--report-shadow);
-    backdrop-filter: blur(26px);
-  }
-
-  .report-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    align-items: stretch;
-    border-radius: 8px;
-    padding: 28px;
-    overflow: hidden;
-    position: relative;
-    margin-bottom: 18px;
-  }
-
-  .report-hero::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    pointer-events: none;
-    background: linear-gradient(120deg, rgba(255, 255, 255, .82), rgba(224, 242, 254, .42) 38%, rgba(255, 247, 237, .52));
-  }
-
-  .report-hero-main,
-  .report-hero-side {
-    position: relative;
-    z-index: 1;
-  }
-
-  .report-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border-radius: 8px;
-    padding: 7px 12px;
-    border: 1px solid rgba(33, 207, 166, .24);
-    background: rgba(33, 207, 166, .12);
-    color: #087763;
-    font-size: 12px;
-    font-weight: 1000;
-    text-transform: uppercase;
-  }
-
-  .report-pulse {
-    width: 8px;
-    height: 8px;
-    border-radius: 8px;
-    background: var(--report-mint);
-    box-shadow: 0 0 0 7px rgba(33, 207, 166, .14);
-  }
-
-  .report-hero h1 {
-    max-width: 780px;
-    margin: 24px 0 12px;
-    color: var(--report-ink);
-    font-size: 58px;
-    line-height: .98;
-  }
-
-  .report-hero h1 span {
-    color: transparent;
-    background: linear-gradient(96deg, #0891b2 0%, #10b981 43%, #f59e0b 72%, #ec4899 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .report-lead {
-    max-width: 720px;
-    margin: 0;
-    color: var(--report-muted);
-    font-size: 16px;
-    line-height: 1.7;
-  }
-
-  .report-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .report-actions {
-    margin-top: 22px;
-  }
-
-  .report-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 43px;
-    border-radius: 999px;
-    padding: 10px 17px;
-    border: 1px solid rgba(17, 34, 51, .12);
-    background: rgba(255, 255, 255, .76);
-    color: var(--report-ink);
-    text-decoration: none;
-    font-size: 14px;
-    font-weight: 950;
-    cursor: pointer;
-  }
-
-  .report-button--primary {
-    color: #fff;
-    border-color: transparent;
-    background: linear-gradient(135deg, #08a5c8, #21cfa6);
-    box-shadow: 0 18px 42px rgba(33, 207, 166, .24);
-  }
-
-  .report-button:hover {
-    transform: translateY(-2px);
-    border-color: rgba(24, 191, 242, .34);
-    box-shadow: 0 18px 44px rgba(24, 191, 242, .16);
-  }
-
-  .report-form-card {
-    border-radius: 8px;
-    padding: 12px;
-    margin-bottom: 18px;
-    border: 1px solid rgba(17, 34, 51, .09);
-    background:
-      linear-gradient(135deg, rgba(255, 255, 255, .88), rgba(236, 254, 255, .72)),
-      radial-gradient(circle at 100% 0%, rgba(33, 207, 166, .14), transparent 34%);
-    box-shadow: 0 18px 50px rgba(17, 34, 51, .08);
-  }
-
-  .report-filter-bar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .report-filter-title {
-    display: inline-flex;
-    align-items: center;
-    min-height: 42px;
-    border-radius: 999px;
-    padding: 8px 13px;
-    color: #075985;
-    background: rgba(224, 242, 254, .78);
-    border: 1px solid rgba(24, 191, 242, .20);
-    font-size: 12px;
-    font-weight: 1000;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .report-filter-control {
-    display: inline-flex;
-    align-items: center;
-    min-height: 42px;
-    border-radius: 999px;
-    border: 1px solid rgba(17, 34, 51, .10);
-    background: rgba(255, 255, 255, .78);
-    overflow: hidden;
-    box-shadow: 0 10px 28px rgba(17, 34, 51, .05);
-  }
-
-  .report-filter-control label {
-    display: inline-flex;
-    align-items: center;
-    align-self: stretch;
-    padding: 0 10px 0 12px;
-    border-right: 1px solid rgba(17, 34, 51, .08);
-    background: rgba(248, 250, 252, .72);
-    color: var(--report-muted);
-    font-size: 11px;
-    font-weight: 1000;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .report-filter-control select,
-  .report-filter-control input {
-    min-width: 0;
-    height: 40px;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--report-ink);
-    padding: 0 12px;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .report-filter-control select {
-    max-width: 190px;
-  }
-
-  .report-filter-control input[type="date"] {
-    width: 138px;
-  }
-
-  .report-filter-control.is-search {
-    flex: 1 1 270px;
-    min-width: 240px;
-  }
-
-  .report-filter-control.is-search input {
-    width: 100%;
-  }
-
-  .report-form-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-left: auto;
-  }
-
-  .report-warning {
-    border-radius: 8px;
-    padding: 14px 16px;
-    margin-bottom: 14px;
-    color: #92400e;
-    background: rgba(255, 209, 102, .20);
-  }
-
-  .report-warning p {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .report-kpis {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-
-  .report-card {
-    position: relative;
-    overflow: hidden;
-    border-radius: 8px;
-    padding: 18px;
-    background: rgba(255, 255, 255, .72);
-    box-shadow: var(--report-card-shadow);
-  }
-
-  .report-card::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 4px;
-    background: linear-gradient(90deg, var(--report-cyan), var(--report-mint), var(--report-yellow), var(--report-pink));
-  }
-
-  .report-card:nth-child(1) { background: linear-gradient(135deg, rgba(224, 242, 254, .92), rgba(255, 255, 255, .94)); }
-  .report-card:nth-child(2) { background: linear-gradient(135deg, rgba(255, 247, 237, .92), rgba(255, 255, 255, .94)); }
-  .report-card:nth-child(3) { background: linear-gradient(135deg, rgba(220, 252, 231, .92), rgba(255, 255, 255, .94)); }
-  .report-card:nth-child(4) { background: linear-gradient(135deg, rgba(254, 243, 199, .92), rgba(255, 255, 255, .94)); }
-  .report-card:nth-child(5) { background: linear-gradient(135deg, rgba(237, 233, 254, .90), rgba(255, 255, 255, .94)); }
-  .report-card:nth-child(6) { background: linear-gradient(135deg, rgba(255, 228, 230, .86), rgba(255, 255, 255, .94)); }
-
-  .report-card strong {
-    display: block;
-    color: var(--report-ink);
-    font-size: 25px;
-    line-height: 1.12;
-    overflow-wrap: anywhere;
-  }
-
-  .report-card span {
-    display: block;
-    margin-top: 8px;
-    color: var(--report-muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .report-table-card {
-    border-radius: 8px;
-    padding: 20px;
-    overflow: hidden;
-  }
-
-  .report-table-head {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 14px;
-    margin-bottom: 14px;
-  }
-
-  .report-table-head h2 {
-    margin: 0;
-    color: var(--report-ink);
-    font-size: 25px;
-  }
-
-  .report-table-head p {
-    margin: 5px 0 0;
-    color: var(--report-muted);
-    font-size: 13px;
-  }
-
-  .report-table-wrap {
-    overflow-x: auto;
-  }
-
-  .report-table {
-    width: 100%;
-    min-width: 760px;
-    border-collapse: separate;
-    border-spacing: 0 8px;
-  }
-
-  .report-table th {
-    padding: 0 12px 6px;
-    color: var(--report-muted);
-    font-size: 12px;
-    text-align: left;
-    text-transform: uppercase;
-  }
-
-  .report-table td {
-    padding: 13px 12px;
-    background: rgba(255, 255, 255, .72);
-    border-top: 1px solid rgba(17, 34, 51, .08);
-    border-bottom: 1px solid rgba(17, 34, 51, .08);
-    color: var(--report-ink);
-    font-size: 14px;
-  }
-
-  .report-table tbody tr:nth-child(odd) td {
-    background: rgba(240, 249, 255, .82);
-  }
-
-  .report-table tbody tr:nth-child(even) td {
-    background: rgba(240, 253, 244, .78);
-  }
-
-  .report-table td:first-child {
-    border-left: 1px solid rgba(17, 34, 51, .08);
-    border-radius: 8px 0 0 8px;
-    font-weight: 950;
-  }
-
-  .report-table td:last-child {
-    border-right: 1px solid rgba(17, 34, 51, .08);
-    border-radius: 0 8px 8px 0;
-  }
-
-  .report-money {
-    font-weight: 950;
-  }
-
-  .report-money.is-profit {
-    color: #0f766e;
-  }
-
-  .report-money.is-loss {
-    color: #be123c;
-  }
-
-  .report-empty {
-    border: 1px dashed rgba(17, 34, 51, .16);
-    border-radius: 8px;
-    padding: 24px;
-    color: var(--report-muted);
-    background: rgba(255, 255, 255, .58);
-  }
-
-  .report-insights {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-
-  .report-insight {
-    border-radius: 8px;
-    padding: 16px;
-    border: 1px solid rgba(17, 34, 51, .10);
-    background: rgba(255, 255, 255, .76);
-    box-shadow: var(--report-card-shadow);
-  }
-
-  .report-insight:nth-child(1) { background: linear-gradient(135deg, rgba(224, 242, 254, .92), rgba(255, 255, 255, .94)); }
-  .report-insight:nth-child(2) { background: linear-gradient(135deg, rgba(255, 247, 237, .92), rgba(255, 255, 255, .94)); }
-  .report-insight:nth-child(3) { background: linear-gradient(135deg, rgba(220, 252, 231, .92), rgba(255, 255, 255, .94)); }
-
-  .report-insight span {
-    display: block;
-    color: var(--report-muted);
-    font-size: 12px;
-    font-weight: 950;
-    text-transform: uppercase;
-  }
-
-  .report-insight strong {
-    display: block;
-    margin-top: 8px;
-    color: var(--report-ink);
-    font-size: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  .report-insight small {
-    display: block;
-    margin-top: 6px;
-    color: var(--report-muted);
-    font-weight: 800;
-    line-height: 1.5;
-  }
-
-  .report-chart-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(320px, .65fr);
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-
-  .report-chart-grid.is-even {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .report-chart-grid.is-three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .report-chart-stack {
-    display: grid;
-    gap: 14px;
-  }
-
-  .report-chart-card {
-    border: 1px solid rgba(17, 34, 51, .10);
-    border-radius: 8px;
-    padding: 18px;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, .92), rgba(255, 255, 255, .72)),
-      radial-gradient(circle at 92% 0%, rgba(24, 191, 242, .16), transparent 34%),
-      radial-gradient(circle at 10% 100%, rgba(33, 207, 166, .12), transparent 32%);
-    box-shadow: var(--report-shadow);
-    backdrop-filter: blur(24px);
-  }
-
-  .report-chart-card h2,
-  .report-chart-card h3 {
-    margin: 0;
-    color: var(--report-ink);
-    font-size: 21px;
-  }
-
-  .report-chart-card p {
-    margin: 6px 0 0;
-    color: var(--report-muted);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .report-chart-box {
-    position: relative;
-    min-height: 315px;
-    margin-top: 14px;
-    border: 1px solid rgba(17, 34, 51, .08);
-    border-radius: 8px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, .62), rgba(248, 250, 252, .52));
-    overflow: hidden;
-  }
-
-  .report-chart-box.is-compact {
-    min-height: 230px;
-  }
-
-  .report-chart-box.is-mini {
-    min-height: 205px;
-  }
-
-  .report-chart-box canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-    min-height: inherit;
-  }
-
-  .report-chart-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
-  }
-
-  .report-legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    border-radius: 999px;
-    padding: 7px 10px;
-    border: 1px solid rgba(17, 34, 51, .08);
-    background: rgba(255, 255, 255, .74);
-    color: var(--report-muted);
-    font-size: 12px;
-    font-weight: 900;
-  }
-
-  .report-legend-dot {
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    background: var(--legend, #18bff2);
-  }
-
-  .report-chart-note {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 9px;
-    margin-top: 12px;
-  }
-
-  .report-chart-note span {
-    border-radius: 8px;
-    padding: 8px 10px;
-    background: rgba(255, 255, 255, .72);
-    color: var(--report-muted);
-    font-size: 12px;
-    font-weight: 900;
-  }
-
-  .report-ai-insight {
-    margin-top: 14px;
-    border: 1px solid rgba(24, 191, 242, .18);
-    border-radius: 8px;
-    padding: 13px;
-    background:
-      linear-gradient(135deg, rgba(236, 254, 255, .84), rgba(255, 255, 255, .86)),
-      radial-gradient(circle at 100% 0%, rgba(139, 107, 255, .12), transparent 38%);
-  }
-
-  .report-ai-insight__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 8px;
-  }
-
-  .report-ai-insight__label {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: #075985;
-    font-size: 12px;
-    font-weight: 1000;
-    text-transform: uppercase;
-  }
-
-  .report-ai-insight__label::before {
-    content: "";
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    background: linear-gradient(135deg, #18bff2, #21cfa6);
-    box-shadow: 0 0 0 5px rgba(24, 191, 242, .12);
-  }
-
-  .report-ai-insight__tone {
-    border-radius: 999px;
-    padding: 5px 9px;
-    background: rgba(255, 255, 255, .74);
-    color: var(--report-muted);
-    font-size: 11px;
-    font-weight: 950;
-  }
-
-  .report-ai-insight strong {
-    display: block;
-    color: var(--report-ink);
-    font-size: 14px;
-    line-height: 1.35;
-  }
-
-  .report-ai-insight ul {
-    margin: 9px 0 0;
-    padding-left: 18px;
-    color: var(--report-muted);
-    font-size: 12px;
-    line-height: 1.55;
-  }
-
-  .report-ai-insight li + li {
-    margin-top: 4px;
-  }
-
-  .report-ai-insight__action {
-    margin-top: 9px;
-    border-top: 1px solid rgba(17, 34, 51, .08);
-    padding-top: 9px;
-    color: #0f766e;
-    font-size: 12px;
-    font-weight: 950;
-    line-height: 1.45;
-  }
-
-  .report-ai-insight.is-loading {
-    border-color: rgba(17, 34, 51, .08);
-    background: rgba(255, 255, 255, .66);
-  }
-
-  @media (max-width: 1080px) {
-    .report-hero,
-    .report-chart-grid {
-      grid-template-columns: 1fr;
-    }
-    .report-chart-grid.is-even,
-    .report-chart-grid.is-three {
-      grid-template-columns: 1fr;
-    }
-    .report-field,
-    .report-field.is-small {
-      grid-column: span 3;
-    }
-    .report-kpis {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .report-insights {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .report-home {
-      padding: 20px 12px 42px;
-    }
-    .report-hero {
-      border-radius: 8px;
-      padding: 22px;
-    }
-    .report-hero h1 {
-      font-size: 42px;
-    }
-    .report-form-grid,
-    .report-kpis {
-      grid-template-columns: 1fr;
-    }
-    .report-filter-bar {
-      align-items: stretch;
-    }
-    .report-filter-title,
-    .report-filter-control,
-    .report-filter-control.is-search,
-    .report-form-actions {
-      width: 100%;
-      flex: 1 1 100%;
-    }
-    .report-filter-control select,
-    .report-filter-control input,
-    .report-filter-control input[type="date"] {
-      width: 100%;
-      max-width: none;
-    }
-    .report-form-actions {
-      margin-left: 0;
-    }
-    .report-form-actions .report-button {
-      flex: 1 1 0;
-    }
-    .report-table-head {
-      display: block;
-    }
-  }
-
-  /* UC1 visual separation pass: keep logic intact, make sections easier to scan */
-  body {
-    background:
-      radial-gradient(circle at 12% 12%, rgba(45, 212, 191, .18), transparent 28%),
-      radial-gradient(circle at 88% 16%, rgba(139, 92, 246, .20), transparent 30%),
-      radial-gradient(circle at 52% 110%, rgba(251, 191, 36, .12), transparent 36%),
-      linear-gradient(135deg, #020617 0%, #071426 46%, #160b2f 100%);
-  }
-
-  .report-home {
-    --report-ink: #0f2d42;
-    --report-muted: #587083;
-    --report-line: rgba(125, 211, 252, .24);
-    --report-shadow: 0 30px 90px rgba(0, 0, 0, .28);
-    --report-card-shadow: 0 22px 54px rgba(0, 0, 0, .24);
-    isolation: isolate;
-    overflow: hidden;
-    background:
-      radial-gradient(circle at 8% 8%, rgba(45, 212, 191, .16), transparent 24%),
-      radial-gradient(circle at 86% 10%, rgba(139, 92, 246, .20), transparent 28%),
-      radial-gradient(circle at 46% 104%, rgba(251, 191, 36, .10), transparent 34%),
-      linear-gradient(135deg, rgba(2, 6, 23, .88) 0%, rgba(8, 20, 38, .90) 46%, rgba(23, 11, 48, .90) 100%);
-  }
-
-  .report-home::before,
-  .report-home::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .report-home::before {
-    background:
-      radial-gradient(circle at 12% 22%, rgba(255, 255, 255, .86) 0 1px, transparent 2px),
-      radial-gradient(circle at 34% 12%, rgba(186, 230, 253, .82) 0 1px, transparent 2px),
-      radial-gradient(circle at 68% 28%, rgba(255, 255, 255, .70) 0 1px, transparent 2px),
-      radial-gradient(circle at 84% 72%, rgba(125, 211, 252, .74) 0 1px, transparent 2px),
-      radial-gradient(circle at 22% 78%, rgba(255, 255, 255, .66) 0 1px, transparent 2px);
-    background-size: 240px 190px;
-    opacity: .58;
-  }
-
-  .report-home::after {
-    background:
-      linear-gradient(90deg, transparent, rgba(125, 211, 252, .12), transparent) 0 18% / 100% 1px no-repeat,
-      linear-gradient(90deg, transparent, rgba(251, 113, 133, .10), transparent) 0 68% / 100% 1px no-repeat;
-  }
-
-  .report-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 26px;
-  }
-
-  .report-hero,
-  .report-form-card,
-  .report-warning,
-  .report-kpis,
-  .report-insights,
-  .report-chart-grid,
-  .report-table-card {
-    margin-bottom: 0;
-  }
-
-  .report-hero {
-    border-radius: 28px;
-    padding: 34px;
-    border: 1px solid rgba(125, 211, 252, .28);
-    background:
-      radial-gradient(circle at 12% 0%, rgba(255, 255, 255, .14), transparent 28%),
-      linear-gradient(135deg, rgba(15, 23, 42, .94), rgba(14, 116, 144, .58) 50%, rgba(88, 28, 135, .58));
-    box-shadow: 0 30px 90px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .10);
-  }
-
-  .report-hero::before {
-    background:
-      linear-gradient(120deg, rgba(255, 255, 255, .16), transparent 34%),
-      radial-gradient(circle at 88% 16%, rgba(45, 212, 191, .26), transparent 28%),
-      radial-gradient(circle at 16% 92%, rgba(251, 113, 133, .18), transparent 30%);
-  }
-
-  .report-chip {
-    color: #ecfeff;
-    border-color: rgba(125, 211, 252, .30);
-    background: rgba(15, 23, 42, .60);
-  }
-
-  .report-hero h1 {
-    color: #fff;
-    text-shadow: 0 16px 44px rgba(0, 0, 0, .24);
-  }
-
-  .report-hero h1 span {
-    background: linear-gradient(96deg, #67e8f9 0%, #86efac 34%, #fde68a 66%, #f9a8d4 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .report-lead {
-    color: #dbeafe;
-    font-size: 17px;
-  }
-
-  .report-form-card {
-    border-radius: 26px;
-    padding: 22px;
-    border: 1px solid rgba(125, 211, 252, .32);
-    background:
-      linear-gradient(135deg, rgba(15, 23, 42, .88), rgba(8, 47, 73, .78)),
-      radial-gradient(circle at 100% 0%, rgba(45, 212, 191, .22), transparent 36%);
-    box-shadow: 0 26px 70px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .08);
-  }
-
-  .report-filter-bar {
-    align-items: stretch;
-    gap: 14px;
-  }
-
-  .report-filter-title {
-    min-height: 56px;
-    border-radius: 18px;
-    border-color: rgba(255, 255, 255, .34);
-    background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%);
-    color: #062338;
-    box-shadow: 0 16px 34px rgba(45, 212, 191, .22);
-  }
-
-  .report-filter-control {
-    min-height: 56px;
-    border-radius: 18px;
-    border: 2px solid rgba(186, 230, 253, .90);
-    background: #ffffff;
-    box-shadow: 0 16px 34px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .90);
-  }
-
-  .report-filter-control label {
-    min-width: 72px;
-    justify-content: center;
-    padding: 0 13px;
-    border-right: 1px solid rgba(14, 116, 144, .18);
-    background: linear-gradient(180deg, #e0f2fe, #ccfbf1);
-    color: #075985;
-    font-size: 12px;
-  }
-
-  .report-filter-control select,
-  .report-filter-control input {
-    height: 54px;
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    font-weight: 900;
-  }
-
-  .report-filter-control select {
-    max-width: 230px;
-  }
-
-  .report-filter-control.is-search {
-    flex-basis: 340px;
-  }
-
-  .report-form-actions {
-    gap: 10px;
-  }
-
-  .report-button {
-    min-height: 50px;
-    border-radius: 18px;
-    padding: 11px 20px;
-    border: 1px solid rgba(255, 255, 255, .60);
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .16);
-  }
-
-  .report-button--primary {
-    color: #061826;
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 48%, #8b5cf6 100%);
-    box-shadow: 0 18px 38px rgba(251, 113, 133, .24);
-  }
-
-  .report-warning {
-    border-radius: 22px;
-    border: 1px solid rgba(251, 191, 36, .40);
-    background: linear-gradient(135deg, #fef3c7, #ffffff);
-    box-shadow: 0 20px 44px rgba(0, 0, 0, .18);
-  }
-
-  .report-chart-grid {
-    gap: 24px;
-    align-items: stretch;
-  }
-
-  .report-chart-stack {
-    gap: 24px;
-  }
-
-  .report-chart-card {
-    border-radius: 28px;
-    padding: 24px;
-    border: 2px solid rgba(255, 255, 255, .42);
-    background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%);
-    box-shadow: 0 26px 64px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .18);
-  }
-
-  .report-chart-grid > .report-chart-card:nth-child(2),
-  .report-chart-stack > .report-chart-card:nth-child(2) {
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 56%, #8b5cf6 100%);
-  }
-
-  .report-chart-grid.is-even > .report-chart-card:nth-child(1) {
-    background: linear-gradient(135deg, #60a5fa 0%, #818cf8 52%, #c084fc 100%);
-  }
-
-  .report-chart-grid.is-even > .report-chart-card:nth-child(2) {
-    background: linear-gradient(135deg, #34d399 0%, #22d3ee 52%, #3b82f6 100%);
-  }
-
-  .report-chart-grid.is-three > .report-chart-card:nth-child(1) {
-    background: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #2563eb 100%);
-  }
-
-  .report-chart-grid.is-three > .report-chart-card:nth-child(2) {
-    background: linear-gradient(135deg, #fbbf24 0%, #fb7185 52%, #a855f7 100%);
-  }
-
-  .report-chart-grid.is-three > .report-chart-card:nth-child(3) {
-    background: linear-gradient(135deg, #86efac 0%, #22c55e 46%, #14b8a6 100%);
-  }
-
-  .report-chart-card h2,
-  .report-chart-card h3 {
-    color: #ffffff;
-    font-size: 25px;
-    line-height: 1.12;
-    text-shadow: 0 2px 14px rgba(15, 23, 42, .30);
-  }
-
-  .report-chart-card p {
-    color: rgba(255, 255, 255, .88);
-    font-size: 14px;
-    font-weight: 800;
-  }
-
-  .report-chart-box {
-    min-height: 340px;
-    margin-top: 18px;
-    border-radius: 20px;
-    border: 2px solid rgba(255, 255, 255, .82);
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(248, 250, 252, .92)),
-      linear-gradient(rgba(15, 23, 42, .045) 1px, transparent 1px) 0 0 / 100% 25%;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .96), 0 16px 34px rgba(15, 23, 42, .18);
-  }
-
-  .report-chart-box.is-compact {
-    min-height: 250px;
-  }
-
-  .report-chart-box.is-mini {
-    min-height: 220px;
-  }
-
-  .report-legend-item,
-  .report-chart-note span {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .92);
-    color: #0f2d42;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, .12);
-  }
-
-  .report-ai-insight {
-    margin-top: 18px;
-    border-radius: 20px;
-    border: 2px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .94);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .16);
-  }
-
-  .report-ai-insight__tone {
-    background: #e0f2fe;
-    color: #075985;
-  }
-
-  .report-ai-insight strong {
-    color: #0f2d42;
-  }
-
-  .report-ai-insight ul,
-  .report-ai-insight__action {
-    color: #50687a;
-  }
-
-  @media (max-width: 1080px) {
-    .report-chart-grid,
-    .report-chart-grid.is-even,
-    .report-chart-grid.is-three {
-      gap: 22px;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .report-wrap {
-      gap: 20px;
-    }
-
-    .report-hero,
-    .report-form-card,
-    .report-chart-card {
-      border-radius: 22px;
-      padding: 20px;
-    }
-
-    .report-filter-control label {
-      min-width: 92px;
-    }
-
-    .report-chart-box {
-      min-height: 270px;
-    }
-
-    .report-chart-box.is-compact,
-    .report-chart-box.is-mini {
-      min-height: 230px;
-    }
-  }
-
-  /* Accounting reports cleanup: stars live only in the fixed system galaxy. */
-  .report-home {
-    overflow: visible !important;
-    background:
-      linear-gradient(135deg, rgba(3,17,31,.86) 0%, rgba(7,22,52,.80) 48%, rgba(22,13,51,.84) 100%) !important;
-  }
-
-  .report-home::before,
-  .report-home::after {
-    display: none !important;
-    content: none !important;
-    animation: none !important;
-  }
-
-  .report-hero,
-  .report-card,
-  .report-form-card,
-  .report-table-card,
-  .report-warning,
-  .report-chart-card {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    will-change: auto !important;
-  }
-
-  .report-hero {
-    background:
-      radial-gradient(circle at 88% 16%, rgba(45,212,191,.16), transparent 30%),
-      linear-gradient(145deg, rgba(8,13,31,.95), rgba(15,23,42,.84)) !important;
-  }
-
-  .report-form-card {
-    background: linear-gradient(180deg, rgba(8,13,31,.94), rgba(9,20,40,.90)) !important;
-  }
-
-  .report-filter-control,
-  .report-chart-box,
-  .report-ai-insight,
-  .report-empty {
-    background: #ffffff !important;
-  }
-
-  .report-table td {
-    background: #ffffff !important;
-  }
-
-  .report-table tbody tr:nth-child(odd) td {
-    background: #effafe !important;
-  }
-
-  .report-table tbody tr:nth-child(even) td {
-    background: #f8fffb !important;
-  }
-
-  /* Accounting reports final UI: white-blue PowerBI-like dashboard. */
-  body {
-    background: linear-gradient(180deg, #f6fbff 0%, #eef6ff 46%, #ffffff 100%) !important;
-  }
-
-  .report-home {
-    --report-ink: #102033;
-    --report-muted: #64748b;
-    --report-line: #c9e0fb;
-    --report-shadow: 0 12px 28px rgba(0, 59, 149, .07);
-    max-width: none;
-    min-height: calc(100vh - 96px);
-    padding: 14px 20px 34px;
-    background: linear-gradient(180deg, #eaf4ff 0, #f7fbff 148px, #ffffff 100%) !important;
-    color: var(--report-ink);
-  }
-
-  .report-wrap {
-    max-width: 1480px;
-    gap: 12px;
-  }
-
-  .report-hero {
-    min-height: 58px;
-    display: flex;
-    align-items: center;
-    border: 1px solid #b8d7fb;
-    border-left: 0;
-    border-radius: 8px;
-    padding: 13px 18px;
-    background: linear-gradient(135deg, #0071e8 0%, #006ce4 52%, #003b95 100%) !important;
-    box-shadow: 0 8px 22px rgba(0, 59, 149, .07);
-  }
-
-  .report-hero::before {
-    display: none;
-  }
-
-  .report-chip,
-  .report-lead,
-  .report-actions {
-    display: none !important;
-  }
-
-  .report-hero h1 {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0;
-    color: #ffffff !important;
-    font-size: 25px;
-    font-weight: 950;
-    line-height: 1.15;
-    text-shadow: none;
-  }
-
-  body .report-home .report-hero h1,
-  body .report-home .report-hero h1 span {
-    color: #ffffff !important;
-  }
-
-  .report-hero h1::before {
-    content: "";
-    width: 5px;
-    height: 34px;
-    border-radius: 999px;
-    background: #ffffff;
-  }
-
-  .report-hero h1 span {
-    color: #ffffff !important;
-    background: none;
-    -webkit-background-clip: initial;
-    background-clip: initial;
-  }
-
-  .report-form-card,
-  .report-warning,
-  .report-card,
-  .report-insight,
-  .report-chart-card,
-  .report-table-card {
-    border: 1px solid #c9e0fb;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: 0 8px 22px rgba(0, 59, 149, .07);
-  }
-
-  .report-form-card {
-    padding: 12px;
-  }
-
-  .report-filter-bar {
-    gap: 10px;
-  }
-
-  .report-filter-title,
-  .report-filter-control,
-  .report-button {
-    min-height: 44px;
-    border-radius: 8px;
-    box-shadow: none;
-  }
-
-  .report-filter-title {
-    color: #003b95;
-    background: #eff6ff;
-    border-color: #bfdbfe;
-  }
-
-  .report-filter-control {
-    border: 1px solid #c9e0fb;
-    background: #ffffff;
-  }
-
-  .report-filter-control label {
-    min-width: 64px;
-    color: #64748b;
-    background: #f7fbff;
-  }
-
-  .report-filter-control select,
-  .report-filter-control input {
-    height: 42px;
-    color: #102033;
-    font-size: 13px;
-  }
-
-  .report-button {
-    color: #003b95;
-    background: #ffffff;
-    border: 1px solid #c9e0fb;
-  }
-
-  .report-button--primary {
-    color: #ffffff;
-    background: #006ce4;
-    border-color: #006ce4;
-  }
-
-  .report-kpis {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .report-card {
-    min-height: 78px;
-    padding: 14px 16px;
-  }
-
-  .report-card::before {
-    background: #006ce4;
-  }
-
-  .report-card strong {
-    color: #003b95;
-    font-size: 26px;
-  }
-
-  .report-card span {
-    color: #526985;
-    font-size: 12px;
-  }
-
-  .report-insights {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .report-insight {
-    padding: 14px;
-  }
-
-  .report-chart-grid,
-  .report-chart-grid.is-even {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .report-chart-grid.is-three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .report-chart-stack {
-    gap: 12px;
-  }
-
-  .report-chart-card {
-    min-width: 0;
-    padding: 16px;
-    overflow: hidden;
-  }
-
-  .report-chart-card h2,
-  .report-chart-card h3 {
-    color: #102033;
-    font-size: 19px;
-    font-weight: 950;
-    text-shadow: none;
-  }
-
-  .report-chart-card p {
-    color: #64748b;
-    font-size: 12px;
-    font-weight: 800;
-  }
-
-  .report-chart-box {
-    min-height: 300px;
-    border: 1px solid #dbeafe;
-    border-radius: 8px;
-    background:
-      linear-gradient(rgba(15, 36, 66, .045) 1px, transparent 1px) 0 0 / 100% 25%,
-      linear-gradient(90deg, rgba(15, 36, 66, .035) 1px, transparent 1px) 0 0 / 12.5% 100%,
-      #ffffff !important;
-    box-shadow: none;
-  }
-
-  .report-chart-box.is-compact {
-    min-height: 220px;
-  }
-
-  .report-chart-box.is-mini {
-    min-height: 210px;
-  }
-
-  .report-chart-box canvas {
-    cursor: crosshair;
-  }
-
-  .report-legend-item,
-  .report-chart-note span,
-  .report-ai-insight {
-    border-color: #dbeafe;
-    background: #f8fbff !important;
-    box-shadow: none;
-    color: #42526b;
-  }
-
-  .report-ai-insight {
-    border-radius: 8px;
-  }
-
-  .report-chart-tooltip {
-    position: fixed;
-    z-index: 9999;
-    min-width: 190px;
-    max-width: 260px;
-    border: 1px solid rgba(255, 255, 255, .22);
-    border-radius: 10px;
-    background: rgba(15, 23, 42, .94);
-    box-shadow: 0 14px 32px rgba(15, 23, 42, .24);
-    color: #ffffff;
-    padding: 8px 10px;
-    pointer-events: none;
-    opacity: 0;
-    transform: translate(12px, 12px);
-    transition: opacity .12s ease, transform .12s ease;
-  }
-
-  .report-chart-tooltip.is-visible {
-    opacity: 1;
-    transform: translate(12px, 12px);
-  }
-
-  .report-chart-tooltip strong {
-    display: block;
-    color: #ffffff;
-    font-size: 12px;
-    line-height: 1.35;
-  }
-
-  .report-chart-tooltip span {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 4px;
-    color: #dbeafe;
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .report-chart-tooltip em {
-    color: #ffffff;
-    font-style: normal;
-    font-weight: 950;
-    white-space: nowrap;
-  }
-
-  .report-home.is-accounting-shell {
-    min-height: calc(100vh - 96px);
-    padding: 24px 18px 54px;
-    background: linear-gradient(180deg, #f6fbff 0%, #eef6ff 48%, #f8fbff 100%);
-  }
-
-  .report-shell-layout {
-    max-width: 1320px;
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: 292px minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-  }
-
-  .report-shell-main {
-    min-width: 0;
-  }
-
-  .accounting-side-tabs {
-    position: sticky;
-    top: 116px;
-    display: grid;
-    gap: 12px;
-  }
-
-  .accounting-side-section,
-  .accounting-side-summary {
-    border: 1px solid #c9e0fb;
-    border-radius: 10px;
-    background: #ffffff;
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07);
-  }
-
-  .accounting-side-section {
-    padding: 14px;
-  }
-
-  .accounting-side-heading {
-    margin: 0 0 12px;
-    color: #0f2442;
-    font-size: 18px;
-    letter-spacing: 0;
-  }
-
-  .accounting-side-nav {
-    display: grid;
-    gap: 8px;
-  }
-
-  .accounting-side-link {
-    display: flex;
-    align-items: center;
-    min-height: 58px;
-    border: 1px solid #cfe3fb;
-    border-radius: 8px;
-    padding: 10px 14px;
-    background: #ffffff;
-    color: #003b95;
-    text-decoration: none;
-    font-size: 16px;
-    font-weight: 1000;
-    transition: transform .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease;
-  }
-
-  .accounting-side-link:hover,
-  .accounting-side-link.is-active {
-    transform: translateX(3px);
-    border-color: #80bfff;
-    background: #eff6ff;
-    box-shadow: inset 5px 0 0 #006ce4;
-  }
-
-  .accounting-side-summary {
-    padding: 16px;
-  }
-
-  .accounting-side-summary h3 {
-    margin: 0 0 12px;
-    color: #0f2442;
-    font-size: 18px;
-  }
-
-  .accounting-side-summary__row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-height: 44px;
-    border-radius: 8px;
-    padding: 8px 10px;
-    background: #f4f9ff;
-    color: #64748b;
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .accounting-side-summary__row + .accounting-side-summary__row {
-    margin-top: 8px;
-  }
-
-  .accounting-side-summary__row strong {
-    color: #003b95;
-    font-size: 17px;
-  }
-
-  .report-home.is-accounting-shell .report-wrap {
-    max-width: none;
-  }
-
-  .report-home.is-accounting-shell .report-hero {
-    margin-bottom: 12px;
-    padding: 20px 22px;
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07);
-  }
-
-  .report-home.is-accounting-shell .report-hero h1 {
-    margin: 12px 0 8px;
-    font-size: clamp(34px, 3.6vw, 50px);
-  }
-
-  .report-home.is-accounting-shell .report-lead {
-    font-size: 14px;
-  }
-
-  .report-home.is-accounting-shell .report-actions {
-    margin-top: 14px;
-  }
-
-  .report-home.is-accounting-shell .report-form-card,
-  .report-home.is-accounting-shell .report-chart-card,
-  .report-home.is-accounting-shell .report-warning,
-  .report-home.is-accounting-shell .report-table-card {
-    box-shadow: 0 12px 28px rgba(15, 36, 66, .07);
-  }
-
-  @media (max-width: 1080px) {
-    .report-shell-layout {
-      grid-template-columns: 230px minmax(0, 1fr);
-    }
-
-    .report-chart-grid,
-    .report-chart-grid.is-even,
-    .report-chart-grid.is-three,
-    .report-insights,
-    .report-kpis {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 720px) {
-    .report-home {
-      padding: 12px;
-    }
-
-    .report-shell-layout {
-      grid-template-columns: 1fr;
-    }
-
-    .accounting-side-tabs {
-      position: static;
-    }
-
-    .report-chart-grid,
-    .report-chart-grid.is-even,
-    .report-chart-grid.is-three,
-    .report-insights,
-    .report-kpis {
-      grid-template-columns: 1fr;
-    }
-
-    .report-hero h1 {
-      font-size: 22px;
-    }
-  }
-
-  /* Accounting dashboard filter: compact operational toolbar */
-  .report-form-card {
-    overflow: visible;
-    border-radius: 12px !important;
-    padding: 12px 14px !important;
-    border: 1px solid rgba(0, 108, 228, .18) !important;
-    background: rgba(255, 255, 255, .94) !important;
-    box-shadow: 0 14px 38px rgba(15, 23, 42, .08) !important;
-    backdrop-filter: none !important;
-  }
-
-  .report-filter-bar {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 12px !important;
-    flex-wrap: nowrap !important;
-  }
-
-  .report-filter-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .report-filter-menu {
-    position: relative;
-    flex: 0 0 auto;
-  }
-
-  .report-filter-title {
-    min-height: 42px !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 9px !important;
-    border-radius: 10px !important;
-    padding: 0 14px !important;
-    border: 1px solid rgba(0, 108, 228, .22) !important;
-    color: #003b95 !important;
-    background: #fff !important;
-    box-shadow: none !important;
-    font-size: 14px !important;
-    font-weight: 850 !important;
-    text-transform: none !important;
-    letter-spacing: 0 !important;
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .report-filter-title::-webkit-details-marker {
-    display: none;
-  }
-
-  .report-filter-title svg,
-  .report-icon-button svg {
-    width: 18px;
-    height: 18px;
-    stroke: currentColor;
-  }
-
-  .report-filter-menu[open] .report-filter-title {
-    border-color: #006ce4 !important;
-    box-shadow: 0 0 0 3px rgba(0, 108, 228, .10) !important;
-  }
-
-  .report-filter-drawer {
-    position: absolute;
-    z-index: 40;
-    top: calc(100% + 10px);
-    left: 0;
-    width: min(760px, calc(100vw - 56px));
-    padding: 18px;
-    border: 1px solid rgba(0, 108, 228, .18);
-    border-radius: 16px;
-    background: rgba(255, 255, 255, .98);
-    box-shadow: 0 28px 76px rgba(15, 23, 42, .18);
-  }
-
-  .report-filter-drawer__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid rgba(15, 23, 42, .08);
-  }
-
-  .report-filter-drawer__head strong {
-    color: #003b95;
-    font-size: 18px;
-  }
-
-  .report-filter-drawer__head span {
-    color: #667085;
-    font-size: 13px;
-    font-weight: 750;
-  }
-
-  .report-filter-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .report-field-control {
-    display: grid;
-    gap: 7px;
-  }
-
-  .report-field-control.is-wide {
-    grid-column: span 2;
-  }
-
-  .report-field-control span {
-    color: #667085;
-    font-size: 12px;
-    font-weight: 850;
-  }
-
-  .report-field-control input,
-  .report-field-control select,
-  .report-search-control input {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: none !important;
-    height: 42px !important;
-    border: 1px solid rgba(15, 23, 42, .14) !important;
-    border-radius: 10px !important;
-    padding: 0 12px !important;
-    color: #102033 !important;
-    background: #fff !important;
-    box-shadow: none !important;
-    font: inherit !important;
-    font-size: 14px !important;
-    font-weight: 650 !important;
-    outline: none;
-  }
-
-  .report-field-control input:focus,
-  .report-field-control select:focus,
-  .report-search-control input:focus {
-    border-color: #006ce4 !important;
-    box-shadow: 0 0 0 3px rgba(0, 108, 228, .10) !important;
-  }
-
-  .report-filter-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid rgba(15, 23, 42, .08);
-  }
-
-  .report-search-control {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1 1 520px;
-    max-width: 640px;
-    min-width: 260px;
-  }
-
-  .report-search-control input {
-    flex: 1 1 auto;
-  }
-
-  .report-form-actions {
-    margin-left: 0 !important;
-    display: flex !important;
-    align-items: center !important;
-    gap: 8px !important;
-    flex-wrap: nowrap !important;
-  }
-
-  .report-form-card .report-button,
-  .report-icon-button {
-    min-height: 42px !important;
-    border-radius: 10px !important;
-    border: 1px solid rgba(0, 108, 228, .22) !important;
-    color: #003b95 !important;
-    background: #fff !important;
-    box-shadow: none !important;
-    font-size: 14px !important;
-    font-weight: 850 !important;
-    text-decoration: none !important;
-    cursor: pointer;
-  }
-
-  .report-form-card .report-button {
-    padding: 0 16px !important;
-  }
-
-  .report-form-card .report-button.is-ghost {
-    color: #475569 !important;
-    border-color: rgba(15, 23, 42, .12) !important;
-  }
-
-  .report-form-card .report-button--primary,
-  .report-icon-button--primary {
-    color: #fff !important;
-    border-color: transparent !important;
-    background: #006ce4 !important;
-    box-shadow: 0 10px 24px rgba(0, 108, 228, .22) !important;
-  }
-
-  .report-icon-button {
-    width: 42px !important;
-    height: 42px !important;
-    flex: 0 0 42px !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    padding: 0 !important;
-  }
-
-  @media (max-width: 980px) {
-    .report-filter-bar,
-    .report-filter-left {
-      align-items: stretch !important;
-      flex-direction: column;
-    }
-
-    .report-search-control,
-    .report-form-actions {
-      width: 100%;
-      max-width: none;
-    }
-
-    .report-form-actions {
-      justify-content: flex-end;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .report-filter-drawer {
-      width: calc(100vw - 48px);
-      max-height: min(72vh, 620px);
-      overflow: auto;
-    }
-
-    .report-filter-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .report-field-control.is-wide {
-      grid-column: auto;
-    }
-
-    .report-filter-actions {
-      align-items: stretch;
-      flex-direction: column;
-    }
-  }
-</style>
-<%- include("../partials/accounting-background") %>
-
-<main class="report-home <%= useAccountingShell ? "is-accounting-shell" : "" %>">
-  <div class="<%= useAccountingShell ? "report-shell-layout" : "report-wrap" %>">
-    <% if (useAccountingShell) { %>
-      <aside class="accounting-side-tabs" aria-label="Chức năng kế toán">
-        <section class="accounting-side-section">
-          <h2 class="accounting-side-heading">Chức năng</h2>
-          <nav class="accounting-side-nav" aria-label="UC kế toán">
-            <% accountingNavItems.forEach((item) => { %>
-              <a class="accounting-side-link <%= isAccountingNavActive(item.href) ? "is-active" : "" %>" href="<%= item.href %>"><%= item.label %></a>
-            <% }) %>
-          </nav>
-        </section>
-        <section class="accounting-side-summary" aria-label="Trạng thái hôm nay">
-          <h3>Trạng thái hôm nay</h3>
-          <div class="accounting-side-summary__row"><span>Đã thu</span><strong><%= payload.summary?.paidRevenueFormatted || "0 đ" %></strong></div>
-          <div class="accounting-side-summary__row"><span>Còn phải thu</span><strong><%= payload.summary?.outstandingRevenueFormatted || "0 đ" %></strong></div>
-          <div class="accounting-side-summary__row"><span>Lợi nhuận</span><strong><%= payload.summary?.profitFormatted || "0 đ" %></strong></div>
-        </section>
-      </aside>
-      <section class="report-shell-main" aria-label="UC thống kê tài chính">
-    <% } %>
-    <section class="report-hero" aria-label="Thống kê tài chính">
-      <div class="report-hero-main">
-        <div class="report-chip"><span class="report-pulse"></span> Financial statistics</div>
-        <h1>Thống kê <span>tài chính</span></h1>
-        <p class="report-lead">Trực quan hóa doanh thu, chi phí, lợi nhuận và dòng tiền theo ngày, kỳ thống kê và phạm vi cơ sở.</p>
-        <div class="report-actions">
-          <a class="report-button report-button--primary" href="/accounting/revenue">Mở doanh thu</a>
-          <a class="report-button" href="/accounting/expenses">Mở chi phí</a>
+<main class="adm-page adm-page--accounting">
+  <div class="adm-shell">
+    <%- include("../partials/accounting-uc-sidebar", { activeHref: "/accounting/reports" }) %>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Phân tích thu – chi theo kỳ</span>
+          <h1>Thống kê thu – chi &amp; lợi nhuận</h1>
+          <p>Tổng hợp nhanh tiền phòng đã thu, khoản còn nợ, chi phí vận hành và lợi nhuận thực tế theo khoảng ngày hoặc từng cơ sở lưu trú.</p>
         </div>
-      </div>
-    </section>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn" href="/api/accounting/reports?<%= csvQuery %>">Xuất file CSV</a>
+            <a class="adm-btn adm-btn--primary" href="/accounting/financial-reports?<%= makeQuery({}) %>">Lập báo cáo chính thức</a>
+          </div>
+        </div>
+      </header>
 
-    <section class="report-form-card">
-      <form method="get" action="<%= useAccountingShell ? "/accounting" : "/accounting/reports" %>">
-        <div class="report-filter-bar" aria-label="Bộ lọc thống kê tài chính">
-          <div class="report-filter-left">
-            <details class="report-filter-menu">
-              <summary class="report-filter-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true">
-                  <path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z"></path>
-                </svg>
-                Bộ lọc
-              </summary>
+      <% if (widened) { %>
+        <div class="adm-alert adm-alert--ok">
+          <strong>Đang hiển thị toàn bộ dữ liệu có phát sinh (<%= payload.rangeLabel %>)</strong>
+          <p>Tháng hiện tại chưa có giao dịch mới nên hệ thống tự mở toàn bộ dữ liệu để bạn xem ngay. Bạn có thể bấm chọn lại <strong>Tháng này</strong> bên dưới bất kỳ lúc nào.</p>
+        </div>
+      <% } %>
 
-              <div class="report-filter-drawer">
-                <div class="report-filter-drawer__head">
-                  <strong>Bộ lọc thống kê</strong>
-                  <span><%= payload.rangeLabel || "" %></span>
-                </div>
+      <% if (payload.warnings && payload.warnings.length) { %>
+        <div class="adm-alert adm-alert--warn">
+          <strong>Lưu ý bộ lọc:</strong>
+          <p><%= payload.warnings.join(" ") %></p>
+        </div>
+      <% } %>
 
-                <div class="report-filter-grid">
-                  <label class="report-field-control">
-                    <span>Loại báo cáo</span>
-                    <select id="loai_baocao" name="loai_baocao">
-                      <option value="tonghop" <%= reportType === "tonghop" ? "selected" : "" %>>Tổng hợp</option>
-                      <option value="doanhthu" <%= reportType === "doanhthu" ? "selected" : "" %>>Doanh thu</option>
-                      <option value="chiphi" <%= reportType === "chiphi" ? "selected" : "" %>>Chi phí</option>
-                    </select>
-                  </label>
+      <section class="adm-card">
+        <form method="get" action="/accounting/reports">
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--3">
+              <label for="loai_baocao">Nội dung thống kê</label>
+              <select id="loai_baocao" name="loai_baocao">
+                <option value="tonghop" <%= reportType === "tonghop" ? "selected" : "" %>>Tổng hợp Thu – Chi – Lãi</option>
+                <option value="doanhthu" <%= reportType === "doanhthu" ? "selected" : "" %>>Chỉ xem Doanh thu</option>
+                <option value="chiphi" <%= reportType === "chiphi" ? "selected" : "" %>>Chỉ xem Chi phí</option>
+              </select>
+            </div>
 
-                  <label class="report-field-control">
-                    <span>Kỳ thống kê</span>
-                    <select id="ky_han" name="ky_han">
-                      <option value="ngay" <%= filters.ky_han === "ngay" ? "selected" : "" %>>Ngày</option>
-                      <option value="thang" <%= filters.ky_han === "thang" ? "selected" : "" %>>Tháng</option>
-                      <option value="khoang" <%= filters.ky_han === "khoang" ? "selected" : "" %>>Khoảng</option>
-                    </select>
-                  </label>
+            <div class="adm-field adm-field--3">
+              <label for="ky_han">Cách chọn kỳ</label>
+              <select id="ky_han" name="ky_han">
+                <option value="khoang" <%= filters.ky_han === "khoang" ? "selected" : "" %>>Khoảng ngày tự chọn</option>
+                <option value="thang" <%= filters.ky_han === "thang" ? "selected" : "" %>>Theo tháng</option>
+                <option value="ngay" <%= filters.ky_han === "ngay" ? "selected" : "" %>>Theo 1 ngày</option>
+              </select>
+            </div>
 
-                  <label class="report-field-control">
-                    <span>Từ ngày</span>
-                    <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
-                  </label>
+            <div class="adm-field adm-field--3">
+              <label for="tu_ngay">Từ ngày</label>
+              <input id="tu_ngay" type="date" name="tu_ngay" value="<%= filters.tu_ngay %>" />
+            </div>
 
-                  <label class="report-field-control">
-                    <span>Đến ngày</span>
-                    <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
-                  </label>
+            <div class="adm-field adm-field--3">
+              <label for="den_ngay">Đến ngày</label>
+              <input id="den_ngay" type="date" name="den_ngay" value="<%= filters.den_ngay %>" />
+            </div>
 
-                  <label class="report-field-control is-wide">
-                    <span>Cơ sở lưu trú</span>
-                    <select id="hotel_id" name="hotel_id">
-                      <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở</option>
-                      <% hotelOptions.forEach((hotel) => { %>
-                        <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
-                          <%= hotel.tenKhachSan %><%= hotel.tinhThanh ? ` · ${hotel.tinhThanh}` : "" %>
-                        </option>
-                      <% }) %>
-                    </select>
-                  </label>
+            <div class="adm-field adm-field--4">
+              <label for="hotel_id">Cơ sở lưu trú</label>
+              <select id="hotel_id" name="hotel_id">
+                <option value="0" <%= Number(filters.hotel_id || 0) === 0 ? "selected" : "" %>>Toàn bộ cơ sở trong chuỗi</option>
+                <% hotelOptions.forEach((hotel) => { %>
+                  <option value="<%= hotel.id %>" <%= Number(filters.hotel_id || 0) === Number(hotel.id) ? "selected" : "" %>>
+                    <%= fmtHotel(hotel.tenKhachSan) %><%= hotel.tinhThanh ? ` · ${fmtLoc(hotel.tinhThanh)}` : "" %>
+                  </option>
+                <% }) %>
+              </select>
+            </div>
 
-                  <label class="report-field-control">
-                    <span>Trạng thái</span>
-                    <select id="trang_thai" name="trang_thai">
-                      <% statusOptions.forEach((option) => { %>
-                        <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
-                      <% }) %>
-                    </select>
-                  </label>
-                </div>
+            <div class="adm-field adm-field--3">
+              <label for="trang_thai">Trạng thái chứng từ</label>
+              <select id="trang_thai" name="trang_thai">
+                <% statusOptions.forEach((option) => { %>
+                  <option value="<%= option.value %>" <%= filters.trang_thai === option.value ? "selected" : "" %>><%= option.label %></option>
+                <% }) %>
+              </select>
+            </div>
 
-                <div class="report-filter-actions">
-                  <a class="report-button is-ghost" href="<%= useAccountingShell ? "/accounting" : "/accounting/reports" %>">Đặt lại</a>
-                  <button class="report-button is-ghost" type="button" data-close-report-filter>Hủy</button>
-                  <button class="report-button report-button--primary" type="submit">Áp dụng lọc</button>
-                </div>
-              </div>
-            </details>
-
-            <div class="report-search-control">
-              <input id="search" name="search" value="<%= filters.search || "" %>" placeholder="Tìm mã giao dịch, khách hàng, phiếu chi..." />
-              <button class="report-icon-button report-icon-button--primary" type="submit" aria-label="Tìm kiếm">
-                <svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7"></circle>
-                  <path d="m16.5 16.5 4 4"></path>
-                </svg>
-              </button>
+            <div class="adm-field adm-field--5">
+              <label for="search">Tìm theo mã đơn, khách hàng hoặc phiếu chi</label>
+              <input id="search" name="search" value="<%= filters.search || '' %>" placeholder="VD: GD-782, Nguyễn Văn A, điện nước..." />
             </div>
           </div>
 
-          <div class="report-form-actions">
-            <a class="report-icon-button" href="/api/accounting/reports?<%= csvQuery %>" aria-label="Xuất CSV">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <path d="M7 10l5 5 5-5"></path>
-                <path d="M12 15V3"></path>
-              </svg>
-            </a>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #eef2f7">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span style="font-size:12.5px;font-weight:700;color:#64748b;margin-right:4px">Chọn nhanh kỳ:</span>
+              <% presets.forEach((preset) => {
+                const active = filters.tu_ngay === preset.tu_ngay && filters.den_ngay === preset.den_ngay;
+              %>
+                <a
+                  class="adm-chip <%= active ? 'is-active' : '' %>"
+                  href="/accounting/reports?<%= makeQuery({ ky_han: 'khoang', tu_ngay: preset.tu_ngay, den_ngay: preset.den_ngay }) %>"
+                ><%= preset.label %></a>
+              <% }) %>
+            </div>
+            <div class="adm-row-actions">
+              <a class="adm-btn" href="/accounting/reports">Đặt lại mặc định</a>
+              <button class="adm-btn adm-btn--primary" type="submit">Xem thống kê</button>
+            </div>
           </div>
-        </div>
-      </form>
-    </section>
-
-    <% if (payload.warnings && payload.warnings.length) { %>
-      <section class="report-warning">
-        <% payload.warnings.forEach((warning) => { %>
-          <p><%= warning %></p>
-        <% }) %>
+        </form>
       </section>
-    <% } %>
 
-    <section class="report-chart-grid" aria-label="Biểu đồ phân tích tài chính">
-      <article class="report-chart-card">
-        <h2>Xu hướng tài chính theo kỳ</h2>
-        <p>So sánh doanh thu ghi nhận, đã thu, chi phí, lợi nhuận và lợi nhuận đã thu.</p>
-        <div class="report-chart-box">
-          <canvas id="reportTrendChart" aria-label="Xu hướng tài chính"></canvas>
-        </div>
-        <div class="report-chart-legend">
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#18bff2"></span>Doanh thu</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#21cfa6"></span>Đã thu</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#ffd166"></span>Chi phí</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#8b6bff"></span>Lợi nhuận</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#ff6fa3"></span>Lợi nhuận đã thu</span>
-        </div>
-      </article>
+      <section class="adm-kpis" aria-label="Tổng hợp số liệu trong kỳ">
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Tổng doanh thu ghi nhận</span>
+          <strong class="adm-kpi__value"><%= summary.totalRevenueFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note"><%= summary.revenueTransactionCount || 0 %> đơn đặt phòng · Đã thu <%= summary.paidCoverageFormatted || "0%" %></p>
+        </article>
 
-      <div class="report-chart-stack">
-        <article class="report-chart-card">
-          <h3>Cơ cấu dòng tiền</h3>
-          <p>Tỷ trọng đã thu, còn phải thu, chi phí và lãi/lỗ.</p>
-          <div class="report-chart-box is-compact">
-            <canvas id="reportStructureChart" aria-label="Cơ cấu dòng tiền"></canvas>
-          </div>
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Tiền đã thu thực tế</span>
+          <strong class="adm-kpi__value"><%= summary.paidRevenueFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note">Còn phải thu khách: <%= summary.outstandingRevenueFormatted || "0 đ" %></p>
         </article>
-        <article class="report-chart-card">
-          <h3>Ngày nổi bật</h3>
-          <p>Top ngày có doanh thu hoặc chi phí lớn trong kỳ lọc.</p>
-          <div class="report-chart-box is-compact">
-            <canvas id="reportDailyBarChart" aria-label="Top ngày tài chính"></canvas>
-          </div>
-          <div class="report-chart-note" id="reportChartNotes">
-            <span>Đang tải dữ liệu biểu đồ</span>
-          </div>
+
+        <article class="adm-kpi is-warn">
+          <span class="adm-kpi__label">Tổng chi phí vận hành</span>
+          <strong class="adm-kpi__value"><%= summary.totalExpenseFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note"><%= summary.expenseVoucherCount || 0 %> phiếu chi hợp lệ trong kỳ</p>
         </article>
+
+        <article class="adm-kpi <%= Number(summary.realizedProfit || 0) >= 0 ? 'is-ok' : 'is-danger' %>">
+          <span class="adm-kpi__label">Lợi nhuận thực thu (Đã thu – Chi)</span>
+          <strong class="adm-kpi__value"><%= summary.realizedProfitFormatted || "0 đ" %></strong>
+          <p class="adm-kpi__note">Lợi nhuận sổ sách: <%= summary.profitFormatted || "0 đ" %> (<%= summary.profitMarginFormatted || "0%" %>)</p>
+        </article>
+      </section>
+
+      <div class="adm-grid-2">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Biểu đồ biến động Thu – Chi theo ngày</h2>
+              <p>Đường xanh dương là doanh thu ghi nhận, xanh lá là tiền đã thu, cam là chi phí.</p>
+            </div>
+            <span class="adm-badge adm-badge--info"><%= payload.rangeLabel %></span>
+          </div>
+          <div class="adm-chart-box">
+            <canvas id="reportTrendCanvas" aria-label="Biểu đồ xu hướng thu chi"></canvas>
+          </div>
+          <div class="adm-chart-legend">
+            <span><i class="adm-chart-dot" style="background:#0284c7"></i> Doanh thu ghi nhận</span>
+            <span><i class="adm-chart-dot" style="background:#059669"></i> Tiền đã thu</span>
+            <span><i class="adm-chart-dot" style="background:#d97706"></i> Chi phí vận hành</span>
+          </div>
+        </section>
+
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Tỷ trọng các khoản tiền trong kỳ</h2>
+              <p>So sánh trực quan giữa tiền đã thu, tiền khách còn nợ và tổng chi phí đã chi.</p>
+            </div>
+            <span class="adm-badge adm-badge--neutral"><%= fmtHotel(payload.hotelContext?.label || "Toàn bộ cơ sở") %></span>
+          </div>
+          <div class="adm-chart-box">
+            <canvas id="reportStructureCanvas" aria-label="Biểu đồ cơ cấu dòng tiền"></canvas>
+          </div>
+          <div class="adm-chart-legend">
+            <span><i class="adm-chart-dot" style="background:#059669"></i> Tiền đã thu</span>
+            <span><i class="adm-chart-dot" style="background:#e11d48"></i> Còn phải thu</span>
+            <span><i class="adm-chart-dot" style="background:#d97706"></i> Chi phí</span>
+          </div>
+        </section>
       </div>
-    </section>
 
-    <section class="report-chart-grid is-even" aria-label="Biểu đồ cột và waterfall tài chính">
-      <article class="report-chart-card">
-        <h2>Cột chồng thu tiền</h2>
-        <p>Đọc nhanh phần đã thu và còn phải thu theo từng ngày.</p>
-        <div class="report-chart-box">
-          <canvas id="reportStackedChart" aria-label="Cột chồng đã thu và còn phải thu"></canvas>
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Bảng chi tiết thu – chi theo từng ngày</h2>
+            <p>Số liệu đối chiếu trực tiếp từ đơn đặt phòng và phiếu chi đã ghi nhận trong kỳ đang chọn.</p>
+          </div>
+          <span class="adm-badge adm-badge--ok">Cập nhật <%= payload.generatedAtLabel %></span>
         </div>
-        <div class="report-chart-legend">
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#21cfa6"></span>Đã thu</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#ff6fa3"></span>Còn phải thu</span>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h2>Waterfall lợi nhuận</h2>
-        <p>Từ doanh thu ghi nhận, trừ chi phí và ra kết quả lợi nhuận.</p>
-        <div class="report-chart-box">
-          <canvas id="reportWaterfallChart" aria-label="Waterfall lợi nhuận"></canvas>
-        </div>
-      </article>
-    </section>
 
-    <section class="report-chart-grid is-three" aria-label="Biểu đồ sức khỏe tài chính">
-      <article class="report-chart-card">
-        <h3>Gauge đã thu</h3>
-        <p>Tỷ lệ doanh thu đã thu trong kỳ.</p>
-        <div class="report-chart-box is-mini">
-          <canvas id="reportGaugeChart" aria-label="Gauge tỷ lệ đã thu"></canvas>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h3>Radar sức khỏe</h3>
-        <p>Cân bằng thu tiền, lợi nhuận, kiểm soát chi và hoạt động.</p>
-        <div class="report-chart-box is-mini">
-          <canvas id="reportRadarChart" aria-label="Radar sức khỏe tài chính"></canvas>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h3>Heatmap cường độ</h3>
-        <p>Màu đậm hơn là ngày có biến động tài chính mạnh hơn.</p>
-        <div class="report-chart-box is-mini">
-          <canvas id="reportHeatmapChart" aria-label="Heatmap cường độ tài chính"></canvas>
-        </div>
-      </article>
-    </section>
-
-    <section class="report-chart-grid is-even" aria-label="Biểu đồ phân tán và vùng">
-      <article class="report-chart-card">
-        <h2>Scatter thu - chi</h2>
-        <p>Mỗi điểm là một ngày, trục ngang doanh thu và trục dọc chi phí.</p>
-        <div class="report-chart-box">
-          <canvas id="reportScatterChart" aria-label="Scatter doanh thu chi phí"></canvas>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h2>Area lợi nhuận đã thu</h2>
-        <p>Vùng biểu diễn lợi nhuận thực thu sau khi trừ chi phí.</p>
-        <div class="report-chart-box">
-          <canvas id="reportAreaChart" aria-label="Area lợi nhuận đã thu"></canvas>
-        </div>
-      </article>
-    </section>
-
-    <section class="report-chart-grid is-even" aria-label="Biểu đồ cột dọc và tròn tài chính">
-      <article class="report-chart-card">
-        <h2>Cột dọc so sánh</h2>
-        <p>So sánh doanh thu, chi phí và lợi nhuận thực thu theo từng ngày.</p>
-        <div class="report-chart-box">
-          <canvas id="reportColumnChart" aria-label="Biểu đồ cột dọc tài chính"></canvas>
-        </div>
-        <div class="report-chart-legend">
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#18bff2"></span>Doanh thu</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#ffd166"></span>Chi phí</span>
-          <span class="report-legend-item"><span class="report-legend-dot" style="--legend:#21cfa6"></span>LN thực thu</span>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h2>Pie cơ cấu</h2>
-        <p>Biểu đồ tròn đầy cho tỷ trọng các nhóm tiền trong kỳ.</p>
-        <div class="report-chart-box">
-          <canvas id="reportPieChart" aria-label="Biểu đồ tròn cơ cấu tài chính"></canvas>
-        </div>
-      </article>
-    </section>
-
-    <section class="report-chart-grid is-three" aria-label="Biểu đồ điểm và cực tài chính">
-      <article class="report-chart-card">
-        <h3>Line có chấm</h3>
-        <p>Tỷ lệ đã thu theo ngày, mỗi chấm là một mốc dữ liệu.</p>
-        <div class="report-chart-box is-mini">
-          <canvas id="reportDotLineChart" aria-label="Biểu đồ line có chấm tỷ lệ đã thu"></canvas>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h3>Lollipop ngày nổi bật</h3>
-        <p>Nhấn mạnh ngày có tổng biến động thu chi lớn nhất.</p>
-        <div class="report-chart-box is-mini">
-          <canvas id="reportLollipopChart" aria-label="Biểu đồ lollipop ngày nổi bật"></canvas>
-        </div>
-      </article>
-      <article class="report-chart-card">
-        <h3>Polar rose</h3>
-        <p>Cánh tròn biểu diễn doanh thu theo các ngày trong kỳ.</p>
-        <div class="report-chart-box is-mini">
-          <canvas id="reportPolarChart" aria-label="Biểu đồ polar rose doanh thu"></canvas>
-        </div>
-      </article>
-    </section>
-    <% if (useAccountingShell) { %>
+        <% if (reportType === "doanhthu") { %>
+          <% if (!revRows.length) { %>
+            <div class="adm-empty">
+              <strong>Chưa có doanh thu trong khoảng ngày này</strong>
+              Hãy bấm chọn <strong>Toàn bộ dữ liệu</strong> hoặc đổi khoảng ngày để xem các kỳ trước.
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Ngày ghi nhận</th>
+                    <th style="text-align:right">Số đơn</th>
+                    <th style="text-align:right">Doanh thu ghi nhận</th>
+                    <th style="text-align:right">Tiền đã thu</th>
+                    <th style="text-align:right">Còn phải thu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% revRows.slice().reverse().slice(0, 31).forEach((row) => { %>
+                    <tr>
+                      <td><strong><%= row.dateLabel || row.date %></strong></td>
+                      <td style="text-align:right"><%= row.transactionCount %> đơn</td>
+                      <td style="text-align:right" class="adm-money"><%= fmtMoney(row.revenue) %></td>
+                      <td style="text-align:right" class="adm-money adm-money--in"><%= fmtMoney(row.paidRevenue) %></td>
+                      <td style="text-align:right" class="adm-money <%= Number(row.outstandingRevenue || 0) > 0 ? 'adm-money--out' : '' %>"><%= fmtMoney(row.outstandingRevenue) %></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        <% } else if (reportType === "chiphi") { %>
+          <% if (!expRows.length) { %>
+            <div class="adm-empty">
+              <strong>Chưa có phiếu chi trong khoảng ngày này</strong>
+              Hãy chọn kỳ khác hoặc chuyển sang <strong>Quản lý phiếu chi</strong> để lập phiếu mới.
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Ngày chi</th>
+                    <th style="text-align:right">Số phiếu chi</th>
+                    <th style="text-align:right">Tổng tiền chi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% expRows.slice().reverse().slice(0, 31).forEach((row) => { %>
+                    <tr>
+                      <td><strong><%= row.dateLabel || row.date %></strong></td>
+                      <td style="text-align:right"><%= row.voucherCount %> phiếu</td>
+                      <td style="text-align:right" class="adm-money adm-money--out"><%= fmtMoney(row.expense) %></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        <% } else { %>
+          <% if (!dailyRows.length) { %>
+            <div class="adm-empty">
+              <strong>Chưa có phát sinh thu – chi trong khoảng ngày đang lọc</strong>
+              Hãy bấm <strong>Toàn bộ dữ liệu</strong> ở thanh chọn nhanh phía trên để xem toàn bộ lịch sử.
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Ngày</th>
+                    <th style="text-align:right">Đơn / Phiếu</th>
+                    <th style="text-align:right">Doanh thu ghi nhận</th>
+                    <th style="text-align:right">Tiền đã thu</th>
+                    <th style="text-align:right">Còn phải thu</th>
+                    <th style="text-align:right">Chi phí</th>
+                    <th style="text-align:right">Lãi / Lỗ thực thu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% dailyRows.slice().reverse().slice(0, 31).forEach((row) => { %>
+                    <tr>
+                      <td><strong><%= row.dateLabel || row.date %></strong></td>
+                      <td style="text-align:right"><%= row.revenueTransactionCount || 0 %> đơn · <%= row.expenseVoucherCount || 0 %> phiếu</td>
+                      <td style="text-align:right" class="adm-money"><%= fmtMoney(row.revenue) %></td>
+                      <td style="text-align:right" class="adm-money adm-money--in"><%= fmtMoney(row.paidRevenue) %></td>
+                      <td style="text-align:right" class="adm-money <%= Number(row.outstandingRevenue || 0) > 0 ? 'adm-money--warn' : '' %>"><%= fmtMoney(row.outstandingRevenue) %></td>
+                      <td style="text-align:right" class="adm-money <%= Number(row.expense || 0) > 0 ? 'adm-money--out' : '' %>"><%= fmtMoney(row.expense) %></td>
+                      <td style="text-align:right" class="adm-money <%= Number(row.realizedProfit || 0) >= 0 ? 'adm-money--in' : 'adm-money--out' %>"><%= fmtMoney(row.realizedProfit) %></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        <% } %>
       </section>
-    <% } %>
+    </div>
   </div>
 </main>
 
 <script>
   (() => {
-    const data = <%- JSON.stringify(payload.chartPayload || {}).replace(/</g, "\\u003c") %>;
-    const chartMode = data.mode || "tonghop";
-    const colors = ["#18bff2", "#21cfa6", "#ffd166", "#8b6bff", "#ff6fa3", "#f97316"];
-    const money = (value) => `${Number(value || 0).toLocaleString("vi-VN")} đ`;
-    const shortMoney = (value) => {
-      const amount = Number(value || 0);
-      if (Math.abs(amount) >= 1000000000) return `${(amount / 1000000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tỷ`;
-      if (Math.abs(amount) >= 1000000) return `${(amount / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tr`;
-      if (Math.abs(amount) >= 1000) return `${(amount / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 0 })}k`;
-      return amount.toLocaleString("vi-VN");
+    const chartData = <%- JSON.stringify(payload.chartPayload || {}).replace(/</g, "\\u003c") %>;
+    const summaryData = {
+      paid: Number(<%= Number(summary.paidRevenue || 0) %>),
+      outstanding: Number(<%= Number(summary.outstandingRevenue || 0) %>),
+      expense: Number(<%= Number(summary.totalExpense || 0) %>)
     };
-    const aiChartTitles = {
-      reportTrendChart: "Xu hướng tài chính",
-      reportStructureChart: "Cơ cấu dòng tiền",
-      reportDailyBarChart: "Ngày nổi bật",
-      reportStackedChart: "Cột chồng thu tiền",
-      reportWaterfallChart: "Waterfall lợi nhuận",
-      reportGaugeChart: "Gauge đã thu",
-      reportRadarChart: "Radar sức khỏe",
-      reportHeatmapChart: "Heatmap cường độ",
-      reportScatterChart: "Scatter thu - chi",
-      reportAreaChart: "Area lợi nhuận đã thu",
-      reportColumnChart: "Cột dọc so sánh",
-      reportPieChart: "Pie cơ cấu",
-      reportDotLineChart: "Line có chấm",
-      reportLollipopChart: "Lollipop ngày nổi bật",
-      reportPolarChart: "Polar rose"
+
+    const shortMoney = (val) => {
+      const n = Number(val || 0);
+      if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(1)} tỷ`;
+      if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(1)} tr`;
+      if (Math.abs(n) >= 1e3) return `${Math.round(n / 1e3)}k`;
+      return `${Math.round(n)}`;
     };
-    const metricLabels = {
-      revenue: "Doanh thu",
-      paidRevenue: "Đã thu",
-      outstandingRevenue: "Còn phải thu",
-      expense: "Chi phí",
-      profit: "Lợi nhuận",
-      realizedProfit: "LN đã thu",
-      value: "Giá trị",
-      score: "Điểm",
-      intensity: "Cường độ"
-    };
-    const escapeHtml = (value) => String(value ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-    const tooltip = (() => {
-      const node = document.createElement("div");
-      node.className = "report-chart-tooltip";
-      node.setAttribute("role", "tooltip");
-      document.body.appendChild(node);
-      return node;
-    })();
-    const tooltipRows = (rows) => rows
-      .filter((item) => item && item.label)
-      .map((item) => `<span>${escapeHtml(item.label)}<em>${escapeHtml(item.value)}</em></span>`)
-      .join("");
-    const showTooltip = (event, title, rows) => {
-      tooltip.innerHTML = `<strong>${escapeHtml(title)}</strong>${tooltipRows(rows)}`;
-      const width = 260;
-      const height = Math.min(220, 34 + rows.length * 24);
-      const left = Math.min(window.innerWidth - width - 16, Math.max(12, event.clientX + 14));
-      const top = Math.min(window.innerHeight - height - 16, Math.max(12, event.clientY + 14));
-      tooltip.style.left = `${left}px`;
-      tooltip.style.top = `${top}px`;
-      tooltip.classList.add("is-visible");
-    };
-    const hideTooltip = () => tooltip.classList.remove("is-visible");
-    const pickByRatio = (rows, ratio) => {
-      if (!Array.isArray(rows) || !rows.length) return null;
-      const index = Math.max(0, Math.min(rows.length - 1, Math.round(ratio * (rows.length - 1))));
-      return rows[index];
-    };
-    const numericRows = (row, keys) => keys
-      .filter((key) => row && row[key] !== undefined)
-      .map((key) => ({
-        label: metricLabels[key] || key,
-        value: key === "score" || key === "intensity" ? `${Math.round(Number(row[key] || 0))}` : money(row[key])
-      }));
-    const tooltipPayload = (canvas, event) => {
-      const id = canvas.id;
-      const rect = canvas.getBoundingClientRect();
-      const ratioX = rect.width ? (event.clientX - rect.left) / rect.width : 0;
-      const ratioY = rect.height ? (event.clientY - rect.top) / rect.height : 0;
-      const title = aiChartTitles[id] || "Biểu đồ tài chính";
-      const trend = Array.isArray(data.trend) ? data.trend : [];
-      const dailyBars = Array.isArray(data.dailyBars) ? data.dailyBars : [];
-      const structure = Array.isArray(data.structure) ? data.structure : [];
-      const waterfall = Array.isArray(data.waterfall) ? data.waterfall : [];
-      const heatmap = Array.isArray(data.heatmap) ? data.heatmap : [];
-      const scatter = Array.isArray(data.scatter) ? data.scatter : [];
-      const radar = Array.isArray(data.radar) ? data.radar : [];
 
-      if (["reportTrendChart", "reportStackedChart", "reportAreaChart", "reportColumnChart", "reportDotLineChart", "reportPolarChart"].includes(id)) {
-        const row = pickByRatio(trend, ratioX);
-        if (!row) return null;
-        const trendKeys = chartMode === "doanhthu"
-          ? ["revenue", "paidRevenue", "outstandingRevenue"]
-          : chartMode === "chiphi"
-            ? ["expense"]
-            : ["revenue", "paidRevenue", "expense", "profit", "realizedProfit"];
-        return {
-          title: `${title} · ${row.label || ""}`,
-          rows: numericRows(row, trendKeys)
-        };
-      }
-
-      if (["reportStructureChart", "reportPieChart"].includes(id)) {
-        const total = structure.reduce((sum, row) => sum + Number(row.value || 0), 0);
-        return {
-          title,
-          rows: structure.slice(0, 6).map((row) => ({
-            label: row.label,
-            value: `${money(row.value)} · ${total ? Math.round(Number(row.value || 0) / total * 100) : 0}%`
-          }))
-        };
-      }
-
-      if (["reportDailyBarChart", "reportLollipopChart"].includes(id)) {
-        const row = pickByRatio(dailyBars, ratioY);
-        if (!row) return null;
-        return {
-          title: `${title} · ${row.label || ""}`,
-          rows: numericRows(row, ["revenue", "expense", "profit"])
-        };
-      }
-
-      if (id === "reportWaterfallChart") {
-        const row = pickByRatio(waterfall, ratioX);
-        if (!row) return null;
-        return {
-          title: `${title} · ${row.label || ""}`,
-          rows: [{ label: "Giá trị", value: money(row.value) }]
-        };
-      }
-
-      if (id === "reportGaugeChart") {
-        const gauges = data.gauges || {};
-        return {
-          title,
-          rows: [
-            { label: "Tỷ lệ đã thu", value: `${Math.round(Number(gauges.paidCoverage || 0))}%` },
-            { label: "Biên lợi nhuận", value: `${Math.round(Number(gauges.profitMargin || 0))}%` },
-            { label: "Tỷ lệ chi phí", value: `${Math.round(Number(gauges.expenseRatio || 0))}%` },
-            { label: "LN thực thu", value: `${Math.round(Number(gauges.realizedMargin || 0))}%` }
-          ]
-        };
-      }
-
-      if (id === "reportRadarChart") {
-        return {
-          title,
-          rows: radar.slice(0, 6).map((row) => ({ label: row.label, value: `${Math.round(Number(row.score ?? row.value ?? 0))}/100` }))
-        };
-      }
-
-      if (id === "reportHeatmapChart") {
-        const row = pickByRatio(heatmap, ratioX);
-        if (!row) return null;
-        return {
-          title: `${title} · ${row.label || ""}`,
-          rows: numericRows(row, ["revenue", "expense", "profit", "intensity"])
-        };
-      }
-
-      if (id === "reportScatterChart") {
-        const row = pickByRatio(scatter, ratioX);
-        if (!row) return null;
-        return {
-          title: `${title} · ${row.label || ""}`,
-          rows: numericRows(row, ["revenue", "expense", "profit"])
-        };
-      }
-
-      return null;
-    };
-    const wireChartTooltips = () => {
-      document.querySelectorAll(".report-chart-box canvas").forEach((canvas) => {
-        if (canvas.dataset.tooltipReady === "1") return;
-        canvas.dataset.tooltipReady = "1";
-        canvas.addEventListener("mousemove", (event) => {
-          const payload = tooltipPayload(canvas, event);
-          if (!payload || !payload.rows.length) {
-            hideTooltip();
-            return;
-          }
-          showTooltip(event, payload.title, payload.rows);
-        });
-        canvas.addEventListener("mouseleave", hideTooltip);
-        canvas.addEventListener("blur", hideTooltip);
-      });
-    };
-    const setup = (id) => {
+    const prepCanvas = (id) => {
       const canvas = document.getElementById(id);
-      if (!canvas) return null;
-      const parent = canvas.parentElement;
-      const width = Math.max(parent.clientWidth, 280);
-      const height = Math.max(parent.clientHeight, 220);
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * ratio);
-      canvas.height = Math.floor(height * ratio);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      if (!canvas || !canvas.parentElement) return null;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const w = Math.max(260, rect.width - 16);
+      const h = Math.max(180, rect.height - 16);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
       const ctx = canvas.getContext("2d");
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      return { canvas, ctx, width, height };
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+      return { ctx, w, h };
     };
-    const wireChartFilters = () => {
-      const form = document.querySelector(".report-form-card form");
-      if (!form) return;
-      const submitButton = form.querySelector('button[type="submit"]');
-      const submit = () => {
-        if (submitButton) {
-          submitButton.textContent = "Đang lọc...";
-          submitButton.disabled = true;
-        }
-        form.requestSubmit();
+
+    const drawEmpty = (ctx, w, h, msg) => {
+      ctx.fillStyle = "#64748b";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(msg, w / 2, h / 2);
+    };
+
+    const drawTrend = () => {
+      const box = prepCanvas("reportTrendCanvas");
+      if (!box) return;
+      const { ctx, w, h } = box;
+      const rows = (Array.isArray(chartData.trend) ? chartData.trend : []).slice(-16);
+      if (!rows.length) return drawEmpty(ctx, w, h, "Chưa có dữ liệu biến động theo ngày trong kỳ này");
+
+      const pad = { l: 56, r: 16, t: 18, b: 28 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+      const maxVal = Math.max(1, ...rows.flatMap((r) => [Number(r.revenue || 0), Number(r.paidRevenue || 0), Number(r.expense || 0)]));
+      const xAt = (i) => pad.l + (rows.length === 1 ? pw / 2 : (i / (rows.length - 1)) * pw);
+      const yAt = (v) => pad.t + ph - (Math.max(0, Number(v || 0)) / maxVal) * ph;
+
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 3; g += 1) {
+        const yy = pad.t + (ph / 3) * g;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, yy);
+        ctx.lineTo(w - pad.r, yy);
+        ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(shortMoney(maxVal * (1 - g / 3)), pad.l - 8, yy);
+      }
+
+      const drawSeries = (key, color) => {
+        ctx.beginPath();
+        rows.forEach((r, idx) => {
+          const xx = xAt(idx);
+          const yy = yAt(r[key]);
+          if (idx === 0) ctx.moveTo(xx, yy);
+          else ctx.lineTo(xx, yy);
+        });
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        rows.forEach((r, idx) => {
+          ctx.beginPath();
+          ctx.arc(xAt(idx), yAt(r[key]), 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+        });
       };
 
-      const search = form.querySelector("input[name='search']");
-      if (search) {
-        search.addEventListener("keydown", (event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            submit();
-          }
-        });
-      }
+      drawSeries("revenue", "#0284c7");
+      drawSeries("paidRevenue", "#059669");
+      drawSeries("expense", "#d97706");
 
-      const closeButton = form.querySelector("[data-close-report-filter]");
-      const filterMenu = form.querySelector(".report-filter-menu");
-      if (closeButton && filterMenu) {
-        closeButton.addEventListener("click", () => {
-          filterMenu.removeAttribute("open");
-        });
-      }
-    };
-    const text = (ctx, value, x, y, size = 12, color = "#667085", weight = 800, align = "left") => {
-      ctx.fillStyle = color;
-      ctx.font = `${weight} ${size}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-      ctx.textAlign = align;
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(value), x, y);
-    };
-    const rounded = (ctx, x, y, width, height, radius) => {
-      const r = Math.min(radius, width / 2, height / 2);
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.arcTo(x + width, y, x + width, y + height, r);
-      ctx.arcTo(x + width, y + height, x, y + height, r);
-      ctx.arcTo(x, y + height, x, y, r);
-      ctx.arcTo(x, y, x + width, y, r);
-      ctx.closePath();
-    };
-    const empty = (ctx, width, height) => {
-      rounded(ctx, 18, 18, width - 36, height - 36, 8);
-      ctx.fillStyle = "rgba(255,255,255,.66)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(17,34,51,.12)";
-      ctx.stroke();
-      text(ctx, "Chưa có dữ liệu biểu đồ", width / 2, height / 2, 13, "#667085", 900, "center");
-    };
-    const niceMax = (value) => {
-      const raw = Math.max(1, Number(value || 1));
-      const exponent = Math.floor(Math.log10(raw));
-      const base = Math.pow(10, exponent);
-      const normalized = raw / base;
-      return (normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * base;
-    };
-    const smoothLine = (ctx, points) => {
-      if (!points.length) return;
-      ctx.beginPath();
-      ctx.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i += 1) {
-        const previous = points[i - 1];
-        const current = points[i];
-        ctx.quadraticCurveTo(previous.x, previous.y, (previous.x + current.x) / 2, (previous.y + current.y) / 2);
-      }
-      const last = points[points.length - 1];
-      ctx.lineTo(last.x, last.y);
-    };
-    const drawTrend = () => {
-      const chart = setup("reportTrendChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.trend) ? data.trend : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const series = chartMode === "doanhthu"
-        ? [
-            ["revenue", "Doanh thu", "#18bff2"],
-            ["paidRevenue", "Đã thu", "#21cfa6"],
-            ["outstandingRevenue", "Còn phải thu", "#ff6fa3"]
-          ]
-        : chartMode === "chiphi"
-          ? [
-              ["expense", "Chi phí", "#ffd166"]
-            ]
-          : [
-              ["revenue", "Doanh thu", "#18bff2"],
-              ["paidRevenue", "Đã thu", "#21cfa6"],
-              ["expense", "Chi phí", "#ffd166"],
-              ["profit", "Lợi nhuận", "#8b6bff"],
-              ["realizedProfit", "LN đã thu", "#ff6fa3"]
-            ];
-      const pad = { left: 74, right: 24, top: 28, bottom: 44 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const values = rows.flatMap((row) => series.map(([key]) => Math.abs(Number(row[key] || 0))));
-      const max = niceMax(Math.max(1, ...values));
-      const zeroY = pad.top + plotH / 2;
-      const y = (value) => zeroY - (Number(value || 0) / max) * (plotH / 2);
-      const x = (index) => pad.left + (rows.length === 1 ? plotW / 2 : (index / (rows.length - 1)) * plotW);
-      rounded(ctx, pad.left - 10, pad.top - 10, plotW + 20, plotH + 20, 8);
-      ctx.fillStyle = "rgba(255,255,255,.56)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(17,34,51,.08)";
-      ctx.lineWidth = 1;
-      for (let i = -2; i <= 2; i += 1) {
-        const lineY = zeroY - (i / 2) * (plotH / 2);
-        ctx.beginPath();
-        ctx.moveTo(pad.left, lineY);
-        ctx.lineTo(pad.left + plotW, lineY);
-        ctx.stroke();
-        text(ctx, shortMoney((max / 2) * i), pad.left - 12, lineY, 10, "#667085", 800, "right");
-      }
-      rows.forEach((row, index) => {
-        if (index % Math.ceil(rows.length / 6) === 0 || index === rows.length - 1) {
-          text(ctx, row.label, x(index), height - 20, 11, "#667085", 800, "center");
-        }
-      });
-      series.forEach(([key, label, color], seriesIndex) => {
-        const points = rows.map((row, index) => ({ x: x(index), y: y(row[key]) }));
-        ctx.strokeStyle = color;
-        ctx.lineWidth = seriesIndex === 0 ? 4 : 3;
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
-        ctx.shadowColor = `${color}44`;
-        ctx.shadowBlur = 10;
-        smoothLine(ctx, points);
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-      });
-    };
-    const drawDonut = () => {
-      const chart = setup("reportStructureChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = (Array.isArray(data.structure) ? data.structure : []).filter((row) => Number(row.value || 0) > 0);
-      if (!rows.length) return empty(ctx, width, height);
-      const total = rows.reduce((sum, row) => sum + Number(row.value || 0), 0);
-      const cx = width < 420 ? width / 2 : Math.min(width * .34, 126);
-      const cy = height / 2;
-      const radius = Math.min(width * .22, height * .34, 78);
-      const inner = radius * .62;
-      ctx.lineWidth = radius - inner;
-      ctx.lineCap = "round";
-      let start = -Math.PI / 2;
-      rows.forEach((row, index) => {
-        const share = Number(row.value || 0) / total;
-        const end = start + share * Math.PI * 2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, (radius + inner) / 2, start + .025, end - .025);
-        ctx.strokeStyle = colors[index % colors.length];
-        ctx.stroke();
-        start = end;
-      });
-      text(ctx, "Tổng", cx, cy - 10, 11, "#667085", 900, "center");
-      text(ctx, shortMoney(total), cx, cy + 12, 16, "#112233", 1000, "center");
-      const legendX = width < 420 ? 24 : cx + radius + 30;
-      const legendY = width < 420 ? height - rows.length * 25 - 10 : Math.max(34, cy - rows.length * 14);
-      rows.forEach((row, index) => {
-        const y = legendY + index * 28;
-        ctx.fillStyle = colors[index % colors.length];
-        ctx.beginPath();
-        ctx.arc(legendX, y, 5, 0, Math.PI * 2);
-        ctx.fill();
-        text(ctx, row.label, legendX + 14, y - 5, 12, "#112233", 900);
-        text(ctx, `${Math.round((Number(row.value || 0) / total) * 100)}% · ${shortMoney(row.value)}`, legendX + 14, y + 10, 11);
-      });
-    };
-    const drawBars = () => {
-      const chart = setup("reportDailyBarChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.dailyBars) ? data.dailyBars : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 70, right: 34, top: 24, bottom: 28 };
-      const max = niceMax(Math.max(1, ...rows.flatMap((row) => [row.revenue, row.expense])));
-      const rowH = Math.min(34, (height - pad.top - pad.bottom) / rows.length);
-      rows.forEach((row, index) => {
-        const y = pad.top + index * rowH + 5;
-        const trackW = width - pad.left - pad.right;
-        text(ctx, row.label, pad.left - 12, y + rowH / 2 - 2, 11, "#112233", 900, "right");
-        rounded(ctx, pad.left, y, trackW, 10, 999);
-        ctx.fillStyle = "rgba(17,34,51,.07)";
-        ctx.fill();
-        rounded(ctx, pad.left, y, Math.max(0, trackW * Number(row.revenue || 0) / max), 10, 999);
-        ctx.fillStyle = "#18bff2";
-        ctx.fill();
-        rounded(ctx, pad.left, y + 14, Math.max(0, trackW * Number(row.expense || 0) / max), 10, 999);
-        ctx.fillStyle = "#ffd166";
-        ctx.fill();
-        text(ctx, shortMoney(Math.max(Number(row.revenue || 0), Number(row.expense || 0))), width - pad.right, y + rowH / 2 - 2, 11, "#667085", 850, "right");
-      });
-      const note = document.getElementById("reportChartNotes");
-      if (note) {
-        note.innerHTML = chartMode === "doanhthu"
-          ? `<span>Doanh thu màu xanh</span><span>Đã thu nằm trong biểu đồ xu hướng</span>`
-          : chartMode === "chiphi"
-            ? `<span>Chi phí màu vàng</span><span>Đang lọc theo phiếu chi</span>`
-            : `<span>Doanh thu màu xanh</span><span>Chi phí màu vàng</span>`;
-      }
-    };
-    const drawStackedBars = () => {
-      const chart = setup("reportStackedChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.trend) ? data.trend.filter((row) => Number(row.revenue || 0) > 0).slice(-10) : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 62, right: 22, top: 30, bottom: 44 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const max = niceMax(Math.max(1, ...rows.map((row) => Number(row.revenue || 0))));
-      const gap = Math.max(8, plotW / rows.length * .18);
-      const barW = Math.max(16, (plotW - gap * (rows.length - 1)) / rows.length);
-      text(ctx, shortMoney(max), pad.left - 12, pad.top, 10, "#667085", 800, "right");
-      text(ctx, "0", pad.left - 12, pad.top + plotH, 10, "#667085", 800, "right");
-      ctx.strokeStyle = "rgba(17,34,51,.1)";
-      ctx.beginPath();
-      ctx.moveTo(pad.left, pad.top);
-      ctx.lineTo(pad.left, pad.top + plotH);
-      ctx.lineTo(pad.left + plotW, pad.top + plotH);
-      ctx.stroke();
-      rows.forEach((row, index) => {
-        const x = pad.left + index * (barW + gap);
-        const total = Math.max(0, Number(row.revenue || 0));
-        const paid = Math.min(total, Math.max(0, Number(row.paidRevenue || 0)));
-        const outstanding = Math.max(0, total - paid);
-        const totalH = Math.max(2, total / max * plotH);
-        const paidH = total ? paid / total * totalH : 0;
-        const outstandingH = total ? outstanding / total * totalH : 0;
-        const baseY = pad.top + plotH;
-        rounded(ctx, x, baseY - totalH, barW, totalH, 8);
-        ctx.fillStyle = "rgba(17,34,51,.07)";
-        ctx.fill();
-        rounded(ctx, x, baseY - paidH, barW, paidH, 8);
-        ctx.fillStyle = "#21cfa6";
-        ctx.fill();
-        if (outstandingH > 1) {
-          rounded(ctx, x, baseY - paidH - outstandingH, barW, outstandingH + 2, 8);
-          ctx.fillStyle = "#ff6fa3";
-          ctx.fill();
-        }
-        if (index % Math.ceil(rows.length / 5) === 0 || index === rows.length - 1) {
-          text(ctx, row.label, x + barW / 2, height - 20, 10, "#667085", 850, "center");
+      ctx.fillStyle = "#475569";
+      ctx.textAlign = "center";
+      const step = Math.max(1, Math.ceil(rows.length / 6));
+      rows.forEach((r, idx) => {
+        if (idx % step === 0 || idx === rows.length - 1) {
+          ctx.fillText(r.label || "", xAt(idx), h - 10);
         }
       });
     };
-    const drawWaterfall = () => {
-      const chart = setup("reportWaterfallChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.waterfall) ? data.waterfall : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 72, right: 24, top: 34, bottom: 46 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const values = rows.map((row) => Number(row.value || 0));
-      const maxAbs = niceMax(Math.max(1, ...values.map((value) => Math.abs(value))));
-      const zeroY = pad.top + plotH / 2;
-      const y = (value) => zeroY - (Number(value || 0) / maxAbs) * (plotH / 2);
-      ctx.strokeStyle = "rgba(17,34,51,.09)";
-      for (let i = -2; i <= 2; i += 1) {
-        const lineY = zeroY - (i / 2) * (plotH / 2);
-        ctx.beginPath();
-        ctx.moveTo(pad.left, lineY);
-        ctx.lineTo(pad.left + plotW, lineY);
-        ctx.stroke();
-        text(ctx, shortMoney((maxAbs / 2) * i), pad.left - 12, lineY, 10, "#667085", 800, "right");
-      }
-      const gap = Math.max(18, plotW * .06);
-      const barW = Math.max(48, (plotW - gap * (rows.length - 1)) / rows.length);
-      rows.forEach((row, index) => {
-        const value = Number(row.value || 0);
-        const x = pad.left + index * (barW + gap);
-        const topY = value >= 0 ? y(value) : zeroY;
-        const barH = Math.max(3, Math.abs(y(value) - zeroY));
-        rounded(ctx, x, topY, barW, barH, 9);
-        ctx.fillStyle = row.type === "total" ? "#8b6bff" : value >= 0 ? "#21cfa6" : "#ffd166";
-        ctx.fill();
-        text(ctx, shortMoney(value), x + barW / 2, value >= 0 ? topY - 12 : topY + barH + 12, 11, "#112233", 900, "center");
-        text(ctx, row.label, x + barW / 2, height - 22, 11, "#667085", 850, "center");
-      });
-    };
-    const drawGauge = () => {
-      const chart = setup("reportGaugeChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const gauges = data.gauges || {};
-      const value = Math.max(0, Math.min(100, Number(gauges.paidCoverage || 0)));
-      const cx = width / 2;
-      const cy = Math.min(height * .72, height - 34);
-      const radius = Math.min(width * .34, height * .48, 92);
-      const start = Math.PI;
-      const end = Math.PI * 2;
-      ctx.lineWidth = 18;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, start, end);
-      ctx.strokeStyle = "rgba(17,34,51,.09)";
-      ctx.stroke();
-      const gradient = ctx.createLinearGradient(cx - radius, 0, cx + radius, 0);
-      gradient.addColorStop(0, "#ff6fa3");
-      gradient.addColorStop(.55, "#ffd166");
-      gradient.addColorStop(1, "#21cfa6");
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, start, start + (value / 100) * Math.PI);
-      ctx.strokeStyle = gradient;
-      ctx.stroke();
-      text(ctx, `${Math.round(value)}%`, cx, cy - 18, 30, "#112233", 1000, "center");
-      text(ctx, "đã thu", cx, cy + 10, 12, "#667085", 900, "center");
-      const items = [
-        ["Biên LN", gauges.profitMargin],
-        ["Tỷ lệ chi", gauges.expenseRatio],
-        ["LN thực", gauges.realizedMargin]
+
+    const drawStructure = () => {
+      const box = prepCanvas("reportStructureCanvas");
+      if (!box) return;
+      const { ctx, w, h } = box;
+      const bars = [
+        { label: "Tiền đã thu", value: summaryData.paid, color: "#059669" },
+        { label: "Còn phải thu", value: summaryData.outstanding, color: "#e11d48" },
+        { label: "Chi phí vận hành", value: summaryData.expense, color: "#d97706" }
       ];
-      items.forEach((item, index) => {
-        const x = width * (.2 + index * .3);
-        text(ctx, item[0], x, height - 28, 10, "#667085", 850, "center");
-        text(ctx, `${Math.round(Number(item[1] || 0))}%`, x, height - 12, 12, "#112233", 950, "center");
-      });
-    };
-    const drawRadar = () => {
-      const chart = setup("reportRadarChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.radar) ? data.radar : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const cx = width / 2;
-      const cy = height / 2 + 8;
-      const radius = Math.min(width, height) * .29;
-      for (let ring = 1; ring <= 4; ring += 1) {
+      const maxVal = Math.max(1, ...bars.map((b) => b.value));
+      if (bars.every((b) => b.value <= 0)) return drawEmpty(ctx, w, h, "Chưa phát sinh khoản thu – chi trong kỳ này");
+
+      const pad = { l: 118, r: 86, t: 28, b: 20 };
+      const trackW = Math.max(80, w - pad.l - pad.r);
+      const rowH = (h - pad.t - pad.b) / bars.length;
+
+      bars.forEach((b, idx) => {
+        const cy = pad.t + idx * rowH + rowH / 2;
+        ctx.fillStyle = "#0f172a";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(b.label, pad.l - 12, cy);
+
+        ctx.fillStyle = "#e2e8f0";
         ctx.beginPath();
-        rows.forEach((row, index) => {
-          const angle = -Math.PI / 2 + (index / rows.length) * Math.PI * 2;
-          const r = radius * ring / 4;
-          const x = cx + Math.cos(angle) * r;
-          const y = cy + Math.sin(angle) * r;
-          if (index === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.closePath();
-        ctx.strokeStyle = "rgba(17,34,51,.1)";
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      rows.forEach((row, index) => {
-        const angle = -Math.PI / 2 + (index / rows.length) * Math.PI * 2;
-        const x = cx + Math.cos(angle) * radius;
-        const y = cy + Math.sin(angle) * radius;
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(x, y);
-        text(ctx, row.label, cx + Math.cos(angle) * (radius + 28), cy + Math.sin(angle) * (radius + 22), 10, "#667085", 850, "center");
-      });
-      ctx.strokeStyle = "rgba(17,34,51,.1)";
-      ctx.stroke();
-      ctx.beginPath();
-      rows.forEach((row, index) => {
-        const angle = -Math.PI / 2 + (index / rows.length) * Math.PI * 2;
-        const score = Math.max(0, Math.min(100, Number(row.score ?? row.value ?? 0))) / 100;
-        const x = cx + Math.cos(angle) * radius * score;
-        const y = cy + Math.sin(angle) * radius * score;
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = "rgba(24,191,242,.2)";
-      ctx.strokeStyle = "#18bff2";
-      ctx.lineWidth = 3;
-      ctx.fill();
-      ctx.stroke();
-    };
-    const drawHeatmap = () => {
-      const chart = setup("reportHeatmapChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.heatmap) ? data.heatmap : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const maxIntensity = Math.max(1, ...rows.map((row) => Number(row.intensity || 0)));
-      const cols = Math.min(7, Math.max(1, rows.length));
-      const boxGap = 7;
-      const pad = { left: 18, right: 18, top: 24, bottom: 28 };
-      const cellW = (width - pad.left - pad.right - boxGap * (cols - 1)) / cols;
-      const cellH = Math.min(44, (height - pad.top - pad.bottom - boxGap * Math.ceil(rows.length / cols)) / Math.ceil(rows.length / cols));
-      rows.forEach((row, index) => {
-        const col = index % cols;
-        const line = Math.floor(index / cols);
-        const x = pad.left + col * (cellW + boxGap);
-        const y = pad.top + line * (cellH + boxGap);
-        const intensity = Math.max(0, Math.min(1, Number(row.intensity || 0) / maxIntensity));
-        const hue = Number(row.profit || 0) >= 0 ? [33, 207, 166] : [255, 111, 163];
-        rounded(ctx, x, y, cellW, cellH, 8);
-        ctx.fillStyle = `rgba(${hue[0]},${hue[1]},${hue[2]},${.16 + intensity * .72})`;
+        ctx.roundRect(pad.l, cy - 11, trackW, 22, 6);
         ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,.72)";
-        ctx.stroke();
-        text(ctx, row.label, x + cellW / 2, y + cellH / 2 - 7, 10, "#112233", 900, "center");
-        text(ctx, shortMoney(row.revenue || row.expense || 0), x + cellW / 2, y + cellH / 2 + 8, 9, "#667085", 800, "center");
-      });
-    };
-    const drawScatter = () => {
-      const chart = setup("reportScatterChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.scatter) ? data.scatter : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 72, right: 28, top: 28, bottom: 48 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const maxX = niceMax(Math.max(1, ...rows.map((row) => Number(row.revenue || 0))));
-      const maxY = niceMax(Math.max(1, ...rows.map((row) => Number(row.expense || 0))));
-      const x = (value) => pad.left + Math.max(0, Number(value || 0)) / maxX * plotW;
-      const y = (value) => pad.top + plotH - Math.max(0, Number(value || 0)) / maxY * plotH;
-      ctx.strokeStyle = "rgba(17,34,51,.1)";
-      for (let i = 0; i <= 4; i += 1) {
-        const gx = pad.left + (i / 4) * plotW;
-        const gy = pad.top + (i / 4) * plotH;
-        ctx.beginPath();
-        ctx.moveTo(gx, pad.top);
-        ctx.lineTo(gx, pad.top + plotH);
-        ctx.moveTo(pad.left, gy);
-        ctx.lineTo(pad.left + plotW, gy);
-        ctx.stroke();
-      }
-      rows.forEach((row) => {
-        const profit = Number(row.profit || 0);
-        const radius = Math.max(5, Math.min(15, Math.sqrt(Math.abs(profit)) / 800));
-        ctx.beginPath();
-        ctx.arc(x(row.revenue), y(row.expense), radius, 0, Math.PI * 2);
-        ctx.fillStyle = profit >= 0 ? "rgba(33,207,166,.76)" : "rgba(255,111,163,.76)";
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,.9)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      });
-      text(ctx, "Doanh thu", pad.left + plotW / 2, height - 18, 11, "#667085", 900, "center");
-      ctx.save();
-      ctx.translate(20, pad.top + plotH / 2);
-      ctx.rotate(-Math.PI / 2);
-      text(ctx, "Chi phí", 0, 0, 11, "#667085", 900, "center");
-      ctx.restore();
-      text(ctx, shortMoney(maxX), pad.left + plotW, height - 34, 10, "#667085", 800, "right");
-      text(ctx, shortMoney(maxY), pad.left - 10, pad.top, 10, "#667085", 800, "right");
-    };
-    const drawArea = () => {
-      const chart = setup("reportAreaChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.trend) ? data.trend : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 74, right: 24, top: 28, bottom: 44 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const values = rows.map((row) => Number(row.realizedProfit || 0));
-      const maxAbs = niceMax(Math.max(1, ...values.map((value) => Math.abs(value))));
-      const zeroY = pad.top + plotH / 2;
-      const x = (index) => pad.left + (rows.length === 1 ? plotW / 2 : (index / (rows.length - 1)) * plotW);
-      const y = (value) => zeroY - Number(value || 0) / maxAbs * (plotH / 2);
-      ctx.strokeStyle = "rgba(17,34,51,.09)";
-      for (let i = -2; i <= 2; i += 1) {
-        const lineY = zeroY - (i / 2) * (plotH / 2);
-        ctx.beginPath();
-        ctx.moveTo(pad.left, lineY);
-        ctx.lineTo(pad.left + plotW, lineY);
-        ctx.stroke();
-      }
-      const points = values.map((value, index) => ({ x: x(index), y: y(value) }));
-      ctx.beginPath();
-      points.forEach((point, index) => index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y));
-      const gradient = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
-      gradient.addColorStop(0, "rgba(33,207,166,.42)");
-      gradient.addColorStop(.5, "rgba(24,191,242,.16)");
-      gradient.addColorStop(1, "rgba(255,111,163,.28)");
-      ctx.lineTo(points[points.length - 1].x, zeroY);
-      ctx.lineTo(points[0].x, zeroY);
-      ctx.closePath();
-      ctx.fillStyle = gradient;
-      ctx.fill();
-      ctx.strokeStyle = "#21cfa6";
-      ctx.lineWidth = 3;
-      smoothLine(ctx, points);
-      ctx.stroke();
-      rows.forEach((row, index) => {
-        if (index % Math.ceil(rows.length / 6) === 0 || index === rows.length - 1) {
-          text(ctx, row.label, x(index), height - 20, 10, "#667085", 850, "center");
-        }
-      });
-      text(ctx, shortMoney(maxAbs), pad.left - 12, pad.top, 10, "#667085", 800, "right");
-      text(ctx, shortMoney(-maxAbs), pad.left - 12, pad.top + plotH, 10, "#667085", 800, "right");
-    };
-    const drawColumn = () => {
-      const chart = setup("reportColumnChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.trend) ? data.trend.slice(-10) : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const series = chartMode === "doanhthu"
-        ? [
-            ["revenue", "#18bff2"],
-            ["paidRevenue", "#21cfa6"],
-            ["outstandingRevenue", "#ff6fa3"]
-          ]
-        : chartMode === "chiphi"
-          ? [
-              ["expense", "#ffd166"]
-            ]
-          : [
-              ["revenue", "#18bff2"],
-              ["expense", "#ffd166"],
-              ["realizedProfit", "#21cfa6"]
-            ];
-      const pad = { left: 72, right: 28, top: 28, bottom: 46 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const values = rows.flatMap((row) => series.map(([key]) => Number(row[key] || 0)));
-      const maxAbs = niceMax(Math.max(1, ...values.map((value) => Math.abs(value))));
-      const zeroY = pad.top + plotH / 2;
-      const y = (value) => zeroY - Number(value || 0) / maxAbs * (plotH / 2);
-      ctx.strokeStyle = "rgba(17,34,51,.09)";
-      for (let i = -2; i <= 2; i += 1) {
-        const lineY = zeroY - (i / 2) * (plotH / 2);
-        ctx.beginPath();
-        ctx.moveTo(pad.left, lineY);
-        ctx.lineTo(pad.left + plotW, lineY);
-        ctx.stroke();
-        text(ctx, shortMoney((maxAbs / 2) * i), pad.left - 12, lineY, 10, "#667085", 800, "right");
-      }
-      const groupGap = Math.max(10, plotW / rows.length * .14);
-      const groupW = (plotW - groupGap * (rows.length - 1)) / rows.length;
-      const barGap = 4;
-      const barW = Math.max(5, (groupW - barGap * (series.length - 1)) / series.length);
-      rows.forEach((row, rowIndex) => {
-        const groupX = pad.left + rowIndex * (groupW + groupGap);
-        series.forEach(([key, color], seriesIndex) => {
-          const value = Number(row[key] || 0);
-          const topY = value >= 0 ? y(value) : zeroY;
-          const barH = Math.max(2, Math.abs(y(value) - zeroY));
-          rounded(ctx, groupX + seriesIndex * (barW + barGap), topY, barW, barH, 6);
-          ctx.fillStyle = value < 0 ? "#ff6fa3" : color;
+
+        const fillW = b.value > 0 ? Math.max(8, (b.value / maxVal) * trackW) : 0;
+        if (fillW > 0) {
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.roundRect(pad.l, cy - 11, fillW, 22, 6);
           ctx.fill();
-        });
-        if (rowIndex % Math.ceil(rows.length / 5) === 0 || rowIndex === rows.length - 1) {
-          text(ctx, row.label, groupX + groupW / 2, height - 20, 10, "#667085", 850, "center");
         }
+
+        ctx.fillStyle = "#0f172a";
+        ctx.textAlign = "left";
+        ctx.fillText(shortMoney(b.value) + " đ", pad.l + trackW + 10, cy);
       });
     };
-    const drawPie = () => {
-      const chart = setup("reportPieChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = (Array.isArray(data.structure) ? data.structure : []).filter((row) => Number(row.value || 0) > 0);
-      if (!rows.length) return empty(ctx, width, height);
-      const total = rows.reduce((sum, row) => sum + Number(row.value || 0), 0);
-      const cx = width < 430 ? width / 2 : width * .35;
-      const cy = height / 2;
-      const radius = Math.min(height * .35, width * .24, 92);
-      let start = -Math.PI / 2;
-      rows.forEach((row, index) => {
-        const share = Number(row.value || 0) / total;
-        const end = start + share * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, radius, start, end);
-        ctx.closePath();
-        ctx.fillStyle = colors[index % colors.length];
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,.86)";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        const mid = start + (end - start) / 2;
-        if (share > .07) {
-          text(ctx, `${Math.round(share * 100)}%`, cx + Math.cos(mid) * radius * .62, cy + Math.sin(mid) * radius * .62, 12, "#fff", 1000, "center");
-        }
-        start = end;
-      });
-      const legendX = width < 430 ? 24 : cx + radius + 32;
-      const legendY = width < 430 ? height - rows.length * 24 - 6 : Math.max(36, cy - rows.length * 13);
-      rows.forEach((row, index) => {
-        const y = legendY + index * 26;
-        ctx.fillStyle = colors[index % colors.length];
-        ctx.beginPath();
-        ctx.arc(legendX, y, 5, 0, Math.PI * 2);
-        ctx.fill();
-        text(ctx, row.label, legendX + 14, y - 5, 12, "#112233", 900);
-        text(ctx, shortMoney(row.value), legendX + 14, y + 10, 10, "#667085", 800);
-      });
-    };
-    const drawDotLine = () => {
-      const chart = setup("reportDotLineChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.trend) ? data.trend : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 46, right: 18, top: 30, bottom: 34 };
-      const plotW = width - pad.left - pad.right;
-      const plotH = height - pad.top - pad.bottom;
-      const values = rows.map((row) => Number(row.revenue || 0) > 0 ? Number(row.paidRevenue || 0) / Number(row.revenue || 1) * 100 : 0);
-      const x = (index) => pad.left + (rows.length === 1 ? plotW / 2 : index / (rows.length - 1) * plotW);
-      const y = (value) => pad.top + plotH - Math.max(0, Math.min(100, value)) / 100 * plotH;
-      ctx.strokeStyle = "rgba(17,34,51,.1)";
-      [0, 25, 50, 75, 100].forEach((tick) => {
-        const lineY = y(tick);
-        ctx.beginPath();
-        ctx.moveTo(pad.left, lineY);
-        ctx.lineTo(pad.left + plotW, lineY);
-        ctx.stroke();
-        text(ctx, `${tick}%`, pad.left - 8, lineY, 9, "#667085", 800, "right");
-      });
-      const points = values.map((value, index) => ({ x: x(index), y: y(value), value }));
-      ctx.strokeStyle = "#8b6bff";
-      ctx.lineWidth = 3;
-      smoothLine(ctx, points);
-      ctx.stroke();
-      points.forEach((point, index) => {
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = colors[index % colors.length];
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      });
-      const last = points[points.length - 1];
-      if (last) text(ctx, `${Math.round(last.value)}%`, last.x, Math.max(18, last.y - 16), 12, "#112233", 950, "center");
-    };
-    const drawLollipop = () => {
-      const chart = setup("reportLollipopChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.dailyBars) ? data.dailyBars.slice(0, 6) : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const pad = { left: 58, right: 24, top: 26, bottom: 22 };
-      const plotW = width - pad.left - pad.right;
-      const rowH = (height - pad.top - pad.bottom) / rows.length;
-      const max = niceMax(Math.max(1, ...rows.map((row) => Math.max(Number(row.revenue || 0), Number(row.expense || 0), Math.abs(Number(row.profit || 0))))));
-      rows.forEach((row, index) => {
-        const value = Math.max(Number(row.revenue || 0), Number(row.expense || 0), Math.abs(Number(row.profit || 0)));
-        const y = pad.top + rowH * index + rowH / 2;
-        const x = pad.left + value / max * plotW;
-        text(ctx, row.label, pad.left - 10, y, 10, "#112233", 900, "right");
-        ctx.strokeStyle = "rgba(17,34,51,.12)";
-        ctx.lineWidth = 4;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(pad.left, y);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(x, y, 8, 0, Math.PI * 2);
-        ctx.fillStyle = colors[index % colors.length];
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        text(ctx, shortMoney(value), Math.min(width - 42, x + 12), y, 10, "#667085", 850);
-      });
-    };
-    const drawPolar = () => {
-      const chart = setup("reportPolarChart");
-      if (!chart) return;
-      const { ctx, width, height } = chart;
-      const rows = Array.isArray(data.trend) ? data.trend.filter((row) => Number(row.revenue || 0) > 0).slice(-12) : [];
-      if (!rows.length) return empty(ctx, width, height);
-      const cx = width / 2;
-      const cy = height / 2 + 5;
-      const radius = Math.min(width, height) * .32;
-      const max = niceMax(Math.max(1, ...rows.map((row) => Number(row.revenue || 0))));
-      const step = Math.PI * 2 / rows.length;
-      rows.forEach((row, index) => {
-        const value = Number(row.revenue || 0);
-        const r = Math.max(14, radius * value / max);
-        const start = -Math.PI / 2 + index * step + .02;
-        const end = start + step - .04;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, r, start, end);
-        ctx.closePath();
-        ctx.fillStyle = colors[index % colors.length];
-        ctx.globalAlpha = .78;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      });
-      [0.33, 0.66, 1].forEach((ratio) => {
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius * ratio, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(17,34,51,.1)";
-        ctx.stroke();
-      });
-      text(ctx, "Doanh thu", cx, cy - 6, 11, "#667085", 900, "center");
-      text(ctx, shortMoney(max), cx, cy + 12, 13, "#112233", 950, "center");
-    };
-    const render = () => {
+
+    const renderAll = () => {
       drawTrend();
-      drawDonut();
-      drawBars();
-      drawStackedBars();
-      drawWaterfall();
-      drawGauge();
-      drawRadar();
-      drawHeatmap();
-      drawScatter();
-      drawArea();
-      drawColumn();
-      drawPie();
-      drawDotLine();
-      drawLollipop();
-      drawPolar();
+      drawStructure();
     };
-    const renderAiInsight = (panel, insight) => {
-      const bullets = Array.isArray(insight?.bullets) ? insight.bullets.slice(0, 3) : [];
-      panel.classList.remove("is-loading");
-      panel.innerHTML = `
-        <div class="report-ai-insight__head">
-          <span class="report-ai-insight__label">AI phân tích</span>
-          <span class="report-ai-insight__tone">${escapeHtml(insight?.toneLabel || insight?.tone || "Tự động")}</span>
-        </div>
-        <strong>${escapeHtml(insight?.headline || "AI chưa có đủ dữ liệu để kết luận.")}</strong>
-        ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
-        ${insight?.action ? `<div class="report-ai-insight__action">${escapeHtml(insight.action)}</div>` : ""}
-      `;
-    };
-    const attachAiInsightPanels = () => {
-      Object.entries(aiChartTitles).forEach(([chartId, title]) => {
-        const canvas = document.getElementById(chartId);
-        const card = canvas?.closest(".report-chart-card");
-        if (!card || card.querySelector(`.report-ai-insight[data-ai-chart="${chartId}"]`)) return;
-        const panel = document.createElement("div");
-        panel.className = "report-ai-insight is-loading";
-        panel.dataset.aiChart = chartId;
-        panel.innerHTML = `
-          <div class="report-ai-insight__head">
-            <span class="report-ai-insight__label">AI phân tích</span>
-            <span class="report-ai-insight__tone">Đang đọc</span>
-          </div>
-          <strong>Đang phân tích ${escapeHtml(title.toLowerCase())}...</strong>
-          <ul><li>AI sẽ đọc số liệu, tìm điểm lệch và gợi ý hành động kế toán phù hợp.</li></ul>
-        `;
-        card.appendChild(panel);
-      });
-    };
-    const loadAiInsights = async () => {
-      attachAiInsightPanels();
-      const endpoint = `/api/accounting/reports/ai-insights${window.location.search || ""}`;
-      try {
-        const response = await fetch(endpoint, { credentials: "same-origin" });
-        const json = await response.json();
-        if (!response.ok || !json.ok) throw new Error(json.message || "Không thể tải AI phân tích.");
-        const insights = Array.isArray(json.data?.charts) ? json.data.charts : [];
-        insights.forEach((insight) => {
-          const chartId = String(insight.chartId || "");
-          const safeChartId = window.CSS?.escape ? CSS.escape(chartId) : chartId.replace(/["\\]/g, "\\$&");
-          const panel = document.querySelector(`.report-ai-insight[data-ai-chart="${safeChartId}"]`);
-          if (panel) renderAiInsight(panel, insight);
-        });
-      } catch (error) {
-        document.querySelectorAll(".report-ai-insight").forEach((panel) => {
-          renderAiInsight(panel, {
-            tone: "fallback",
-            toneLabel: "Local",
-            headline: "Chưa gọi được AI phân tích, hệ thống giữ chế độ đọc biểu đồ cơ bản.",
-            bullets: ["Kiểm tra đăng nhập, quyền kế toán hoặc cấu hình provider AI nếu muốn phân tích nâng cao."],
-            action: "Trang vẫn dùng được; biểu đồ và số liệu không bị ảnh hưởng."
-          });
-        });
-      }
-    };
-    wireChartFilters();
-    render();
-    wireChartTooltips();
-    loadAiInsights();
-    window.addEventListener("resize", () => window.requestAnimationFrame(render), { passive: true });
+    renderAll();
+    window.addEventListener("resize", () => window.requestAnimationFrame(renderAll), { passive: true });
   })();
 </script>
 
