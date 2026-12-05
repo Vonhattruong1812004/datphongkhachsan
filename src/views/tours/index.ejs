@@ -1,100 +1,559 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
 <%
-  const queryParams = new URLSearchParams();
   const selectedAttr = (value, target) => String(value || "") === String(target || "") ? "selected" : "";
+  const hasActiveFilter = Boolean(filters.q || filters.dia_diem || filters.hotel_city || filters.loai_tour);
+  const cityLabelMap = {
+    "An Giang": "An Giang",
+    "Ba Ria - Vung Tau": "Bà Rịa - Vũng Tàu",
+    "Bac Giang": "Bắc Giang",
+    "Bac Kan": "Bắc Kạn",
+    "Bac Lieu": "Bạc Liêu",
+    "Bac Ninh": "Bắc Ninh",
+    "Ben Tre": "Bến Tre",
+    "Binh Dinh": "Bình Định",
+    "Binh Duong": "Bình Dương",
+    "Binh Phuoc": "Bình Phước",
+    "Binh Thuan": "Bình Thuận",
+    "Ca Mau": "Cà Mau",
+    "Can Tho": "Cần Thơ",
+    "Cao Bang": "Cao Bằng",
+    "Da Nang": "Đà Nẵng",
+    "Dak Lak": "Đắk Lắk",
+    "Dak Nong": "Đắk Nông",
+    "Dien Bien": "Điện Biên",
+    "Dong Nai": "Đồng Nai",
+    "Dong Thap": "Đồng Tháp",
+    "Gia Lai": "Gia Lai",
+    "Ha Giang": "Hà Giang",
+    "Ha Nam": "Hà Nam",
+    "Ha Noi": "Hà Nội",
+    "Ha Tinh": "Hà Tĩnh",
+    "Hai Duong": "Hải Dương",
+    "Hai Phong": "Hải Phòng",
+    "Hau Giang": "Hậu Giang",
+    "Ho Chi Minh": "TP. Hồ Chí Minh",
+    "Hoa Binh": "Hòa Bình",
+    "Hung Yen": "Hưng Yên",
+    "Khanh Hoa": "Khánh Hòa",
+    "Kien Giang": "Kiên Giang",
+    "Kon Tum": "Kon Tum",
+    "Lai Chau": "Lai Châu",
+    "Lam Dong": "Lâm Đồng",
+    "Lang Son": "Lạng Sơn",
+    "Lao Cai": "Lào Cai",
+    "Long An": "Long An",
+    "Nam Dinh": "Nam Định",
+    "Nghe An": "Nghệ An",
+    "Ninh Binh": "Ninh Bình",
+    "Ninh Thuan": "Ninh Thuận",
+    "Phu Tho": "Phú Thọ",
+    "Phu Yen": "Phú Yên",
+    "Quang Binh": "Quảng Bình",
+    "Quang Nam": "Quảng Nam",
+    "Quang Ngai": "Quảng Ngãi",
+    "Quang Ninh": "Quảng Ninh",
+    "Quang Tri": "Quảng Trị",
+    "Soc Trang": "Sóc Trăng",
+    "Son La": "Sơn La",
+    "Tay Ninh": "Tây Ninh",
+    "Thai Binh": "Thái Bình",
+    "Thai Nguyen": "Thái Nguyên",
+    "Thanh Hoa": "Thanh Hóa",
+    "Thua Thien Hue": "Thừa Thiên Huế",
+    "Tien Giang": "Tiền Giang",
+    "Tra Vinh": "Trà Vinh",
+    "Tuyen Quang": "Tuyên Quang",
+    "Vinh Long": "Vĩnh Long",
+    "Vinh Phuc": "Vĩnh Phúc",
+    "Yen Bai": "Yên Bái"
+  };
+  const formatCityLabel = (c) => cityLabelMap[String(c || "").trim()] || c;
+  const preferredCities = ["Can Tho", "Da Nang", "Kien Giang", "Quang Nam", "Lao Cai", "Khanh Hoa", "Lam Dong"];
+  const allCities = options.cities || [];
+  const quickCities = preferredCities.filter((c) => allCities.includes(c)).concat(allCities.filter((c) => !preferredCities.includes(c))).slice(0, 5);
 %>
 
 <style>
-  .tour-page{min-height:calc(100vh - 76px);padding:24px 0 64px;background:linear-gradient(180deg,#eaf4ff 0%,#f8fbff 280px,#ffffff 100%);color:#102033}
-  .tour-shell{width:min(1220px,calc(100vw - 32px));margin:0 auto;display:grid;gap:18px}
-  .tour-hero,.tour-panel,.tour-card{border:1px solid #cfe5ff;border-radius:8px;background:#fff;box-shadow:0 14px 34px rgba(0,59,149,.08)}
-  .tour-hero{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;overflow:hidden}
-  .tour-hero__copy{padding:24px}
-  .tour-kicker{display:inline-flex;border-radius:999px;padding:7px 11px;background:#e0f2fe;color:#075985;font-size:12px;font-weight:900}
-  .tour-hero h1{margin:14px 0 8px;color:#003b95;font-size:42px;line-height:1.02;letter-spacing:-.04em}
-  .tour-hero p,.tour-muted{color:#64748b;line-height:1.65}
-  .tour-hero__media{min-height:300px;background:url("/uploads/destinations/da-nang-ba-na.jpg") center/cover no-repeat}
-  .tour-filter{padding:18px}
-  .tour-filter form{display:grid;grid-template-columns:1.3fr 1fr 1fr .8fr auto;gap:10px;align-items:end}
-  .tour-field{display:grid;gap:6px}
-  .tour-field label{font-size:12px;font-weight:900;color:#173651;text-transform:uppercase;letter-spacing:.05em}
-  .tour-field input,.tour-field select{min-height:44px;border:1px solid #cfe5ff;border-radius:8px;background:#fff;color:#102033;padding:9px 12px;font:inherit}
-  .tour-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;border:1px solid #bfdbfe;background:#eff6ff;color:#003b95;padding:9px 14px;font-weight:900;text-decoration:none;cursor:pointer}
-  .tour-button--primary{border-color:#006ce4;background:#006ce4;color:#fff}
-  .tour-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-  .tour-card{overflow:hidden;text-decoration:none;color:inherit;display:flex;flex-direction:column;height:100%;transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
-  .tour-card:hover{border-color:#60a5fa;box-shadow:0 16px 36px rgba(0,108,228,.12);transform:translateY(-2px)}
-  .tour-card__media{display:block;overflow:hidden;flex-shrink:0}
-  .tour-card img{width:100%;height:190px;object-fit:cover;display:block;background:#dbeafe;transition:transform .24s ease}
-  .tour-card:hover img{transform:scale(1.04)}
-  .tour-card__body{padding:16px;display:flex;flex-direction:column;gap:10px;flex:1}
-  .tour-card h2{margin:0;color:#102033;font-size:20px;line-height:1.28;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .tour-card h2 a{color:inherit;text-decoration:none}
-  .tour-card h2 a:hover{color:#0057b8}
-  .tour-meta,.tour-chip-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .tour-chip{border:1px solid #bae6fd;border-radius:999px;background:#eff6ff;color:#075985;padding:5px 9px;font-size:12px;font-weight:850}
-  .tour-price{margin-top:auto;color:#047857;font-size:22px;font-weight:1000;letter-spacing:-.02em}
-  .tour-actions{display:flex;gap:8px;flex-wrap:wrap}
-  .tour-card .tour-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .tour-card .tour-actions .tour-button{padding:9px 10px;font-size:13.5px;white-space:nowrap}
-  .tour-empty{padding:20px;border:1px dashed #bfdbfe;border-radius:8px;background:#f8fbff;color:#64748b}
-  .tour-alert{padding:12px 14px;border-radius:8px;background:#ecfdf5;border:1px solid #bbf7d0;color:#047857;font-weight:850}
-  @media(max-width:1000px){.tour-hero,.tour-filter form,.tour-grid{grid-template-columns:1fr}.tour-hero__media{min-height:220px}}
+  .tour-page {
+    min-height: calc(100vh - 76px);
+    padding: 24px 0 68px;
+    background: #f5f7fa;
+    color: #102033;
+  }
+  .tour-shell {
+    width: min(1140px, calc(100vw - 32px));
+    margin: 0 auto;
+    display: grid;
+    gap: 20px;
+  }
+  .tour-hero {
+    position: relative;
+    min-height: 256px;
+    padding: 34px 36px;
+    border-radius: 14px !important;
+    border: 0 !important;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    background:
+      linear-gradient(95deg, rgba(9, 25, 45, 0.84) 0%, rgba(9, 25, 45, 0.56) 54%, rgba(9, 25, 45, 0.22) 100%),
+      url("/uploads/destinations/da-nang-ba-na.jpg") center 56% / cover no-repeat !important;
+  }
+  .tour-hero__copy {
+    max-width: 650px;
+    display: grid;
+    gap: 12px;
+  }
+  .tour-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: fit-content;
+    border-radius: 999px;
+    padding: 6px 13px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    color: #f0f9ff !important;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .tour-hero h1 {
+    margin: 0;
+    color: #ffffff !important;
+    font-size: clamp(28px, 3.2vw, 40px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+  .tour-hero p {
+    margin: 0;
+    color: rgba(241, 245, 249, 0.92) !important;
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+  .tour-hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 6px;
+  }
+  .tour-hero__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 18px;
+    border-radius: 10px !important;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: transform 0.15s ease, background-color 0.15s ease;
+  }
+  .tour-hero__btn--primary {
+    background: #0065d1 !important;
+    color: #ffffff !important;
+    border: 0 !important;
+  }
+  .tour-hero__btn--primary:hover {
+    background: #0052ad !important;
+    transform: translateY(-1px);
+  }
+  .tour-hero__btn--ghost {
+    background: rgba(15, 23, 42, 0.52) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  }
+  .tour-hero__btn--ghost:hover {
+    background: rgba(15, 23, 42, 0.72) !important;
+    transform: translateY(-1px);
+  }
+
+  .tour-filter {
+    background: #ffffff !important;
+    border: 1px solid #dbe3ec !important;
+    border-radius: 14px !important;
+    padding: 20px 22px;
+    display: grid;
+    gap: 16px;
+  }
+  .tour-filter__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .tour-filter__title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tour-filter__title-group h2 {
+    margin: 0;
+    font-size: 19px;
+    line-height: 1.3;
+    color: #0f2442 !important;
+  }
+  .tour-filter__count {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #0057b8;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .tour-filter__quick {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .tour-quick-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid #dbe4ef;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+  .tour-quick-chip:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #0057b8;
+  }
+  .tour-quick-chip.is-active {
+    background: #0065d1;
+    border-color: #0065d1;
+    color: #ffffff;
+  }
+  .tour-quick-chip--reset {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #be123c;
+  }
+  .tour-quick-chip--reset:hover {
+    background: #ffe4e6;
+    border-color: #fda4af;
+    color: #9f1239;
+  }
+
+  .tour-filter form {
+    display: grid;
+    grid-template-columns: 1.35fr 1.1fr 0.95fr 0.95fr auto;
+    gap: 12px;
+    align-items: end;
+  }
+  .tour-field {
+    display: grid;
+    gap: 7px;
+    align-content: start;
+    min-width: 0;
+  }
+  .tour-field label {
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.3;
+    color: #334155 !important;
+    margin: 0;
+  }
+  .tour-field input,
+  .tour-field select {
+    width: 100%;
+    height: 46px;
+    min-height: 46px;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    background-color: #f8fafc !important;
+    color: #0f2442 !important;
+    padding: 0 13px;
+    font: inherit;
+    font-size: 14.5px;
+    min-width: 0;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .tour-field input:focus,
+  .tour-field select:focus {
+    background-color: #ffffff !important;
+    border-color: #0065d1 !important;
+    box-shadow: 0 0 0 3px rgba(0, 101, 209, 0.12) !important;
+    outline: none;
+  }
+  .tour-filter__submit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 46px !important;
+    min-height: 46px !important;
+    padding: 0 22px !important;
+    border-radius: 10px !important;
+    border: 0 !important;
+    background: #0065d1 !important;
+    color: #ffffff !important;
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tour-filter__submit:hover {
+    background: #0052ad !important;
+  }
+
+  .tour-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
+  }
+  .tour-card {
+    border: 1px solid #dbe3ec !important;
+    border-radius: 14px !important;
+    background: #ffffff !important;
+    overflow: hidden;
+    text-decoration: none;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  }
+  .tour-card:hover {
+    border-color: #60a5fa !important;
+    transform: translateY(-2px);
+  }
+  .tour-card__media {
+    display: block;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .tour-card img {
+    width: 100%;
+    height: 200px;
+    object-fit: cover;
+    display: block;
+    background: #dbeafe;
+    transition: transform 0.24s ease;
+  }
+  .tour-card:hover img {
+    transform: scale(1.04);
+  }
+  .tour-card__body {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+  }
+  .tour-card h2 {
+    margin: 0;
+    color: #0f2442 !important;
+    font-size: 19px;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .tour-card h2 a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .tour-card h2 a:hover {
+    color: #0057b8;
+  }
+  .tour-muted {
+    margin: 0;
+    color: #52657b !important;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .tour-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .tour-chip {
+    border: 1px solid #dbeafe;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #0057b8;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .tour-price {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #eef2f7;
+    color: #047857;
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+  }
+  .tour-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .tour-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 42px;
+    min-height: 42px;
+    border-radius: 10px !important;
+    border: 1px solid #bfdbfe !important;
+    background: #eff6ff !important;
+    color: #0057b8 !important;
+    padding: 0 10px;
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .tour-button:hover {
+    background: #dbeafe !important;
+    border-color: #60a5fa !important;
+  }
+  .tour-button--primary {
+    border-color: transparent !important;
+    background: #0065d1 !important;
+    color: #ffffff !important;
+  }
+  .tour-button--primary:hover {
+    background: #0052ad !important;
+  }
+  .tour-empty {
+    padding: 28px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #64748b;
+    text-align: center;
+  }
+  .tour-alert {
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #ecfdf5;
+    border: 1px solid #bbf7d0;
+    color: #047857;
+    font-weight: 700;
+  }
+  @media (max-width: 1020px) {
+    .tour-filter form {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tour-filter__submit {
+      grid-column: 1 / -1;
+    }
+    .tour-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 680px) {
+    .tour-hero {
+      padding: 24px 20px;
+      min-height: 220px;
+    }
+    .tour-filter {
+      padding: 16px;
+    }
+    .tour-filter form,
+    .tour-grid {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>
 
 <main class="tour-page">
   <div class="tour-shell">
     <section class="tour-hero">
       <div class="tour-hero__copy">
-        <span class="tour-kicker">Bento Travel · Gói tour du lịch</span>
-        <h1>Chọn tour, giữ phòng gần điểm đến.</h1>
-        <p>Khách có thể xem tour nổi bật, lọc theo địa điểm, loại tour và ngân sách. Mỗi tour đều nối sang tìm phòng gần điểm tham quan để tạo combo nghỉ dưỡng rõ ràng hơn.</p>
-        <div class="tour-actions">
-          <a class="tour-button tour-button--primary" href="#tour-list">Xem danh sách tour ↓</a>
-          <a class="tour-button" href="/booking/search">Tìm phòng trước →</a>
+        <span class="tour-kicker">Bento Travel · Gói tour trải nghiệm</span>
+        <h1>Chọn tour, giữ phòng gần điểm đến</h1>
+        <p>Khám phá các lịch trình tham quan trong ngày và nghỉ dưỡng chọn lọc, dễ kết nối trực tiếp với khách sạn hoặc resort gần điểm khởi hành.</p>
+        <div class="tour-hero__actions">
+          <a class="tour-hero__btn tour-hero__btn--primary" href="#tour-list">Xem danh sách tour ↓</a>
+          <a class="tour-hero__btn tour-hero__btn--ghost" href="/booking/search">Tìm phòng lưu trú →</a>
         </div>
       </div>
-      <div class="tour-hero__media" aria-hidden="true"></div>
     </section>
 
     <% if (successMessage) { %><div class="tour-alert"><%= successMessage %></div><% } %>
 
     <section class="tour-panel tour-filter">
+      <div class="tour-filter__head">
+        <div class="tour-filter__title-group">
+          <h2>Tìm gói tour phù hợp</h2>
+          <span class="tour-filter__count"><%= tours.length %> gói tour</span>
+        </div>
+        <div class="tour-filter__quick" aria-label="Lọc nhanh theo điểm đến">
+          <a class="tour-quick-chip <%= !hasActiveFilter ? "is-active" : "" %>" href="/tours">Tất cả</a>
+          <% quickCities.forEach((city) => { %>
+            <a class="tour-quick-chip <%= String(filters.hotel_city || "") === String(city) ? "is-active" : "" %>" href="/tours?hotel_city=<%= encodeURIComponent(city) %>"><%= formatCityLabel(city) %></a>
+          <% }) %>
+          <% if (hasActiveFilter) { %>
+            <a class="tour-quick-chip tour-quick-chip--reset" href="/tours">Xoá lọc ✕</a>
+          <% } %>
+        </div>
+      </div>
+
       <form action="/tours" method="get">
         <div class="tour-field">
-          <label>Tìm tour</label>
-          <input name="q" value="<%= filters.q || "" %>" placeholder="Tên tour, lịch trình, điểm đến..." />
+          <label for="tour_q">Từ khoá tour</label>
+          <input id="tour_q" name="q" value="<%= filters.q || "" %>" placeholder="Tên tour, lịch trình, điểm đến..." />
         </div>
         <div class="tour-field">
-          <label>Gần địa điểm</label>
-          <input name="dia_diem" value="<%= filters.dia_diem || "" %>" placeholder="VD: Chợ nổi, Bà Nà..." />
+          <label for="tour_dia_diem">Gần địa điểm</label>
+          <input id="tour_dia_diem" name="dia_diem" value="<%= filters.dia_diem || "" %>" placeholder="VD: Chợ nổi, Bà Nà..." />
         </div>
         <div class="tour-field">
-          <label>Tỉnh/thành</label>
-          <select name="hotel_city">
-            <option value="">Tất cả</option>
+          <label for="tour_city">Tỉnh/thành</label>
+          <select id="tour_city" name="hotel_city">
+            <option value="">Tất cả tỉnh/thành</option>
             <% options.cities.forEach((city) => { %>
-              <option value="<%= city %>" <%= selectedAttr(filters.hotel_city, city) %>><%= city %></option>
+              <option value="<%= city %>" <%= selectedAttr(filters.hotel_city, city) %>><%= formatCityLabel(city) %></option>
             <% }) %>
           </select>
         </div>
         <div class="tour-field">
-          <label>Loại tour</label>
-          <select name="loai_tour">
-            <option value="">Tất cả</option>
+          <label for="tour_type">Loại hình tour</label>
+          <select id="tour_type" name="loai_tour">
+            <option value="">Tất cả loại hình</option>
             <% options.types.forEach((type) => { %>
               <option value="<%= type %>" <%= selectedAttr(filters.loai_tour, type) %>><%= type %></option>
             <% }) %>
           </select>
         </div>
-        <button class="tour-button tour-button--primary" type="submit">Lọc tour</button>
+        <button class="tour-filter__submit" type="submit">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+          <span>Tìm tour</span>
+        </button>
       </form>
     </section>
 
     <section id="tour-list">
       <% if (!tours.length) { %>
-        <div class="tour-empty">Chưa có gói tour phù hợp. Hãy đổi địa điểm hoặc loại tour.</div>
+        <div class="tour-empty">Chưa có gói tour phù hợp với tiêu chí đang chọn. Hãy thử đổi địa điểm hoặc bấm <a href="/tours" style="color:#0065d1;font-weight:700">Xoá bộ lọc</a>.</div>
       <% } else { %>
         <div class="tour-grid">
           <% tours.forEach((tour) => { %>
