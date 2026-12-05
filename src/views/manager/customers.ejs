@@ -8,6 +8,8 @@
   const success = typeof successMessage !== "undefined" ? successMessage : "";
   const page = Number(payload.page || 1);
   const totalPages = Number(payload.totalPages || 1);
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+
   const makeQuery = (overrides = {}) => {
     const next = { ...filters, ...overrides };
     delete next.loai_khach;
@@ -16,939 +18,212 @@
     });
     return new URLSearchParams(next).toString();
   };
+
   const pages = [];
   for (let i = Math.max(1, page - 2); i <= Math.min(totalPages, page + 2); i += 1) pages.push(i);
+
+  const toneToBadge = (tone) => ({
+    green: "adm-badge--ok",
+    cyan: "adm-badge--info",
+    sun: "adm-badge--warn",
+    rose: "adm-badge--danger",
+    slate: "adm-badge--neutral"
+  }[tone || "slate"] || "adm-badge--neutral");
+
+  const cleanEkycOptionLabel = (label) => String(label || "")
+    .replace(/Tất cả eKYC/gi, "Tất cả trạng thái")
+    .replace(/eKYC/gi, "xác thực");
+
+  const formatScoreLabel = (rawLabel) => {
+    const num = parseInt(String(rawLabel || "").replace(/\D+/g, ""), 10);
+    if (!Number.isFinite(num)) return rawLabel || "Cần rà soát";
+    return `Mức giống ${Math.min(99, num)}%`;
+  };
 %>
 
-<style>
-  .crm-home {
-    --crm-ink: #f8fbff;
-    --crm-muted: #c8d8f4;
-    --crm-line: rgba(125, 211, 252, .22);
-    --crm-card: rgba(8, 13, 31, .82);
-    --crm-soft: rgba(15, 23, 42, .74);
-    --crm-surface: #f8fcff;
-    --crm-surface-strong: #ffffff;
-    --crm-form-ink: #102033;
-    --crm-form-muted: #5f6f83;
-    --crm-cyan: #22d3ee;
-    --crm-mint: #34d399;
-    --crm-sun: #fbbf24;
-    --crm-coral: #fb7185;
-    --crm-berry: #a78bfa;
-    --crm-blue: #60a5fa;
-    --crm-shadow: 0 28px 90px rgba(0, 0, 0, .34);
-    --crm-shadow-pop: 0 30px 96px rgba(34, 211, 238, .18);
-    min-height: calc(100vh - 84px);
-    position: relative;
-    isolation: isolate;
-    overflow: clip;
-    padding: 24px 18px 54px;
-    color: var(--crm-ink);
-    background:
-      radial-gradient(ellipse at 50% 118%, rgba(34,211,238,.14), transparent 42%),
-      radial-gradient(ellipse at 13% 14%, rgba(37,99,235,.30), transparent 34%),
-      radial-gradient(ellipse at 86% 10%, rgba(168,85,247,.22), transparent 32%),
-      radial-gradient(ellipse at 74% 82%, rgba(20,184,166,.12), transparent 34%),
-      linear-gradient(180deg, #020617 0%, #071126 48%, #140a2f 78%, #020617 100%);
-  }
-  .crm-home::before,
-  .crm-home::after { content: ""; position: absolute; pointer-events: none; z-index: -1; }
-  .crm-home::before {
-    inset: -18%;
-    height: auto;
-    opacity: .46;
-    background:
-      radial-gradient(circle, rgba(255,255,255,.92) 0 .8px, transparent 1.8px),
-      radial-gradient(circle, rgba(125,211,252,.62) 0 1px, transparent 2.2px),
-      radial-gradient(circle, rgba(196,181,253,.48) 0 .8px, transparent 1.9px);
-    background-size: 118px 118px, 196px 196px, 310px 310px;
-    animation: crm-star-drift 130s linear infinite;
-  }
-  .crm-home::after {
-    inset: -10%;
-    height: auto;
-    opacity: .28;
-    background:
-      radial-gradient(ellipse at 18% 24%, rgba(59,130,246,.30), transparent 29%),
-      radial-gradient(ellipse at 72% 18%, rgba(168,85,247,.24), transparent 30%),
-      radial-gradient(ellipse at 70% 78%, rgba(20,184,166,.16), transparent 34%),
-      radial-gradient(ellipse at 48% 52%, rgba(255,255,255,.12), transparent 18%);
-    filter: blur(2px);
-    animation: crm-nebula-breathe 22s ease-in-out infinite alternate;
-  }
-  .crm-shell { max-width: 1320px; margin: 0 auto; position: relative; }
-  .crm-panel,
-  .crm-hero-main,
-  .crm-table-panel {
-    border: 1px solid var(--crm-line);
-    background: var(--crm-card);
-    box-shadow: var(--crm-shadow);
-    backdrop-filter: blur(24px);
-  }
-  .crm-hero { margin: 12px 0 16px; }
-  .crm-hero-main { position: relative; overflow: hidden; border-radius: 8px; padding: 30px 32px; color: #fff; background: rgba(8,13,31,.88); box-shadow: var(--crm-shadow-pop); border-color: rgba(125,211,252,.24); min-height: 260px; }
-  .crm-hero-main::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    height: 100%;
-    pointer-events: none;
-    background:
-      radial-gradient(circle at 82% 14%, rgba(34,211,238,.22), transparent 32%),
-      radial-gradient(circle at 18% 88%, rgba(168,85,247,.18), transparent 30%),
-      linear-gradient(145deg, rgba(8,13,31,.92), rgba(15,23,42,.74));
-    opacity: 1;
-  }
-  .crm-hero-main::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      radial-gradient(circle at 20% 18%, rgba(255,255,255,.76) 0 1px, transparent 2px),
-      radial-gradient(circle at 68% 34%, rgba(125,211,252,.68) 0 1px, transparent 2px),
-      radial-gradient(circle at 88% 74%, rgba(196,181,253,.70) 0 1px, transparent 2px);
-    background-size: 160px 130px, 210px 170px, 250px 210px;
-    opacity: .54;
-  }
-  .crm-hero-content { position: relative; z-index: 1; max-width: 850px; }
-  .crm-chip { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 7px 12px; border: 1px solid rgba(125,211,252,.28); background: rgba(15,23,42,.72); color: #e6fbff; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0; }
-  .crm-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--crm-cyan); box-shadow: 0 0 0 7px rgba(34,211,238,.16), 0 0 22px rgba(34,211,238,.46); }
-  .crm-hero h1 { position: relative; z-index: 1; max-width: 760px; margin: 22px 0 12px; color: #fff; font-size: clamp(42px, 6vw, 70px); line-height: .98; letter-spacing: 0; text-shadow: 0 0 30px rgba(103,232,249,.16); }
-  .crm-hero h1 span { color: transparent; background: linear-gradient(96deg, #22d3ee 0%, #38bdf8 32%, #a78bfa 66%, #f472b6 100%); -webkit-background-clip: text; background-clip: text; }
-  .crm-lead { position: relative; z-index: 1; max-width: 760px; margin: 0; color: #cfe8ff; font-size: 16px; line-height: 1.65; }
-  .crm-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 9px; margin-top: 20px; }
-  .crm-button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; border-radius: 999px; padding: 9px 16px; border: 1px solid rgba(125,211,252,.22); background: rgba(15,23,42,.72); color: #eef6ff; text-decoration: none; font-size: 14px; font-weight: 850; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease; }
-  .crm-button:hover { transform: translateY(-1px); box-shadow: 0 14px 34px rgba(34,211,238,.14); border-color: rgba(34,211,238,.48); }
-  .crm-button:disabled { cursor: not-allowed; opacity: .62; transform: none; box-shadow: none; }
-  .crm-button--primary { color: #031827; border-color: transparent; background: linear-gradient(135deg, #67e8f9, #38bdf8 48%, #a78bfa); box-shadow: 0 16px 38px rgba(56,189,248,.20); }
-  .crm-hero-main .crm-button { color: #075985; border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.94); }
-  .crm-hero-main .crm-button--primary { background: #fff; color: #075985; box-shadow: 0 16px 34px rgba(5, 16, 31, .24); }
-  .crm-button--danger { color: #fff; border-color: rgba(251,113,133,.34); background: linear-gradient(135deg, #fb7185, #ef4444); }
-  .crm-hero-mark { position: absolute; z-index: 1; right: 28px; bottom: 24px; width: min(320px, 28vw); height: 156px; border-radius: 8px; border: 1px solid rgba(125,211,252,.18); background: rgba(2,6,23,.36); overflow: hidden; }
-  .crm-hero-mark::before { content: ""; position: absolute; left: 50%; top: 52%; width: 126px; height: 126px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle at 34% 34%, #67e8f9 0 12%, #2563eb 44%, #020617 78%); box-shadow: 0 0 38px rgba(34,211,238,.34), 0 0 90px rgba(37,99,235,.28); }
-  .crm-hero-mark::after { content: ""; position: absolute; left: 50%; top: 52%; width: 252px; height: 88px; border-radius: 50%; border: 1px solid rgba(125,211,252,.22); transform: translate(-50%, -50%) rotate(-15deg); }
-  .crm-mark-line { position: absolute; height: 2px; border-radius: 999px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.92)); filter: drop-shadow(0 0 8px rgba(125,211,252,.48)); opacity: .72; }
-  .crm-mark-line span { display: none; }
-  .crm-mark-line:nth-child(1) { width: 92px; left: 18px; top: 34px; }
-  .crm-mark-line:nth-child(2) { width: 52px; right: 34px; top: 42px; transform: rotate(90deg); background: radial-gradient(circle, #fde68a, #fb923c); height: 22px; border-radius: 50%; }
-  .crm-mark-line:nth-child(3) { width: 26px; left: 54px; bottom: 38px; transform: rotate(90deg); background: radial-gradient(circle, #ffffff, #94a3b8); height: 26px; border-radius: 50%; }
-  .crm-mark-line:nth-child(4) { width: 96px; right: -16px; bottom: 36px; transform: rotate(180deg); }
-  .crm-layout { display: grid; gap: 20px; align-items: start; }
-  .crm-filter-panel { position: relative; overflow: hidden; border-radius: 8px; padding: 22px; background: var(--crm-card); border-color: rgba(125,211,252,.22); }
-  .crm-filter-panel::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: linear-gradient(90deg, var(--crm-coral), var(--crm-sun), var(--crm-mint), var(--crm-cyan)); }
-  .crm-panel,
-  .crm-table-panel { border-radius: 8px; padding: 18px; }
-  .crm-panel h2,
-  .crm-table-panel h2 { margin: 0; color: #fff; font-size: 25px; letter-spacing: 0; }
-  .crm-section-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
-  .crm-muted { color: var(--crm-muted); font-size: 13px; line-height: 1.55; }
-  .crm-alert { margin: 12px 0 0; border-radius: 8px; padding: 12px 14px; border: 1px solid rgba(23,32,51,.10); font-size: 14px; font-weight: 800; line-height: 1.5; }
-  .crm-alert--error { color: #b42318; background: #fff4f4; border-color: rgba(255,107,107,.30); }
-  .crm-alert--success { color: #047857; background: #effcf6; border-color: rgba(25,184,121,.28); }
-  .crm-live-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; border-radius: 999px; padding: 7px 12px; color: #e6fbff; background: rgba(34,211,238,.14); border: 1px solid rgba(125,211,252,.22); font-size: 12px; font-weight: 850; }
-  .crm-live-pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--crm-mint); }
-  .crm-table-panel { position: relative; overflow: hidden; border-color: rgba(125,211,252,.22); background: var(--crm-card); }
-  .crm-table-panel::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: linear-gradient(90deg, var(--crm-cyan), var(--crm-mint), var(--crm-sun), var(--crm-coral)); }
-  .crm-table-panel.is-loading { opacity: .78; }
-  .crm-field-grid { display: grid; grid-template-columns: 1.2fr 1.6fr repeat(3, minmax(132px, .8fr)); gap: 14px; margin-top: 18px; }
-  .crm-field { position: relative; display: grid; gap: 7px; }
-  .crm-field::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 8px; background: linear-gradient(90deg, var(--crm-coral), var(--crm-sun), var(--crm-mint), var(--crm-cyan)); opacity: 0; transition: opacity .16s ease; }
-  .crm-field:focus-within::after { opacity: 1; }
-  .crm-field.is-wide { grid-column: 1 / -1; }
-  .crm-field label { color: #e6fbff; font-size: 12px; font-weight: 850; text-transform: uppercase; letter-spacing: 0; }
-  .crm-field input,
-  .crm-field select { width: 100%; min-height: 46px; border-radius: 8px; border: 2px solid rgba(15,23,42,.12); background: #ffffff; color: var(--crm-form-ink); padding: 10px 12px; outline: none; font: inherit; box-shadow: 0 12px 28px rgba(2,6,23,.16); }
-  .crm-field input:focus,
-  .crm-field select:focus { border-color: rgba(34,211,238,.70); box-shadow: 0 0 0 4px rgba(34,211,238,.16), 0 16px 34px rgba(2,6,23,.18); }
-  .crm-table-wrap { overflow: auto; margin-top: 16px; border-radius: 8px; border: 1px solid rgba(125,211,252,.20); background: var(--crm-surface-strong); box-shadow: inset 0 1px 0 rgba(255,255,255,.60); }
-  .crm-table { width: 100%; min-width: 920px; border-collapse: collapse; }
-  .crm-table th { position: sticky; top: 0; z-index: 1; padding: 14px 16px; color: #0f2b42; font-size: 12px; text-align: left; text-transform: uppercase; letter-spacing: 0; background: linear-gradient(180deg, #e9f8ff, #dff5ff); border-bottom: 1px solid rgba(15,43,66,.12); }
-  .crm-table td { padding: 16px; border-top: 1px solid rgba(15,43,66,.08); vertical-align: top; color: var(--crm-form-ink); }
-  .crm-table .crm-muted { color: var(--crm-form-muted); }
-  .crm-table tbody tr { transition: background .16s ease, box-shadow .16s ease; }
-  .crm-table tbody tr:hover { background: #f0fbff; box-shadow: inset 5px 0 0 var(--crm-cyan); }
-  .crm-customer-cell { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 10px; align-items: center; }
-  .crm-avatar { display: inline-flex; width: 42px; height: 42px; align-items: center; justify-content: center; border-radius: 8px; color: #fff; background: linear-gradient(135deg, var(--crm-coral), var(--crm-cyan)); font-weight: 950; box-shadow: 0 10px 22px rgba(0,166,214,.16); text-transform: uppercase; }
-  .crm-code { display: inline-grid; gap: 4px; font-weight: 900; min-width: 0; }
-  .crm-code a { color: #075985; text-decoration: none; }
-  .crm-code a:hover { text-decoration: underline; }
-  .crm-status { display: inline-flex; align-items: center; border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 850; }
-  .crm-status--green { color: #047857; background: #effcf6; box-shadow: inset 0 0 0 1px rgba(25,184,121,.16); }
-  .crm-status--cyan { color: #087894; background: #effbff; box-shadow: inset 0 0 0 1px rgba(0,166,214,.16); }
-  .crm-status--sun { color: #8a5a00; background: #fff8d7; box-shadow: inset 0 0 0 1px rgba(245,183,0,.18); }
-  .crm-status--rose { color: #b42318; background: #fff4f4; box-shadow: inset 0 0 0 1px rgba(255,107,107,.18); }
-  .crm-status--slate { color: #475569; background: #f3f5f8; box-shadow: inset 0 0 0 1px rgba(71,85,105,.12); }
-  .crm-money { font-weight: 900; color: #047857; white-space: nowrap; }
-  .crm-health { display: inline-flex; min-width: 52px; justify-content: center; border-radius: 999px; padding: 6px 9px; color: #075985; background: #e0f7ff; font-weight: 900; box-shadow: inset 0 0 0 1px rgba(14,165,233,.16); }
-  .crm-row-actions { display: grid; grid-template-columns: repeat(3, minmax(62px, max-content)); gap: 7px; align-items: start; margin: 0; }
-  .crm-row-actions form { margin: 0; }
-  .crm-row-actions .crm-button { min-height: 34px; padding: 7px 10px; font-size: 12px; }
-  .crm-row-actions .crm-button { color: #102033; background: #ffffff; border-color: rgba(15,43,66,.12); }
-  .crm-row-actions .crm-button:first-child { background: #e9f8ff; border-color: rgba(14,165,233,.20); color: #075985; }
-  .crm-row-actions .crm-button--primary { color: #031827; border-color: transparent; background: linear-gradient(135deg, #67e8f9, #38bdf8 48%, #a78bfa); }
-  .crm-row-actions .crm-button--danger { color: #fff; border-color: transparent; background: linear-gradient(135deg, #fb7185, #ef4444); }
-  .crm-row-actions .crm-button:disabled { color: #64748b; background: #f1f5f9; border-color: rgba(100,116,139,.18); }
-  .crm-pagination { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .crm-page { display: inline-flex; min-width: 38px; height: 38px; align-items: center; justify-content: center; border-radius: 999px; border: 1px solid rgba(125,211,252,.22); background: rgba(15,23,42,.72); color: #eef6ff; text-decoration: none; font-weight: 850; }
-  .crm-page.is-active { color: #031827; background: linear-gradient(135deg, #67e8f9, #38bdf8 48%, #a78bfa); }
-  .crm-list { display: grid; gap: 10px; margin-top: 14px; }
-  .crm-insight { border-radius: 8px; padding: 14px; background: var(--crm-surface-strong); border: 1px solid rgba(125,211,252,.18); border-left: 5px solid var(--crm-coral); color: var(--crm-form-ink); }
-  .crm-insight .crm-muted { color: var(--crm-form-muted); }
-  @keyframes crm-star-drift { from { transform: translate3d(0,0,0); } to { transform: translate3d(-120px,90px,0); } }
-  @keyframes crm-nebula-breathe { from { transform: scale(.98); opacity: .18; } to { transform: scale(1.04); opacity: .34; } }
-  @media (max-width: 1100px) {
-    .crm-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .crm-hero-mark { display: none; }
-  }
-  @media (max-width: 720px) {
-    .crm-home { padding: 18px 12px 42px; }
-    .crm-hero-main { min-height: auto; padding: 20px; }
-    .crm-hero h1 { font-size: 38px; }
-    .crm-hero-mark { display: none; }
-    .crm-field-grid { grid-template-columns: 1fr; }
-    .crm-field.is-wide { grid-column: auto; }
-    .crm-row-actions { grid-template-columns: 1fr; }
-  }
+<main class="adm-page adm-page--manager">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/manager-uc-sidebar", { activeHref: "/manager/customers" }) %>
 
-  /* Manager customers cleanup: stars stay in the fixed global galaxy only. */
-  .crm-home {
-    overflow: visible !important;
-    background:
-      linear-gradient(135deg, rgba(3,17,31,.86) 0%, rgba(7,22,52,.80) 48%, rgba(22,13,51,.84) 100%) !important;
-  }
-  .crm-home::before,
-  .crm-home::after {
-    display: none !important;
-    content: none !important;
-    animation: none !important;
-  }
-  .crm-panel,
-  .crm-hero-main,
-  .crm-table-panel {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    will-change: auto !important;
-  }
-
-  /* UC1 manager final pass: align with frontdesk operation screens, white/blue only. */
-  body:has(.crm-home){
-    background:#f4f8ff;
-  }
-  body:has(.crm-home) .floating-assist{
-    display:none !important;
-  }
-  .crm-home{
-    --crm-ink:#102033;
-    --crm-muted:#607086;
-    --crm-line:#cfe0f3;
-    --crm-card:#ffffff;
-    --crm-surface:#f7fbff;
-    --crm-surface-strong:#ffffff;
-    --crm-form-ink:#102033;
-    --crm-form-muted:#607086;
-    --crm-cyan:#006ce4;
-    --crm-blue:#003b95;
-    --crm-shadow:0 18px 42px rgba(0,59,149,.10);
-    --crm-shadow-pop:0 18px 42px rgba(0,59,149,.10);
-    min-height:calc(100vh - 68px);
-    padding:24px 18px 48px;
-    color:var(--crm-ink);
-    background:linear-gradient(180deg,#eaf4ff 0%,#f8fbff 230px,#ffffff 100%) !important;
-  }
-  .crm-shell{
-    max-width:1220px;
-  }
-  .crm-hero{
-    margin:0 0 14px;
-  }
-  .crm-hero-main{
-    min-height:0;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:14px;
-    overflow:visible;
-    padding:0;
-    border:0;
-    border-radius:0;
-    color:var(--crm-ink);
-    background:transparent;
-    box-shadow:none;
-  }
-  .crm-hero-main::before,
-  .crm-hero-main::after,
-  .crm-chip,
-  .crm-lead,
-  .crm-hero-mark,
-  .crm-hero-main .crm-actions,
-  .crm-hero-main .crm-actions a[href="/dashboard/quanly"],
-  .crm-hero-main .crm-actions a[href^="/manager/customers/export.csv"],
-  .crm-filter-panel .crm-section-head .crm-muted,
-  .crm-filter-panel .crm-section-head > .crm-button,
-  .crm-live-pill{
-    display:none !important;
-  }
-  .crm-hero-content{
-    max-width:none;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:14px;
-    width:100%;
-  }
-  .crm-hero h1{
-    max-width:none;
-    margin:0;
-    padding:0 12px 2px 14px;
-    border-left:5px solid #006ce4;
-    color:#003b95;
-    background:#ffffff;
-    font-size:30px;
-    line-height:1.2;
-    letter-spacing:0;
-    text-shadow:none;
-  }
-  .crm-hero h1 span{
-    color:#003b95;
-    background:none;
-    -webkit-background-clip:initial;
-    background-clip:initial;
-  }
-  .crm-actions{
-    gap:8px;
-    margin-top:0;
-  }
-  .crm-hero-main .crm-actions{
-    flex:0 0 auto;
-    justify-content:flex-end;
-  }
-  .crm-hero-main .crm-actions .crm-button{
-    min-width:168px;
-  }
-  .crm-button{
-    min-height:40px;
-    border-radius:8px;
-    border:1px solid #bfdcff;
-    background:#ffffff;
-    color:#003b95;
-    box-shadow:0 8px 18px rgba(0,59,149,.08);
-  }
-  .crm-button:hover{
-    transform:translateY(-1px);
-    border-color:#006ce4;
-    background:#f0f7ff;
-    box-shadow:0 12px 26px rgba(0,108,228,.14);
-  }
-  .crm-button--primary{
-    border-color:#006ce4;
-    color:#ffffff;
-    background:#006ce4;
-    box-shadow:0 12px 26px rgba(0,108,228,.20);
-  }
-  .crm-button--primary:hover{
-    background:#003b95;
-    border-color:#003b95;
-  }
-  .crm-button--danger{
-    color:#b42318;
-    border-color:#fecaca;
-    background:#fff5f5;
-    box-shadow:none;
-  }
-  .crm-layout{
-    gap:14px;
-  }
-  .crm-panel,
-  .crm-table-panel,
-  .crm-filter-panel{
-    border:1px solid var(--crm-line);
-    border-radius:8px;
-    background:#ffffff;
-    box-shadow:var(--crm-shadow);
-  }
-  .crm-filter-panel,
-  .crm-panel,
-  .crm-table-panel{
-    padding:16px;
-  }
-  .crm-filter-panel::before,
-  .crm-table-panel::before{
-    display:none;
-  }
-  .crm-section-head{
-    align-items:center;
-    margin:0 0 12px;
-    padding-bottom:10px;
-    border-bottom:1px solid #e2edf8;
-  }
-  .crm-panel h2,
-  .crm-table-panel h2{
-    color:#102033;
-    font-size:22px;
-    line-height:1.25;
-  }
-  .crm-muted{
-    color:var(--crm-muted);
-  }
-  #crmFilterForm{
-    display:grid;
-    grid-template-columns:minmax(0,1fr) auto;
-    gap:12px;
-    align-items:end;
-  }
-  .crm-field-grid{
-    grid-template-columns:1.15fr minmax(260px,1.7fr) repeat(2,minmax(128px,.8fr));
-    gap:12px;
-    margin-top:0;
-  }
-  .crm-field::after{
-    display:none;
-  }
-  .crm-field label{
-    color:#173651;
-    text-transform:none;
-    font-size:13px;
-    letter-spacing:0;
-  }
-  .crm-field input,
-  .crm-field select{
-    min-height:46px;
-    border:1px solid #cfe0f3;
-    border-radius:8px;
-    background:#ffffff;
-    color:#102033;
-    box-shadow:none;
-  }
-  .crm-field input:focus,
-  .crm-field select:focus{
-    border-color:#006ce4;
-    box-shadow:0 0 0 4px rgba(0,108,228,.12);
-  }
-  .crm-filter-panel .crm-actions{
-    display:flex;
-    flex-wrap:nowrap;
-    justify-content:flex-end;
-    align-items:end;
-    margin-top:0;
-  }
-  .crm-filter-panel .crm-actions .crm-button{
-    min-width:112px;
-    min-height:46px;
-    padding:10px 14px;
-    white-space:nowrap;
-  }
-  .crm-table-wrap{
-    margin-top:0;
-    border:1px solid #d6e4f2;
-    border-radius:8px;
-    background:#ffffff;
-    box-shadow:none;
-  }
-  .crm-table{
-    width:100%;
-    min-width:0;
-    table-layout:fixed;
-  }
-  .crm-table th:nth-child(1),
-  .crm-table td:nth-child(1){width:21%}
-  .crm-table th:nth-child(2),
-  .crm-table td:nth-child(2){width:27%}
-  .crm-table th:nth-child(3),
-  .crm-table td:nth-child(3){width:12%}
-  .crm-table th:nth-child(4),
-  .crm-table td:nth-child(4){width:13%}
-  .crm-table th:nth-child(5),
-  .crm-table td:nth-child(5){width:12%}
-  .crm-table th:nth-child(6),
-  .crm-table td:nth-child(6){width:15%}
-  .crm-table th{
-    color:#003b95;
-    background:#eaf4ff;
-    border-bottom:1px solid #cfe0f3;
-    letter-spacing:0;
-  }
-  .crm-table td{
-    border-top:1px solid #edf3f9;
-    color:#102033;
-  }
-  .crm-table tbody tr:hover{
-    background:#f7fbff;
-    box-shadow:inset 4px 0 0 #006ce4;
-  }
-  .crm-avatar{
-    border-radius:8px;
-    color:#ffffff;
-    background:#006ce4;
-    box-shadow:none;
-  }
-  .crm-code a{
-    color:#003b95;
-  }
-  .crm-code,
-  .crm-code a,
-  .crm-table td:nth-child(2) strong,
-  .crm-table td:nth-child(2) .crm-muted{
-    min-width:0;
-    overflow-wrap:anywhere;
-    word-break:break-word;
-  }
-  .crm-status{
-    border-radius:999px;
-    border:1px solid transparent;
-    box-shadow:none;
-  }
-  .crm-status--green,
-  .crm-status--cyan{
-    color:#00613c;
-    background:#effcf6;
-    border-color:#b7efd9;
-  }
-  .crm-status--sun{
-    color:#8a5a00;
-    background:#fff8d7;
-    border-color:#f7dda0;
-  }
-  .crm-status--rose{
-    color:#b42318;
-    background:#fff4f4;
-    border-color:#fecaca;
-  }
-  .crm-status--slate{
-    color:#475569;
-    background:#f3f6f9;
-    border-color:#d7e1eb;
-  }
-  .crm-money{
-    color:#003b95;
-  }
-  .crm-health{
-    color:#003b95;
-    background:#eaf4ff;
-    box-shadow:inset 0 0 0 1px #bfdcff;
-  }
-  .crm-row-actions{
-    grid-template-columns:76px 64px;
-    gap:6px;
-    justify-content:start;
-  }
-  .crm-row-actions form{
-    grid-column:1 / -1;
-  }
-  .crm-row-actions .crm-button{
-    width:100%;
-    min-height:34px;
-    border-radius:8px;
-    padding:7px 10px;
-    white-space:nowrap;
-  }
-  .crm-row-actions .crm-button:first-child{
-    color:#003b95;
-    background:#ffffff;
-    border-color:#bfdcff;
-  }
-  .crm-row-actions .crm-button--primary{
-    color:#ffffff;
-    background:#006ce4;
-    border-color:#006ce4;
-  }
-  .crm-row-actions .crm-button--danger{
-    color:#b42318;
-    background:#fff5f5;
-    border-color:#fecaca;
-  }
-  .crm-table td:nth-child(6) > .crm-muted{
-    display:none;
-  }
-  .crm-table-toolbar{
-    position:relative;
-    display:flex;
-    align-items:center;
-    justify-content:flex-end;
-    gap:8px;
-    margin:0;
-  }
-  .crm-add-button{
-    min-width:176px;
-  }
-  .crm-add-button::before{
-    content:"+";
-    display:inline-grid;
-    place-items:center;
-    width:20px;
-    height:20px;
-    margin-right:8px;
-    font-size:24px;
-    line-height:1;
-    font-weight:500;
-  }
-  .crm-download{
-    position:relative;
-  }
-  .crm-download summary{
-    width:46px;
-    height:46px;
-    min-height:46px;
-    padding:0;
-    border-radius:8px;
-    list-style:none;
-  }
-  .crm-download summary::-webkit-details-marker{
-    display:none;
-  }
-  .crm-download summary svg{
-    width:21px;
-    height:21px;
-  }
-  .crm-download-menu{
-    position:absolute;
-    right:0;
-    top:calc(100% + 8px);
-    z-index:5;
-    min-width:168px;
-    padding:8px;
-    border:1px solid #d6e4f2;
-    border-radius:8px;
-    background:#ffffff;
-    box-shadow:0 18px 42px rgba(15,36,66,.18);
-  }
-  .crm-download-menu a{
-    display:flex;
-    align-items:center;
-    min-height:40px;
-    border-radius:6px;
-    padding:9px 10px;
-    color:#102033;
-    text-decoration:none;
-    font-weight:850;
-  }
-  .crm-download-menu a:hover{
-    color:#003b95;
-    background:#eaf4ff;
-  }
-  .crm-page{
-    border-radius:8px;
-    border-color:#bfdcff;
-    background:#ffffff;
-    color:#003b95;
-  }
-  .crm-page.is-active{
-    color:#ffffff;
-    background:#006ce4;
-  }
-  .crm-insight{
-    border-color:#cfe0f3;
-    border-left-color:#006ce4;
-    background:#f7fbff;
-  }
-  @media (max-width: 1100px){
-    #crmFilterForm{
-      grid-template-columns:1fr;
-    }
-    .crm-field-grid{
-      grid-template-columns:repeat(2,minmax(0,1fr));
-    }
-    .crm-filter-panel .crm-actions{
-      justify-content:flex-end;
-    }
-  }
-  @media (max-width: 720px){
-    .crm-home{
-      padding:18px 10px 42px;
-    }
-    .crm-hero-content{
-      display:grid;
-      gap:10px;
-    }
-    .crm-hero h1{
-      font-size:26px;
-    }
-    .crm-hero-main .crm-actions{
-      width:100%;
-    }
-    .crm-hero-main .crm-button{
-      flex:1 1 140px;
-    }
-    .crm-field-grid{
-      grid-template-columns:1fr;
-    }
-    .crm-filter-panel .crm-actions{
-      justify-content:stretch;
-    }
-    .crm-filter-panel .crm-button{
-      flex:1 1 130px;
-    }
-    .crm-row-actions{
-      grid-template-columns:1fr;
-    }
-    .crm-table-wrap{
-      overflow:visible;
-      border:0;
-      background:transparent;
-    }
-    .crm-table{
-      min-width:0;
-      display:block;
-    }
-    .crm-table thead{
-      display:none;
-    }
-    .crm-table tbody{
-      display:grid;
-      gap:10px;
-    }
-    .crm-table tbody tr{
-      display:grid;
-      gap:0;
-      padding:12px;
-      border:1px solid #d6e4f2;
-      border-radius:8px;
-      background:#ffffff;
-      box-shadow:0 10px 24px rgba(0,59,149,.08);
-    }
-    .crm-table tbody tr:hover{
-      box-shadow:0 10px 24px rgba(0,59,149,.08);
-    }
-    .crm-table td{
-      display:grid;
-      grid-template-columns:92px minmax(0,1fr);
-      gap:10px;
-      align-items:start;
-      padding:9px 0;
-      border:0;
-      border-bottom:1px solid #edf3f9;
-      white-space:normal;
-      word-break:break-word;
-    }
-    .crm-table td:last-child{
-      border-bottom:0;
-      padding-bottom:0;
-    }
-    .crm-table td::before{
-      color:#607086;
-      font-size:11px;
-      font-weight:900;
-      line-height:1.25;
-      text-transform:uppercase;
-    }
-    .crm-table td:nth-child(1)::before{content:"Khách hàng";}
-    .crm-table td:nth-child(2)::before{content:"Liên hệ";}
-    .crm-table td:nth-child(3)::before{content:"eKYC";}
-    .crm-table td:nth-child(4)::before{content:"Booking";}
-    .crm-table td:nth-child(5)::before{content:"Chi tiêu";}
-    .crm-table td:nth-child(6)::before{content:"Thao tác";}
-    .crm-table td[colspan]{
-      display:block;
-    }
-    .crm-table td[colspan]::before{
-      content:none;
-    }
-    .crm-customer-cell{
-      grid-template-columns:38px minmax(0,1fr);
-    }
-    .crm-avatar{
-      width:38px;
-      height:38px;
-    }
-    .crm-row-actions{
-      display:grid;
-      grid-template-columns:1fr 1fr;
-    }
-    .crm-row-actions form{
-      grid-column:1 / -1;
-    }
-    .crm-table-toolbar{
-      width:100%;
-      justify-content:flex-start;
-    }
-    .crm-download-menu{
-      top:auto;
-      bottom:calc(100% + 8px);
-      left:0;
-      right:auto;
-    }
-    .crm-add-button{
-      flex:1 1 auto;
-      min-width:0;
-    }
-  }
-</style>
-
-<main class="crm-home">
-  <div class="crm-shell">
-    <section class="crm-hero">
-      <div class="crm-hero-main">
-        <div class="crm-hero-content">
-          <div class="crm-chip"><span class="crm-dot"></span> Quản lý khách hàng</div>
-          <h1>Quản lý <span>khách hàng</span></h1>
-          <p class="crm-lead">Một màn làm việc riêng cho CRM: tìm đúng khách, kiểm tra eKYC, xem dấu hiệu trùng, rồi đi thẳng sang chi tiết hoặc chỉnh sửa hồ sơ.</p>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở · Hồ sơ khách hàng</span>
+          <h1>Quản lý hồ sơ khách hàng</h1>
+          <p>Tra cứu nhanh theo số CCCD, số điện thoại hoặc họ tên; kiểm tra trạng thái xác thực giấy tờ và lịch sử chi tiêu của từng khách.</p>
         </div>
-        <div class="crm-hero-mark" aria-hidden="true">
-          <div class="crm-mark-line"><span></span></div>
-          <div class="crm-mark-line"><span></span></div>
-          <div class="crm-mark-line"><span></span></div>
-          <div class="crm-mark-line"><span></span></div>
-        </div>
-      </div>
-    </section>
-    <% if (formError) { %><div class="crm-alert crm-alert--error"><%= formError %></div><% } %>
-    <% if (success) { %><div class="crm-alert crm-alert--success"><%= success %></div><% } %>
-
-    <section class="crm-layout">
-      <section class="crm-panel crm-filter-panel">
-        <div class="crm-section-head">
-          <div>
-            <h2>Thanh tìm kiếm</h2>
-            <p class="crm-muted">CCCD ưu tiên khớp chính xác. Các ô còn lại lọc realtime để thao tác nhanh ngay trên bảng.</p>
-          </div>
-          <a class="crm-button crm-button--primary" href="/manager/customers/new">Thêm khách hàng mới</a>
-        </div>
-        <form method="get" action="/manager/customers" id="crmFilterForm">
-          <div class="crm-field-grid">
-            <div class="crm-field">
-              <label for="cccd">CCCD chính xác</label>
-              <input id="cccd" name="cccd" value="<%= filters.cccd || "" %>" placeholder="012345678901" />
+        <div class="adm-header__actions">
+          <details class="adm-io-dropdown">
+            <summary class="adm-btn">Xuất danh sách ▾</summary>
+            <div class="adm-io-menu">
+              <a href="/manager/customers/export.csv?<%= makeQuery({ page: undefined }) %>" data-crm-csv-link>Tải bảng CSV (.csv)</a>
+              <a href="/manager/customers/export.xls?<%= makeQuery({ page: undefined }) %>" data-crm-excel-link>Tải bảng Excel (.xls)</a>
             </div>
-            <div class="crm-field">
-              <label for="keyword">Từ khóa</label>
-              <input id="keyword" name="keyword" value="<%= filters.keyword || "" %>" placeholder="Tên, email, SĐT, địa chỉ..." />
+          </details>
+          <a class="adm-btn adm-btn--primary" href="/manager/customers/new">+ Thêm khách hàng mới</a>
+        </div>
+      </header>
+
+      <% if (formError) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Không thể thực hiện</strong><p><%= formError %></p></div>
+      <% } %>
+      <% if (success) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Thành công</strong><p><%= success %></p></div>
+      <% } %>
+
+      <section class="adm-card">
+        <form method="get" action="/manager/customers" id="crmFilterForm" data-no-loading>
+          <input type="hidden" name="page" value="1" />
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--3">
+              <label for="cccd">Số CCCD / CMND chính xác</label>
+              <input id="cccd" name="cccd" value="<%= filters.cccd || "" %>" placeholder="VD: 079204001234" />
             </div>
-            <div class="crm-field">
-              <label for="trang_thai_ekyc">eKYC</label>
+            <div class="adm-field adm-field--3">
+              <label for="keyword">Tìm theo tên, SĐT, email</label>
+              <input id="keyword" name="keyword" value="<%= filters.keyword || "" %>" placeholder="Nhập tên khách, SĐT hoặc email..." />
+            </div>
+            <div class="adm-field adm-field--2">
+              <label for="trang_thai_ekyc">Giấy tờ CCCD</label>
               <select id="trang_thai_ekyc" name="trang_thai_ekyc">
                 <% (payload.ekycOptions || []).forEach((option) => { %>
-                  <option value="<%= option.value %>" <%= filters.trang_thai_ekyc === option.value ? "selected" : "" %>><%= option.label %></option>
+                  <option value="<%= option.value %>" <%= filters.trang_thai_ekyc === option.value ? "selected" : "" %>><%= cleanEkycOptionLabel(option.label) %></option>
                 <% }) %>
               </select>
             </div>
-            <div class="crm-field">
-              <label for="limit">Hiển thị</label>
+            <div class="adm-field adm-field--2">
+              <label for="limit">Số dòng / trang</label>
               <select id="limit" name="limit">
                 <% [10, 15, 25, 50].forEach((limit) => { %>
-                  <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> dòng</option>
+                  <option value="<%= limit %>" <%= Number(filters.limit) === limit ? "selected" : "" %>><%= limit %> hồ sơ</option>
                 <% }) %>
               </select>
             </div>
-          </div>
-          <input type="hidden" name="page" value="1" />
-          <div class="crm-actions">
-            <button class="crm-button crm-button--primary" type="submit">Lọc khách hàng</button>
-            <a class="crm-button" href="/manager/customers">Đặt lại</a>
-            <span class="crm-live-pill" data-crm-live-state>Sẵn sàng lọc realtime</span>
+            <div class="adm-field adm-field--2" style="justify-content:flex-end">
+              <div style="display:flex;gap:8px">
+                <button class="adm-btn adm-btn--primary" type="submit" style="flex:1">Tìm kiếm</button>
+                <a class="adm-btn" href="/manager/customers" title="Xóa bộ lọc">Đặt lại</a>
+              </div>
+            </div>
           </div>
         </form>
       </section>
 
-      <section class="crm-table-panel" data-crm-table-panel>
-          <div class="crm-section-head">
-            <div>
-              <h2>Hồ sơ khách hàng</h2>
-              <p class="crm-muted" data-crm-result-caption>Trang <%= page %>/<%= totalPages %>, đang hiển thị <%= rows.length %> trên <%= payload.totalRows %> hồ sơ.</p>
-            </div>
-          <div class="crm-table-toolbar">
-              <details class="crm-download">
-                <summary class="crm-button" aria-label="Tải danh sách khách hàng">
-                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                </summary>
-                <div class="crm-download-menu">
-                  <a href="/manager/customers/export.csv?<%= makeQuery({ page: undefined }) %>" data-crm-csv-link>Xuất CSV</a>
-                  <a href="/manager/customers/export.xls?<%= makeQuery({ page: undefined }) %>" data-crm-excel-link>Xuất Excel</a>
-                </div>
-              </details>
-              <a class="crm-button crm-button--primary crm-add-button" href="/manager/customers/new">Thêm khách hàng</a>
-            </div>
+      <section class="adm-card" data-crm-table-panel>
+        <div class="adm-card__head">
+          <div>
+            <h2>Danh sách hồ sơ khách hàng</h2>
+            <p data-crm-result-caption>Trang <%= page %>/<%= totalPages %> · Đang hiển thị <%= rows.length %> trên tổng <%= payload.totalRows %> hồ sơ.</p>
           </div>
-          <div class="crm-table-wrap">
-            <table class="crm-table">
-              <thead>
+          <span class="adm-badge adm-badge--info" data-crm-live-state>Tự động lọc nhanh khi gõ</span>
+        </div>
+
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>Khách hàng</th>
+                <th>Số điện thoại &amp; Email</th>
+                <th>Giấy tờ CCCD</th>
+                <th>Lịch sử đặt phòng</th>
+                <th>Tổng chi tiêu</th>
+                <th style="text-align:right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody data-crm-table-body>
+              <% if (!rows.length) { %>
+                <tr><td colspan="6" style="text-align:center;padding:28px;color:#64748b">Không tìm thấy hồ sơ khách hàng nào khớp với điều kiện lọc.</td></tr>
+              <% } %>
+              <% rows.forEach((item) => { %>
                 <tr>
-                  <th>Khách hàng</th>
-                  <th>Liên hệ</th>
-                  <th>eKYC</th>
-                  <th>Booking</th>
-                  <th>Chi tiêu</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody data-crm-table-body>
-                <% if (!rows.length) { %>
-                  <tr><td colspan="6" class="crm-muted">Không có dữ liệu khách hàng phù hợp.</td></tr>
-                <% } %>
-                <% rows.forEach((item) => { %>
-                  <tr>
-                    <td>
-                      <div class="crm-customer-cell">
-                        <span class="crm-avatar"><%= String(item.tenKh || "?").trim().slice(0, 1).toUpperCase() || "?" %></span>
-                        <span class="crm-code">
-                          <a href="/manager/customers/<%= item.id %>"><%= item.tenKh %></a>
-                          <span class="crm-muted">#<%= item.id %></span>
-                        </span>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:10px">
+                      <span class="adm-avatar-badge"><%= String(item.tenKh || "?").trim().slice(0, 1).toUpperCase() || "?" %></span>
+                      <div>
+                        <a href="/manager/customers/<%= item.id %>" style="font-weight:800;color:#0f172a;text-decoration:none"><%= item.tenKh %></a>
+                        <div class="adm-cell-sub">Mã KH #<%= item.id %></div>
                       </div>
-                    </td>
-                    <td>
-                      <strong><%= item.email || "Chưa email" %></strong>
-                      <div class="crm-muted"><%= item.sdt || "Chưa SĐT" %> · <%= item.cccd || "Chưa CCCD" %></div>
-                    </td>
-                    <td>
-                      <span class="crm-status crm-status--<%= item.ekycMeta.tone %>"><%= item.ekycMeta.label %></span>
-                      <div class="crm-muted"><%= item.ekycMeta.hint %></div>
-                    </td>
-                    <td>
-                      <strong><%= item.transactionCount %> giao dịch</strong>
-                      <div class="crm-muted"><%= item.activeBookingCount %> đang mở · <%= item.lastBookingLabel %></div>
-                    </td>
-                    <td class="crm-money"><%= item.totalSpentFormatted %></td>
-                    <td>
-                      <div class="crm-row-actions">
-                        <a class="crm-button" href="/manager/customers/<%= item.id %>">Chi tiết</a>
-                        <a class="crm-button crm-button--primary" href="/manager/customers/<%= item.id %>/edit">Sửa</a>
-                        <form method="post" action="/manager/customers/<%= item.id %>/delete" onsubmit="return confirm('Xóa khách hàng này nếu chưa có giao dịch?')">
-                          <button class="crm-button crm-button--danger" type="submit" <%= item.canDelete ? "" : "disabled title='Khách đã có giao dịch nên không thể xóa'" %>>
-                            <%= item.canDelete ? "Xóa" : "Khóa xóa" %>
-                          </button>
+                    </div>
+                  </td>
+                  <td>
+                    <strong><%= item.sdt || "Chưa có SĐT" %></strong>
+                    <div class="adm-cell-sub"><%= item.email || "Chưa có email" %> · CCCD: <%= item.cccd || "Chưa cập nhật" %></div>
+                  </td>
+                  <td>
+                    <span class="adm-badge <%= toneToBadge(item.ekycMeta?.tone) %>"><%= item.ekycMeta?.label || "Chưa xác thực" %></span>
+                    <% if (item.ekycMeta?.hint) { %>
+                      <div class="adm-cell-sub"><%= String(item.ekycMeta.hint).replace(/check-in/gi, "nhận phòng").replace(/eKYC/gi, "giấy tờ") %></div>
+                    <% } %>
+                  </td>
+                  <td>
+                    <strong><%= item.transactionCount %> đơn đặt</strong>
+                    <div class="adm-cell-sub"><%= item.activeBookingCount %> đơn đang mở · <%= String(item.lastBookingLabel || "Chưa đặt phòng").replace(/booking/gi, "đơn đặt") %></div>
+                  </td>
+                  <td>
+                    <strong class="adm-money"><%= String(item.totalSpentFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                  </td>
+                  <td style="text-align:right">
+                    <div class="adm-row-actions">
+                      <a class="adm-btn adm-btn--sm" href="/manager/customers/<%= item.id %>">Chi tiết</a>
+                      <a class="adm-btn adm-btn--primary adm-btn--sm" href="/manager/customers/<%= item.id %>/edit">Sửa</a>
+                      <% if (item.canDelete) { %>
+                        <form method="post" action="/manager/customers/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Xóa hồ sơ khách hàng này?');">
+                          <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+                          <button class="adm-btn adm-btn--danger adm-btn--sm" type="submit">Xóa</button>
                         </form>
-                      </div>
-                      <% if (!item.canDelete) { %><div class="crm-muted" style="margin-top:6px">Đã có giao dịch nên chỉ cho sửa, không xóa.</div><% } %>
-                    </td>
-                  </tr>
-                <% }) %>
-              </tbody>
-            </table>
+                      <% } else { %>
+                        <button class="adm-btn adm-btn--sm" type="button" disabled title="Khách đã có lịch sử giao dịch nên hệ thống giữ lại hồ sơ">Đã có đơn</button>
+                      <% } %>
+                    </div>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="adm-pagination" data-crm-pagination style="<%= totalPages > 1 ? '' : 'display:none' %>">
+          <span>Trang <strong><%= page %></strong> / <strong><%= totalPages %></strong></span>
+          <div class="adm-pagination__pages">
+            <% if (page > 1) { %><a class="adm-btn adm-btn--sm" href="/manager/customers?<%= makeQuery({ page: page - 1 }) %>">← Trước</a><% } %>
+            <% pages.forEach((item) => { %>
+              <a class="adm-btn adm-btn--sm <%= item === page ? 'adm-btn--primary' : '' %>" href="/manager/customers?<%= makeQuery({ page: item }) %>"><%= item %></a>
+            <% }) %>
+            <% if (page < totalPages) { %><a class="adm-btn adm-btn--sm" href="/manager/customers?<%= makeQuery({ page: page + 1 }) %>">Tiếp →</a><% } %>
           </div>
-          <% if (totalPages > 1) { %>
-            <nav class="crm-pagination" aria-label="Phân trang khách hàng" data-crm-pagination>
-              <% if (page > 1) { %><a class="crm-page" href="/manager/customers?<%= makeQuery({ page: page - 1 }) %>">Trước</a><% } %>
-              <% pages.forEach((item) => { %><a class="crm-page <%= item === page ? "is-active" : "" %>" href="/manager/customers?<%= makeQuery({ page: item }) %>"><%= item %></a><% }) %>
-              <% if (page < totalPages) { %><a class="crm-page" href="/manager/customers?<%= makeQuery({ page: page + 1 }) %>">Tiếp</a><% } %>
-            </nav>
-          <% } %>
+        </div>
       </section>
 
       <% if (duplicateFocus.length) { %>
-        <section class="crm-panel">
-          <h2>Gợi ý trùng mềm</h2>
-          <p class="crm-muted">Các hồ sơ có tên, email, SĐT hoặc CCCD gần giống nhau.</p>
-          <div class="crm-list">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Hồ sơ có thông tin gần giống nhau cần rà soát</h2>
+              <p>Các khách hàng dưới đây có họ tên, số điện thoại hoặc email tương tự nhau.</p>
+            </div>
+          </div>
+          <div class="adm-grid-3">
             <% duplicateFocus.forEach((item) => { %>
-              <article class="crm-insight">
-                <span class="crm-status crm-status--<%= item.meta.tone %>"><%= item.meta.label %> · <%= item.scoreLabel %></span>
-                <h3 style="margin:10px 0 4px"><a href="/manager/customers/<%= item.id %>"><%= item.tenKh %></a></h3>
-                <p class="crm-muted"><%= item.email || "Chưa email" %> · <%= item.sdt || "Chưa SĐT" %> · <%= item.cccd || "Chưa CCCD" %></p>
-                <p class="crm-muted"><%= (item.reasons || []).join(", ") %></p>
+              <article class="adm-tile">
+                <div class="adm-tile__top">
+                  <span class="adm-badge <%= toneToBadge(item.meta?.tone) %>"><%= item.meta?.label || "Cần rà soát" %> · <%= formatScoreLabel(item.scoreLabel) %></span>
+                  <a class="adm-tile__cta" href="/manager/customers/<%= item.id %>">Xem hồ sơ →</a>
+                </div>
+                <h3><%= item.tenKh %></h3>
+                <p><%= item.sdt || "Chưa SĐT" %> · <%= item.email || "Chưa email" %></p>
+                <p><%= (item.reasons || []).join(" · ") %></p>
               </article>
             <% }) %>
           </div>
         </section>
       <% } %>
-    </section>
+    </div>
   </div>
 </main>
 
 <script>
   (() => {
+    const csrfTokenValue = <%- JSON.stringify(csrfTokenValue) %>;
     const form = document.getElementById("crmFilterForm");
     const cccd = document.getElementById("cccd");
     const keyword = document.getElementById("keyword");
@@ -957,10 +232,17 @@
     const resultCaption = document.querySelector("[data-crm-result-caption]");
     const pagination = document.querySelector("[data-crm-pagination]");
     const liveState = document.querySelector("[data-crm-live-state]");
-    const jsonLink = document.querySelector("[data-crm-json-link]");
     const csvLink = document.querySelector("[data-crm-csv-link]");
     const excelLink = document.querySelector("[data-crm-excel-link]");
     let liveTimer = null;
+
+    const toneMap = {
+      green: "adm-badge--ok",
+      cyan: "adm-badge--info",
+      sun: "adm-badge--warn",
+      rose: "adm-badge--danger",
+      slate: "adm-badge--neutral"
+    };
 
     if (cccd && keyword) {
       cccd.addEventListener("input", () => {
@@ -1006,8 +288,8 @@
       params.set("page", String(page || 1));
       if (params.get("cccd")) params.set("keyword", "");
       const query = params.toString();
-      setLiveState("Đang lọc realtime...");
-      tablePanel?.classList.add("is-loading");
+      setLiveState("Đang lọc danh sách...");
+      if (tablePanel) tablePanel.style.opacity = "0.75";
 
       try {
         const response = await fetch(`/api/manager/customers?${query}`, {
@@ -1018,21 +300,21 @@
         renderCustomers(payload.data);
         updateLinks(query);
         if (pushState) window.history.replaceState({}, "", `/manager/customers?${query}`);
-        setLiveState(`Đã cập nhật ${payload.data.items.length}/${payload.data.totalRows} hồ sơ`);
+        setLiveState(`Đã lọc ${payload.data.items.length}/${payload.data.totalRows} hồ sơ`);
       } catch (error) {
-        setLiveState(error && error.message ? error.message : "Không thể lọc realtime.");
+        setLiveState(error && error.message ? error.message : "Không thể lọc danh sách.");
       } finally {
-        tablePanel?.classList.remove("is-loading");
+        if (tablePanel) tablePanel.style.opacity = "";
       }
     }
 
     function renderCustomers(data) {
       tableBody.innerHTML = data.items.length
         ? data.items.map(renderRow).join("")
-        : `<tr><td colspan="6" class="crm-muted">Không có dữ liệu khách hàng phù hợp.</td></tr>`;
+        : `<tr><td colspan="6" style="text-align:center;padding:28px;color:#64748b">Không tìm thấy hồ sơ khách hàng nào khớp với điều kiện lọc.</td></tr>`;
 
       if (resultCaption) {
-        resultCaption.textContent = `Trang ${data.page}/${data.totalPages}, đang hiển thị ${data.items.length} trên ${data.totalRows} hồ sơ.`;
+        resultCaption.textContent = `Trang ${data.page}/${data.totalPages} · Đang hiển thị ${data.items.length} trên tổng ${data.totalRows} hồ sơ.`;
       }
 
       if (pagination) {
@@ -1042,41 +324,47 @@
     }
 
     function renderRow(item) {
+      const badgeCls = toneMap[item.ekycMeta?.tone] || "adm-badge--neutral";
+      const hintText = String(item.ekycMeta?.hint || "").replace(/check-in/gi, "nhận phòng").replace(/eKYC/gi, "giấy tờ");
+      const lastLabel = String(item.lastBookingLabel || "Chưa đặt phòng").replace(/booking/gi, "đơn đặt");
+      const spentLabel = String(item.totalSpentFormatted || "0 đ").replace(/\s*VND$/i, " đ");
+      const deleteHtml = item.canDelete
+        ? `<form method="post" action="/manager/customers/${Number(item.id)}/delete" style="display:inline" onsubmit="return confirm('Xóa hồ sơ khách hàng này?');">
+             <input type="hidden" name="_csrf" value="${escapeAttr(csrfTokenValue)}" />
+             <button class="adm-btn adm-btn--danger adm-btn--sm" type="submit">Xóa</button>
+           </form>`
+        : `<button class="adm-btn adm-btn--sm" type="button" disabled title="Khách đã có lịch sử giao dịch nên hệ thống giữ lại hồ sơ">Đã có đơn</button>`;
+
       return `
         <tr>
           <td>
-            <div class="crm-customer-cell">
-              <span class="crm-avatar">${escapeHtml(getInitial(item.tenKh))}</span>
-              <span class="crm-code">
-                <a href="/manager/customers/${Number(item.id)}">${escapeHtml(item.tenKh || "")}</a>
-                <span class="crm-muted">#${Number(item.id)}</span>
-              </span>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span class="adm-avatar-badge">${escapeHtml(getInitial(item.tenKh))}</span>
+              <div>
+                <a href="/manager/customers/${Number(item.id)}" style="font-weight:800;color:#0f172a;text-decoration:none">${escapeHtml(item.tenKh || "")}</a>
+                <div class="adm-cell-sub">Mã KH #${Number(item.id)}</div>
+              </div>
             </div>
           </td>
           <td>
-            <strong>${escapeHtml(item.email || "Chưa email")}</strong>
-            <div class="crm-muted">${escapeHtml(item.sdt || "Chưa SĐT")} · ${escapeHtml(item.cccd || "Chưa CCCD")}</div>
+            <strong>${escapeHtml(item.sdt || "Chưa có SĐT")}</strong>
+            <div class="adm-cell-sub">${escapeHtml(item.email || "Chưa có email")} · CCCD: ${escapeHtml(item.cccd || "Chưa cập nhật")}</div>
           </td>
           <td>
-            <span class="crm-status crm-status--${escapeAttr(item.ekycMeta?.tone || "slate")}">${escapeHtml(item.ekycMeta?.label || "Không rõ")}</span>
-            <div class="crm-muted">${escapeHtml(item.ekycMeta?.hint || "")}</div>
+            <span class="adm-badge ${badgeCls}">${escapeHtml(item.ekycMeta?.label || "Chưa xác thực")}</span>
+            ${hintText ? `<div class="adm-cell-sub">${escapeHtml(hintText)}</div>` : ""}
           </td>
           <td>
-            <strong>${Number(item.transactionCount || 0)} giao dịch</strong>
-            <div class="crm-muted">${Number(item.activeBookingCount || 0)} đang mở · ${escapeHtml(item.lastBookingLabel || "Chưa có booking")}</div>
+            <strong>${Number(item.transactionCount || 0)} đơn đặt</strong>
+            <div class="adm-cell-sub">${Number(item.activeBookingCount || 0)} đơn đang mở · ${escapeHtml(lastLabel)}</div>
           </td>
-          <td class="crm-money">${escapeHtml(item.totalSpentFormatted || "0 đ")}</td>
-          <td>
-            <div class="crm-row-actions">
-              <a class="crm-button" href="/manager/customers/${Number(item.id)}">Chi tiết</a>
-              <a class="crm-button crm-button--primary" href="/manager/customers/${Number(item.id)}/edit">Sửa</a>
-              <form method="post" action="/manager/customers/${Number(item.id)}/delete" onsubmit="return confirm('Xóa khách hàng này nếu chưa có giao dịch?')">
-                <button class="crm-button crm-button--danger" type="submit" ${item.canDelete ? "" : "disabled title='Khách đã có giao dịch nên không thể xóa'"}>
-                  ${item.canDelete ? "Xóa" : "Khóa xóa"}
-                </button>
-              </form>
+          <td><strong class="adm-money">${escapeHtml(spentLabel)}</strong></td>
+          <td style="text-align:right">
+            <div class="adm-row-actions">
+              <a class="adm-btn adm-btn--sm" href="/manager/customers/${Number(item.id)}">Chi tiết</a>
+              <a class="adm-btn adm-btn--primary adm-btn--sm" href="/manager/customers/${Number(item.id)}/edit">Sửa</a>
+              ${deleteHtml}
             </div>
-            ${item.canDelete ? "" : `<div class="crm-muted" style="margin-top:6px">Đã có giao dịch nên chỉ cho sửa, không xóa.</div>`}
           </td>
         </tr>
       `;
@@ -1087,32 +375,25 @@
       const pages = [];
       const start = Math.max(1, Number(data.page) - 2);
       const end = Math.min(Number(data.totalPages), Number(data.page) + 2);
-      if (data.page > 1) pages.push(pageLink(data.page - 1, "Trước"));
-      for (let page = start; page <= end; page += 1) {
-        pages.push(pageLink(page, String(page), page === data.page));
+      if (data.page > 1) pages.push(pageLink(data.page - 1, "← Trước"));
+      for (let p = start; p <= end; p += 1) {
+        pages.push(pageLink(p, String(p), p === data.page));
       }
-      if (data.page < data.totalPages) pages.push(pageLink(data.page + 1, "Tiếp"));
-      return pages.join("");
+      if (data.page < data.totalPages) pages.push(pageLink(data.page + 1, "Tiếp →"));
+      return `<span>Trang <strong>${Number(data.page)}</strong> / <strong>${Number(data.totalPages)}</strong></span><div class="adm-pagination__pages">${pages.join("")}</div>`;
     }
 
     function pageLink(page, label, active = false) {
       const params = new URLSearchParams(new FormData(form));
       params.set("page", String(page));
-      return `<a class="crm-page ${active ? "is-active" : ""}" href="/manager/customers?${params.toString()}">${escapeHtml(label)}</a>`;
+      return `<a class="adm-btn adm-btn--sm ${active ? "adm-btn--primary" : ""}" href="/manager/customers?${params.toString()}">${escapeHtml(label)}</a>`;
     }
 
     function updateLinks(query) {
-      if (jsonLink) jsonLink.href = `/api/manager/customers?${query}`;
-      if (csvLink) {
-        const params = new URLSearchParams(query);
-        params.delete("page");
-        csvLink.href = `/manager/customers/export.csv?${params.toString()}`;
-      }
-      if (excelLink) {
-        const params = new URLSearchParams(query);
-        params.delete("page");
-        excelLink.href = `/manager/customers/export.xls?${params.toString()}`;
-      }
+      const params = new URLSearchParams(query);
+      params.delete("page");
+      if (csvLink) csvLink.href = `/manager/customers/export.csv?${params.toString()}`;
+      if (excelLink) excelLink.href = `/manager/customers/export.xls?${params.toString()}`;
     }
 
     function setLiveState(message) {

@@ -1,0 +1,272 @@
+<%- include("../partials/head") %>
+<%- include("../partials/header") %>
+<%
+  const roomRows = Array.isArray(rooms) ? rooms : [];
+  const totalRooms = roomRows.length;
+  const availableRooms = roomRows.filter((item) => item.trangThaiRealtime === "Available").length;
+  const bookedOrStayedRooms = roomRows.filter((item) => item.trangThai === "Booked" || item.trangThai === "Stayed").length;
+  const attentionRooms = roomRows.filter((item) => item.tinhTrangPhong !== "Tot" || item.trangThai === "BaoTri");
+  const occupancyRate = totalRooms > 0 ? Math.round((bookedOrStayedRooms / totalRooms) * 100) : 0;
+
+  const refundSummary = refundsOverview?.summary || {};
+  const refundPendingRows = Array.isArray(refundsOverview?.rows) ? refundsOverview.rows.slice(0, 5) : [];
+  const refundPendingCount = Number(refundSummary.managerPendingCount || refundPendingRows.length || 0);
+  const refundPendingAmount = String(refundSummary.managerPendingAmountFormatted || "0 đ").replace(/\s*VND$/i, " đ");
+
+  const ekycStats = ekycOverview || {};
+  const ekycPendingCount = Number(ekycStats.pending || 0);
+  const ekycApprovedCount = Number(ekycStats.approved || 0);
+
+  const totalCustomers = Number(customersOverview?.totalRows || 0);
+  const promoList = Array.isArray(promotions) ? promotions : [];
+  const activePromoCount = promoList.filter((item) => item.effectiveStatus === "DangApDung" || item.effectiveStatus === "Active").length;
+
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+  const conditionLabel = (code) => ({
+    Tot: "Tốt",
+    CanVeSinh: "Chờ dọn vệ sinh",
+    HuHaiNhe: "Hư hỏng nhẹ",
+    HuHaiNang: "Hư hỏng nặng",
+    DangBaoTri: "Đang bảo trì"
+  }[code] || code || "Cần kiểm tra");
+  const conditionBadge = (code) => {
+    if (code === "Tot") return "adm-badge--ok";
+    if (code === "CanVeSinh") return "adm-badge--warn";
+    return "adm-badge--danger";
+  };
+%>
+
+<main class="adm-page adm-page--manager">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/manager-uc-sidebar", { activeHref: "/dashboard/quanly" }) %>
+
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Vai trò 6 · Quản lý cơ sở</span>
+          <h1>Bảng điều hành Quản lý cơ sở</h1>
+          <p>Theo dõi nhanh công suất phòng toàn hệ thống, phê duyệt hoàn tiền cọc cho khách hủy đơn, kiểm tra giấy tờ CCCD và quản lý hồ sơ khách hàng.</p>
+        </div>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/service/room-board-live">Sơ đồ phòng trực tiếp</a>
+          <a class="adm-btn" href="/manager/refunds">Duyệt hoàn cọc (<%= refundPendingCount %>)</a>
+          <a class="adm-btn adm-btn--primary" href="/manager/rooms/new">+ Thêm phòng mới</a>
+        </div>
+      </header>
+
+      <section class="adm-kpis" aria-label="Chỉ số điều hành cơ sở">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Quỹ phòng sẵn sàng bán</span>
+          <strong class="adm-kpi__value"><%= availableRooms %>/<%= totalRooms %></strong>
+          <span class="adm-kpi__sub">Đang đặt &amp; lưu trú: <strong><%= bookedOrStayedRooms %></strong> phòng (<%= occupancyRate %>%)</span>
+        </article>
+
+        <article class="adm-kpi <%= refundPendingCount > 0 ? 'adm-kpi--amber' : 'adm-kpi--emerald' %>">
+          <span class="adm-kpi__label">Hoàn cọc chờ Quản lý duyệt</span>
+          <strong class="adm-kpi__value"><%= refundPendingCount %></strong>
+          <span class="adm-kpi__sub">Tổng tiền chờ duyệt: <strong><%= refundPendingAmount %></strong></span>
+        </article>
+
+        <article class="adm-kpi <%= ekycPendingCount > 0 ? 'adm-kpi--amber' : 'adm-kpi--emerald' %>">
+          <span class="adm-kpi__label">Giấy tờ CCCD chờ duyệt</span>
+          <strong class="adm-kpi__value"><%= ekycPendingCount %></strong>
+          <span class="adm-kpi__sub">Đã xác thực hợp lệ: <strong><%= ekycApprovedCount %></strong> hồ sơ</span>
+        </article>
+
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Hồ sơ khách &amp; Ưu đãi</span>
+          <strong class="adm-kpi__value"><%= totalCustomers.toLocaleString("vi-VN") %></strong>
+          <span class="adm-kpi__sub"><strong><%= activePromoCount %></strong> chương trình giảm giá đang áp dụng</span>
+        </article>
+      </section>
+
+      <div class="adm-grid-2">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Yêu cầu hoàn tiền cọc chờ duyệt</h2>
+              <p>Đơn hủy phòng có thu cọc cần Quản lý xác nhận trước khi chuyển sang Kế toán chi hoàn.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm <%= refundPendingCount > 0 ? 'adm-btn--primary' : '' %>" href="/manager/refunds">Mở trang duyệt hoàn cọc</a>
+          </div>
+
+          <% if (!refundPendingRows.length) { %>
+            <div class="adm-empty">
+              <strong>Hiện không có yêu cầu hoàn tiền cọc nào tồn đọng</strong>
+              <span>Mọi yêu cầu hoàn cọc từ quầy Lễ tân và khách hàng đều đã được Quản lý xử lý kịp thời.</span>
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Khách hàng</th>
+                    <th>Số tiền hoàn</th>
+                    <th style="text-align:right">Xử lý</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% refundPendingRows.forEach((row) => { %>
+                    <tr>
+                      <td>
+                        <strong><%= row.refundCode %></strong>
+                        <div class="adm-cell-sub">Đơn #<%= row.maGiaoDich %> · <%= row.createdAtLabel %></div>
+                      </td>
+                      <td>
+                        <strong><%= row.customerName || "Khách đặt phòng" %></strong>
+                        <div class="adm-cell-sub"><%= formatHotel(row.hotelLabel || "") %></div>
+                      </td>
+                      <td>
+                        <strong class="adm-money"><%= String(row.amountRequestedFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                        <div class="adm-cell-sub"><%= row.cancellationPolicyLabel || row.refundRateLabel || "" %></div>
+                      </td>
+                      <td style="text-align:right">
+                        <a class="adm-btn adm-btn--primary adm-btn--sm" href="/manager/refunds?refund_id=<%= row.id %>">Xem &amp; Duyệt</a>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Phòng cần dọn vệ sinh hoặc bảo trì (<%= attentionRooms.length %>)</h2>
+              <p>Danh sách phòng đang tạm ngưng bán để dọn buồng hoặc sửa chữa thiết bị.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/manager/rooms">Quản lý danh mục phòng</a>
+          </div>
+
+          <% if (!attentionRooms.length) { %>
+            <div class="adm-empty">
+              <strong>100% phòng đều trong tình trạng tốt</strong>
+              <span>Không có phòng nào đang báo hư hỏng, bảo trì hoặc tồn đọng vệ sinh.</span>
+            </div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Phòng &amp; Cơ sở</th>
+                    <th>Hạng phòng</th>
+                    <th>Tình trạng</th>
+                    <th style="text-align:right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% attentionRooms.slice(0, 5).forEach((room) => { %>
+                    <tr>
+                      <td>
+                        <strong>Phòng <%= room.soPhong %></strong>
+                        <div class="adm-cell-sub"><%= formatHotel(room.hotelName) %></div>
+                      </td>
+                      <td>
+                        <strong><%= room.loaiPhong %></strong>
+                        <div class="adm-cell-sub"><%= room.dienTich %> m² · Tối đa <%= room.soKhachToiDa %> khách</div>
+                      </td>
+                      <td>
+                        <span class="adm-badge <%= conditionBadge(room.tinhTrangPhong) %>"><%= conditionLabel(room.tinhTrangPhong) %></span>
+                        <% if (room.ghiChu) { %><div class="adm-cell-sub"><%= room.ghiChu %></div><% } %>
+                      </td>
+                      <td style="text-align:right">
+                        <a class="adm-btn adm-btn--sm" href="/manager/rooms/<%= room.id %>/edit">Cập nhật</a>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+      </div>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Tất cả nghiệp vụ Quản lý cơ sở</h2>
+            <p>Chọn thẳng chức năng cần thao tác — bố cục thống nhất, rõ ràng cho mọi ca điều hành.</p>
+          </div>
+        </div>
+        <div class="adm-uc-grid">
+          <a class="adm-uc-tile" href="/manager/rooms">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info"><%= totalRooms %> phòng</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Quản lý danh mục phòng</h3>
+            <p>Thêm phòng mới, điều chỉnh giá niêm yết, sức chứa, tình trạng bảo trì và xuất danh sách Excel.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/manager/customers">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info"><%= totalCustomers %> hồ sơ</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Quản lý hồ sơ khách hàng</h3>
+            <p>Tra cứu thông tin khách lưu trú, lịch sử đặt phòng, tổng chi tiêu và kiểm tra trùng lặp hồ sơ.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/manager/refunds">
+            <div class="adm-tile__top">
+              <span class="adm-badge <%= refundPendingCount > 0 ? 'adm-badge--warn' : 'adm-badge--ok' %>"><%= refundPendingCount %> chờ duyệt</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Duyệt hoàn tiền cọc</h3>
+            <p>Kiểm tra mức hoàn theo quy định hủy phòng, phê duyệt chuyển Kế toán chi trả hoặc từ chối.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/ekyc/review">
+            <div class="adm-tile__top">
+              <span class="adm-badge <%= ekycPendingCount > 0 ? 'adm-badge--warn' : 'adm-badge--ok' %>"><%= ekycPendingCount %> chờ duyệt</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Duyệt giấy tờ CCCD</h3>
+            <p>Đối chiếu ảnh CCCD hai mặt và ảnh chân dung khách gửi trước để mở thủ tục nhận phòng nhanh.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/manager/promotions">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--ok"><%= activePromoCount %> đang mở</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Chương trình khuyến mãi</h3>
+            <p>Thiết lập mã giảm giá theo phần trăm hoặc số tiền, giới hạn lượt dùng và thời gian áp dụng.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/service/manage">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--neutral">Dịch vụ đi kèm</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Danh mục dịch vụ thêm</h3>
+            <p>Quản lý bảng giá dịch vụ ăn uống, giặt ủi, đưa đón sân bay và spa tại các cơ sở.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/feedback/manage">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--neutral">Chất lượng dịch vụ</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Đánh giá &amp; Phản hồi của khách</h3>
+            <p>Theo dõi điểm sao đánh giá sau kỳ nghỉ, xem các góp ý cần cải thiện chất lượng phục vụ.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/ai/analytics">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info">Báo cáo xu hướng</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Thống kê hỏi đáp &amp; Gợi ý phòng</h3>
+            <p>Xem cơ sở nào được khách hỏi đặt nhiều nhất và dịch vụ đi kèm nào mang lại doanh thu cao.</p>
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<%- include("../partials/footer") %>

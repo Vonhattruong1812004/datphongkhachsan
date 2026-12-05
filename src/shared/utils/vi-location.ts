@@ -255,7 +255,10 @@ const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bYen Bai\b/gi, "Yên Bái"],
   [/\bThanh Hoa\b/gi, "Thanh Hóa"],
   [/\bNghe An\b/gi, "Nghệ An"],
-  [/\bHa Tinh\b/gi, "Hà Tĩnh"]
+  [/\bHa Tinh\b/gi, "Hà Tĩnh"],
+  [/\bSai Gon\b/gi, "Sài Gòn"],
+  [/\bLong Hai\b/gi, "Long Hải"],
+  [/\bCon Dao\b/gi, "Côn Đảo"]
 ];
 
 function stripAccentsLower(input: string): string {

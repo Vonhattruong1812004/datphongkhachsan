@@ -10,11 +10,14 @@
   const success = typeof successMessage !== "undefined" ? successMessage : "";
   const rawForm = typeof formData !== "undefined" ? formData : null;
   const isEdit = mode === "edit" || Boolean(detailCustomer);
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+
   const rawCustomerId = rawForm ? String(rawForm.customer_id || "").trim() : "";
   const parsedCustomerId = Number(rawCustomerId);
   const formCustomerId = rawForm
     ? (Number.isInteger(parsedCustomerId) && parsedCustomerId > 0 ? parsedCustomerId : detailCustomer?.id || "")
     : (detailCustomer?.id || "");
+
   const formValues = rawForm ? {
     id: formCustomerId,
     username: rawForm.username || "",
@@ -36,587 +39,228 @@
     loaiKhach: "CaNhan",
     password: ""
   });
+
+  const toneToBadge = (tone) => ({
+    green: "adm-badge--ok",
+    cyan: "adm-badge--info",
+    sun: "adm-badge--warn",
+    rose: "adm-badge--danger",
+    slate: "adm-badge--neutral"
+  }[tone || "slate"] || "adm-badge--neutral");
+
+  const formatScoreLabel = (rawLabel) => {
+    const num = parseInt(String(rawLabel || "").replace(/\D+/g, ""), 10);
+    if (!Number.isFinite(num)) return rawLabel || "Cần rà soát";
+    return `Mức giống ${Math.min(99, num)}%`;
+  };
 %>
 
-<style>
-  .cust-edit {
-    --ink: #172033;
-    --muted: #667085;
-    --line: rgba(23, 32, 51, .10);
-    --panel: rgba(255,255,255,.88);
-    --soft: #f7fbff;
-    --cyan: #00a6d6;
-    --mint: #19b879;
-    --sun: #f5b700;
-    --coral: #ff6b6b;
-    --berry: #d946ef;
-    --blue: #3b82f6;
-    --shadow: 0 18px 44px rgba(23, 32, 51, .09);
-    --shadow-pop: 0 24px 56px rgba(0, 166, 214, .16);
-    min-height: calc(100vh - 84px);
-    position: relative;
-    isolation: isolate;
-    overflow: clip;
-    padding: 24px 18px 54px;
-    color: var(--ink);
-    background:
-      linear-gradient(118deg, transparent 0 58%, rgba(217, 70, 239, .08) 58% 68%, transparent 68%),
-      linear-gradient(64deg, transparent 0 18%, rgba(245, 183, 0, .10) 18% 27%, transparent 27%),
-      linear-gradient(135deg, rgba(255, 107, 107, .10), transparent 32%),
-      linear-gradient(225deg, rgba(0, 166, 214, .12), transparent 38%),
-      repeating-linear-gradient(90deg, rgba(23, 32, 51, .035) 0 1px, transparent 1px 44px),
-      linear-gradient(180deg, #fffefa 0%, #f5fcff 48%, #fff8fb 100%);
-  }
-  .cust-edit::before,
-  .cust-edit::after { content: ""; position: absolute; pointer-events: none; z-index: -1; }
-  .cust-edit::before { inset: 0 0 auto; height: 9px; background: linear-gradient(90deg, var(--coral), var(--sun), var(--mint), var(--cyan), var(--berry)); }
-  .cust-edit::after {
-    width: 420px;
-    height: 420px;
-    right: -170px;
-    top: 96px;
-    border-radius: 999px;
-    background: conic-gradient(from 140deg, rgba(0,166,214,.18), rgba(25,184,121,.14), rgba(245,183,0,.14), rgba(255,107,107,.12), rgba(0,166,214,.18));
-    filter: blur(2px);
-  }
-  .cust-shell { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; position: relative; }
-  .cust-hero,
-  .cust-panel {
-    border: 1px solid var(--line);
-    background: var(--panel);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(20px);
-  }
-  .cust-hero {
-    position: relative;
-    overflow: hidden;
-    border-radius: 8px;
-    padding: 26px 28px;
-    display: flex;
-    justify-content: space-between;
-    gap: 18px;
-    align-items: flex-end;
-    flex-wrap: wrap;
-    color: #fff;
-    background: #14243d;
-    box-shadow: var(--shadow-pop);
-  }
-  .cust-hero::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      linear-gradient(100deg, rgba(255,107,107,.90), rgba(245,183,0,.82), rgba(25,184,121,.72), rgba(0,166,214,.72), rgba(217,70,239,.66)),
-      #14243d;
-    opacity: .94;
-  }
-  .cust-hero::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      linear-gradient(90deg, rgba(20,36,61,.88), rgba(20,36,61,.50) 46%, rgba(20,36,61,.12)),
-      repeating-linear-gradient(135deg, rgba(255,255,255,.18) 0 1px, transparent 1px 16px);
-  }
-  .cust-hero > * { position: relative; z-index: 1; }
-  .cust-chip { display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; padding: 7px 10px; color: #fff; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28); font-size: 12px; font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
-  .cust-chip::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: #67e8f9; box-shadow: 0 0 0 4px rgba(103,232,249,.18); }
-  .cust-hero h1 { margin: 16px 0 8px; max-width: 760px; color: #fff; font-size: 52px; line-height: 1; letter-spacing: 0; }
-  .cust-hero h1 span { color: #fff2a8; }
-  .cust-hero .cust-muted { color: rgba(255,255,255,.82); max-width: 780px; font-size: 15px; }
-  .cust-muted { color: var(--muted); font-size: 13px; line-height: 1.58; }
-  .cust-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-  .cust-button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; border-radius: 8px; padding: 9px 14px; border: 1px solid rgba(23,32,51,.12); background: #fff; color: var(--ink); text-decoration: none; font: inherit; font-size: 14px; font-weight: 850; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease; }
-  .cust-button:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(23,32,51,.10); border-color: rgba(0,166,214,.32); }
-  .cust-button--primary { color: #fff; border-color: transparent; background: linear-gradient(135deg, #00a6d6, #19b879); box-shadow: 0 14px 28px rgba(0,166,214,.18); }
-  .cust-hero .cust-button { border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.94); }
-  .cust-hero .cust-button--primary { background: #fff; color: #075985; box-shadow: 0 16px 34px rgba(5, 16, 31, .24); }
-  .cust-button--danger { color: #b42318; border-color: rgba(255,107,107,.28); background: #fff7f7; }
-  .cust-hero-mark { position: absolute; z-index: 1; right: 28px; bottom: 24px; width: min(260px, 26vw); display: grid; gap: 8px; }
-  .cust-mark-line { height: 12px; border-radius: 8px; background: rgba(255,255,255,.22); overflow: hidden; }
-  .cust-mark-line span { display: block; height: 100%; border-radius: inherit; background: #fff; }
-  .cust-mark-line:nth-child(1) span { width: 86%; background: #67e8f9; }
-  .cust-mark-line:nth-child(2) span { width: 64%; background: #fff2a8; }
-  .cust-mark-line:nth-child(3) span { width: 76%; background: #bbf7d0; }
-  .cust-mark-line:nth-child(4) span { width: 50%; background: #fecdd3; }
-  .cust-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
-  .cust-panel { position: relative; overflow: hidden; border-radius: 8px; padding: 20px; background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(249,253,255,.88)); }
-  .cust-panel::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: linear-gradient(90deg, var(--coral), var(--sun), var(--mint), var(--cyan)); }
-  .cust-panel h2 { margin: 0; font-size: 24px; letter-spacing: 0; }
-  .cust-panel-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
-  .cust-live-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; border-radius: 8px; padding: 7px 10px; color: #087894; background: #effbff; border: 1px solid rgba(0,166,214,.22); font-size: 12px; font-weight: 850; }
-  .cust-live-pill::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--mint); }
-  .cust-alert { margin: 14px 0 0; border-radius: 8px; padding: 12px 14px; border: 1px solid rgba(23,32,51,.10); font-size: 14px; font-weight: 800; line-height: 1.5; }
-  .cust-alert--error { color: #b42318; background: #fff4f4; border-color: rgba(255,107,107,.30); }
-  .cust-alert--success { color: #047857; background: #effcf6; border-color: rgba(25,184,121,.28); }
-  .cust-section-card { margin-top: 18px; border: 1px solid rgba(23,32,51,.08); border-radius: 8px; padding: 16px; background: rgba(255,255,255,.72); box-shadow: 0 12px 28px rgba(23,32,51,.055); }
-  .cust-section-title { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; color: #172033; font-size: 14px; font-weight: 950; text-transform: uppercase; letter-spacing: 0; }
-  .cust-section-title::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, var(--coral), var(--cyan)); box-shadow: 0 0 0 5px rgba(0,166,214,.10); }
-  .cust-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-items: start; }
-  .cust-field { position: relative; display: grid; gap: 7px; min-width: 0; }
-  .cust-field::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 8px; background: linear-gradient(90deg, var(--coral), var(--sun), var(--mint), var(--cyan)); opacity: 0; transition: opacity .16s ease; }
-  .cust-field:focus-within::after { opacity: 1; }
-  .cust-field.is-wide { grid-column: 1 / -1; }
-  .cust-field label { color: #405066; font-size: 12px; font-weight: 850; text-transform: uppercase; letter-spacing: 0; }
-  .cust-field input,
-  .cust-field select { width: 100%; min-height: 42px; border-radius: 8px; border: 1px solid rgba(23,32,51,.12); background: #fff; color: var(--ink); padding: 10px 12px; outline: none; font: inherit; }
-  .cust-field input:disabled { color: #667085; background: #f4f7fb; }
-  .cust-field input:focus,
-  .cust-field select:focus { border-color: rgba(0,166,214,.55); box-shadow: 0 0 0 4px rgba(0,166,214,.12); }
-  .cust-help { margin: 0; color: #667085; font-size: 12px; line-height: 1.45; }
-  .cust-field-error { display: none; margin: 0; color: #b42318; font-size: 12px; font-weight: 850; line-height: 1.45; }
-  .cust-field.is-invalid input,
-  .cust-field.is-invalid select { border-color: rgba(255,107,107,.70); background: #fff8f8; box-shadow: 0 0 0 4px rgba(255,107,107,.10); }
-  .cust-field.is-invalid .cust-field-error { display: block; }
-  .cust-field.is-valid input,
-  .cust-field.is-valid select { border-color: rgba(25,184,121,.48); box-shadow: 0 0 0 4px rgba(25,184,121,.09); }
-  .cust-status { display: inline-flex; align-items: center; border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 850; }
-  .cust-status--green { color: #047857; background: #effcf6; }
-  .cust-status--cyan { color: #087894; background: #effbff; }
-  .cust-status--sun { color: #8a5a00; background: #fff8d7; }
-  .cust-status--rose { color: #b42318; background: #fff4f4; }
-  .cust-status--slate { color: #475569; background: #f3f5f8; }
-  .cust-login-preview { display: grid; gap: 8px; margin-top: 14px; padding: 14px; border: 1px solid rgba(0,166,214,.14); border-radius: 8px; background: linear-gradient(135deg, rgba(0,166,214,.09), rgba(25,184,121,.08)); }
-  .cust-login-preview strong { font-size: 15px; }
-  .cust-list { display: grid; gap: 10px; margin-top: 14px; }
-  .cust-insight { border-radius: 8px; padding: 14px; background: #fff; border: 1px solid rgba(23,32,51,.08); border-left: 5px solid var(--coral); box-shadow: 0 10px 24px rgba(23,32,51,.06); }
-  .cust-money { font-weight: 900; color: #047857; }
-  @media (max-width: 1100px) { .cust-hero-mark { display: none; } }
-  @media (max-width: 980px) { .cust-layout { grid-template-columns: 1fr; } }
-  @media (max-width: 640px) { .cust-edit { padding: 18px 12px 42px; } .cust-hero, .cust-panel { padding: 18px; } .cust-hero h1 { font-size: 38px; } .cust-section-card { padding: 14px; } .cust-field-grid { grid-template-columns: 1fr; } .cust-field.is-wide { grid-column: auto; } }
+<main class="adm-page adm-page--manager">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/manager-uc-sidebar", { activeHref: "/manager/customers" }) %>
 
-  /* Manager customer form final pass: match UC1 list/detail, white-blue operations UI. */
-  body:has(.cust-edit){
-    background:#f4f8ff;
-  }
-  body:has(.cust-edit) .floating-assist{
-    display:none !important;
-  }
-  .cust-edit{
-    --ink:#102033;
-    --muted:#607086;
-    --line:#cfe0f3;
-    --panel:#ffffff;
-    --soft:#f7fbff;
-    --cyan:#006ce4;
-    --blue:#003b95;
-    --shadow:0 18px 42px rgba(0,59,149,.10);
-    --shadow-pop:0 18px 42px rgba(0,59,149,.10);
-    min-height:calc(100vh - 68px);
-    overflow:visible;
-    padding:24px 18px 48px;
-    background:linear-gradient(180deg,#eaf4ff 0%,#f8fbff 230px,#ffffff 100%) !important;
-  }
-  .cust-edit::before,
-  .cust-edit::after,
-  .cust-hero::before,
-  .cust-hero::after,
-  .cust-chip,
-  .cust-hero-mark,
-  .cust-live-pill,
-  .cust-panel::before{
-    display:none !important;
-    content:none !important;
-  }
-  .cust-shell{
-    max-width:1220px;
-    gap:14px;
-  }
-  .cust-hero{
-    min-height:0;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:14px;
-    overflow:visible;
-    padding:0;
-    border:0;
-    border-radius:0;
-    color:var(--ink);
-    background:transparent;
-    box-shadow:none;
-  }
-  .cust-hero h1{
-    max-width:none;
-    margin:0;
-    padding:0 12px 2px 14px;
-    border-left:5px solid var(--cyan);
-    color:var(--blue);
-    background:#ffffff;
-    font-size:30px;
-    line-height:1.2;
-    letter-spacing:0;
-  }
-  .cust-hero h1 span{
-    color:var(--blue);
-  }
-  .cust-hero .cust-muted{
-    display:none;
-  }
-  .cust-hero .cust-actions{
-    margin-top:0;
-    justify-content:flex-end;
-  }
-  .cust-layout{
-    grid-template-columns:minmax(0,1fr) 340px;
-    gap:14px;
-  }
-  .cust-panel{
-    border:1px solid var(--line);
-    border-radius:8px;
-    padding:16px;
-    background:#ffffff;
-    box-shadow:var(--shadow);
-    backdrop-filter:none;
-  }
-  .cust-panel-head{
-    align-items:center;
-    margin-bottom:12px;
-    padding-bottom:10px;
-    border-bottom:1px solid #e2edf8;
-  }
-  .cust-panel h2{
-    color:#102033;
-    font-size:22px;
-    line-height:1.25;
-  }
-  .cust-panel-head .cust-muted{
-    display:none;
-  }
-  .cust-section-card{
-    margin-top:14px;
-    border:1px solid #d6e4f2;
-    background:#ffffff;
-    box-shadow:none;
-  }
-  .cust-section-title{
-    margin-bottom:12px;
-    color:#003b95;
-    font-size:14px;
-    text-transform:none;
-  }
-  .cust-section-title::before{
-    background:#006ce4;
-    box-shadow:0 0 0 5px rgba(0,108,228,.10);
-  }
-  .cust-field-grid{
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:12px;
-  }
-  .cust-field::after{
-    display:none;
-  }
-  .cust-field label{
-    color:#173651;
-    font-size:13px;
-    text-transform:none;
-  }
-  .cust-field input,
-  .cust-field select{
-    min-height:46px;
-    border:1px solid #cfe0f3;
-    border-radius:8px;
-    background:#ffffff;
-    color:#102033;
-    box-shadow:none;
-  }
-  .cust-field input:focus,
-  .cust-field select:focus{
-    border-color:#006ce4;
-    box-shadow:0 0 0 4px rgba(0,108,228,.12);
-  }
-  .cust-field input:disabled{
-    color:#607086;
-    background:#f7fbff;
-  }
-  .cust-field input:disabled{
-    border-style:dashed;
-    cursor:not-allowed;
-  }
-  .cust-help{
-    display:none;
-  }
-  .cust-actions{
-    gap:8px;
-  }
-  .cust-button{
-    min-height:40px;
-    border-radius:8px;
-    border:1px solid #bfdcff;
-    background:#ffffff;
-    color:#003b95;
-    box-shadow:0 8px 18px rgba(0,59,149,.08);
-  }
-  .cust-button:hover{
-    transform:translateY(-1px);
-    border-color:#006ce4;
-    background:#f0f7ff;
-    box-shadow:0 12px 26px rgba(0,108,228,.14);
-  }
-  .cust-button--primary,
-  .cust-hero .cust-button--primary{
-    border-color:#006ce4;
-    color:#ffffff;
-    background:#006ce4;
-    box-shadow:0 12px 26px rgba(0,108,228,.20);
-  }
-  .cust-hero .cust-button{
-    border-color:#bfdcff;
-    background:#ffffff;
-    color:#003b95;
-  }
-  .cust-button--danger{
-    color:#b42318;
-    border-color:#fecaca;
-    background:#fff5f5;
-    box-shadow:none;
-  }
-  .cust-status{
-    border-radius:999px;
-    border:1px solid transparent;
-    box-shadow:none;
-  }
-  .cust-status--green,
-  .cust-status--cyan{
-    color:#00613c;
-    background:#effcf6;
-    border-color:#b7efd9;
-  }
-  .cust-status--sun{
-    color:#8a5a00;
-    background:#fff8d7;
-    border-color:#f7dda0;
-  }
-  .cust-status--rose{
-    color:#b42318;
-    background:#fff4f4;
-    border-color:#fecaca;
-  }
-  .cust-status--slate{
-    color:#475569;
-    background:#f3f6f9;
-    border-color:#d7e1eb;
-  }
-  .cust-insight{
-    border-color:#d6e4f2;
-    border-left-color:#006ce4;
-    background:#ffffff;
-    box-shadow:none;
-  }
-  .cust-money{
-    color:#003b95;
-  }
-  .cust-login-preview{
-    border-color:#d6e4f2;
-    background:#f7fbff;
-  }
-  @media (max-width:980px){
-    .cust-layout{
-      grid-template-columns:1fr;
-    }
-  }
-  @media (max-width:640px){
-    .cust-edit{
-      padding:18px 10px 42px;
-    }
-    .cust-hero{
-      display:grid;
-      gap:10px;
-    }
-    .cust-hero h1{
-      font-size:26px;
-    }
-    .cust-hero .cust-actions{
-      justify-content:stretch;
-    }
-    .cust-hero .cust-button{
-      flex:1 1 130px;
-    }
-    .cust-field-grid{
-      grid-template-columns:1fr;
-    }
-    .cust-actions .cust-button{
-      flex:1 1 130px;
-    }
-  }
-</style>
-
-<main class="cust-edit">
-  <div class="cust-shell">
-    <section class="cust-hero">
-      <div>
-        <span class="cust-chip">Quản lý khách hàng</span>
-        <h1><%= isEdit ? "Sửa hồ sơ" : "Thêm" %> <span>khách hàng</span></h1>
-        <p class="cust-muted">
-          <%= isEdit
-            ? `Đang xử lý hồ sơ #${formValues.id}. Trang riêng giúp sửa dữ liệu, đổi mật khẩu và kiểm tra trùng mềm rõ ràng hơn.`
-            : "Tạo hồ sơ khách và tài khoản đăng nhập tương ứng. Khách dùng tên đăng nhập và mật khẩu này để vào hệ thống." %>
-        </p>
-      </div>
-      <div class="cust-actions">
-        <a class="cust-button" href="/manager/customers">Danh sách</a>
-        <% if (isEdit && formValues.id) { %><a class="cust-button" href="/manager/customers/<%= formValues.id %>">Chi tiết</a><% } %>
-      </div>
-      <div class="cust-hero-mark" aria-hidden="true">
-        <div class="cust-mark-line"><span></span></div>
-        <div class="cust-mark-line"><span></span></div>
-        <div class="cust-mark-line"><span></span></div>
-        <div class="cust-mark-line"><span></span></div>
-      </div>
-    </section>
-
-    <section class="cust-layout">
-      <section class="cust-panel">
-        <div class="cust-panel-head">
-          <div>
-            <h2><%= isEdit ? "Thông tin cần cập nhật" : "Thông tin hồ sơ" %></h2>
-            <p class="cust-muted">Email, SĐT và CCCD là bộ khóa định danh; khi sửa một hồ sơ hiện hữu, hệ thống tự loại trừ chính khách hàng đó khỏi kiểm tra trùng.</p>
-          </div>
-          <span class="cust-live-pill"><%= isEdit ? "Đang sửa hồ sơ hiện có" : "Sẵn sàng tạo khách mới" %></span>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở · Hồ sơ khách hàng</span>
+          <h1><%= isEdit ? `Cập nhật hồ sơ khách hàng #${formValues.id}` : "Thêm hồ sơ khách hàng mới" %></h1>
+          <p>
+            <%= isEdit
+              ? "Chỉnh sửa thông tin liên hệ, giấy tờ CCCD hoặc cấp lại mật khẩu mới cho khách hàng."
+              : "Tạo hồ sơ khách hàng kèm tài khoản đăng nhập để khách tra cứu đơn đặt phòng ngay." %>
+          </p>
         </div>
-        <% if (formError) { %><div class="cust-alert cust-alert--error"><%= formError %></div><% } %>
-        <% if (success) { %><div class="cust-alert cust-alert--success"><%= success %></div><% } %>
-        <% if (duplicateModeValue === "hard_duplicate" && hardDuplicateRows.length) { %>
-          <div class="cust-list">
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/manager/customers">← Danh sách khách hàng</a>
+          <% if (isEdit && formValues.id) { %>
+            <a class="adm-btn adm-btn--primary" href="/manager/customers/<%= formValues.id %>">Xem chi tiết hồ sơ</a>
+          <% } %>
+        </div>
+      </header>
+
+      <% if (formError) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Cần kiểm tra lại thông tin</strong><p><%= formError %></p></div>
+      <% } %>
+      <% if (success) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Đã lưu thành công</strong><p><%= success %></p></div>
+      <% } %>
+
+      <% if (duplicateModeValue === "hard_duplicate" && hardDuplicateRows.length) { %>
+        <section class="adm-card" style="border-color:#fda4af;background:#fff1f2">
+          <div class="adm-card__head">
+            <div>
+              <h2 style="color:#9f1239">Phát hiện hồ sơ bị trùng CCCD, SĐT hoặc Email</h2>
+              <p style="color:#be123c">Hệ thống đã có sẵn khách hàng mang thông tin này. Bạn nên mở hồ sơ cũ để cập nhật thay vì tạo trùng.</p>
+            </div>
+          </div>
+          <div class="adm-grid-2">
             <% hardDuplicateRows.forEach((item) => { %>
-              <article class="cust-insight">
-                <span class="cust-status cust-status--rose">Trùng cứng</span>
-                <h3 style="margin:10px 0 4px"><a href="/manager/customers/<%= item.id %>"><%= item.tenKh %></a></h3>
-                <p class="cust-muted"><%= item.email || "Chưa email" %> · <%= item.sdt || "Chưa SĐT" %> · <%= item.cccd || "Chưa CCCD" %></p>
-                <div class="cust-actions">
-                  <a class="cust-button cust-button--primary" href="/manager/customers/<%= item.id %>/edit">Cập nhật hồ sơ cũ</a>
-                  <a class="cust-button" href="/manager/customers/<%= item.id %>">Xem chi tiết</a>
+              <article class="adm-tile" style="background:#ffffff">
+                <div class="adm-tile__top">
+                  <span class="adm-badge adm-badge--danger">Trùng thông tin định danh</span>
+                  <span class="adm-cell-sub">Mã KH #<%= item.id %></span>
+                </div>
+                <h3><%= item.tenKh %></h3>
+                <p>SĐT: <strong><%= item.sdt || "Chưa có" %></strong> · CCCD: <strong><%= item.cccd || "Chưa có" %></strong></p>
+                <p>Email: <%= item.email || "Chưa có" %></p>
+                <div style="display:flex;gap:8px;margin-top:8px">
+                  <a class="adm-btn adm-btn--primary adm-btn--sm" href="/manager/customers/<%= item.id %>/edit">Mở sửa hồ sơ cũ</a>
+                  <a class="adm-btn adm-btn--sm" href="/manager/customers/<%= item.id %>">Xem chi tiết</a>
                 </div>
               </article>
             <% }) %>
           </div>
-        <% } %>
-        <form method="post" action="/manager/customers" autocomplete="off" novalidate data-customer-form data-mode="<%= isEdit ? "edit" : "create" %>">
-          <input type="hidden" name="customer_id" value="<%= formValues.id || "" %>" autocomplete="off" />
-          <input type="hidden" name="loai_khach" value="<%= formValues.loaiKhach || "CaNhan" %>" />
-          <div class="cust-section-card">
-            <h3 class="cust-section-title">Tài khoản đăng nhập</h3>
-            <div class="cust-field-grid">
-              <div class="cust-field">
-                <label for="username">Tên đăng nhập</label>
-                <input id="username" name="username" required minlength="5" maxlength="30" pattern="[A-Za-z0-9_]{5,30}" value="<%= formValues.username || "" %>" autocomplete="username" aria-describedby="username_help username_error" />
-                <p class="cust-help" id="username_help">5-30 ký tự, chỉ dùng chữ, số hoặc dấu gạch dưới. Đây là tài khoản khách dùng để đăng nhập.</p>
-                <p class="cust-field-error" id="username_error"></p>
-              </div>
-              <div class="cust-field">
-                <label for="password">Mật khẩu</label>
-                <input id="password" name="password" type="password" minlength="6" maxlength="72" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,72}" placeholder="<%= isEdit ? "Để trống nếu không đổi" : "Ví dụ: Abc123" %>" autocomplete="new-password" aria-describedby="password_help password_error" />
-                <p class="cust-help" id="password_help"><%= isEdit ? "Để trống nếu không đổi. Nếu nhập mới: 6-72 ký tự, có ít nhất 1 chữ cái và 1 chữ số." : "Bắt buộc khi tạo mới: 6-72 ký tự, có ít nhất 1 chữ cái và 1 chữ số." %></p>
-                <p class="cust-field-error" id="password_error"></p>
-              </div>
-            </div>
-          </div>
-          <div class="cust-section-card">
-            <h3 class="cust-section-title">Thông tin định danh</h3>
-            <div class="cust-field-grid">
-              <div class="cust-field">
-                <label for="customer_id_display">Mã KH</label>
-                <input id="customer_id_display" value="<%= formValues.id || "Tự sinh khi tạo mới" %>" disabled autocomplete="off" />
-              </div>
-              <div class="cust-field">
-                <label for="ten_kh">Họ tên</label>
-                <input id="ten_kh" name="ten_kh" required minlength="2" maxlength="80" value="<%= formValues.tenKh || "" %>" autocomplete="off" aria-describedby="ten_kh_help ten_kh_error" />
-                <p class="cust-help" id="ten_kh_help">2-80 ký tự, phải có chữ cái; được dùng chữ số, khoảng trắng, dấu nháy, dấu chấm hoặc dấu gạch nối.</p>
-                <p class="cust-field-error" id="ten_kh_error"></p>
-              </div>
-              <div class="cust-field">
-                <label for="sdt">SĐT</label>
-                <input id="sdt" name="sdt" required inputmode="tel" maxlength="13" pattern="(?:0(?:3|5|7|8|9)[0-9]{8}|\+84(?:3|5|7|8|9)[0-9]{8})" value="<%= formValues.sdt || "" %>" autocomplete="off" aria-describedby="sdt_help sdt_error" />
-                <p class="cust-help" id="sdt_help">Ví dụ: 0901234567 hoặc +84901234567. Chỉ nhận đầu số 03/05/07/08/09.</p>
-                <p class="cust-field-error" id="sdt_error"></p>
-              </div>
-              <div class="cust-field">
-                <label for="email">Email</label>
-                <input id="email" name="email" type="email" required maxlength="120" value="<%= formValues.email || "" %>" autocomplete="off" aria-describedby="email_help email_error" />
-                <p class="cust-help" id="email_help">Email dùng để nhận thông tin đặt phòng, thông báo và đối chiếu hồ sơ.</p>
-                <p class="cust-field-error" id="email_error"></p>
-              </div>
-              <div class="cust-field">
-                <label for="cccd">CCCD</label>
-                <input id="cccd" name="cccd" required inputmode="numeric" maxlength="12" pattern="(?:[0-9]{9}|[0-9]{12})" value="<%= formValues.cccd || "" %>" autocomplete="off" aria-describedby="cccd_help cccd_error" />
-                <p class="cust-help" id="cccd_help">Nhập đúng 9 số CMND hoặc 12 số CCCD.</p>
-                <p class="cust-field-error" id="cccd_error"></p>
-              </div>
-              <div class="cust-field">
-                <label for="dia_chi">Địa chỉ</label>
-                <input id="dia_chi" name="dia_chi" maxlength="255" value="<%= formValues.diaChi || "" %>" autocomplete="off" aria-describedby="dia_chi_help dia_chi_error" />
-                <p class="cust-help" id="dia_chi_help">Tối đa 255 ký tự, không dùng các ký tự nguy hiểm như &lt; &gt; { } [ ] \.</p>
-                <p class="cust-field-error" id="dia_chi_error"></p>
-              </div>
-            </div>
-          </div>
-          <div class="cust-actions">
-            <button class="cust-button cust-button--primary" type="submit"><%= isEdit ? "Cập nhật hồ sơ" : "Tạo khách hàng" %></button>
-            <a class="cust-button" href="/manager/customers">Hủy</a>
-          </div>
-        </form>
-      </section>
+        </section>
+      <% } %>
 
-      <aside class="cust-panel">
-        <div class="cust-panel-head">
-          <div>
-            <h2>Ngữ cảnh</h2>
-            <p class="cust-muted">Tóm tắt hồ sơ và cảnh báo trùng để quản lý ra quyết định nhanh.</p>
+      <div class="adm-grid-sidebar">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2><%= isEdit ? "Thông tin khách hàng cần cập nhật" : "Nhập thông tin khách hàng" %></h2>
+              <p>Các ô có dấu (*) là bắt buộc để đối chiếu khi nhận phòng tại quầy.</p>
+            </div>
+            <span class="adm-badge adm-badge--info"><%= isEdit ? `Mã KH #${formValues.id}` : "Tự động cấp mã KH" %></span>
           </div>
-        </div>
-        <% if (detailCustomer) { %>
-          <div class="cust-list">
-            <article class="cust-insight">
-              <span class="cust-status cust-status--<%= detailCustomer.ekycMeta.tone %>"><%= detailCustomer.ekycMeta.label %></span>
-              <h3 style="margin:10px 0 4px"><%= detailCustomer.tenKh %></h3>
-              <p class="cust-muted">Tên đăng nhập: <strong><%= detailCustomer.username || formValues.username || "Chưa có" %></strong></p>
-              <p class="cust-muted"><%= detailCustomer.email || "Chưa email" %> · <%= detailCustomer.sdt || "Chưa SĐT" %> · <%= detailCustomer.cccd || "Chưa CCCD" %></p>
-              <strong class="cust-money"><%= detailCustomer.totalSpentFormatted %></strong>
-              <p class="cust-muted"><%= detailCustomer.transactionCount %> giao dịch · <%= detailCustomer.feedbackCount %> phản hồi</p>
-            </article>
-          </div>
-        <% } else { %>
-          <div class="cust-login-preview">
-            <span class="cust-status cust-status--cyan">Tài khoản khách</span>
-            <strong>Tạo xong là đăng nhập được ngay</strong>
-            <p class="cust-muted">Tên đăng nhập là khóa vào hệ thống. Email chỉ còn là thông tin liên hệ và đối chiếu hồ sơ.</p>
-          </div>
-        <% } %>
 
-        <% if (duplicateSuggestionsList.length) { %>
-          <h2 style="margin-top:20px"><%= duplicateModeValue === "soft_duplicate" ? "Cảnh báo trùng mềm" : "Gợi ý trùng mềm" %></h2>
-          <div class="cust-list">
-            <% duplicateSuggestionsList.forEach((item) => { %>
-              <article class="cust-insight">
-                <span class="cust-status cust-status--<%= item.meta.tone %>"><%= item.meta.label %> · <%= item.scoreLabel %></span>
-                <h3 style="margin:10px 0 4px"><a href="/manager/customers/<%= item.id %>"><%= item.tenKh %></a></h3>
-                <p class="cust-muted"><%= item.email || "Chưa email" %> · <%= item.sdt || "Chưa SĐT" %> · <%= item.cccd || "Chưa CCCD" %></p>
-                <p class="cust-muted"><%= (item.reasons || []).join(", ") %></p>
-              </article>
-            <% }) %>
-          </div>
-        <% } %>
-        <% if (duplicateModeValue === "soft_duplicate") { %>
-          <form method="post" action="/manager/customers" autocomplete="off">
-            <input type="hidden" name="ten_kh" value="<%= formValues.tenKh || "" %>" />
-            <input type="hidden" name="username" value="<%= formValues.username || "" %>" />
-            <input type="hidden" name="sdt" value="<%= formValues.sdt || "" %>" />
-            <input type="hidden" name="email" value="<%= formValues.email || "" %>" />
-            <input type="hidden" name="cccd" value="<%= formValues.cccd || "" %>" />
-            <input type="hidden" name="dia_chi" value="<%= formValues.diaChi || "" %>" />
+          <form method="post" action="/manager/customers" autocomplete="off" novalidate data-customer-form data-mode="<%= isEdit ? 'edit' : 'create' %>">
+            <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+            <input type="hidden" name="customer_id" value="<%= formValues.id || "" %>" autocomplete="off" />
             <input type="hidden" name="loai_khach" value="<%= formValues.loaiKhach || "CaNhan" %>" />
-            <input type="hidden" name="password" value="<%= formValues.password || "" %>" />
-            <input type="hidden" name="force_create" value="1" />
-            <div class="cust-actions">
-              <a class="cust-button" href="/manager/customers/new">Quay lại sửa dữ liệu</a>
-              <button class="cust-button cust-button--primary" type="submit">Vẫn tạo khách hàng mới</button>
+
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--6">
+                <label for="ten_kh">Họ và tên khách hàng *</label>
+                <input id="ten_kh" name="ten_kh" required minlength="2" maxlength="80" value="<%= formValues.tenKh || "" %>" placeholder="VD: Nguyễn Văn An" autocomplete="off" />
+                <span class="adm-cell-sub">Từ 2–80 ký tự, ghi đầy đủ dấu như trên CCCD.</span>
+                <span class="adm-field-error" id="ten_kh_error"></span>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="cccd">Số CCCD / CMND *</label>
+                <input id="cccd" name="cccd" required inputmode="numeric" maxlength="12" pattern="(?:[0-9]{9}|[0-9]{12})" value="<%= formValues.cccd || "" %>" placeholder="Nhập 12 số CCCD hoặc 9 số CMND" autocomplete="off" />
+                <span class="adm-cell-sub">Gồm đúng 12 chữ số CCCD (hoặc 9 số CMND cũ).</span>
+                <span class="adm-field-error" id="cccd_error"></span>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="sdt">Số điện thoại di động *</label>
+                <input id="sdt" name="sdt" required inputmode="tel" maxlength="13" pattern="(?:0(?:3|5|7|8|9)[0-9]{8}|\+84(?:3|5|7|8|9)[0-9]{8})" value="<%= formValues.sdt || "" %>" placeholder="VD: 0901234567" autocomplete="off" />
+                <span class="adm-cell-sub">10 số bắt đầu bằng 03, 05, 07, 08 hoặc 09.</span>
+                <span class="adm-field-error" id="sdt_error"></span>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="email">Địa chỉ Email *</label>
+                <input id="email" name="email" type="email" required maxlength="120" value="<%= formValues.email || "" %>" placeholder="VD: khachhang@gmail.com" autocomplete="off" />
+                <span class="adm-cell-sub">Dùng để gửi xác nhận đặt phòng và mã QR thanh toán.</span>
+                <span class="adm-field-error" id="email_error"></span>
+              </div>
+
+              <div class="adm-field adm-field--12">
+                <label for="dia_chi">Địa chỉ thường trú / liên hệ</label>
+                <input id="dia_chi" name="dia_chi" maxlength="255" value="<%= formValues.diaChi || "" %>" placeholder="VD: 120 Nguyễn Văn Linh, Quận Hải Châu, Đà Nẵng" autocomplete="off" />
+                <span class="adm-field-error" id="dia_chi_error"></span>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="username">Tên đăng nhập hệ thống *</label>
+                <input id="username" name="username" required minlength="5" maxlength="30" pattern="[A-Za-z0-9_]{5,30}" value="<%= formValues.username || "" %>" placeholder="VD: nguyenvanan95" autocomplete="username" />
+                <span class="adm-cell-sub">5–30 ký tự viết liền không dấu (chữ, số hoặc dấu _).</span>
+                <span class="adm-field-error" id="username_error"></span>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="password"><%= isEdit ? "Đổi mật khẩu mới (nếu cần)" : "Mật khẩu đăng nhập *" %></label>
+                <input id="password" name="password" type="password" minlength="6" maxlength="72" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,72}" placeholder="<%= isEdit ? 'Để trống nếu giữ nguyên mật khẩu cũ' : 'VD: Bento123' %>" autocomplete="new-password" />
+                <span class="adm-cell-sub">Tối thiểu 6 ký tự, có cả chữ cái và chữ số.</span>
+                <span class="adm-field-error" id="password_error"></span>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid #e2e8f0">
+              <button class="adm-btn adm-btn--primary" type="submit"><%= isEdit ? "Lưu cập nhật hồ sơ" : "Tạo hồ sơ khách hàng" %></button>
+              <a class="adm-btn" href="/manager/customers">Hủy bỏ</a>
             </div>
           </form>
-        <% } %>
-      </aside>
-    </section>
+        </section>
+
+        <aside style="display:grid;gap:16px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2><%= detailCustomer ? "Tóm tắt hồ sơ hiện tại" : "Hướng dẫn tạo nhanh" %></h2>
+              </div>
+            </div>
+
+            <% if (detailCustomer) { %>
+              <div style="display:grid;gap:10px">
+                <div style="display:flex;align-items:center;gap:10px">
+                  <span class="adm-avatar-badge"><%= String(detailCustomer.tenKh || "?").trim().slice(0, 1).toUpperCase() || "?" %></span>
+                  <div>
+                    <strong style="font-size:16px"><%= detailCustomer.tenKh %></strong>
+                    <div class="adm-cell-sub">Tài khoản: <strong><%= detailCustomer.username || formValues.username || "Chưa có" %></strong></div>
+                  </div>
+                </div>
+                <div>
+                  <span class="adm-badge <%= toneToBadge(detailCustomer.ekycMeta?.tone) %>"><%= detailCustomer.ekycMeta?.label || "Chưa xác thực" %></span>
+                </div>
+                <div class="adm-dl">
+                  <div><dt>Tổng chi tiêu</dt><dd><strong class="adm-money"><%= String(detailCustomer.totalSpentFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
+                  <div><dt>Lịch sử đặt phòng</dt><dd><%= detailCustomer.transactionCount %> đơn đặt · <%= detailCustomer.feedbackCount %> đánh giá</dd></div>
+                </div>
+              </div>
+            <% } else { %>
+              <div style="display:grid;gap:10px;font-size:13.5px;line-height:1.55;color:#334155">
+                <span class="adm-badge adm-badge--ok" style="width:max-content">Kích hoạt ngay sau khi tạo</span>
+                <p style="margin:0">Ngay khi lưu hồ sơ, khách hàng có thể đăng nhập bằng <strong>Tên đăng nhập</strong> và <strong>Mật khẩu</strong> vừa cấp để đặt phòng, gửi ảnh CCCD và xem hóa đơn.</p>
+                <p style="margin:0;color:#64748b">Hệ thống tự động kiểm tra trùng số CCCD, số điện thoại và email để tránh tạo nhầm hai hồ sơ cho cùng một khách.</p>
+              </div>
+            <% } %>
+          </section>
+
+          <% if (duplicateSuggestionsList.length) { %>
+            <section class="adm-card" style="<%= duplicateModeValue === 'soft_duplicate' ? 'border-color:#fcd34d;background:#fffbeb' : '' %>">
+              <div class="adm-card__head">
+                <div>
+                  <h2><%= duplicateModeValue === "soft_duplicate" ? "Cảnh báo có hồ sơ gần giống" : "Hồ sơ tương tự trong hệ thống" %></h2>
+                  <p>Kiểm tra xem có phải cùng một khách hàng trước khi tạo mới.</p>
+                </div>
+              </div>
+              <div style="display:grid;gap:10px">
+                <% duplicateSuggestionsList.forEach((item) => { %>
+                  <article class="adm-tile" style="background:#ffffff">
+                    <div class="adm-tile__top">
+                      <span class="adm-badge <%= toneToBadge(item.meta?.tone) %>"><%= item.meta?.label || "Gần giống" %> · <%= formatScoreLabel(item.scoreLabel) %></span>
+                      <a class="adm-tile__cta" href="/manager/customers/<%= item.id %>">Xem →</a>
+                    </div>
+                    <h3><%= item.tenKh %></h3>
+                    <p><%= item.sdt || "Chưa SĐT" %> · <%= item.email || "Chưa email" %></p>
+                    <p><%= (item.reasons || []).join(" · ") %></p>
+                  </article>
+                <% }) %>
+              </div>
+
+              <% if (duplicateModeValue === "soft_duplicate") { %>
+                <form method="post" action="/manager/customers" autocomplete="off" style="margin-top:14px;display:grid;gap:8px">
+                  <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+                  <input type="hidden" name="ten_kh" value="<%= formValues.tenKh || "" %>" />
+                  <input type="hidden" name="username" value="<%= formValues.username || "" %>" />
+                  <input type="hidden" name="sdt" value="<%= formValues.sdt || "" %>" />
+                  <input type="hidden" name="email" value="<%= formValues.email || "" %>" />
+                  <input type="hidden" name="cccd" value="<%= formValues.cccd || "" %>" />
+                  <input type="hidden" name="dia_chi" value="<%= formValues.diaChi || "" %>" />
+                  <input type="hidden" name="loai_khach" value="<%= formValues.loaiKhach || "CaNhan" %>" />
+                  <input type="hidden" name="password" value="<%= formValues.password || "" %>" />
+                  <input type="hidden" name="force_create" value="1" />
+                  <button class="adm-btn adm-btn--primary adm-btn--block" type="submit">Xác nhận đây là khách mới — Vẫn tạo hồ sơ</button>
+                </form>
+              <% } %>
+            </section>
+          <% } %>
+        </aside>
+      </div>
+    </div>
   </div>
 </main>
 
@@ -638,43 +282,43 @@
       username(value) {
         const normalized = value.trim();
         if (!normalized) return "Vui lòng nhập tên đăng nhập cho khách.";
-        if (!usernameRegex.test(normalized)) return "Tên đăng nhập phải dài 5-30 ký tự và chỉ gồm chữ, số hoặc dấu gạch dưới.";
+        if (!usernameRegex.test(normalized)) return "Tên đăng nhập dài 5–30 ký tự, viết liền không dấu (chữ, số hoặc dấu _).";
         return "";
       },
       ten_kh(value) {
         const normalized = value.trim().replace(/\s+/g, " ");
-        if (!normalized) return "Vui lòng nhập họ tên khách hàng.";
-        if (!nameRegex.test(normalized)) return "Họ tên phải có chữ cái và chỉ gồm chữ cái, chữ số, khoảng trắng, dấu nháy, dấu chấm hoặc dấu gạch nối.";
+        if (!normalized) return "Vui lòng nhập họ và tên khách hàng.";
+        if (!nameRegex.test(normalized)) return "Họ tên dài 2–80 ký tự và không chứa ký tự đặc biệt lạ.";
         return "";
       },
       sdt(value) {
         const normalized = value.trim().replace(/[\s.-]/g, "");
         if (!normalized) return "Vui lòng nhập số điện thoại.";
-        if (!phoneRegex.test(normalized)) return "SĐT phải là số Việt Nam hợp lệ: 0901234567 hoặc +84901234567.";
+        if (!phoneRegex.test(normalized)) return "Số điện thoại gồm 10 số bắt đầu bằng 03, 05, 07, 08 hoặc 09.";
         return "";
       },
       email(value) {
         const normalized = value.trim().toLowerCase();
-        if (!normalized) return "Vui lòng nhập email.";
-        if (normalized.length > 120 || !emailRegex.test(normalized)) return "Email không đúng định dạng.";
+        if (!normalized) return "Vui lòng nhập địa chỉ email.";
+        if (normalized.length > 120 || !emailRegex.test(normalized)) return "Địa chỉ email chưa đúng định dạng (VD: ten@gmail.com).";
         return "";
       },
       cccd(value) {
         const normalized = value.trim().replace(/\s/g, "");
-        if (!normalized) return "Vui lòng nhập CCCD/CMND.";
-        if (!cccdRegex.test(normalized)) return "CCCD/CMND phải gồm đúng 9 hoặc 12 chữ số.";
+        if (!normalized) return "Vui lòng nhập số CCCD hoặc CMND.";
+        if (!cccdRegex.test(normalized)) return "Số CCCD/CMND phải gồm đúng 12 hoặc 9 chữ số.";
         return "";
       },
       password(value) {
         const normalized = value.trim();
         if (!normalized && !isCreate) return "";
-        if (!normalized) return "Vui lòng nhập mật khẩu khi tạo khách mới.";
-        if (!passwordRegex.test(normalized)) return "Mật khẩu phải có 6-72 ký tự, gồm ít nhất 1 chữ cái và 1 chữ số.";
+        if (!normalized) return "Vui lòng nhập mật khẩu cho tài khoản mới.";
+        if (!passwordRegex.test(normalized)) return "Mật khẩu cần từ 6 ký tự trở lên, gồm cả chữ cái và chữ số.";
         return "";
       },
       dia_chi(value) {
         const normalized = value.trim();
-        if (!addressRegex.test(normalized)) return "Địa chỉ chứa ký tự không an toàn hoặc vượt quá 255 ký tự.";
+        if (!addressRegex.test(normalized)) return "Địa chỉ tối đa 255 ký tự và không chứa ký tự < > { } [ ] \\.";
         return "";
       }
     };
@@ -693,12 +337,11 @@
     };
 
     const setFieldState = (input, message) => {
-      const field = input.closest(".cust-field");
-      const error = field?.querySelector(".cust-field-error");
+      const field = input.closest(".adm-field");
+      const error = field?.querySelector(".adm-field-error");
       if (!field || !error) return;
-
-      field.classList.toggle("is-invalid", Boolean(message));
-      field.classList.toggle("is-valid", !message && Boolean(input.value.trim()));
+      input.classList.toggle("is-invalid", Boolean(message));
+      field.setAttribute("data-invalid", message ? "true" : "false");
       error.textContent = message || "";
     };
 
@@ -722,7 +365,6 @@
       normalizeBeforeSubmit();
       const firstInvalid = inputs.find((input) => !validateInput(input));
       if (!firstInvalid) return;
-
       event.preventDefault();
       firstInvalid.focus();
       firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });

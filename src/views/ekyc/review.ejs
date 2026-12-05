@@ -11,7 +11,7 @@
   const activeId = Number(selectedId || verification?.id || selected?.id || 0);
   const isLatest = selected?.isLatestForCustomer !== false;
   const roleId = Number(currentUser?.maVaiTro || 0);
-  const hasSidebar = roleId === 2 || roleId === 1;
+  const hasSidebar = roleId === 2 || roleId === 6 || roleId === 1;
   const dashboardHref = roleId === 2 ? "/dashboard/letan" : roleId === 1 ? "/dashboard/admin" : "/dashboard/quanly";
   const secondaryHref = roleId === 2 ? "/frontdesk/checkin" : "/manager/customers";
   const secondaryLabel = roleId === 2 ? "Mở Nhận phòng" : "Hồ sơ khách hàng";
@@ -129,10 +129,12 @@
   }
 </style>
 
-<main class="adm-page <%= roleId === 2 ? 'adm-page--frontdesk' : '' %>" id="main-content">
+<main class="adm-page <%= roleId === 2 ? 'adm-page--frontdesk' : roleId === 6 ? 'adm-page--manager' : '' %>" id="main-content">
   <div class="adm-shell <%= hasSidebar ? '' : 'adm-shell--single' %>">
     <% if (roleId === 2) { %>
       <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/ekyc/review" }) %>
+    <% } else if (roleId === 6) { %>
+      <%- include("../partials/manager-uc-sidebar", { activeHref: "/ekyc/review" }) %>
     <% } else if (roleId === 1) { %>
       <%- include("../partials/admin-uc-sidebar", { activeHref: "/ekyc/review" }) %>
     <% } %>

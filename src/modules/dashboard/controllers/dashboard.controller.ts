@@ -104,6 +104,31 @@ export async function renderDashboard(req: Request, res: Response) {
     });
   }
 
+  if (scope === "quanly") {
+    const [stats, rooms, customersOverview, refundsOverview, ekycQueue, promotions] = await Promise.all([
+      dashboardService.getStatsSnapshot(scope),
+      managerService.listRooms(),
+      managerService.listCustomers({ limit: 5 }),
+      managerService.listRefundApprovals({ trang_thai: "ChoQuanLyDuyet" }),
+      ekycService.getReviewQueue({}),
+      managerService.listPromotions()
+    ]);
+    return res.render("dashboard/quanly", {
+      title: "Bảng điều hành Quản lý cơ sở",
+      scope,
+      hero,
+      cards,
+      actions,
+      stats,
+      rooms,
+      customersOverview,
+      refundsOverview,
+      ekycOverview: ekycQueue?.overview || { total: 0, pending: 0, approved: 0, rejected: 0, needsAttention: 0 },
+      ekycItems: Array.isArray(ekycQueue?.items) ? ekycQueue.items : [],
+      promotions
+    });
+  }
+
   return res.render("dashboard/index", {
     title: `Dashboard ${scope}`,
     scope,

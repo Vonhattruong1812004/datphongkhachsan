@@ -4,6 +4,8 @@
   const viewerUser = typeof locals !== "undefined" && locals.currentUser ? locals.currentUser : null;
   const viewerRoleId = viewerUser ? Number(viewerUser.maVaiTro) : 0;
   const isAdminViewer = viewerRoleId === 1;
+  const isManagerViewer = viewerRoleId === 6;
+  const hasSidebar = isAdminViewer || isManagerViewer;
 
   const summary = payload?.summary || {};
   const provider = payload?.provider || {};
@@ -58,10 +60,12 @@
   }
 </style>
 
-<main class="adm-page" id="main-content">
-  <div class="adm-shell <%= isAdminViewer ? '' : 'adm-shell--single' %>">
+<main class="adm-page <%= isManagerViewer ? 'adm-page--manager' : '' %>" id="main-content">
+  <div class="adm-shell <%= hasSidebar ? '' : 'adm-shell--single' %>">
     <% if (isAdminViewer) { %>
       <%- include("../partials/admin-uc-sidebar", { activeHref: "/ai/analytics" }) %>
+    <% } else if (isManagerViewer) { %>
+      <%- include("../partials/manager-uc-sidebar", { activeHref: "/ai/analytics" }) %>
     <% } %>
 
     <div class="adm-main">
@@ -80,7 +84,9 @@
               <a class="adm-btn" href="/admin/ai-diagnostics">Về giám sát bộ tư vấn</a>
             <% } %>
             <a class="adm-btn" href="<%= dashboardHref %>">Về bảng điều hành</a>
-            <a class="adm-btn adm-btn--ghost" href="/api/ai/analytics">Dữ liệu API</a>
+            <% if (isAdminViewer) { %>
+              <a class="adm-btn adm-btn--ghost" href="/api/ai/analytics">Dữ liệu API</a>
+            <% } %>
           </div>
         </div>
         <div class="adm-header__meta">

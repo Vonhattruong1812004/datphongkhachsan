@@ -8,236 +8,318 @@
   const duplicates = detail.duplicateSuggestions || [];
   const success = typeof successMessage !== "undefined" ? successMessage : "";
   const error = typeof errorMessage !== "undefined" ? errorMessage : "";
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+
+  const toneToBadge = (tone) => ({
+    green: "adm-badge--ok",
+    cyan: "adm-badge--info",
+    sun: "adm-badge--warn",
+    rose: "adm-badge--danger",
+    slate: "adm-badge--neutral"
+  }[tone || "slate"] || "adm-badge--neutral");
+
+  const bookingStatusLabel = (status) => ({
+    Moi: "Mới tạo",
+    ChoThanhToan: "Chờ thanh toán",
+    Booked: "Đã đặt giữ chỗ",
+    CheckedIn: "Đang lưu trú",
+    Stayed: "Đang lưu trú",
+    CheckedOut: "Đã trả phòng",
+    Completed: "Đã hoàn tất",
+    DaThanhToan: "Đã thanh toán",
+    Cancelled: "Đã hủy",
+    DaHuy: "Đã hủy"
+  }[status] || status || "Đơn đặt phòng");
+
+  const bookingStatusBadge = (status) => {
+    if (["Booked", "CheckedIn", "Stayed", "Completed", "DaThanhToan", "CheckedOut"].includes(status)) return "adm-badge--ok";
+    if (["Moi", "ChoThanhToan"].includes(status)) return "adm-badge--warn";
+    if (["Cancelled", "DaHuy"].includes(status)) return "adm-badge--danger";
+    return "adm-badge--info";
+  };
+
+  const feedbackStatusLabel = (status) => ({
+    ChuaXuLy: "Chờ phản hồi",
+    DangXuLy: "Đang xử lý",
+    DaXuLy: "Đã phản hồi",
+    DaPhanHoi: "Đã phản hồi"
+  }[status] || status || "Chờ phản hồi");
+
+  const feedbackStatusBadge = (status) => {
+    if (status === "DaXuLy" || status === "DaPhanHoi") return "adm-badge--ok";
+    if (status === "DangXuLy") return "adm-badge--info";
+    return "adm-badge--warn";
+  };
+
+  const sentimentLabel = (val) => ({
+    Positive: "Khách hài lòng",
+    Negative: "Khách chưa hài lòng",
+    Neutral: "Góp ý trung tính"
+  }[val] || "");
+
+  const auditActionLabel = (act) => ({
+    CREATE: "Tạo mới hồ sơ",
+    UPDATE: "Cập nhật thông tin",
+    DELETE: "Xóa hồ sơ",
+    RESET_PASSWORD: "Đặt lại mật khẩu"
+  }[act] || act || "Cập nhật");
+
+  const cleanFeedbackContent = (text) => String(text || "")
+    .replace(/^\[Ngữ cảnh phản hồi\]\s*/i, "")
+    .trim();
+
+  const formatScoreLabel = (rawLabel) => {
+    const num = parseInt(String(rawLabel || "").replace(/\D+/g, ""), 10);
+    if (!Number.isFinite(num)) return rawLabel || "Cần rà soát";
+    return `Mức giống ${Math.min(99, num)}%`;
+  };
 %>
 
-<style>
-  body:has(.customer-detail-page){
-    background:#f4f8ff;
-  }
-  body:has(.customer-detail-page) .floating-assist{
-    display:none !important;
-  }
-  .customer-detail-page{
-    --ink:#102033;
-    --muted:#607086;
-    --line:#cfe0f3;
-    --blue:#006ce4;
-    --blue-dark:#003b95;
-    --soft:#f7fbff;
-    --shadow:0 18px 42px rgba(0,59,149,.10);
-    min-height:calc(100vh - 68px);
-    padding:24px 18px 48px;
-    color:var(--ink);
-    background:linear-gradient(180deg,#eaf4ff 0%,#f8fbff 230px,#ffffff 100%);
-  }
-  .customer-detail-shell{max-width:1220px;margin:0 auto;display:grid;gap:14px}
-  .customer-detail-title{display:flex;align-items:center;justify-content:space-between;gap:14px}
-  .customer-detail-title h1{
-    margin:0;
-    padding:0 12px 2px 14px;
-    border-left:5px solid var(--blue);
-    color:var(--blue-dark);
-    background:#fff;
-    font-size:30px;
-    line-height:1.2;
-    letter-spacing:0;
-  }
-  .customer-detail-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-  .customer-detail-button{
-    display:inline-flex;align-items:center;justify-content:center;min-height:40px;border-radius:8px;padding:9px 14px;
-    border:1px solid #bfdcff;background:#fff;color:var(--blue-dark);text-decoration:none;font:inherit;font-size:14px;font-weight:850;
-    box-shadow:0 8px 18px rgba(0,59,149,.08);cursor:pointer;
-  }
-  .customer-detail-button:hover{border-color:var(--blue);background:#f0f7ff}
-  .customer-detail-button--primary{border-color:var(--blue);background:var(--blue);color:#fff;box-shadow:0 12px 26px rgba(0,108,228,.20)}
-  .customer-detail-button--danger{border-color:#fecaca;background:#fff5f5;color:#b42318;box-shadow:none}
-  .customer-detail-button:disabled{cursor:not-allowed;opacity:.62}
-  .customer-detail-alert{border-radius:8px;padding:12px 14px;border:1px solid #d6e4f2;background:#fff;font-weight:800}
-  .customer-detail-alert--error{color:#b42318;background:#fff4f4;border-color:#fecaca}
-  .customer-detail-alert--success{color:#047857;background:#effcf6;border-color:#b7efd9}
-  .customer-detail-card{border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:var(--shadow)}
-  .customer-profile{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px;padding:18px}
-  .customer-profile-main{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:center}
-  .customer-avatar{display:grid;place-items:center;width:64px;height:64px;border-radius:8px;background:var(--blue);color:#fff;font-size:28px;font-weight:950;text-transform:uppercase}
-  .customer-profile h2{margin:0 0 8px;color:var(--ink);font-size:26px;line-height:1.18}
-  .customer-muted{color:var(--muted);font-size:13px;line-height:1.55}
-  .customer-contact-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
-  .customer-contact-item{border:1px solid #d6e4f2;border-radius:8px;padding:10px;background:var(--soft)}
-  .customer-contact-item span{display:block;color:var(--muted);font-size:12px;font-weight:850}
-  .customer-contact-item strong{display:block;margin-top:4px;color:var(--ink);overflow-wrap:anywhere}
-  .customer-side{display:grid;align-content:start;gap:10px}
-  .customer-status{display:inline-flex;width:max-content;align-items:center;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:850;border:1px solid transparent}
-  .customer-status--green,.customer-status--cyan{color:#00613c;background:#effcf6;border-color:#b7efd9}
-  .customer-status--sun{color:#8a5a00;background:#fff8d7;border-color:#f7dda0}
-  .customer-status--rose{color:#b42318;background:#fff4f4;border-color:#fecaca}
-  .customer-status--slate{color:#475569;background:#f3f6f9;border-color:#d7e1eb}
-  .customer-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  .customer-kpi{padding:16px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 12px 28px rgba(0,59,149,.08)}
-  .customer-kpi span{display:block;color:var(--muted);font-size:12px;font-weight:850;text-transform:uppercase}
-  .customer-kpi strong{display:block;margin-top:8px;color:var(--blue-dark);font-size:26px;line-height:1}
-  .customer-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start}
-  .customer-section{padding:16px}
-  .customer-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2edf8}
-  .customer-section h2{margin:0;color:var(--ink);font-size:22px;line-height:1.25}
-  .customer-section h3{margin:0;color:var(--ink);font-size:17px;line-height:1.3}
-  .customer-list{display:grid;gap:10px}
-  .customer-split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .customer-item{border:1px solid #d6e4f2;border-radius:8px;background:#fff;padding:12px}
-  .customer-item h3{margin:8px 0 4px}
-  .customer-item a{color:var(--blue-dark);text-decoration:none}
-  .customer-item a:hover{text-decoration:underline}
-  .customer-money{color:var(--blue-dark);font-weight:950}
-  .customer-lock{border-color:#fecaca;background:#fff5f5}
-  .customer-empty{border:1px dashed #cfe0f3;border-radius:8px;background:#f7fbff;padding:14px;color:var(--muted)}
-  .customer-audit{display:grid;gap:8px}
-  .customer-audit .customer-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
-  @media(max-width:1040px){
-    .customer-profile,.customer-detail-layout,.customer-split{grid-template-columns:1fr}
-    .customer-contact-grid,.customer-kpis{grid-template-columns:1fr 1fr}
-  }
-  @media(max-width:640px){
-    .customer-detail-page{padding:18px 10px 42px}
-    .customer-detail-title{display:grid;gap:10px}
-    .customer-detail-title h1{font-size:26px}
-    .customer-detail-actions{justify-content:stretch}
-    .customer-detail-button{flex:1 1 130px}
-    .customer-detail-actions form{flex:1 1 100%;display:flex}
-    .customer-detail-actions form .customer-detail-button{width:100%}
-    .customer-profile-main{grid-template-columns:48px minmax(0,1fr)}
-    .customer-avatar{width:48px;height:48px;font-size:22px}
-    .customer-contact-grid,.customer-kpis{grid-template-columns:1fr}
-    .customer-audit .customer-item{grid-template-columns:1fr}
-  }
-</style>
+<main class="adm-page adm-page--manager">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/manager-uc-sidebar", { activeHref: "/manager/customers" }) %>
 
-<main class="customer-detail-page">
-  <div class="customer-detail-shell">
-    <section class="customer-detail-title">
-      <h1>Chi tiết khách hàng</h1>
-      <div class="customer-detail-actions">
-        <a class="customer-detail-button" href="/manager/customers">Danh sách</a>
-        <a class="customer-detail-button customer-detail-button--primary" href="/manager/customers/<%= customer.id %>/edit">Sửa hồ sơ</a>
-        <form method="post" action="/manager/customers/<%= customer.id %>/delete" onsubmit="return confirm('Xóa khách hàng này? Chỉ xóa được khi khách chưa có giao dịch.')">
-          <button class="customer-detail-button customer-detail-button--danger" type="submit" <%= customer.canDelete ? "" : "disabled title='Khách đã có giao dịch nên không thể xóa'" %>>
-            <%= customer.canDelete ? "Xóa hồ sơ" : "Khóa xóa" %>
-          </button>
-        </form>
-      </div>
-    </section>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Quản lý cơ sở · Chi tiết khách hàng</span>
+          <h1><%= customer.tenKh %></h1>
+          <p>Mã khách hàng #<%= customer.id %> · Xem trọn vẹn thông tin liên hệ, giấy tờ xác thực CCCD, lịch sử đặt phòng và đánh giá dịch vụ.</p>
+        </div>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/manager/customers">← Danh sách khách hàng</a>
+          <a class="adm-btn adm-btn--primary" href="/manager/customers/<%= customer.id %>/edit">Sửa thông tin hồ sơ</a>
+          <% if (customer.canDelete) { %>
+            <form method="post" action="/manager/customers/<%= customer.id %>/delete" style="display:inline" onsubmit="return confirm('Xóa hồ sơ khách hàng này? Chỉ xóa được khi khách chưa phát sinh giao dịch.');">
+              <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+              <button class="adm-btn adm-btn--danger" type="submit">Xóa hồ sơ</button>
+            </form>
+          <% } else { %>
+            <button class="adm-btn" type="button" disabled title="Khách đã có giao dịch đặt phòng nên hệ thống bảo toàn hồ sơ">Đã có đơn (Giữ hồ sơ)</button>
+          <% } %>
+        </div>
+      </header>
 
-    <% if (error) { %><div class="customer-detail-alert customer-detail-alert--error"><%= error %></div><% } %>
-    <% if (success) { %><div class="customer-detail-alert customer-detail-alert--success"><%= success %></div><% } %>
+      <% if (error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Không thể thực hiện</strong><p><%= error %></p></div>
+      <% } %>
+      <% if (success) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Thành công</strong><p><%= success %></p></div>
+      <% } %>
 
-    <section class="customer-detail-card customer-profile">
-      <div>
-        <div class="customer-profile-main">
-          <span class="customer-avatar"><%= String(customer.tenKh || "?").trim().slice(0, 1).toUpperCase() || "?" %></span>
-          <div>
-            <h2><%= customer.tenKh %></h2>
-            <div class="customer-muted">Mã khách hàng #<%= customer.id %></div>
-          </div>
-        </div>
-        <div class="customer-contact-grid">
-          <div class="customer-contact-item"><span>Email</span><strong><%= customer.email || "Chưa email" %></strong></div>
-          <div class="customer-contact-item"><span>Số điện thoại</span><strong><%= customer.sdt || "Chưa SĐT" %></strong></div>
-          <div class="customer-contact-item"><span>CCCD</span><strong><%= customer.cccd || "Chưa CCCD" %></strong></div>
-        </div>
-      </div>
-      <aside class="customer-side">
-        <span class="customer-status customer-status--<%= customer.ekycMeta.tone %>"><%= customer.ekycMeta.label %></span>
-        <div class="customer-muted"><%= customer.ekycMeta.hint || "Theo dõi trạng thái xác minh định danh của khách." %></div>
-        <% if (!customer.canDelete) { %>
-          <div class="customer-item customer-lock">
-            <span class="customer-status customer-status--rose">Khóa xóa</span>
-            <p class="customer-muted" style="margin:8px 0 0">Khách đã có giao dịch nên chỉ cho sửa hồ sơ để bảo toàn lịch sử đặt phòng.</p>
-          </div>
-        <% } %>
-      </aside>
-    </section>
+      <section class="adm-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))" aria-label="Tổng quan khách hàng">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Tổng chi tiêu tích lũy</span>
+          <strong class="adm-kpi__value"><%= String(customer.totalSpentFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+          <span class="adm-kpi__sub">Cộng dồn các kỳ lưu trú &amp; dịch vụ</span>
+        </article>
 
-    <section class="customer-kpis">
-      <article class="customer-kpi"><span>Chi tiêu</span><strong><%= customer.totalSpentFormatted %></strong></article>
-      <article class="customer-kpi"><span>Giao dịch</span><strong><%= customer.transactionCount %></strong></article>
-      <article class="customer-kpi"><span>Booking đang mở</span><strong><%= customer.activeBookingCount %></strong></article>
-    </section>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Tổng số đơn đặt phòng</span>
+          <strong class="adm-kpi__value"><%= customer.transactionCount || 0 %></strong>
+          <span class="adm-kpi__sub">Đang mở / lưu trú: <strong><%= customer.activeBookingCount || 0 %></strong> đơn</span>
+        </article>
 
-    <section class="customer-detail-layout">
-      <section class="customer-detail-card customer-section">
-        <div class="customer-section-head">
-          <h2>Lịch sử hoạt động</h2>
-        </div>
-        <div class="customer-split">
-          <div>
-            <div class="customer-section-head">
-              <h3>Booking gần đây</h3>
-            </div>
-            <div class="customer-list">
-              <% if (!bookings.length) { %><div class="customer-empty">Khách chưa có booking.</div><% } %>
-              <% bookings.forEach((booking) => { %>
-                <article class="customer-item">
-                  <span class="customer-status customer-status--cyan"><%= booking.trangThai %></span>
-                  <h3><%= booking.bookingCode || `GD-${booking.id}` %> · <span class="customer-money"><%= booking.tongTienFormatted %></span></h3>
-                  <p class="customer-muted"><%= booking.ngayGiaoDichLabel %> · <%= booking.roomCount %> phòng · <%= booking.hotelLabel || "Chưa gắn cơ sở" %></p>
-                </article>
-              <% }) %>
-            </div>
-          </div>
-          <div>
-            <div class="customer-section-head">
-              <h3>Feedback gần đây</h3>
-            </div>
-            <div class="customer-list">
-              <% if (!feedback.length) { %><div class="customer-empty">Chưa có phản hồi từ khách này.</div><% } %>
-              <% feedback.forEach((fb) => { %>
-                <article class="customer-item">
-                  <span class="customer-status customer-status--sun"><%= fb.stars %></span>
-                  <h3><%= fb.loaiDichVu || "Phản hồi" %> · <%= fb.tinhTrang || "ChuaXuLy" %></h3>
-                  <p class="customer-muted"><%= fb.ngayPhanHoiLabel %> · <%= fb.sentiment || "Neutral" %></p>
-                  <p class="customer-muted"><%= String(fb.noiDung || "").slice(0, 130) %></p>
-                </article>
-              <% }) %>
-            </div>
-          </div>
-        </div>
+        <article class="adm-kpi <%= customer.ekycMeta?.tone === 'green' ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
+          <span class="adm-kpi__label">Xác thực giấy tờ CCCD</span>
+          <strong class="adm-kpi__value" style="font-size:20px"><%= customer.ekycMeta?.label || "Chưa xác thực" %></strong>
+          <span class="adm-kpi__sub"><%= String(customer.ekycMeta?.hint || "Đối chiếu khi nhận phòng").replace(/check-in/gi, "nhận phòng").replace(/eKYC/gi, "giấy tờ") %></span>
+        </article>
 
-        <div class="customer-section-head" style="margin-top:18px">
-          <h3>Audit log</h3>
-        </div>
-        <div class="customer-audit">
-          <% if (!audit.length) { %><div class="customer-empty">Chưa có lịch sử chỉnh sửa.</div><% } %>
-          <% audit.forEach((log) => { %>
-            <article class="customer-item">
-              <div>
-                <span class="customer-status customer-status--slate"><%= log.hanhDong %></span>
-                <strong style="display:block;margin-top:8px"><%= log.usernameThucHien || "system" %></strong>
-                <p class="customer-muted"><%= log.ghichu || "" %></p>
-              </div>
-              <div class="customer-muted"><%= log.thoigianLabel %></div>
-            </article>
-          <% }) %>
-        </div>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Đánh giá &amp; Phản hồi</span>
+          <strong class="adm-kpi__value"><%= feedback.length %></strong>
+          <span class="adm-kpi__sub">Góp ý sau lưu trú &amp; dịch vụ</span>
+        </article>
       </section>
 
-      <aside class="customer-detail-card customer-section">
-        <div class="customer-section-head">
-          <h2>Đối soát hồ sơ</h2>
+      <div class="adm-grid-sidebar">
+        <div style="display:grid;gap:18px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Thông tin định danh &amp; Liên hệ</h2>
+                <p>Dùng để đối chiếu giấy tờ tùy thân tại quầy và gửi thông báo đặt phòng.</p>
+              </div>
+              <a class="adm-btn adm-btn--sm" href="/ekyc/review?q=<%= encodeURIComponent(customer.cccd || customer.sdt || customer.tenKh) %>">Kiểm tra ảnh CCCD</a>
+            </div>
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--4">
+                <label>Số điện thoại</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:800"><%= customer.sdt || "Chưa cập nhật" %></div>
+              </div>
+              <div class="adm-field adm-field--4">
+                <label>Số CCCD / CMND</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:800"><%= customer.cccd || "Chưa cập nhật" %></div>
+              </div>
+              <div class="adm-field adm-field--4">
+                <label>Tài khoản đăng nhập</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:800"><%= customer.username || "Chưa cấp" %></div>
+              </div>
+              <div class="adm-field adm-field--6">
+                <label>Hộp thư Email</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:700;overflow-wrap:anywhere"><%= customer.email || "Chưa cập nhật" %></div>
+              </div>
+              <div class="adm-field adm-field--6">
+                <label>Địa chỉ liên hệ</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:700"><%= customer.diaChi || "Chưa cập nhật địa chỉ" %></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Lịch sử đặt phòng gần đây (<%= bookings.length %>)</h2>
+                <p>Các giao dịch đặt phòng và lưu trú của khách trên toàn hệ thống Bento.</p>
+              </div>
+            </div>
+            <% if (!bookings.length) { %>
+              <div class="adm-empty">
+                <strong>Khách hàng chưa có đơn đặt phòng nào</strong>
+                <span>Khi khách đặt phòng trực tuyến hoặc tại quầy Lễ tân, lịch sử sẽ hiển thị tại đây.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-table-wrap">
+                <table class="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Mã đơn đặt</th>
+                      <th>Cơ sở lưu trú</th>
+                      <th>Thời gian tạo</th>
+                      <th>Tổng tiền</th>
+                      <th>Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% bookings.forEach((booking) => { %>
+                      <tr>
+                        <td>
+                          <strong><%= booking.bookingCode || `GD-${booking.id}` %></strong>
+                          <div class="adm-cell-sub"><%= booking.roomCount %> phòng</div>
+                        </td>
+                        <td><strong><%= formatHotel(booking.hotelLabel || "Cơ sở Bento") %></strong></td>
+                        <td><%= booking.ngayGiaoDichLabel %></td>
+                        <td><strong class="adm-money"><%= String(booking.tongTienFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></td>
+                        <td><span class="adm-badge <%= bookingStatusBadge(booking.trangThai) %>"><%= bookingStatusLabel(booking.trangThai) %></span></td>
+                      </tr>
+                    <% }) %>
+                  </tbody>
+                </table>
+              </div>
+            <% } %>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Đánh giá &amp; Góp ý của khách (<%= feedback.length %>)</h2>
+                <p>Nhận xét của khách về phòng nghỉ, nhà hàng, spa và thái độ phục vụ.</p>
+              </div>
+              <a class="adm-btn adm-btn--sm" href="/feedback/manage">Mở trang đánh giá</a>
+            </div>
+            <% if (!feedback.length) { %>
+              <div class="adm-empty">
+                <strong>Chưa có đánh giá nào từ khách hàng này</strong>
+                <span>Các nhận xét và chấm sao sau kỳ nghỉ sẽ xuất hiện tại đây.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-grid-2">
+                <% feedback.forEach((fb) => { %>
+                  <article class="adm-tile">
+                    <div class="adm-tile__top">
+                      <span class="adm-stars"><%= fb.stars %></span>
+                      <span class="adm-badge <%= feedbackStatusBadge(fb.tinhTrang) %>"><%= feedbackStatusLabel(fb.tinhTrang) %></span>
+                    </div>
+                    <h3><%= fb.loaiDichVu || "Đánh giá lưu trú" %></h3>
+                    <p><%= cleanFeedbackContent(fb.noiDung).slice(0, 160) %></p>
+                    <span class="adm-cell-sub"><%= fb.ngayPhanHoiLabel %><%= sentimentLabel(fb.sentiment) ? ` · ${sentimentLabel(fb.sentiment)}` : "" %></span>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Lịch sử cập nhật hồ sơ</h2>
+                <p>Ghi nhận nhân sự chỉnh sửa thông tin hoặc đặt lại mật khẩu cho hồ sơ này.</p>
+              </div>
+            </div>
+            <% if (!audit.length) { %>
+              <div class="adm-empty">
+                <strong>Chưa phát sinh chỉnh sửa hồ sơ</strong>
+                <span>Mọi thao tác sửa thông tin định danh của Quản lý sẽ được lưu vết tại đây.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-table-wrap">
+                <table class="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Thao tác</th>
+                      <th>Người thực hiện</th>
+                      <th>Ghi chú</th>
+                      <th>Thời điểm</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% audit.forEach((log) => { %>
+                      <tr>
+                        <td><span class="adm-badge adm-badge--neutral"><%= auditActionLabel(log.hanhDong) %></span></td>
+                        <td><strong><%= log.usernameThucHien === "system" ? "Hệ thống" : (log.usernameThucHien || "Hệ thống") %></strong></td>
+                        <td><%= log.ghichu || "Cập nhật thông tin hồ sơ" %></td>
+                        <td><%= log.thoigianLabel %></td>
+                      </tr>
+                    <% }) %>
+                  </tbody>
+                </table>
+              </div>
+            <% } %>
+          </section>
         </div>
-        <% if (duplicates.length) { %>
-          <div class="customer-list">
-            <% duplicates.forEach((item) => { %>
-              <article class="customer-item">
-                <span class="customer-status customer-status--<%= item.meta.tone %>"><%= item.meta.label %> · <%= item.scoreLabel %></span>
-                <h3><a href="/manager/customers/<%= item.id %>"><%= item.tenKh %></a></h3>
-                <p class="customer-muted"><%= item.email || "Chưa email" %> · <%= item.sdt || "Chưa SĐT" %> · <%= item.cccd || "Chưa CCCD" %></p>
-                <p class="customer-muted"><%= (item.reasons || []).join(", ") %></p>
-              </article>
-            <% }) %>
-          </div>
-        <% } else { %>
-          <div class="customer-empty">Chưa thấy hồ sơ nào có dấu hiệu trùng mềm với khách hàng này.</div>
-        <% } %>
-      </aside>
-    </section>
+
+        <aside style="display:grid;gap:16px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Kiểm tra trùng hồ sơ</h2>
+                <p>Các hồ sơ khác có thông tin tương tự để tránh tạo trùng lặp.</p>
+              </div>
+            </div>
+            <% if (!duplicates.length) { %>
+              <div class="adm-empty">
+                <strong>Không có dấu hiệu trùng lặp</strong>
+                <span>Chưa phát hiện hồ sơ nào khác trùng SĐT, email hoặc CCCD với khách này.</span>
+              </div>
+            <% } else { %>
+              <div style="display:grid;gap:10px">
+                <% duplicates.forEach((item) => { %>
+                  <article class="adm-tile">
+                    <div class="adm-tile__top">
+                      <span class="adm-badge <%= toneToBadge(item.meta?.tone) %>"><%= item.meta?.label || "Gần giống" %> · <%= formatScoreLabel(item.scoreLabel) %></span>
+                      <a class="adm-tile__cta" href="/manager/customers/<%= item.id %>">Xem →</a>
+                    </div>
+                    <h3><%= item.tenKh %></h3>
+                    <p><%= item.sdt || "Chưa SĐT" %> · <%= item.cccd || "Chưa CCCD" %></p>
+                    <p><%= item.email || "Chưa email" %></p>
+                    <span class="adm-cell-sub"><%= (item.reasons || []).join(" · ") %></span>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+
+          <% if (!customer.canDelete) { %>
+            <section class="adm-card" style="background:#f8fafc">
+              <strong style="display:block;margin-bottom:6px;color:#0f172a">Bảo toàn lịch sử giao dịch</strong>
+              <p style="margin:0;font-size:13px;line-height:1.55;color:#475569">Khách hàng này đã có đơn đặt phòng trên hệ thống nên chức năng xóa vĩnh viễn được khóa lại để đảm bảo đối soát doanh thu kế toán. Bạn vẫn có thể sửa số điện thoại, email và CCCD bất cứ lúc nào.</p>
+            </section>
+          <% } %>
+        </aside>
+      </div>
+    </div>
   </div>
 </main>
 
