@@ -5,7 +5,6 @@
   const roles = payload?.roles || [];
   const filters = payload?.filters || {};
   const summary = payload?.summary || {};
-  const roleName = (id) => roles.find((role) => Number(role.id) === Number(id))?.tenVaiTro || `Role ${id}`;
   const activeCount = Number(summary.active || 0);
   const lockedCount = Number(summary.locked || 0);
   const staffCount = Number(summary.staff || 0);
@@ -24,1475 +23,364 @@
     params.set("per_page", String(pagination.perPage || 10));
     return `/admin/users?${params.toString()}`;
   };
+
+  const roleFriendlyMap = {
+    1: "Quản trị hệ thống",
+    2: "Nhân viên Lễ tân",
+    3: "Nhân viên Kế toán",
+    4: "Nhân viên Dịch vụ",
+    5: "Chăm sóc khách hàng",
+    6: "Quản lý cơ sở",
+    7: "Khách hàng"
+  };
+
+  const roleLabel = (id) => roleFriendlyMap[Number(id)] || roles.find((r) => Number(r.id) === Number(id))?.tenVaiTro || `Vai trò ${id}`;
+
+  const roleBadgeClass = (id) => {
+    const num = Number(id);
+    if (num === 1) return "adm-badge--danger";
+    if (num === 6 || num === 3) return "adm-badge--info";
+    if (num === 7) return "adm-badge--neutral";
+    return "adm-badge--ok";
+  };
+
+  const statusLabel = (st) => {
+    if (st === "HoatDong") return "Đang hoạt động";
+    if (st === "Khoa") return "Tạm khóa";
+    if (st === "Ngung") return "Ngưng sử dụng";
+    return st || "Không rõ";
+  };
+
+  const statusBadgeClass = (st) => {
+    if (st === "HoatDong") return "adm-badge--ok";
+    if (st === "Khoa") return "adm-badge--danger";
+    return "adm-badge--warn";
+  };
 %>
 <style>
-  .admin-users{
-    --admin-ink:#102033;
-    --admin-muted:#667085;
-    --admin-line:rgba(16,32,51,.10);
-    --admin-card:rgba(255,255,255,.82);
-    --admin-blue:#0ea5e9;
-    --admin-teal:#14b8a6;
-    --admin-pink:#fb7185;
-    --admin-amber:#f59e0b;
-    --admin-shadow:0 24px 70px rgba(15,23,42,.14);
-    min-height:calc(100vh - 84px);
-    padding:34px 18px 58px;
-    color:var(--admin-ink);
-    background:
-      radial-gradient(circle at 8% 10%, rgba(14,165,233,.28), transparent 28%),
-      radial-gradient(circle at 88% 12%, rgba(20,184,166,.22), transparent 31%),
-      radial-gradient(circle at 50% 104%, rgba(251,191,36,.18), transparent 38%),
-      linear-gradient(135deg,#f8fcff 0%,#eef8ff 42%,#f4fff9 100%);
-  }
-  .admin-users__wrap{max-width:1220px;margin:0 auto}
-  .admin-hero{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:stretch;margin-bottom:18px}
-  .admin-card,.admin-hero-main,.admin-orbit,.admin-user-card{border:1px solid var(--admin-line);background:var(--admin-card);box-shadow:var(--admin-shadow);backdrop-filter:blur(24px)}
-  .admin-hero-main{position:relative;overflow:hidden;border-radius:34px;padding:32px}
-  .admin-hero-main::before{content:"";position:absolute;inset:-1px;background:linear-gradient(120deg,rgba(255,255,255,.70),transparent 28%),radial-gradient(circle at 88% 18%,rgba(14,165,233,.16),transparent 31%);pointer-events:none}
-  .admin-chip{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:7px 12px;background:rgba(14,165,233,.12);border:1px solid rgba(14,165,233,.18);color:#0369a1;font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.08em}
-  .admin-pulse{width:8px;height:8px;border-radius:999px;background:var(--admin-blue);box-shadow:0 0 0 7px rgba(14,165,233,.13)}
-  .admin-hero h1{position:relative;z-index:1;max-width:760px;margin:24px 0 12px;font-size:clamp(38px,5vw,64px);line-height:.94;letter-spacing:-.07em}
-  .admin-hero h1 span{color:transparent;background:linear-gradient(135deg,#0ea5e9,#14b8a6 48%,#f59e0b);-webkit-background-clip:text;background-clip:text}
-  .admin-lead{position:relative;z-index:1;max-width:720px;margin:0;color:var(--admin-muted);font-size:15.5px;line-height:1.68}
-  .admin-actions{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
-  .admin-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border:1px solid rgba(16,32,51,.12);border-radius:999px;padding:10px 16px;background:rgba(255,255,255,.76);color:var(--admin-ink);font:inherit;font-size:14px;font-weight:900;text-decoration:none;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .admin-button:hover{transform:translateY(-2px);border-color:var(--admin-blue);box-shadow:0 18px 42px rgba(14,165,233,.14)}
-  .admin-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#2563eb);box-shadow:0 18px 42px rgba(14,165,233,.22)}
-  .admin-button--danger{color:#be123c;background:rgba(255,241,242,.78);border-color:rgba(251,113,133,.22)}
-  .admin-mini-stats{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:28px}
-  .admin-mini-stat{border-radius:22px;padding:15px;background:rgba(255,255,255,.60);border:1px solid rgba(16,32,51,.08)}
-  .admin-mini-stat strong{display:block;font-size:28px;line-height:1;letter-spacing:-.05em}
-  .admin-mini-stat span{display:block;margin-top:8px;color:var(--admin-muted);font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .admin-orbit{position:relative;overflow:hidden;border-radius:34px;min-height:310px;background:linear-gradient(160deg,rgba(255,255,255,.88),rgba(239,246,255,.76))}
-  .admin-orbit-stage{position:absolute;inset:24px;border-radius:32px;background:linear-gradient(145deg,rgba(15,23,42,.86),rgba(12,74,110,.72));overflow:hidden}
-  .admin-orbit-stage::before{content:"";position:absolute;inset:24px;border:1px dashed rgba(226,232,240,.24);border-radius:999px}
-  .admin-orbit-stage::after{content:"";position:absolute;width:150px;height:150px;left:calc(50% - 75px);top:calc(50% - 75px);border-radius:42px;background:linear-gradient(135deg,#0ea5e9,#14b8a6 55%,#f59e0b);box-shadow:0 24px 70px rgba(14,165,233,.24);transform:rotate(14deg)}
-  .admin-orbit-word{position:absolute;z-index:2;display:inline-flex;border-radius:999px;padding:9px 12px;color:#eff6ff;background:rgba(15,23,42,.48);border:1px solid rgba(255,255,255,.18);font-size:12px;font-weight:1000}
-  .admin-orbit-word:nth-child(1){left:26px;top:36px}.admin-orbit-word:nth-child(2){right:32px;top:84px}.admin-orbit-word:nth-child(3){left:44px;bottom:58px}.admin-orbit-word:nth-child(4){right:38px;bottom:42px}
-  .admin-section{margin-top:18px}
-  .admin-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px}
-  .admin-section-head h2{margin:0;font-size:24px;letter-spacing:-.045em}
-  .admin-section-head p{margin:4px 0 0;color:var(--admin-muted);font-size:13px}
-  .admin-card{border-radius:30px;padding:22px}
-  .admin-filter-card{position:relative;overflow:hidden}
-  .admin-filter-card::before{content:"";position:absolute;inset:0 auto 0 0;width:6px;background:linear-gradient(180deg,#0ea5e9,#14b8a6,#f59e0b)}
-  .admin-filter-row{display:grid;grid-template-columns:minmax(220px,1.4fr) repeat(3,minmax(150px,.8fr)) auto;gap:12px;align-items:end}
-  .admin-filter-field{display:flex;flex-direction:column;gap:6px}
-  .admin-filter-field label{font-size:12px;font-weight:1000;color:#344054;text-transform:uppercase;letter-spacing:.06em}
-  .admin-search-box{position:relative}
-  .admin-filter-field .admin-search-box input{padding-left:42px}
-  .admin-search-icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;border:2px solid rgba(14,165,233,.72);border-radius:999px}
-  .admin-search-icon::after{content:"";position:absolute;width:7px;height:2px;right:-6px;bottom:-3px;background:rgba(14,165,233,.72);transform:rotate(45deg);border-radius:999px}
-  .admin-filter-field input,.admin-filter-field select{width:100%;height:46px;border:1px solid rgba(16,32,51,.14);border-radius:16px;padding:12px 14px;background:rgba(255,255,255,.82);color:var(--admin-ink);font:inherit;outline:none}
-  .admin-filter-field input:focus,.admin-filter-field select:focus{border-color:rgba(14,165,233,.50);box-shadow:0 0 0 3px rgba(14,165,233,.10)}
-  .admin-filter-actions{display:flex;gap:8px;align-items:center;justify-content:flex-end}
-  .admin-quick-filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-  .admin-quick-filter{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:8px 11px;background:rgba(255,255,255,.70);border:1px solid rgba(16,32,51,.10);color:#344054;text-decoration:none;font-size:12px;font-weight:1000}
-  .admin-quick-filter.is-active{color:#0369a1;background:rgba(14,165,233,.13);border-color:rgba(14,165,233,.22)}
-  .admin-quick-dot{width:8px;height:8px;border-radius:999px;background:var(--quick-color,#0ea5e9)}
-  .admin-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
-  .admin-field{display:flex;flex-direction:column;gap:6px;grid-column:span 4}
-  .admin-field.is-wide{grid-column:span 6}
-  .admin-field label{font-size:12px;font-weight:900;color:#344054;text-transform:uppercase;letter-spacing:.06em}
-  .admin-field input,.admin-field select{width:100%;border:1px solid rgba(16,32,51,.14);border-radius:16px;padding:12px 14px;background:rgba(255,255,255,.78);color:var(--admin-ink);font:inherit;outline:none}
-  .admin-field input:focus,.admin-field select:focus{border-color:rgba(14,165,233,.50);box-shadow:0 0 0 3px rgba(14,165,233,.10)}
-  .admin-field input.is-invalid,.admin-field select.is-invalid{border-color:rgba(225,29,72,.64);box-shadow:0 0 0 3px rgba(225,29,72,.10);background:rgba(255,241,242,.82)}
-  .admin-error-msg{min-height:16px;color:#be123c;font-size:12px;font-weight:800;line-height:1.35}
-  .admin-form-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px}
-  .admin-form-note{color:var(--admin-muted);font-size:13px}
-  .admin-users-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-  .admin-user-card{position:relative;overflow:hidden;border-radius:28px;padding:18px;background:rgba(255,255,255,.76)}
-  .admin-user-card::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--role-color,#0ea5e9),transparent)}
-  .admin-user-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-  .admin-user-id{display:inline-flex;border-radius:999px;padding:6px 10px;background:rgba(255,255,255,.82);border:1px solid rgba(16,32,51,.08);color:var(--role-color,#0ea5e9);font-size:12px;font-weight:1000}
-  .admin-status{display:inline-flex;border-radius:999px;padding:6px 10px;background:rgba(20,184,166,.12);color:#0f766e;font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.04em}
-  .admin-status.is-locked{background:rgba(251,113,133,.12);color:#be123c}
-  .admin-user-card h3{margin:18px 0 8px;font-size:22px;line-height:1.1;letter-spacing:-.045em}
-  .admin-user-card p{margin:0;color:var(--admin-muted);font-size:13px;line-height:1.5}
-  .admin-user-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
-  .admin-user-meta div{border-radius:16px;padding:10px;background:rgba(255,255,255,.58);border:1px solid rgba(16,32,51,.07)}
-  .admin-user-meta small{display:block;color:var(--admin-muted);font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .admin-user-meta strong{display:block;margin-top:4px;font-size:13px;word-break:break-word}
-  .admin-user-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-  .admin-empty{border:1px dashed rgba(16,32,51,.16);border-radius:24px;padding:22px;background:rgba(255,255,255,.58);color:var(--admin-muted)}
-  @media(max-width:1080px){.admin-hero{grid-template-columns:1fr}.admin-orbit{min-height:280px}.admin-users-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-field{grid-column:span 6}.admin-filter-row{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-filter-actions{justify-content:flex-start}}
-  @media(max-width:720px){.admin-users{padding:22px 12px 48px}.admin-hero-main,.admin-card{padding:20px;border-radius:26px}.admin-hero h1{font-size:42px}.admin-mini-stats,.admin-users-grid,.admin-filter-row{grid-template-columns:1fr}.admin-field,.admin-field.is-wide{grid-column:1/-1}.admin-orbit{display:none}.admin-section-head{display:block}.admin-filter-actions{display:grid;grid-template-columns:1fr 1fr}.admin-filter-actions .admin-button{width:100%}}
-
-  /* UC1 Admin: galaxy visual refresh, UI only. */
-  .admin-users{
-    --admin-ink:#f8fbff;
-    --admin-muted:#bfd4ea;
-    --admin-line:rgba(125,211,252,.22);
-    --admin-card:rgba(8,18,40,.82);
-    --admin-blue:#38bdf8;
-    --admin-teal:#5eead4;
-    --admin-pink:#fb7185;
-    --admin-amber:#facc15;
-    --admin-shadow:0 34px 100px rgba(0,0,0,.38);
-    position:relative;
-    isolation:isolate;
-    overflow:hidden;
-    background:
-      radial-gradient(circle at 16% 12%,rgba(34,211,238,.22),transparent 30%),
-      radial-gradient(circle at 86% 18%,rgba(168,85,247,.24),transparent 34%),
-      radial-gradient(circle at 50% 110%,rgba(20,184,166,.16),transparent 42%),
-      linear-gradient(135deg,#03111f 0%,#071634 45%,#160d33 76%,#070814 100%);
-  }
-  .admin-users::before,
-  .admin-users::after{
-    content:"";
-    position:absolute;
-    inset:0;
-    pointer-events:none;
-    z-index:0;
-  }
-  .admin-users::before{
-    opacity:.78;
-    background:
-      radial-gradient(circle,#e0f2fe 0 1px,transparent 2px) 8% 12% / 140px 140px,
-      radial-gradient(circle,#a7f3d0 0 1px,transparent 2px) 42% 26% / 190px 190px,
-      radial-gradient(circle,#fde68a 0 1px,transparent 2px) 74% 8% / 160px 160px,
-      linear-gradient(115deg,transparent 0 52%,rgba(125,211,252,.24) 53%,transparent 57% 100%);
-    animation:admin-users-stars 28s linear infinite;
-  }
-  .admin-users::after{
-    inset:auto -12% -34% auto;
-    width:660px;
-    height:660px;
-    border-radius:999px;
-    opacity:.42;
-    background:conic-gradient(from 130deg,rgba(34,211,238,.34),rgba(167,139,250,.24),rgba(250,204,21,.16),rgba(20,184,166,.22),rgba(34,211,238,.34));
-    filter:blur(10px);
-  }
-  .admin-users__wrap{
-    position:relative;
-    z-index:1;
-    max-width:1280px;
-  }
-  .admin-hero{
-    grid-template-columns:minmax(0,1.02fr) 420px;
-    gap:24px;
-    margin-bottom:26px;
-  }
-  .admin-card,
-  .admin-hero-main,
-  .admin-orbit,
-  .admin-user-card{
-    color:#f8fbff;
-    border-color:rgba(125,211,252,.24);
-    background:
-      linear-gradient(145deg,rgba(8,18,40,.90),rgba(13,25,56,.76)),
-      radial-gradient(circle at 88% 12%,rgba(34,211,238,.16),transparent 32%);
-    box-shadow:0 30px 92px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .admin-hero-main{
-    min-height:354px;
-    padding:38px;
-  }
-  .admin-hero-main::before{
-    background:
-      linear-gradient(120deg,rgba(255,255,255,.12),transparent 30%),
-      radial-gradient(circle at 86% 18%,rgba(250,204,21,.18),transparent 26%);
-  }
-  .admin-chip{
-    color:#dffcff;
-    background:rgba(8,18,40,.76);
-    border-color:rgba(125,211,252,.30);
-    box-shadow:0 16px 42px rgba(34,211,238,.12);
-  }
-  .admin-pulse{
-    background:#facc15;
-    box-shadow:0 0 0 7px rgba(250,204,21,.18),0 0 24px rgba(250,204,21,.42);
-  }
-  .admin-hero h1,
-  .admin-section-head h2{
-    color:#ffffff;
-    text-shadow:0 14px 38px rgba(0,0,0,.30);
-  }
-  .admin-hero h1 span{
-    background:linear-gradient(135deg,#67e8f9 0%,#5eead4 35%,#facc15 66%,#fb7185 100%);
-    -webkit-background-clip:text;
-    background-clip:text;
-  }
-  .admin-lead,
-  .admin-section-head p,
-  .admin-form-note,
-  .admin-user-card p{
-    color:#c7d9ec;
-  }
-  .admin-button{
-    color:#f8fbff;
-    border-color:rgba(125,211,252,.28);
-    background:rgba(10,24,52,.76);
-    box-shadow:0 16px 36px rgba(0,0,0,.20);
-  }
-  .admin-button:hover{
-    border-color:rgba(103,232,249,.56);
-    box-shadow:0 20px 52px rgba(34,211,238,.20);
-  }
-  .admin-button--primary{
-    color:#061426;
-    border-color:rgba(255,255,255,.22);
-    background:linear-gradient(135deg,#67e8f9,#5eead4 58%,#facc15);
-    box-shadow:0 20px 54px rgba(34,211,238,.28);
-  }
-  .admin-button--danger{
-    color:#fff;
-    background:linear-gradient(135deg,#fb7185,#e11d48);
-    border-color:rgba(255,255,255,.24);
-  }
-  .admin-mini-stats{
-    gap:14px;
-  }
-  .admin-mini-stat{
-    border-color:rgba(125,211,252,.20);
-    background:linear-gradient(155deg,rgba(15,23,42,.76),rgba(14,116,144,.20));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .admin-mini-stat:nth-child(2){
-    background:linear-gradient(155deg,rgba(16,185,129,.24),rgba(15,23,42,.78));
-  }
-  .admin-mini-stat:nth-child(3){
-    background:linear-gradient(155deg,rgba(251,113,133,.22),rgba(15,23,42,.78));
-  }
-  .admin-mini-stat strong{
-    color:#fff;
-  }
-  .admin-mini-stat span{
-    color:#a9c7df;
-  }
-  .admin-orbit{
-    min-height:354px;
-    background:
-      radial-gradient(circle at 32% 22%,rgba(34,211,238,.18),transparent 26%),
-      linear-gradient(155deg,rgba(8,18,40,.90),rgba(18,12,45,.82));
-  }
-  .admin-orbit-stage{
-    inset:20px;
-    border:1px solid rgba(125,211,252,.20);
-    background:
-      radial-gradient(circle at 18% 22%,rgba(255,255,255,.72) 0 1px,transparent 2px),
-      radial-gradient(circle at 78% 18%,rgba(103,232,249,.64) 0 1px,transparent 2px),
-      radial-gradient(circle at 70% 74%,rgba(250,204,21,.72) 0 1px,transparent 2px),
-      radial-gradient(circle at 50% 50%,rgba(34,211,238,.20),transparent 30%),
-      linear-gradient(145deg,#030817,#08152f 58%,#151032);
-  }
-  .admin-orbit-stage::before{
-    inset:42px;
-    border-color:rgba(125,211,252,.26);
-    box-shadow:0 0 0 58px rgba(34,211,238,.045),0 0 0 112px rgba(167,139,250,.04);
-    transform:rotate(-12deg);
-  }
-  .admin-orbit-stage::after{
-    width:154px;
-    height:154px;
-    left:calc(50% - 77px);
-    top:calc(50% - 77px);
-    border-radius:999px;
-    background:
-      radial-gradient(circle at 36% 30%,rgba(255,255,255,.92) 0 7%,rgba(103,232,249,.86) 8% 18%,transparent 19%),
-      radial-gradient(circle at 60% 62%,rgba(45,212,191,.72),transparent 34%),
-      linear-gradient(135deg,#0ea5e9 0%,#2563eb 46%,#7c3aed 76%,#facc15 100%);
-    box-shadow:0 0 0 18px rgba(34,211,238,.08),0 0 64px rgba(34,211,238,.42),0 28px 72px rgba(0,0,0,.38);
-    transform:none;
-  }
-  .admin-orbit-word{
-    color:#f8fbff;
-    background:rgba(7,16,34,.84);
-    border-color:rgba(125,211,252,.30);
-    box-shadow:0 14px 34px rgba(0,0,0,.32);
-  }
-  .admin-section{
-    margin-top:28px;
-  }
-  .admin-section-head{
-    margin-bottom:18px;
-  }
-  .admin-section-head h2{
-    font-size:30px;
-  }
-  .admin-card{
-    border-radius:32px;
-    padding:26px;
-  }
-  .admin-filter-card::before{
-    width:7px;
-    background:linear-gradient(180deg,#67e8f9,#5eead4,#facc15,#fb7185);
-  }
-  .admin-filter-row{
-    gap:16px;
-  }
-  .admin-filter-field label,
-  .admin-field label{
-    color:#e6f7ff;
-  }
-  .admin-filter-field input,
-  .admin-filter-field select,
-  .admin-field input,
-  .admin-field select{
-    min-height:50px;
-    color:#092033;
-    background:#ffffff;
-    border:2px solid rgba(186,230,253,.70);
-    box-shadow:0 14px 34px rgba(0,0,0,.16);
-  }
-  .admin-filter-field input::placeholder,
-  .admin-field input::placeholder{
-    color:#7890a7;
-  }
-  .admin-filter-field input:focus,
-  .admin-filter-field select:focus,
-  .admin-field input:focus,
-  .admin-field select:focus{
-    border-color:#67e8f9;
-    box-shadow:0 0 0 4px rgba(103,232,249,.18),0 16px 38px rgba(0,0,0,.18);
-  }
-  .admin-search-icon{
-    border-color:#0891b2;
-  }
-  .admin-search-icon::after{
-    background:#0891b2;
-  }
-  .admin-quick-filters{
-    gap:10px;
-    margin-top:18px;
-  }
-  .admin-quick-filter{
-    color:#eef8ff;
-    border-color:rgba(125,211,252,.24);
-    background:rgba(10,24,52,.74);
-    box-shadow:0 12px 28px rgba(0,0,0,.18);
-  }
-  .admin-quick-filter.is-active{
-    color:#061426;
-    background:linear-gradient(135deg,var(--quick-color,#67e8f9),#67e8f9 58%,#facc15);
-    border-color:rgba(255,255,255,.32);
-  }
-  .admin-quick-dot{
-    box-shadow:0 0 0 5px rgba(255,255,255,.12);
-  }
-  .admin-grid{
-    gap:18px;
-  }
-  .admin-error-msg{
-    color:#fecdd3;
-  }
-  .admin-field input.is-invalid,
-  .admin-field select.is-invalid{
-    color:#3f0a13;
-    border-color:#fb7185;
-    background:#fff1f2;
-    box-shadow:0 0 0 4px rgba(251,113,133,.16),0 16px 38px rgba(0,0,0,.16);
-  }
-  .admin-users-grid{
-    gap:20px;
-  }
-  .admin-user-card{
-    min-height:248px;
-    padding:22px;
-    background:
-      radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),
-      linear-gradient(135deg,var(--role-color,#38bdf8),#2563eb 58%,#312e81 100%);
-    border-color:rgba(255,255,255,.20);
-  }
-  .admin-user-card:nth-child(4n+2){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#10b981,#14b8a6 52%,#2563eb);
-  }
-  .admin-user-card:nth-child(4n+3){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#f59e0b,#fb7185 58%,#7c3aed);
-  }
-  .admin-user-card:nth-child(4n+4){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#fb7185,#a855f7 54%,#0ea5e9);
-  }
-  .admin-user-card::before{
-    height:6px;
-    background:linear-gradient(90deg,rgba(255,255,255,.92),rgba(255,255,255,.10));
-  }
-  .admin-user-id,
-  .admin-status,
-  .admin-user-meta div{
-    color:#061426;
-    background:rgba(255,255,255,.84);
-    border-color:rgba(255,255,255,.42);
-    box-shadow:0 12px 30px rgba(0,0,0,.15);
-  }
-  .admin-status.is-locked{
-    color:#fff;
-    background:rgba(190,18,60,.72);
-  }
-  .admin-user-card h3{
-    color:#fff;
-    font-size:24px;
-    text-shadow:0 12px 30px rgba(0,0,0,.25);
-  }
-  .admin-user-card p{
-    color:rgba(255,255,255,.88);
-    font-weight:750;
-  }
-  .admin-user-meta small{
-    color:#476176;
-  }
-  .admin-user-meta strong{
-    color:#071827;
-  }
-  .admin-user-actions .admin-button{
-    color:#061426;
-    background:rgba(255,255,255,.86);
-    border-color:rgba(255,255,255,.40);
-  }
-  .admin-user-actions .admin-button--danger{
-    color:#fff;
-    background:rgba(190,18,60,.82);
-  }
-  .admin-empty{
-    color:#c7d9ec;
-    background:rgba(8,18,40,.76);
-    border-color:rgba(125,211,252,.30);
-  }
-  @keyframes admin-users-stars{
-    0%{background-position:8% 12%,42% 26%,74% 8%,0 0}
-    100%{background-position:8% 132%,42% 126%,74% 118%,240px 0}
-  }
-  @media(max-width:1080px){
-    .admin-hero{
-      grid-template-columns:1fr;
-    }
-  }
-  @media(max-width:720px){
-    .admin-users{
-      padding:18px 12px 42px;
-    }
-    .admin-hero-main,
-    .admin-card{
-      padding:22px;
-      border-radius:28px;
-    }
-    .admin-section-head h2{
-      font-size:26px;
-    }
-    .admin-filter-actions{
-      grid-template-columns:1fr;
-    }
-  }
-
-  /* UC1 Admin final polish: clearer hierarchy and calmer account cards. */
-  .admin-users{
-    padding-top:28px;
-  }
-  .admin-users__wrap{
-    max-width:1340px;
-  }
-  .admin-hero{
-    grid-template-columns:minmax(0,1.08fr) 380px;
-    gap:26px;
-    margin-bottom:34px;
-  }
-  .admin-hero-main{
-    min-height:320px;
-    border-radius:32px;
-    border-color:rgba(125,211,252,.34);
-    background:
-      radial-gradient(circle at 86% 16%,rgba(103,232,249,.18),transparent 26%),
-      radial-gradient(circle at 16% 90%,rgba(250,204,21,.13),transparent 24%),
-      linear-gradient(145deg,rgba(7,18,42,.96),rgba(12,27,58,.88));
-  }
-  .admin-orbit{
-    min-height:320px;
-    border-radius:32px;
-  }
-  .admin-hero h1{
-    max-width:720px;
-    font-size:clamp(42px,5.2vw,68px);
-    line-height:.98;
-  }
-  .admin-lead{
-    max-width:760px;
-    font-size:16px;
-  }
-  .admin-mini-stat{
-    min-height:96px;
-    display:flex;
-    flex-direction:column;
-    justify-content:center;
-    border-radius:20px;
-  }
-  .admin-section{
-    margin-top:34px;
-  }
-  .admin-section-head{
-    align-items:center;
-    margin-bottom:16px;
-  }
-  .admin-section-head h2{
-    font-size:32px;
-    line-height:1.06;
-  }
-  .admin-section-head p{
-    max-width:760px;
-    font-size:14px;
-    line-height:1.55;
-  }
-  .admin-card{
-    border-radius:28px;
-    padding:28px;
-    border-color:rgba(125,211,252,.30);
-    background:
-      linear-gradient(145deg,rgba(8,18,40,.92),rgba(13,25,56,.82)),
-      radial-gradient(circle at 96% 0%,rgba(94,234,212,.10),transparent 34%);
-  }
-  .admin-filter-card{
-    padding-left:34px;
-  }
-  .admin-filter-card::before{
-    width:8px;
-    border-radius:999px;
-    inset:26px auto 26px 18px;
-  }
-  .admin-filter-row{
-    grid-template-columns:minmax(260px,1.35fr) repeat(3,minmax(160px,.82fr)) minmax(170px,auto);
-    gap:18px;
-  }
-  .admin-filter-field,
-  .admin-field{
-    gap:8px;
-  }
-  .admin-filter-field label,
-  .admin-field label{
-    color:#f2fbff;
-    font-size:13px;
-    letter-spacing:.04em;
-  }
-  .admin-filter-field input,
-  .admin-filter-field select,
-  .admin-field input,
-  .admin-field select{
-    min-height:56px;
-    border-radius:18px;
-    border:2px solid #9bdcf4;
-    background:#f9fdff;
-    color:#082033;
-    font-size:15px;
-    font-weight:850;
-    box-shadow:0 12px 26px rgba(0,0,0,.16);
-  }
-  .admin-filter-field input:focus,
-  .admin-filter-field select:focus,
-  .admin-field input:focus,
-  .admin-field select:focus{
-    border-color:#facc15;
-    box-shadow:0 0 0 4px rgba(250,204,21,.18),0 16px 34px rgba(0,0,0,.20);
-  }
-  .admin-filter-actions{
-    align-self:stretch;
-    align-items:end;
-  }
-  .admin-filter-actions .admin-button{
-    min-height:54px;
-  }
-  .admin-quick-filters{
-    gap:12px;
-    margin-top:20px;
-  }
-  .admin-quick-filter{
-    min-height:42px;
-    padding:9px 13px;
-    border-color:rgba(186,230,253,.38);
-    background:rgba(255,255,255,.08);
-    color:#eaf8ff;
-  }
-  .admin-quick-filter.is-active{
-    background:linear-gradient(135deg,#67e8f9,#a7f3d0 58%,#facc15);
-    color:#061826;
-  }
-  .admin-grid{
-    grid-template-columns:repeat(12,minmax(0,1fr));
-    gap:20px;
-  }
-  .admin-field{
-    grid-column:span 4;
-  }
-  .admin-field.is-wide{
-    grid-column:span 6;
-  }
-  .admin-form-actions{
-    margin-top:22px;
-    padding-top:18px;
-    border-top:1px solid rgba(125,211,252,.18);
-  }
-  .admin-form-note{
-    color:#d7edff;
-    font-size:14px;
-    font-weight:800;
-  }
-  .admin-users-grid{
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:22px;
-  }
-  .admin-user-card,
-  .admin-user-card:nth-child(4n+2),
-  .admin-user-card:nth-child(4n+3),
-  .admin-user-card:nth-child(4n+4){
-    min-height:0;
-    padding:24px;
-    border-radius:26px;
-    border:1px solid rgba(125,211,252,.28);
-    background:
-      linear-gradient(90deg,var(--role-color,#38bdf8) 0 8px,transparent 8px),
-      radial-gradient(circle at 96% 12%,rgba(255,255,255,.10),transparent 28%),
-      linear-gradient(145deg,rgba(9,20,44,.96),rgba(13,28,61,.88));
-    box-shadow:0 24px 68px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .admin-user-card::before{
-    display:none;
-  }
-  .admin-user-top{
-    align-items:center;
-  }
-  .admin-user-id,
-  .admin-status{
-    min-height:34px;
-    align-items:center;
-    color:#061826;
-    background:#f8fdff;
-    border-color:rgba(186,230,253,.78);
-  }
-  .admin-status{
-    color:#065f46;
-    background:#d1fae5;
-  }
-  .admin-status.is-locked{
-    color:#7f1d1d;
-    background:#ffe4e6;
-  }
-  .admin-user-card h3{
-    margin:20px 0 8px;
-    font-size:28px;
-    line-height:1.05;
-  }
-  .admin-user-card p{
-    color:#d7edff;
-    font-size:15px;
-  }
-  .admin-user-meta{
-    gap:12px;
-    margin-top:18px;
-  }
-  .admin-user-meta div{
-    min-height:74px;
-    border:1px solid rgba(186,230,253,.70);
-    background:#ffffff;
-    box-shadow:0 10px 24px rgba(0,0,0,.14);
-  }
-  .admin-user-meta small{
-    color:#526b80;
-    font-size:11px;
-  }
-  .admin-user-meta strong{
-    color:#061826;
-    font-size:14px;
-  }
-  .admin-user-actions{
-    gap:10px;
-    margin-top:18px;
-    padding-top:16px;
-    border-top:1px solid rgba(125,211,252,.18);
-  }
-  .admin-user-actions .admin-button{
-    min-height:40px;
-    color:#061826;
-    background:#f8fdff;
-    border-color:rgba(186,230,253,.72);
-  }
-  .admin-user-actions .admin-button--danger{
-    color:#fff;
-    background:linear-gradient(135deg,#fb7185,#e11d48);
-    border-color:rgba(255,255,255,.24);
-  }
-  @media(max-width:1080px){
-    .admin-hero,
-    .admin-filter-row{
-      grid-template-columns:1fr;
-    }
-    .admin-users-grid{
-      grid-template-columns:1fr;
-    }
-    .admin-field,
-    .admin-field.is-wide{
-      grid-column:span 6;
-    }
-  }
-  @media(max-width:720px){
-    .admin-hero-main,
-    .admin-card{
-      padding:22px;
-    }
-    .admin-section-head h2{
-      font-size:27px;
-    }
-    .admin-field,
-    .admin-field.is-wide{
-      grid-column:1/-1;
-    }
-    .admin-filter-card{
-      padding-left:24px;
-    }
-    .admin-filter-card::before{
-      inset:22px auto 22px 12px;
-    }
-    .admin-user-card{
-      padding:20px;
-    }
-  }
-
-  /* UC1 Admin cleanup: no animated illustration on this workflow page. */
-  .admin-users{
-    overflow:visible !important;
-    background:
-      linear-gradient(135deg,rgba(3,17,31,.86) 0%,rgba(7,22,52,.80) 48%,rgba(22,13,51,.84) 100%) !important;
-  }
-  .admin-users::before{
-    display:none !important;
-    content:none !important;
-    animation:none !important;
-  }
-  .admin-users::after{
-    display:none !important;
-    content:none !important;
-    animation:none !important;
-  }
-  .admin-hero-main,
-  .admin-card,
-  .admin-mini-stat,
-  .admin-user-card{
-    -webkit-backdrop-filter:none !important;
-    backdrop-filter:none !important;
-    will-change:auto !important;
-    box-shadow:0 18px 52px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08) !important;
-  }
-  .admin-hero{
-    grid-template-columns:1fr;
-  }
-  .admin-hero-main{
-    min-height:0;
-  }
-  .admin-orbit{
-    display:none;
-  }
-
-  /* Final Admin users workflow: list-first access management UI. */
-  html:has(.admin-users),
-  body:has(.admin-users){
-    background:#dceeff url("/images/doc-mien-dat-nuoc-chiem-nguong-canh-dep-viet-nam-19122018-3.jpg?v=1") center / cover fixed no-repeat !important;
-  }
-
-  .admin-users{
-    min-height:calc(100vh - 84px) !important;
-    padding:28px 18px 56px !important;
-    color:#102033 !important;
-    background:transparent !important;
-    isolation:isolate !important;
-  }
-
-  .admin-users::before{
-    content:"" !important;
-    display:block !important;
-    position:fixed !important;
-    inset:-10px !important;
-    z-index:-2 !important;
-    background:url("/images/doc-mien-dat-nuoc-chiem-nguong-canh-dep-viet-nam-19122018-3.jpg?v=1") center / cover fixed no-repeat !important;
-    filter:saturate(1.08) contrast(1.04) brightness(1.04) !important;
-    opacity:1 !important;
-  }
-
-  .admin-users::after{
-    content:"" !important;
-    display:block !important;
-    position:fixed !important;
-    inset:0 !important;
-    z-index:-1 !important;
-    background:rgba(238,246,255,.10) !important;
-  }
-
-  .admin-users__wrap{
-    width:min(1360px,calc(100vw - 40px)) !important;
-    max-width:none !important;
-  }
-
-  .admin-hero{
-    display:block !important;
-    margin:0 0 14px !important;
-  }
-
-  .admin-hero-main{
-    min-height:0 !important;
-    border:0 !important;
-    border-radius:12px !important;
-    padding:22px 24px !important;
-    background:linear-gradient(135deg,#087cf0,#034ea2) !important;
-    color:#fff !important;
-    box-shadow:0 18px 45px rgba(15,23,42,.10) !important;
-  }
-
-  .admin-chip,
-  .admin-orbit,
-  .admin-hero-main::before{
-    display:none !important;
-  }
-
-  .admin-hero h1{
-    margin:0 0 8px !important;
-    color:#fff !important;
-    font-size:34px !important;
-    line-height:1.05 !important;
-    letter-spacing:0 !important;
-    text-shadow:none !important;
-  }
-
-  .admin-hero h1::before{
-    content:"" !important;
-    display:inline-block !important;
-    width:6px !important;
-    height:38px !important;
-    border-radius:999px !important;
-    background:#fff !important;
-    margin-right:12px !important;
-    vertical-align:-7px !important;
-  }
-
-  .admin-hero h1 span{
-    color:#fff !important;
-    background:none !important;
-    -webkit-background-clip:initial !important;
-    background-clip:initial !important;
-  }
-
-  .admin-lead{
-    max-width:920px !important;
-    color:rgba(255,255,255,.90) !important;
-    font-size:15px !important;
-    line-height:1.55 !important;
-    font-weight:760 !important;
-  }
-
-  .admin-actions{
-    margin-top:14px !important;
-  }
-
-  .admin-button{
-    min-height:40px !important;
-    border:1px solid #cfe2f7 !important;
-    border-radius:8px !important;
-    padding:0 13px !important;
-    background:rgba(255,255,255,.84) !important;
-    color:#06479d !important;
-    box-shadow:none !important;
-    font-size:13px !important;
-    font-weight:900 !important;
-  }
-
-  .admin-button:hover{
-    transform:none !important;
-    border-color:#8fc4ff !important;
-    background:#edf6ff !important;
-    box-shadow:none !important;
-  }
-
-  .admin-button--primary,
-  .admin-button.is-active{
-    border-color:transparent !important;
-    color:#fff !important;
-    background:#0575e6 !important;
-  }
-
-  .admin-button--danger{
-    color:#be123c !important;
-    border-color:#fecdd3 !important;
-    background:#fff1f2 !important;
-  }
-
-  .admin-button.is-disabled{
-    opacity:.52 !important;
-    pointer-events:none !important;
-  }
-
-  .admin-mini-stats{
-    grid-template-columns:repeat(4,minmax(0,1fr)) !important;
-    gap:10px !important;
-    margin-top:16px !important;
-  }
-
-  .admin-mini-stat,
-  .admin-card,
-  .admin-user-card{
-    border:1px solid rgba(207,226,247,.84) !important;
-    background:rgba(255,255,255,.78) !important;
-    color:#102033 !important;
-    box-shadow:0 18px 45px rgba(15,23,42,.08) !important;
-    -webkit-backdrop-filter:none !important;
-    backdrop-filter:none !important;
-  }
-
-  .admin-mini-stat{
-    min-height:92px !important;
-    border-radius:12px !important;
-    padding:14px !important;
-  }
-
-  .admin-mini-stat strong{
-    color:#034ea2 !important;
-    font-size:30px !important;
-    line-height:1 !important;
-  }
-
-  .admin-mini-stat span{
-    color:#65758b !important;
-    font-size:12px !important;
-    letter-spacing:0 !important;
-  }
-
-  .admin-section{
-    margin-top:14px !important;
-  }
-
-  .admin-section-head{
-    align-items:center !important;
-    margin-bottom:10px !important;
-    border:1px solid rgba(207,226,247,.84) !important;
-    border-radius:12px !important;
-    padding:14px 16px !important;
-    background:rgba(255,255,255,.86) !important;
-    box-shadow:0 18px 45px rgba(15,23,42,.08) !important;
-  }
-
-  .admin-section-head h2{
-    margin:0 !important;
-    color:#102033 !important;
-    font-size:24px !important;
-    line-height:1.12 !important;
-    letter-spacing:0 !important;
-    text-shadow:none !important;
-  }
-
-  .admin-section-head p{
-    margin:4px 0 0 !important;
-    max-width:920px !important;
-    color:#3f5268 !important;
-    font-size:13px !important;
-    line-height:1.45 !important;
-    font-weight:760 !important;
-  }
-
-  .admin-card{
-    border-radius:12px !important;
-    padding:16px !important;
-  }
-
-  .admin-filter-card{
-    padding-left:16px !important;
-  }
-
-  .admin-filter-card::before{
-    display:none !important;
-  }
-
-  .admin-filter-row{
-    grid-template-columns:minmax(240px,1.25fr) repeat(3,minmax(150px,.8fr)) auto !important;
-    gap:10px !important;
-  }
-
-  .admin-filter-field label,
-  .admin-field label{
-    color:#102033 !important;
-    font-size:12px !important;
-    letter-spacing:0 !important;
-  }
-
-  .admin-filter-field input,
-  .admin-filter-field select,
-  .admin-field input,
-  .admin-field select{
-    min-height:46px !important;
-    border:1px solid #cfe2f7 !important;
-    border-radius:8px !important;
-    background:#fff !important;
-    color:#102033 !important;
-    font-size:14px !important;
-    font-weight:760 !important;
-    box-shadow:none !important;
-  }
-
-  .admin-filter-field input:focus,
-  .admin-filter-field select:focus,
-  .admin-field input:focus,
-  .admin-field select:focus{
-    border-color:#0575e6 !important;
-    box-shadow:0 0 0 3px rgba(5,117,230,.12) !important;
-  }
-
-  .admin-filter-actions{
-    align-self:end !important;
-  }
-
-  .admin-filter-actions .admin-button{
-    min-height:46px !important;
-  }
-
-  .admin-quick-filters{
-    gap:8px !important;
-    margin-top:12px !important;
-  }
-
-  .admin-quick-filter{
-    min-height:34px !important;
-    border:1px solid #cfe2f7 !important;
-    border-radius:999px !important;
-    padding:0 11px !important;
-    background:rgba(255,255,255,.84) !important;
-    color:#06479d !important;
-    box-shadow:none !important;
-    letter-spacing:0 !important;
-  }
-
-  .admin-quick-filter.is-active{
-    border-color:transparent !important;
-    color:#fff !important;
-    background:#0575e6 !important;
-  }
-
-  .admin-form-section{
-    display:none !important;
-  }
-
-  .admin-form-section.is-open{
-    display:block !important;
-  }
-
-  .admin-grid{
-    gap:12px !important;
-  }
-
-  .admin-field{
-    grid-column:span 4 !important;
-  }
-
-  .admin-field.is-wide{
-    grid-column:span 6 !important;
-  }
-
-  .admin-form-note{
-    color:#65758b !important;
-    font-size:13px !important;
-  }
-
-  .admin-users-grid{
-    display:grid !important;
-    grid-template-columns:1fr !important;
-    gap:8px !important;
-  }
-
-  .admin-user-card,
-  .admin-user-card:nth-child(4n+2),
-  .admin-user-card:nth-child(4n+3),
-  .admin-user-card:nth-child(4n+4){
-    min-height:0 !important;
-    display:grid !important;
-    grid-template-columns:minmax(220px,1fr) minmax(170px,.7fr) minmax(280px,1.2fr) auto !important;
-    gap:12px !important;
-    align-items:center !important;
-    border-radius:12px !important;
-    padding:14px 16px !important;
-    background:rgba(255,255,255,.84) !important;
-    color:#102033 !important;
-    box-shadow:0 18px 45px rgba(15,23,42,.08) !important;
-  }
-
-  .admin-user-top{
-    display:flex !important;
-    flex-direction:column !important;
-    align-items:flex-start !important;
-    gap:6px !important;
-  }
-
-  .admin-user-id,
-  .admin-status{
-    min-height:28px !important;
-    border-radius:999px !important;
-    padding:0 9px !important;
-    border:1px solid #cfe2f7 !important;
-    background:#edf6ff !important;
-    color:#06479d !important;
-    box-shadow:none !important;
-    font-size:11px !important;
-  }
-
-  .admin-status{
-    background:#dcfce7 !important;
-    border-color:#bbf7d0 !important;
-    color:#047857 !important;
-  }
-
-  .admin-status.is-locked{
-    background:#fff1f2 !important;
-    border-color:#fecdd3 !important;
-    color:#be123c !important;
-  }
-
-  .admin-user-card h3{
-    margin:0 !important;
-    color:#102033 !important;
-    font-size:20px !important;
-    line-height:1.15 !important;
-    letter-spacing:0 !important;
-    text-shadow:none !important;
-  }
-
-  .admin-user-card p{
-    margin:4px 0 0 !important;
-    color:#65758b !important;
-    font-size:13px !important;
-    line-height:1.35 !important;
-  }
-
-  .admin-user-meta{
-    display:grid !important;
-    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
-    gap:6px !important;
-    margin:0 !important;
-  }
-
-  .admin-user-meta div{
-    min-height:58px !important;
-    border:1px solid #dbe8f6 !important;
-    border-radius:8px !important;
-    padding:8px !important;
-    background:#f8fbff !important;
-    box-shadow:none !important;
-  }
-
-  .admin-user-meta small{
-    color:#65758b !important;
-    font-size:10px !important;
-    letter-spacing:0 !important;
-  }
-
-  .admin-user-meta strong{
-    color:#102033 !important;
-    font-size:12px !important;
-    overflow-wrap:anywhere !important;
-  }
-
-  .admin-user-actions{
-    justify-content:flex-end !important;
-    gap:6px !important;
-    margin:0 !important;
-    padding:0 !important;
-    border:0 !important;
-  }
-
-  .admin-user-actions .admin-button{
-    min-height:34px !important;
-    padding:0 10px !important;
-    background:#fff !important;
-  }
-
-  .admin-list-actions,
-  .admin-pagination,
-  .admin-pagination-actions{
-    display:flex !important;
-    align-items:center !important;
-    gap:8px !important;
-    flex-wrap:wrap !important;
-  }
-
-  .admin-list-actions{
-    justify-content:flex-end !important;
-  }
-
-  .admin-pagination{
-    justify-content:space-between !important;
-    margin-top:10px !important;
-    border:1px solid rgba(207,226,247,.84) !important;
-    border-radius:12px !important;
-    padding:12px !important;
-    background:rgba(255,255,255,.84) !important;
-    color:#102033 !important;
-    font-weight:850 !important;
-  }
-
-  @media(max-width:1120px){
-    .admin-filter-row,
-    .admin-user-card{
-      grid-template-columns:1fr !important;
-    }
-
-    .admin-user-actions{
-      justify-content:flex-start !important;
-    }
-
-    .admin-user-meta{
-      grid-template-columns:repeat(2,minmax(0,1fr)) !important;
-    }
-  }
-
-  @media(max-width:760px){
-    .admin-users{
-      padding:18px 10px 42px !important;
-    }
-
-    .admin-users__wrap{
-      width:100% !important;
-    }
-
-    .admin-hero h1{
-      font-size:28px !important;
-    }
-
-    .admin-mini-stats,
-    .admin-user-meta{
-      grid-template-columns:1fr !important;
-    }
-
-    .admin-section-head{
-      display:block !important;
-    }
-
-    .admin-list-actions{
-      justify-content:flex-start !important;
-      margin-top:10px !important;
-    }
-
-    .admin-field,
-    .admin-field.is-wide{
-      grid-column:1 / -1 !important;
-    }
+  .adm-user-form-wrap {
+    display: none;
+  }
+  .adm-user-form-wrap.is-open {
+    display: block;
+  }
+  .adm-user-primary {
+    display: grid;
+    gap: 2px;
+  }
+  .adm-user-primary strong {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .adm-user-primary small {
+    font-size: 12px;
+    color: #64748b;
+  }
+  .adm-user-contact {
+    display: grid;
+    gap: 2px;
+    font-size: 13px;
+  }
+  .adm-user-contact b {
+    font-weight: 700;
+    color: #1e293b;
+  }
+  .adm-user-contact span {
+    color: #64748b;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
   }
 </style>
 
-<main class="admin-users">
-  <div class="admin-users__wrap">
-    <section class="admin-hero" aria-label="Người dùng và phân quyền">
-      <div class="admin-hero-main">
-        <div class="admin-chip"><span class="admin-pulse"></span> Admin access workspace</div>
-        <h1>Người dùng <span>& phân quyền</span></h1>
-        <p class="admin-lead">Tạo tài khoản, gán vai trò, khóa/mở truy cập và liên kết đúng hồ sơ nhân viên hoặc khách hàng mà không rời khỏi UC Admin.</p>
-        <div class="admin-actions">
-          <button class="admin-button admin-button--primary" type="button" id="openCreateUser">Thêm tài khoản</button>
-          <a class="admin-button" href="/admin/diagnostics">Kiểm tra sức khỏe hệ thống</a>
-          <a class="admin-button" href="/dashboard/admin">Dashboard Admin</a>
-        </div>
-        <div class="admin-mini-stats" aria-label="Tóm tắt tài khoản">
-          <div class="admin-mini-stat"><strong><%= totalCount %></strong><span>Tài khoản</span></div>
-          <div class="admin-mini-stat"><strong><%= activeCount %></strong><span>Đang hoạt động</span></div>
-          <div class="admin-mini-stat"><strong><%= lockedCount %></strong><span>Bị khóa/ngưng</span></div>
-          <div class="admin-mini-stat"><strong><%= orphanCount %></strong><span>Chưa liên kết</span></div>
-        </div>
-      </div>
-    </section>
+<main class="adm-page" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/admin-uc-sidebar", { activeHref: "/admin/users" }) %>
 
-    <section class="admin-section" aria-label="Tìm kiếm và lọc tài khoản">
-      <div class="admin-section-head">
-        <div>
-          <h2>Tìm kiếm tài khoản</h2>
-          <p>Lọc theo username, họ tên, email, SĐT, CCCD hoặc vai trò để xử lý nhanh đúng người dùng.</p>
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> UC 01 · Quản lý truy cập</span>
+          <h1>Người dùng &amp; Phân quyền (7 vai trò)</h1>
+          <p>Tạo tài khoản nhân sự hoặc khách hàng, phân quyền đúng nhiệm vụ, khóa/mở quyền đăng nhập tức thì và rà soát tài khoản chưa gắn hồ sơ.</p>
         </div>
-        <button class="admin-button" type="button" id="exportUsersCsv">Xuất CSV</button>
-      </div>
-      <form class="admin-card admin-filter-card" method="get" action="/admin/users">
-        <div class="admin-filter-row">
-          <div class="admin-filter-field">
-            <label for="keyword">Từ khóa</label>
-            <div class="admin-search-box">
-              <span class="admin-search-icon" aria-hidden="true"></span>
-              <input id="keyword" name="keyword" value="<%= filters.keyword || "" %>" placeholder="Username, tên, email, SĐT, CCCD..." autocomplete="off" />
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <button class="adm-btn adm-btn--primary" type="button" id="openCreateUser">+ Tạo tài khoản mới</button>
+            <button class="adm-btn" type="button" id="exportUsersCsv">Xuất bảng CSV</button>
+            <a class="adm-btn adm-btn--ghost" href="/api/admin/users<%= filterQueryString ? `?${filterQueryString}` : '' %>">Dữ liệu API</a>
+          </div>
+        </div>
+      </header>
+
+      <section class="adm-kpis" aria-label="Thống kê tài khoản">
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Tổng số tài khoản</span>
+          <strong class="adm-kpi__value"><%= totalCount %></strong>
+          <p class="adm-kpi__note"><%= staffCount %> nhân sự · <%= customerCount %> khách hàng</p>
+        </article>
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Đang hoạt động</span>
+          <strong class="adm-kpi__value"><%= activeCount %></strong>
+          <p class="adm-kpi__note">Được phép đăng nhập hệ thống</p>
+        </article>
+        <article class="adm-kpi <%= lockedCount ? 'is-danger' : 'is-ok' %>">
+          <span class="adm-kpi__label">Đang khóa / Ngưng</span>
+          <strong class="adm-kpi__value"><%= lockedCount %></strong>
+          <p class="adm-kpi__note">Đã chặn đăng nhập tạm thời hoặc ngưng</p>
+        </article>
+        <article class="adm-kpi <%= orphanCount ? 'is-warn' : 'is-ok' %>">
+          <span class="adm-kpi__label">Chưa gắn hồ sơ</span>
+          <strong class="adm-kpi__value"><%= orphanCount %></strong>
+          <p class="adm-kpi__note">Tài khoản chưa liên kết nhân viên/khách</p>
+        </article>
+      </section>
+
+      <section class="adm-card adm-user-form-wrap" id="userFormSection" aria-label="Biểu mẫu tạo hoặc cập nhật tài khoản">
+        <div class="adm-card__head">
+          <div>
+            <h2 id="userFormHeading">Tạo tài khoản mới</h2>
+            <p id="formMode">Điền thông tin bên dưới để cấp tài khoản mới. Vai trò sẽ quyết định trang điều hành của người dùng.</p>
+          </div>
+          <button class="adm-btn adm-btn--sm" type="button" id="closeUserForm">Đóng khung nhập ✕</button>
+        </div>
+
+        <form method="post" action="/admin/users" id="userForm" novalidate>
+          <input type="hidden" name="user_id" id="user_id" />
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--6">
+              <label for="ho_ten">Họ và tên người dùng *</label>
+              <input id="ho_ten" name="ho_ten" required minlength="2" placeholder="VD: Nguyễn Văn An" autocomplete="name" />
+              <div class="adm-field-error" id="err_ho_ten"></div>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="username">Tên đăng nhập *</label>
+              <input id="username" name="username" required minlength="5" maxlength="30" pattern="[A-Za-z0-9_]+" placeholder="VD: letan_danang" autocomplete="username" />
+              <div class="adm-field-error" id="err_username"></div>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="password">Mật khẩu</label>
+              <input id="password" name="password" value="Abc@123" minlength="6" placeholder="Ít nhất 6 ký tự" autocomplete="new-password" />
+              <div class="adm-field-error" id="err_password"></div>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="vai_tro">Vai trò truy cập *</label>
+              <select id="vai_tro" name="vai_tro" required>
+                <% roles.forEach((role) => { %>
+                  <option value="<%= role.id %>"><%= role.id %> · <%= roleLabel(role.id) %></option>
+                <% }) %>
+              </select>
+              <div class="adm-field-error" id="err_vai_tro"></div>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="trang_thai">Trạng thái tài khoản</label>
+              <select id="trang_thai" name="trang_thai">
+                <option value="HoatDong">Đang hoạt động</option>
+                <option value="Khoa">Tạm khóa</option>
+                <option value="Ngung">Ngưng sử dụng</option>
+              </select>
+              <div class="adm-field-error" id="err_trang_thai"></div>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="sdt">Số điện thoại *</label>
+              <input id="sdt" name="sdt" required pattern="^(0\d{9}|\+84\d{9})$" placeholder="0901234567" inputmode="tel" autocomplete="tel" />
+              <div class="adm-field-error" id="err_sdt"></div>
+            </div>
+
+            <div class="adm-field adm-field--3">
+              <label for="email">Địa chỉ Email *</label>
+              <input id="email" name="email" type="email" required placeholder="ten@bentobooking.vn" autocomplete="email" />
+              <div class="adm-field-error" id="err_email"></div>
+            </div>
+
+            <div class="adm-field adm-field--6">
+              <label for="cccd">Số CCCD / CMND (bắt buộc nếu chọn vai trò Khách hàng)</label>
+              <input id="cccd" name="cccd" placeholder="Nhập 9 - 12 chữ số" pattern="^\d{9,12}$" inputmode="numeric" />
+              <div class="adm-field-error" id="err_cccd"></div>
             </div>
           </div>
-          <div class="admin-filter-field">
-            <label for="filterRole">Vai trò</label>
-            <select id="filterRole" name="vai_tro">
-              <option value="all">Tất cả vai trò</option>
-              <% roles.forEach((role) => { %>
-                <option value="<%= role.id %>" <%= String(filters.vai_tro || "all") === String(role.id) ? "selected" : "" %>><%= role.tenVaiTro %></option>
-              <% }) %>
-            </select>
-          </div>
-          <div class="admin-filter-field">
-            <label for="filterStatus">Trạng thái</label>
-            <select id="filterStatus" name="trang_thai">
-              <option value="all" <%= (filters.trang_thai || "all") === "all" ? "selected" : "" %>>Tất cả trạng thái</option>
-              <option value="HoatDong" <%= filters.trang_thai === "HoatDong" ? "selected" : "" %>>Hoạt động</option>
-              <option value="Khoa" <%= filters.trang_thai === "Khoa" ? "selected" : "" %>>Khóa</option>
-              <option value="Ngung" <%= filters.trang_thai === "Ngung" ? "selected" : "" %>>Ngưng</option>
-            </select>
-          </div>
-          <div class="admin-filter-field">
-            <label for="filterLink">Liên kết hồ sơ</label>
-            <select id="filterLink" name="lien_ket">
-              <option value="all" <%= (filters.lien_ket || "all") === "all" ? "selected" : "" %>>Tất cả</option>
-              <option value="staff" <%= filters.lien_ket === "staff" ? "selected" : "" %>>Nhân viên</option>
-              <option value="customer" <%= filters.lien_ket === "customer" ? "selected" : "" %>>Khách hàng</option>
-              <option value="orphan" <%= filters.lien_ket === "orphan" ? "selected" : "" %>>Chưa liên kết</option>
-            </select>
-          </div>
-          <div class="admin-filter-actions">
-            <button class="admin-button admin-button--primary" type="submit">Tìm kiếm</button>
-            <a class="admin-button" href="/admin/users">Đặt lại</a>
-          </div>
-        </div>
-        <div class="admin-quick-filters" aria-label="Bộ lọc nhanh">
-          <a class="admin-quick-filter <%= (filters.trang_thai || "all") === "all" && (filters.lien_ket || "all") === "all" && (filters.vai_tro || "all") === "all" && !(filters.keyword || "") ? "is-active" : "" %>" href="/admin/users"><span class="admin-quick-dot"></span>Tất cả <%= totalCount %></a>
-          <a class="admin-quick-filter <%= filters.trang_thai === "HoatDong" ? "is-active" : "" %>" style="--quick-color:#14b8a6" href="/admin/users?trang_thai=HoatDong"><span class="admin-quick-dot"></span>Đang hoạt động <%= activeCount %></a>
-          <a class="admin-quick-filter <%= filters.trang_thai === "Khoa" ? "is-active" : "" %>" style="--quick-color:#fb7185" href="/admin/users?trang_thai=Khoa"><span class="admin-quick-dot"></span>Đang khóa</a>
-          <a class="admin-quick-filter <%= filters.lien_ket === "staff" ? "is-active" : "" %>" style="--quick-color:#8b5cf6" href="/admin/users?lien_ket=staff"><span class="admin-quick-dot"></span>Nhân viên <%= staffCount %></a>
-          <a class="admin-quick-filter <%= filters.lien_ket === "customer" ? "is-active" : "" %>" style="--quick-color:#f59e0b" href="/admin/users?lien_ket=customer"><span class="admin-quick-dot"></span>Khách hàng <%= customerCount %></a>
-          <a class="admin-quick-filter <%= filters.lien_ket === "orphan" ? "is-active" : "" %>" style="--quick-color:#ef4444" href="/admin/users?lien_ket=orphan"><span class="admin-quick-dot"></span>Chưa liên kết <%= orphanCount %></a>
-        </div>
-      </form>
-    </section>
 
-    <section class="admin-section admin-form-section" id="userFormSection" aria-label="Form tài khoản">
-      <div class="admin-section-head">
-        <div>
-          <h2>Tạo hoặc sửa tài khoản</h2>
-          <p>Role quyết định dashboard và UC mà người dùng được phép truy cập.</p>
-        </div>
-      </div>
-      <form method="post" action="/admin/users" class="admin-card" id="userForm" novalidate>
-        <input type="hidden" name="user_id" id="user_id" />
-        <div class="admin-grid">
-          <div class="admin-field is-wide">
-            <label for="ho_ten">Họ tên</label>
-            <input id="ho_ten" name="ho_ten" required minlength="2" autocomplete="name" />
-            <div class="admin-error-msg" id="err_ho_ten"></div>
+          <div class="adm-toolbar" style="justify-content:space-between;border-top:1px solid #eef2f7;padding-top:14px;margin-top:10px">
+            <span style="font-size:13px;color:#64748b;font-weight:600">Khi sửa tài khoản cũ: để trống ô Mật khẩu nếu bạn muốn giữ nguyên mật khẩu hiện tại.</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="adm-btn" type="reset" id="resetForm">Nhập lại từ đầu</button>
+              <button class="adm-btn adm-btn--primary" type="submit">Lưu tài khoản</button>
+            </div>
           </div>
-          <div class="admin-field">
-            <label for="username">Username</label>
-            <input id="username" name="username" required minlength="5" maxlength="30" pattern="[A-Za-z0-9_]+" autocomplete="username" />
-            <div class="admin-error-msg" id="err_username"></div>
-          </div>
-          <div class="admin-field">
-            <label for="password">Mật khẩu</label>
-            <input id="password" name="password" value="Abc@123" minlength="6" autocomplete="new-password" />
-            <div class="admin-error-msg" id="err_password"></div>
-          </div>
-          <div class="admin-field">
-            <label for="email">Email</label>
-            <input id="email" name="email" type="email" required pattern="^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$" placeholder="user@example.com" autocomplete="email" />
-            <div class="admin-error-msg" id="err_email"></div>
-          </div>
-          <div class="admin-field">
-            <label for="sdt">Số điện thoại</label>
-            <input id="sdt" name="sdt" required pattern="^(0\\d{9}|\\+84\\d{9})$" placeholder="0901234567" inputmode="tel" autocomplete="tel" />
-            <div class="admin-error-msg" id="err_sdt"></div>
-          </div>
-          <div class="admin-field"><label for="vai_tro">Vai trò</label>
-            <select id="vai_tro" name="vai_tro" required>
-              <% roles.forEach((role) => { %>
-                <option value="<%= role.id %>"><%= role.tenVaiTro %></option>
-              <% }) %>
-            </select>
-            <div class="admin-error-msg" id="err_vai_tro"></div>
-          </div>
-          <div class="admin-field"><label for="trang_thai">Trạng thái</label>
-            <select id="trang_thai" name="trang_thai">
-              <option value="HoatDong">Hoạt động</option>
-              <option value="Khoa">Khóa</option>
-              <option value="Ngung">Ngưng</option>
-            </select>
-            <div class="admin-error-msg" id="err_trang_thai"></div>
-          </div>
-          <div class="admin-field">
-            <label for="cccd">CCCD</label>
-            <input id="cccd" name="cccd" placeholder="Bắt buộc khi tạo khách hàng" pattern="^\\d{9,12}$" inputmode="numeric" />
-            <div class="admin-error-msg" id="err_cccd"></div>
-          </div>
-        </div>
-        <div class="admin-form-actions">
-          <span class="admin-form-note" id="formMode">Đang ở chế độ tạo mới.</span>
-          <div class="admin-actions" style="margin-top:0">
-            <button class="admin-button" type="reset" id="resetForm">Làm mới</button>
-            <button class="admin-button admin-button--primary" type="submit">Lưu tài khoản</button>
-          </div>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
 
-    <section class="admin-section" aria-label="Danh sách tài khoản">
-      <div class="admin-section-head">
-        <div>
-          <h2>Danh sách tài khoản</h2>
-          <p>Hiển thị <%= pagination.from %>-<%= pagination.to %> trong <%= filteredCount %> tài khoản phù hợp. Toàn hệ thống có <%= staffCount %> nhân viên, <%= customerCount %> khách hàng và <%= orphanCount %> tài khoản chưa liên kết.</p>
-        </div>
-        <div class="admin-list-actions">
-          <button class="admin-button admin-button--primary" type="button" id="openCreateUserFromList">Thêm tài khoản</button>
-          <a class="admin-button" href="/api/admin/users<%= filterQueryString ? `?${filterQueryString}` : "" %>">JSON</a>
-        </div>
-      </div>
-      <% if (!users.length) { %>
-        <div class="admin-empty">Chưa có tài khoản nào.</div>
-      <% } else { %>
-        <div class="admin-users-grid">
-          <% users.forEach((item) => {
-            const name = item.tenKh || item.tenNv || "";
-            const email = item.emailKh || item.emailNv || "";
-            const sdt = item.sdtKh || item.sdtNv || "";
-            const cccd = item.cccdKh || "";
-            const roleColor = Number(item.maVaiTro) === 1 ? "#0ea5e9" : Number(item.maVaiTro) === 6 ? "#14b8a6" : Number(item.maVaiTro) === 7 ? "#f59e0b" : "#8b5cf6";
-          %>
-            <article
-              class="admin-user-card"
-              style="--role-color:<%= roleColor %>"
-              data-user-id="<%= item.id %>"
-              data-name="<%= name %>"
-              data-username="<%= item.username %>"
-              data-email="<%= email %>"
-              data-sdt="<%= sdt %>"
-              data-cccd="<%= cccd %>"
-              data-role="<%= item.maVaiTro %>"
-              data-status="<%= item.trangThai %>"
-            >
-              <div class="admin-user-top">
-                <span class="admin-user-id">#<%= item.id %> · <%= roleName(item.maVaiTro) %></span>
-                <span class="admin-status <%= item.trangThai === "HoatDong" ? "" : "is-locked" %>"><%= item.trangThai %></span>
-              </div>
-              <h3><%= item.username %></h3>
-              <p><%= name || "Chưa liên kết hồ sơ" %></p>
-              <div class="admin-user-meta">
-                <div><small>Liên kết</small><strong><%= item.maKhachHang ? "Khách hàng" : (item.maNhanVien ? "Nhân viên" : "Chưa có") %></strong></div>
-                <div><small>Role</small><strong><%= roleName(item.maVaiTro) %></strong></div>
-                <div><small>Email</small><strong><%= email || "-" %></strong></div>
-                <div><small>SĐT / CCCD</small><strong><%= sdt || "-" %><%= cccd ? ` · ${cccd}` : "" %></strong></div>
-              </div>
-              <div class="admin-user-actions">
-                <button class="admin-button admin-edit-user" type="button">Sửa</button>
-                <button class="admin-button admin-copy-user" type="button">Copy username</button>
-                <button class="admin-button <%= item.trangThai === "HoatDong" ? "admin-button--danger" : "" %> admin-status-user" type="button" data-next-status="<%= item.trangThai === "HoatDong" ? "Khoa" : "HoatDong" %>">
-                  <%= item.trangThai === "HoatDong" ? "Khóa" : "Mở" %>
-                </button>
-              </div>
-            </article>
-          <% }) %>
-        </div>
-        <div class="admin-pagination" aria-label="Phân trang tài khoản">
-          <span>Trang <%= page %>/<%= totalPages %></span>
-          <div class="admin-pagination-actions">
-            <% if (page > 1) { %>
-              <a class="admin-button" href="<%= pageHref(page - 1) %>">Trước</a>
-            <% } else { %>
-              <span class="admin-button is-disabled">Trước</span>
-            <% } %>
-            <% for (let p = Math.max(1, page - 1); p <= Math.min(totalPages, page + 1); p += 1) { %>
-              <a class="admin-button <%= p === page ? "is-active" : "" %>" href="<%= pageHref(p) %>"><%= p %></a>
-            <% } %>
-            <% if (page < totalPages) { %>
-              <a class="admin-button" href="<%= pageHref(page + 1) %>">Sau</a>
-            <% } else { %>
-              <span class="admin-button is-disabled">Sau</span>
-            <% } %>
+      <section class="adm-card" aria-label="Bộ lọc tìm kiếm tài khoản">
+        <form method="get" action="/admin/users">
+          <div class="adm-filter-bar">
+            <div class="adm-field" style="grid-column:auto">
+              <label for="keyword">Tìm nhanh tài khoản</label>
+              <input id="keyword" name="keyword" value="<%= filters.keyword || '' %>" placeholder="Tên đăng nhập, họ tên, SĐT, email, CCCD..." autocomplete="off" />
+            </div>
+
+            <div class="adm-field" style="grid-column:auto">
+              <label for="filterRole">Vai trò</label>
+              <select id="filterRole" name="vai_tro">
+                <option value="all">Tất cả 7 vai trò</option>
+                <% roles.forEach((role) => { %>
+                  <option value="<%= role.id %>" <%= String(filters.vai_tro || "all") === String(role.id) ? "selected" : "" %>><%= roleLabel(role.id) %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field" style="grid-column:auto">
+              <label for="filterStatus">Trạng thái</label>
+              <select id="filterStatus" name="trang_thai">
+                <option value="all" <%= (filters.trang_thai || "all") === "all" ? "selected" : "" %>>Tất cả trạng thái</option>
+                <option value="HoatDong" <%= filters.trang_thai === "HoatDong" ? "selected" : "" %>>Đang hoạt động</option>
+                <option value="Khoa" <%= filters.trang_thai === "Khoa" ? "selected" : "" %>>Tạm khóa</option>
+                <option value="Ngung" <%= filters.trang_thai === "Ngung" ? "selected" : "" %>>Ngưng sử dụng</option>
+              </select>
+            </div>
+
+            <div class="adm-field" style="grid-column:auto">
+              <label for="filterLink">Loại hồ sơ</label>
+              <select id="filterLink" name="lien_ket">
+                <option value="all" <%= (filters.lien_ket || "all") === "all" ? "selected" : "" %>>Tất cả hồ sơ</option>
+                <option value="staff" <%= filters.lien_ket === "staff" ? "selected" : "" %>>Nhân sự nội bộ</option>
+                <option value="customer" <%= filters.lien_ket === "customer" ? "selected" : "" %>>Khách hàng</option>
+                <option value="orphan" <%= filters.lien_ket === "orphan" ? "selected" : "" %>>Chưa gắn hồ sơ</option>
+              </select>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="adm-btn adm-btn--primary" type="submit">Lọc</button>
+              <a class="adm-btn" href="/admin/users">Xóa lọc</a>
+            </div>
           </div>
+
+          <div class="adm-chips" aria-label="Chọn lọc nhanh">
+            <a class="adm-chip <%= (filters.trang_thai || 'all') === 'all' && (filters.lien_ket || 'all') === 'all' && (filters.vai_tro || 'all') === 'all' && !(filters.keyword || '') ? 'is-active' : '' %>" href="/admin/users">Tất cả (<%= totalCount %>)</a>
+            <a class="adm-chip <%= filters.trang_thai === 'HoatDong' ? 'is-active' : '' %>" href="/admin/users?trang_thai=HoatDong">Đang hoạt động (<%= activeCount %>)</a>
+            <a class="adm-chip <%= filters.trang_thai === 'Khoa' ? 'is-active' : '' %>" href="/admin/users?trang_thai=Khoa">Đang tạm khóa</a>
+            <a class="adm-chip <%= filters.lien_ket === 'staff' ? 'is-active' : '' %>" href="/admin/users?lien_ket=staff">Nhân sự (<%= staffCount %>)</a>
+            <a class="adm-chip <%= filters.lien_ket === 'customer' ? 'is-active' : '' %>" href="/admin/users?lien_ket=customer">Khách hàng (<%= customerCount %>)</a>
+            <a class="adm-chip <%= filters.lien_ket === 'orphan' ? 'is-active' : '' %>" href="/admin/users?lien_ket=orphan">Chưa gắn hồ sơ (<%= orphanCount %>)</a>
+          </div>
+        </form>
+      </section>
+
+      <section class="adm-card" aria-label="Bảng danh sách tài khoản">
+        <div class="adm-card__head">
+          <div>
+            <h2>Danh sách tài khoản (<%= filteredCount %> kết quả)</h2>
+            <p>Đang hiển thị dòng <%= pagination.from %>–<%= pagination.to %> trong tổng số <%= filteredCount %> tài khoản khớp bộ lọc.</p>
+          </div>
+          <button class="adm-btn adm-btn--primary adm-btn--sm" type="button" id="openCreateUserFromList">+ Thêm tài khoản</button>
         </div>
-      <% } %>
-    </section>
+
+        <% if (!users.length) { %>
+          <div class="adm-empty">
+            <strong>Không tìm thấy tài khoản phù hợp</strong>
+            <p>Hãy thử từ khóa khác hoặc bấm Xóa lọc để xem lại toàn bộ danh sách.</p>
+          </div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Mã &amp; Tên đăng nhập</th>
+                  <th>Họ tên &amp; Liên hệ</th>
+                  <th>Vai trò</th>
+                  <th>Hồ sơ gắn kết</th>
+                  <th>Trạng thái</th>
+                  <th style="text-align:right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% users.forEach((item) => {
+                  const name = item.tenKh || item.tenNv || "";
+                  const email = item.emailKh || item.emailNv || "";
+                  const sdt = item.sdtKh || item.sdtNv || "";
+                  const cccd = item.cccdKh || "";
+                  const createdLabel = item.ngayTao ? new Date(item.ngayTao).toLocaleDateString("vi-VN") : "";
+                %>
+                  <tr
+                    class="admin-user-card"
+                    data-user-id="<%= item.id %>"
+                    data-name="<%= name %>"
+                    data-username="<%= item.username %>"
+                    data-email="<%= email %>"
+                    data-sdt="<%= sdt %>"
+                    data-cccd="<%= cccd %>"
+                    data-role="<%= item.maVaiTro %>"
+                    data-status="<%= item.trangThai %>"
+                  >
+                    <td>
+                      <div class="adm-user-primary">
+                        <strong><%= item.username %></strong>
+                        <small class="admin-user-id">#<%= item.id %><%= createdLabel ? ` · Tạo ${createdLabel}` : "" %></small>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="adm-user-contact">
+                        <b><%= name || "Chưa cập nhật họ tên" %></b>
+                        <span><%= [sdt, email, cccd ? `CCCD: ${cccd}` : ""].filter(Boolean).join(" · ") || "Chưa có SĐT / Email" %></span>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="adm-badge <%= roleBadgeClass(item.maVaiTro) %>" data-role-label="<%= roleLabel(item.maVaiTro) %>"><%= roleLabel(item.maVaiTro) %></span>
+                    </td>
+                    <td>
+                      <% if (item.maNhanVien) { %>
+                        <span class="adm-badge adm-badge--info">Nhân sự #<%= item.maNhanVien %></span>
+                      <% } else if (item.maKhachHang) { %>
+                        <span class="adm-badge adm-badge--neutral">Khách #<%= item.maKhachHang %></span>
+                      <% } else { %>
+                        <span class="adm-badge adm-badge--warn">Chưa gắn hồ sơ</span>
+                      <% } %>
+                    </td>
+                    <td>
+                      <span class="adm-badge <%= statusBadgeClass(item.trangThai) %>"><%= statusLabel(item.trangThai) %></span>
+                    </td>
+                    <td>
+                      <div class="adm-row-actions">
+                        <button class="adm-btn adm-btn--sm admin-edit-user" type="button">Sửa</button>
+                        <button class="adm-btn adm-btn--sm admin-copy-user" type="button" title="Sao chép tên đăng nhập">Chép tên</button>
+                        <button
+                          class="adm-btn adm-btn--sm <%= item.trangThai === 'HoatDong' ? 'adm-btn--danger' : 'adm-btn--primary' %> admin-status-user"
+                          type="button"
+                          data-next-status="<%= item.trangThai === 'HoatDong' ? 'Khoa' : 'HoatDong' %>"
+                        ><%= item.trangThai === "HoatDong" ? "Khóa" : "Mở lại" %></button>
+                      </div>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+
+          <nav class="adm-pagination" aria-label="Phân trang danh sách tài khoản">
+            <span>Trang <%= page %> / <%= totalPages %> · Tổng <%= filteredCount %> tài khoản</span>
+            <div class="adm-pagination__pages">
+              <% if (page > 1) { %>
+                <a class="adm-btn adm-btn--sm" href="<%= pageHref(page - 1) %>">← Trang trước</a>
+              <% } else { %>
+                <span class="adm-btn adm-btn--sm is-disabled">← Trang trước</span>
+              <% } %>
+              <% for (let p = Math.max(1, page - 2); p <= Math.min(totalPages, page + 2); p += 1) { %>
+                <a class="adm-btn adm-btn--sm <%= p === page ? 'adm-btn--primary' : '' %>" href="<%= pageHref(p) %>"><%= p %></a>
+              <% } %>
+              <% if (page < totalPages) { %>
+                <a class="adm-btn adm-btn--sm" href="<%= pageHref(page + 1) %>">Trang sau →</a>
+              <% } else { %>
+                <span class="adm-btn adm-btn--sm is-disabled">Trang sau →</span>
+              <% } %>
+            </div>
+          </nav>
+        <% } %>
+      </section>
+    </div>
   </div>
 </main>
 
@@ -1500,6 +388,7 @@
 document.addEventListener("DOMContentLoaded", function () {
   const form = document.getElementById("userForm");
   const formSection = document.getElementById("userFormSection");
+  const formHeading = document.getElementById("userFormHeading");
   const formMode = document.getElementById("formMode");
   const fields = {
     user_id: document.getElementById("user_id"),
@@ -1544,30 +433,35 @@ document.addEventListener("DOMContentLoaded", function () {
       fields.vai_tro.value = fields.vai_tro.value || "2";
       fields.trang_thai.value = "HoatDong";
       Object.keys(errors).forEach((name) => setError(name, ""));
-      if (formMode) formMode.textContent = "Đang ở chế độ tạo mới.";
+      if (formHeading) formHeading.textContent = "Tạo tài khoản mới";
+      if (formMode) formMode.textContent = "Điền thông tin bên dưới để cấp tài khoản mới. Mật khẩu mặc định gợi ý là Abc@123.";
     }
     formSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function closeForm() {
+    formSection?.classList.remove("is-open");
   }
 
   function validateField(name) {
     const value = String(fields[name]?.value || "").trim();
     let message = "";
 
-    if (name === "ho_ten" && value.length < 2) message = "Họ tên phải có ít nhất 2 ký tự.";
-    if (name === "username" && !patterns.username.test(value)) message = "Username 5-30 ký tự, chỉ gồm chữ, số hoặc dấu gạch dưới.";
+    if (name === "ho_ten" && value.length < 2) message = "Vui lòng nhập họ tên ít nhất 2 ký tự.";
+    if (name === "username" && !patterns.username.test(value)) message = "Tên đăng nhập dài 5–30 ký tự, chỉ dùng chữ, số hoặc dấu gạch dưới (_).";
     if (name === "password") {
       const isEditing = Boolean(fields.user_id.value);
-      if (!isEditing && value.length < 6) message = "Mật khẩu tạo mới phải có ít nhất 6 ký tự.";
-      if (isEditing && value && value.length < 6) message = "Mật khẩu mới phải có ít nhất 6 ký tự.";
+      if (!isEditing && value.length < 6) message = "Mật khẩu tạo mới cần ít nhất 6 ký tự.";
+      if (isEditing && value && value.length < 6) message = "Mật khẩu mới cần ít nhất 6 ký tự.";
     }
-    if (name === "email" && !patterns.email.test(value)) message = "Email phải đúng định dạng, ví dụ user@example.com.";
-    if (name === "sdt" && !patterns.sdt.test(value)) message = "SĐT phải gồm 10 số bắt đầu bằng 0 hoặc +84 kèm 9 số.";
+    if (name === "email" && !patterns.email.test(value)) message = "Email chưa đúng định dạng (ví dụ: ten@email.com).";
+    if (name === "sdt" && !patterns.sdt.test(value)) message = "Số điện thoại gồm 10 số bắt đầu bằng 0 (hoặc +84).";
     if (name === "vai_tro" && !value) message = "Vui lòng chọn vai trò.";
     if (name === "trang_thai" && !["HoatDong", "Khoa", "Ngung"].includes(value)) message = "Trạng thái không hợp lệ.";
     if (name === "cccd") {
       const isCustomer = String(fields.vai_tro.value) === "7";
-      if (value && !patterns.cccd.test(value)) message = "CCCD/CMND phải gồm 9-12 chữ số.";
-      if (isCustomer && !patterns.cccd.test(value)) message = "Tài khoản khách hàng bắt buộc có CCCD/CMND 9-12 chữ số.";
+      if (value && !patterns.cccd.test(value)) message = "CCCD/CMND gồm 9–12 chữ số.";
+      if (isCustomer && !patterns.cccd.test(value)) message = "Vai trò Khách hàng bắt buộc nhập CCCD/CMND (9–12 số).";
     }
 
     setError(name, message);
@@ -1577,7 +471,7 @@ document.addEventListener("DOMContentLoaded", function () {
   function validateForm() {
     const fieldNames = ["ho_ten", "username", "password", "email", "sdt", "vai_tro", "trang_thai", "cccd"];
     const ok = fieldNames.map(validateField).every(Boolean);
-    if (!ok && formMode) formMode.textContent = "Dữ liệu chưa hợp lệ, vui lòng kiểm tra các dòng màu đỏ.";
+    if (!ok && formMode) formMode.textContent = "Vui lòng kiểm tra lại các ô báo đỏ bên dưới.";
     return ok;
   }
 
@@ -1590,6 +484,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   function fillForm(card, nextStatus) {
+    if (!card) return;
     formSection?.classList.add("is-open");
     fields.user_id.value = card.dataset.userId || "";
     fields.ho_ten.value = card.dataset.name || "";
@@ -1601,8 +496,9 @@ document.addEventListener("DOMContentLoaded", function () {
     fields.trang_thai.value = nextStatus || card.dataset.status || "HoatDong";
     fields.cccd.value = card.dataset.cccd || "";
     Object.keys(errors).forEach((name) => setError(name, ""));
-    if (formMode) formMode.textContent = `Đang sửa tài khoản #${card.dataset.userId}. Để trống mật khẩu nếu không đổi.`;
-    form?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (formHeading) formHeading.textContent = `Cập nhật tài khoản #${card.dataset.userId} (${card.dataset.username || ""})`;
+    if (formMode) formMode.textContent = "Chỉnh sửa thông tin rồi bấm Lưu tài khoản. Để trống ô Mật khẩu nếu không đổi mật khẩu.";
+    formSection?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   form?.addEventListener("submit", (event) => {
@@ -1610,7 +506,6 @@ document.addEventListener("DOMContentLoaded", function () {
       event.preventDefault();
       const firstInvalid = form.querySelector(".is-invalid");
       firstInvalid?.focus();
-      firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   });
 
@@ -1620,6 +515,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   document.getElementById("openCreateUser")?.addEventListener("click", () => openForm("create"));
   document.getElementById("openCreateUserFromList")?.addEventListener("click", () => openForm("create"));
+  document.getElementById("closeUserForm")?.addEventListener("click", closeForm);
 
   document.querySelectorAll(".admin-status-user").forEach((button) => {
     button.addEventListener("click", async () => {
@@ -1636,13 +532,12 @@ document.addEventListener("DOMContentLoaded", function () {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: nextStatus })
         });
-        if (!response.ok) throw new Error("Cap nhat trang thai that bai.");
+        if (!response.ok) throw new Error("Cập nhật trạng thái thất bại.");
         window.location.reload();
       } catch (_error) {
         button.disabled = false;
         button.textContent = originalText;
         fillForm(card, nextStatus);
-        if (formMode) formMode.textContent = "Không gọi được cập nhật nhanh, đã chuyển dữ liệu lên form để bạn lưu thủ công.";
       }
     });
   });
@@ -1654,7 +549,6 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!value) return;
       try {
         await navigator.clipboard.writeText(value);
-        button.textContent = "Đã copy";
       } catch (_error) {
         const temp = document.createElement("input");
         temp.value = value;
@@ -1662,15 +556,15 @@ document.addEventListener("DOMContentLoaded", function () {
         temp.select();
         document.execCommand("copy");
         temp.remove();
-        button.textContent = "Đã copy";
       }
-      setTimeout(() => { button.textContent = "Copy username"; }, 1200);
+      button.textContent = "Đã chép ✓";
+      setTimeout(() => { button.textContent = "Chép tên"; }, 1200);
     });
   });
 
   document.getElementById("exportUsersCsv")?.addEventListener("click", () => {
     const cards = Array.from(document.querySelectorAll(".admin-user-card"));
-    const rows = [["ID", "Username", "Ho ten", "Email", "SDT", "CCCD", "Role", "Trang thai"]];
+    const rows = [["Mã TK", "Tên đăng nhập", "Họ tên", "Email", "SĐT", "CCCD", "Vai trò", "Trạng thái"]];
     cards.forEach((card) => {
       rows.push([
         card.dataset.userId || "",
@@ -1679,16 +573,16 @@ document.addEventListener("DOMContentLoaded", function () {
         card.dataset.email || "",
         card.dataset.sdt || "",
         card.dataset.cccd || "",
-        card.querySelector(".admin-user-id")?.textContent?.replace(/^#\\d+\\s*·\\s*/, "").trim() || "",
+        card.querySelector("[data-role-label]")?.getAttribute("data-role-label") || "",
         card.dataset.status || ""
       ]);
     });
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\\n");
+    const csv = "\uFEFF" + rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `admin-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `danh-sach-tai-khoan-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   });
@@ -1700,7 +594,8 @@ document.addEventListener("DOMContentLoaded", function () {
       fields.vai_tro.value = "2";
       fields.trang_thai.value = "HoatDong";
       Object.keys(errors).forEach((name) => setError(name, ""));
-      if (formMode) formMode.textContent = "Đang ở chế độ tạo mới.";
+      if (formHeading) formHeading.textContent = "Tạo tài khoản mới";
+      if (formMode) formMode.textContent = "Đã làm mới các ô nhập.";
     }, 0);
   });
 

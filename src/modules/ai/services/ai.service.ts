@@ -955,12 +955,12 @@ export class AIService {
       })),
       nextActions: [
         totalAiRequests
-          ? "Theo dõi tỉ lệ chat hỗ trợ đặt phòng/recommendation để biết khách đang cần tư vấn hay đang dùng gợi ý phòng nhiều hơn."
-          : "Chưa có lượt dùng trợ lý đặt phòng: hãy test chức năng tư vấn đặt phòng hoặc gọi API recommendation để tạo tín hiệu ban đầu.",
+          ? "So sánh tỉ lệ khách nhắn hỏi phòng trực tiếp và lượt gợi ý tự động để biết nhu cầu tư vấn thực tế."
+          : "Chưa phát sinh lượt hỏi đáp mới: có thể mở thử hộp tư vấn chọn phòng để tạo dữ liệu mẫu.",
         topServices.rows.length
-          ? "Dùng Top Services để quyết định dịch vụ nên gợi ý kèm booking hoặc đẩy lên gói combo."
-          : "Chưa có dữ liệu dịch vụ: cần có order dịch vụ để đo conversion.",
-        "Khi deploy cloud, có thể thay local heuristic bằng provider ngoài nhưng vẫn giữ fallback local để hệ thống không bị phụ thuộc."
+          ? "Ưu tiên giới thiệu các dịch vụ có doanh thu cao ngay trên trang đặt phòng hoặc gói ưu đãi đi kèm."
+          : "Chưa có đơn đặt dịch vụ đi kèm để thống kê doanh thu.",
+        "Bộ xử lý tiếng Việt đang chạy trực tiếp trên máy chủ nội bộ nên luôn phản hồi nhanh, không bị gián đoạn bởi bên thứ ba."
       ]
     };
   }

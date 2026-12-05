@@ -70,6 +70,8 @@
 
 <link rel="stylesheet" href="/booking-experience.css?v=20261205-ui8" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261204-flow1" />
+<link rel="stylesheet" href="/admin-workspace.css?v=20261205-role1b" />
+<% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
     <a
@@ -151,6 +153,7 @@
   </section>
 
 </aside>
+<% } %>
 
 <%
   const navUser = typeof currentUser !== "undefined" && currentUser ? currentUser : (typeof locals !== "undefined" && locals.currentUser ? locals.currentUser : null);
@@ -173,13 +176,19 @@
     6: "/manager/rooms"
   };
   const isStaffUser = Boolean(navUser && navRoleId !== 7);
-  const bottomNavItems = isStaffUser
+  const bottomNavItems = navRoleId === 1
+    ? [
+        { href: "/dashboard/admin", label: "Điều hành", icon: "home", active: navPath === "/dashboard/admin" },
+        { href: "/admin/users", label: "Tài khoản", icon: "calendar", active: navPath.startsWith("/admin/users") },
+        { href: "/admin/diagnostics", label: "Sức khỏe", icon: "search", active: navPath.startsWith("/admin/diagnostics") || navPath.startsWith("/admin/runtime") || navPath.startsWith("/admin/system") || navPath.startsWith("/admin/mobile") || navPath.startsWith("/admin/ai") || navPath.startsWith("/admin/multi") },
+        { href: "/admin/backups", label: "Sao lưu", icon: "app", active: navPath.startsWith("/admin/backups") },
+        { href: "/admin/restore", label: "Phục hồi", icon: "app", active: navPath.startsWith("/admin/restore") }
+      ]
+    : isStaffUser
     ? [
         { href: staffDashboardMap[navRoleId] || "/", label: "Tổng quan", icon: "home", active: navPath === (staffDashboardMap[navRoleId] || "/") },
         { href: staffTaskMap[navRoleId] || "/frontdesk", label: "Nghiệp vụ", icon: "calendar", active: navPath.startsWith(staffTaskMap[navRoleId] || "/frontdesk") },
-        { action: "ai", label: "Trợ lý AI", icon: "ai", active: false },
-        { href: "/booking/search", label: "Tìm phòng", icon: "search", active: navPath.startsWith("/booking") },
-        { href: "/app-download", label: "Tải app", icon: "app", active: navPath === "/app-download" }
+        { href: "/", label: "Trang khách", icon: "search", active: navPath === "/" }
       ]
     : [
         { href: "/", label: "Trang chủ", icon: "home", active: navPath === "/" },

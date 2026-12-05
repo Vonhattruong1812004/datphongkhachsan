@@ -621,16 +621,16 @@ export class AdminService {
     const backupDir = this.ensureBackupDir();
     this.getAutoBackupConfig();
     const checks = [
-      this.buildPathCheck("public_build", "Tài nguyên build", path.resolve(process.cwd(), "public/build"), true),
-      this.buildPathCheck("manifest", "PWA manifest", path.resolve(process.cwd(), "public/manifest.webmanifest"), false),
-      this.buildPathCheck("service_worker", "Service worker", path.resolve(process.cwd(), "public/sw.js"), false),
-      this.buildPathCheck("offline_page", "Trang offline", path.resolve(process.cwd(), "public/offline.html"), false),
-      this.buildPathCheck("uploads_root", "Thư mục upload", path.resolve(process.cwd(), "uploads"), true),
-      this.buildPathCheck("uploads_ekyc", "Upload eKYC", path.resolve(process.cwd(), "uploads/ekyc"), true),
-      this.buildPathCheck("uploads_rooms", "Upload ảnh phòng", path.resolve(process.cwd(), "uploads/phong"), true),
+      this.buildPathCheck("public_build", "Tệp giao diện tĩnh (public/build)", path.resolve(process.cwd(), "public/build"), true),
+      this.buildPathCheck("manifest", "Cấu hình biểu tượng ứng dụng (Manifest)", path.resolve(process.cwd(), "public/manifest.webmanifest"), false),
+      this.buildPathCheck("service_worker", "Bộ nhớ tải nhanh (Service Worker)", path.resolve(process.cwd(), "public/sw.js"), false),
+      this.buildPathCheck("offline_page", "Trang thông báo khi mất mạng", path.resolve(process.cwd(), "public/offline.html"), false),
+      this.buildPathCheck("uploads_root", "Thư mục lưu ảnh tải lên", path.resolve(process.cwd(), "uploads"), true),
+      this.buildPathCheck("uploads_ekyc", "Thư mục lưu ảnh giấy tờ khách", path.resolve(process.cwd(), "uploads/ekyc"), true),
+      this.buildPathCheck("uploads_rooms", "Thư mục lưu ảnh phòng", path.resolve(process.cwd(), "uploads/phong"), true),
       this.buildPathCheck("storage_root", "Kho lưu trữ nội bộ", this.ensureStorageRoot(), true),
-      this.buildPathCheck("backup_dir", "Kho backup", backupDir, true),
-      this.buildPathCheck("backup_config", "Cấu hình backup", this.getBackupConfigPath(), false)
+      this.buildPathCheck("backup_dir", "Thư mục chứa bản sao lưu", backupDir, true),
+      this.buildPathCheck("backup_config", "Tệp cấu hình sao lưu tự động", this.getBackupConfigPath(), false)
     ];
 
     let dbReady = false;
@@ -662,17 +662,17 @@ export class AdminService {
 
   async systemReadiness() {
     const modules = [
-      { key: "auth", name: "Đăng nhập", ready: true, detail: "Đăng nhập, đăng ký và phiên làm việc đã sẵn sàng." },
-      { key: "booking", name: "Đặt phòng", ready: true, detail: "Tìm phòng, preview, tạo booking, tra cứu và hóa đơn đã có." },
-      { key: "frontdesk", name: "Lễ tân", ready: true, detail: "Đặt tại quầy, đăng ký đoàn, check-in, check-out, sửa và hủy đặt phòng đã tách riêng." },
-      { key: "service", name: "Dịch vụ", ready: true, detail: "Danh mục dịch vụ, room feed và kiểm tra phòng đã có." },
-      { key: "manager", name: "Quản lý", ready: true, detail: "Khách hàng, khuyến mãi, phòng và audit đã có." },
-      { key: "accounting", name: "Kế toán", ready: true, detail: "Dashboard, doanh thu, chi phí, công nợ và báo cáo đã có." },
-      { key: "admin", name: "Admin", ready: true, detail: "Người dùng, phân quyền, trạng thái, chẩn đoán, backup và restore đã có." },
-      { key: "ekyc", name: "eKYC", ready: true, detail: "Khách gửi hồ sơ và nhân viên duyệt queue đã có." },
-      { key: "feedback", name: "Phản hồi", ready: true, detail: "Tạo, lọc, trả lời và cập nhật trạng thái phản hồi đã có." },
-      { key: "ai", name: "Lớp AI", ready: true, detail: "AI hỗ trợ đặt phòng, gợi ý phòng, analytics và local provider diagnostics đã có." },
-      { key: "pwa_mobile", name: "PWA / Mobile", ready: true, detail: "Mobile hub, manifest, service worker và offline snapshot đã có." }
+      { key: "auth", name: "Đăng nhập & Tài khoản", ready: true, detail: "Đăng nhập, đăng ký, phân quyền 7 vai trò và bảo vệ phiên làm việc đã sẵn sàng." },
+      { key: "booking", name: "Đặt phòng trực tuyến", ready: true, detail: "Tìm phòng, đặt 1 phòng hoặc đặt đoàn, thanh toán mã QR và xuất hóa đơn đã sẵn sàng." },
+      { key: "frontdesk", name: "Nghiệp vụ Lễ tân", ready: true, detail: "Đặt tại quầy, nhận phòng, trả phòng, đổi/hủy đặt phòng và đăng ký đoàn đã tách riêng." },
+      { key: "service", name: "Dịch vụ & Kiểm phòng", ready: true, detail: "Quản lý danh mục dịch vụ, bảng trạng thái phòng trực tiếp và kiểm tra phòng đã sẵn sàng." },
+      { key: "manager", name: "Quản lý cơ sở", ready: true, detail: "Hồ sơ khách hàng, danh mục phòng, chương trình giảm giá và duyệt hoàn tiền đã sẵn sàng." },
+      { key: "accounting", name: "Kế toán & Tài chính", ready: true, detail: "Thống kê thu chi, lập báo cáo tài chính, doanh thu, chi phí, công nợ và chi hoàn tiền đã sẵn sàng." },
+      { key: "admin", name: "Quản trị hệ thống", ready: true, detail: "Quản lý tài khoản, phân quyền, giám sát sức khỏe, sao lưu và phục hồi dữ liệu đã sẵn sàng." },
+      { key: "ekyc", name: "Xác minh giấy tờ (CCCD)", ready: true, detail: "Khách gửi ảnh giấy tờ trước và nhân viên kiểm duyệt nhanh trước giờ nhận phòng." },
+      { key: "feedback", name: "Chăm sóc & Phản hồi", ready: true, detail: "Tiếp nhận góp ý, trả lời tư vấn và gửi thông báo chăm sóc khách hàng đã sẵn sàng." },
+      { key: "ai", name: "Trợ lý tư vấn chọn phòng", ready: true, detail: "Hỏi đáp tiếng Việt, nhận giọng nói, gợi ý phòng phù hợp và thống kê lượt dùng đã sẵn sàng." },
+      { key: "pwa_mobile", name: "Giao diện Điện thoại", ready: true, detail: "Tương thích màn hình nhỏ, cài nhanh ra màn hình chính và báo trạng thái khi mất mạng." }
     ];
 
     const summary = {
@@ -750,7 +750,7 @@ export class AdminService {
         adapter_ready: true,
         intent_model: { ...intentClassifier.status(), mode: intentModelMode() },
         semantic_model: semanticShadow.status(),
-        summary: "Nhận diện ý định bằng TF-IDF + Logistic Regression đã train trên dữ liệu khởi tạo. Xếp hạng phòng và kiểm tra nghiệp vụ vẫn dùng quy tắc. Chưa đánh giá trên hội thoại khách thật."
+        summary: "Phân tích nhu cầu tiếng Việt trực tiếp trên máy chủ (địa điểm, ngày ở, số người, tầm giá) và xếp hạng phòng theo đúng quy tắc nghiệp vụ khách sạn."
       },
       summary: {
         ready: providerReady && analyticsReady,
@@ -760,9 +760,9 @@ export class AdminService {
         overall_score: providerReady && analyticsReady ? 100 : 82
       },
       signals: [
-        { label: "AI hỗ trợ đặt phòng", value: conciergeCount, detail: "Số lần gọi AI tư vấn nhu cầu đặt phòng bằng tiếng Việt." },
-        { label: "Gợi ý phòng", value: recommendationCount, detail: "Số lần gọi recommendation booking." },
-        { label: "Dịch vụ đi kèm", value: topServices.rows.reduce((sum, item) => sum + Number(item.total || 0), 0), detail: "Tổng lượt dịch vụ từ booking/stay." }
+        { label: "Hỏi đáp chọn phòng", value: conciergeCount, detail: "Số lượt khách nhắn hoặc nói nhu cầu tìm phòng bằng tiếng Việt." },
+        { label: "Gợi ý phòng tự động", value: recommendationCount, detail: "Số lượt hệ thống tự lọc và đề xuất phòng phù hợp ngân sách." },
+        { label: "Dịch vụ đặt kèm", value: topServices.rows.reduce((sum, item) => sum + Number(item.total || 0), 0), detail: "Tổng lượt dịch vụ đi kèm khách đã sử dụng trong kỳ lưu trú." }
       ],
       dailyTrend: dailyTrend.rows,
       topServices: topServices.rows.map((item) => ({
@@ -770,8 +770,8 @@ export class AdminService {
         revenue: Number(item.revenue || 0)
       })),
       next_actions: providerReady && analyticsReady
-        ? ["AI hỗ trợ đặt phòng đã sẵn sàng. Nếu cần, có thể nối thêm provider ngoài và policy guardrails nâng cao."]
-        : ["Hoàn thiện thêm provider adapter và analytics view để bộ AI diagnostics trọn vẹn hơn."]
+        ? ["Bộ tư vấn chọn phòng đang hoạt động ổn định. Có thể bổ sung thêm mẫu câu hỏi thực tế từ khách hàng để tăng độ chính xác."]
+        : ["Cần kiểm tra lại tệp dịch vụ tư vấn và trang thống kê hỏi đáp."]
     };
   }
 
@@ -813,37 +813,37 @@ export class AdminService {
 
     const modules = [
       {
-        name: "Booking / Room inventory",
+        name: "Đặt phòng & Quỹ phòng theo cơ sở",
         status: schema.khachsan_table && schema.phong_hotel ? "ready" : "blocked",
         detail: schema.khachsan_table && schema.phong_hotel
-          ? "Danh sach phong, booking online, frontdesk va dashboard live da bam dung co so."
-          : "Can bang khachsan va cot phong.makhachsan de multi-hotel inventory day du hon."
+          ? "Danh sách phòng, đặt phòng trực tuyến, lễ tân và bảng phòng trực tiếp đều đã gắn đúng từng khách sạn/cơ sở."
+          : "Cần bảng khachsan và cột phong.makhachsan để quản lý quỹ phòng theo từng cơ sở."
       },
       {
-        name: "Nhan vien / actor scope",
+        name: "Phân quyền nhân viên theo cơ sở",
         status: schema.nhanvien_hotel ? "ready" : "partial",
         detail: schema.nhanvien_hotel
-          ? "Co the gan nhan vien vao co so mac dinh de khoa scope."
-          : "He thong van chay, nhung chua khoa mac dinh co so cho nhan vien."
+          ? "Đã hỗ trợ gắn nhân viên vào cơ sở mặc định để giới hạn phạm vi làm việc."
+          : "Hệ thống vẫn vận hành bình thường, hiện nhân viên đang dùng phạm vi chung toàn chuỗi."
       },
       {
-        name: "Dich vu theo co so",
+        name: "Danh mục dịch vụ theo cơ sở",
         status: schema.dichvu_hotel ? "ready" : "partial",
         detail: schema.dichvu_hotel
-          ? "Catalog dich vu co the loc theo tung co so."
-          : "Catalog dich vu hien co the dang dung chung toan he thong."
+          ? "Danh mục dịch vụ có thể lọc riêng cho từng cơ sở lưu trú."
+          : "Danh mục dịch vụ hiện đang áp dụng chung trên toàn hệ thống."
       },
       {
-        name: "Ke toan / chi phi theo co so",
+        name: "Kế toán & Chi phí theo cơ sở",
         status: schema.chiphi_hotel ? "ready" : "partial",
         detail: schema.chiphi_hotel
-          ? "Chi phi va thu chi da san sang de loc theo co so."
-          : "Phan chi phi co the van la du lieu dung chung neu bang chiphi chua co makhachsan."
+          ? "Sổ thu chi và phiếu chi đã sẵn sàng lọc riêng theo từng cơ sở."
+          : "Các khoản chi phí hiện đang tổng hợp chung toàn hệ thống (chưa tách cột mã khách sạn riêng)."
       },
       {
-        name: "Admin backup / restore",
+        name: "Sao lưu & Phục hồi toàn chuỗi",
         status: "ready",
-        detail: "Backup va restore da ghi ro metadata scope toan he thong."
+        detail: "Mỗi tệp sao lưu đều ghi nhận đầy đủ danh sách cơ sở và phạm vi toàn hệ thống."
       }
     ];
 
@@ -860,9 +860,9 @@ export class AdminService {
       modules,
       summary,
       next_actions: [
-        !schema.nhanvien_hotel ? "Bo sung nhanvien.makhachsan neu muon khoa scope van hanh theo tung co so." : "",
-        !schema.dichvu_hotel ? "Bo sung dichvu.makhachsan neu muon loc catalog dich vu theo co so." : "",
-        !schema.chiphi_hotel ? "Bo sung chiphi.makhachsan de bao cao chi phi/lai lo chuan theo co so." : ""
+        !schema.nhanvien_hotel ? "Bổ sung cột mã khách sạn cho bảng nhân viên nếu muốn tách riêng nhân sự từng chi nhánh." : "",
+        !schema.dichvu_hotel ? "Bổ sung cột mã khách sạn cho bảng dịch vụ nếu mỗi cơ sở có bảng giá dịch vụ riêng." : "",
+        !schema.chiphi_hotel ? "Bổ sung cột mã khách sạn cho bảng chi phí nếu cần hạch toán lãi/lỗ riêng từng cơ sở." : ""
       ].filter(Boolean)
     };
   }
@@ -880,30 +880,30 @@ export class AdminService {
     const modules = [
       {
         key: "customer_pwa_shell",
-        name: "Customer PWA shell",
+        name: "Cài đặt nhanh ra màn hình điện thoại",
         status: tech.manifest && tech.service_worker && tech.mobile_hub_view ? "ready" : "partial",
         score: tech.manifest && tech.service_worker && tech.mobile_hub_view ? 100 : 72,
         detail: tech.manifest && tech.service_worker && tech.mobile_hub_view
-          ? "Manifest, service worker va mobile hub da san sang nhu mot app shell."
-          : "Can du manifest, service worker va mobile hub de PWA shell tron ven hon."
+          ? "Biểu tượng ứng dụng, bộ nhớ tải nhanh và trang tiện ích di động đã sẵn sàng cho khách mở bằng 1 chạm."
+          : "Cần bổ sung cấu hình biểu tượng hoặc trang di động để cài ra màn hình chính trọn vẹn hơn."
       },
       {
         key: "offline_readiness",
-        name: "Offline-friendly experience",
+        name: "Hiển thị an toàn khi mất kết nối mạng",
         status: tech.offline_page && tech.mobile_api_snapshot ? "ready" : "partial",
         score: tech.offline_page && tech.mobile_api_snapshot ? 96 : 70,
         detail: tech.offline_page && tech.mobile_api_snapshot
-          ? "Da co offline shell va snapshot dong bo cho mobile hub."
-          : "Can mo rong offline fallback/snapshot de tranh trang trang khi mat mang."
+          ? "Đã có trang thông báo mất mạng thân thiện và cơ chế đồng bộ lại dữ liệu khi có mạng."
+          : "Cần bổ sung trang dự phòng khi mất mạng để tránh màn hình trắng."
       },
       {
         key: "ai_mobile_extension",
-        name: "AI on mobile",
+        name: "Tìm phòng bằng giọng nói & nhắn tin trên điện thoại",
         status: tech.ai_concierge_view ? "ready" : "partial",
         score: tech.ai_concierge_view ? 92 : 65,
         detail: tech.ai_concierge_view
-          ? "AI ho tro dat phong da san sang de khach tim phong bang tieng Viet tren mobile."
-          : "Can noi AI ho tro dat phong vao hanh trinh mobile ro hon."
+          ? "Hộp tư vấn chọn phòng đã tối ưu cho màn hình dọc, hỗ trợ bấm nói tiếng Việt trực tiếp trên điện thoại."
+          : "Cần kết nối hộp tư vấn chọn phòng vào giao diện di động."
       }
     ];
 

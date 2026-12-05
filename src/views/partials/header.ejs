@@ -12,14 +12,30 @@
       7: "/customer/dashboard"
     };
     const dashboardLabelByRole = {
-      1: "Dashboard Admin",
-      2: "Dashboard Lễ tân",
+      1: "Bảng điều hành",
+      2: "Bảng Lễ tân",
       3: "Quay về",
-      4: "Dashboard Dịch vụ",
-      5: "Dashboard CSKH",
-      6: "Dashboard Quản lý",
+      4: "Bảng Dịch vụ",
+      5: "Bảng CSKH",
+      6: "Bảng Quản lý",
       7: "Trang của tôi"
     };
+    const roleDisplayLabelByRole = {
+      1: "Quản trị hệ thống",
+      2: "Nhân viên Lễ tân",
+      3: "Nhân viên Kế toán",
+      4: "Nhân viên Dịch vụ",
+      5: "Chăm sóc khách hàng",
+      6: "Quản lý cơ sở",
+      7: "Khách hàng"
+    };
+    const adminQuickLinks = [
+      { href: "/dashboard/admin", label: "Bảng điều hành chung" },
+      { href: "/admin/users", label: "Người dùng & Phân quyền" },
+      { href: "/admin/diagnostics", label: "Tổng quan sức khỏe" },
+      { href: "/admin/backups", label: "Sao lưu dữ liệu" },
+      { href: "/admin/restore", label: "Phục hồi dữ liệu" }
+    ];
     const accountingQuickLinks = [
       { href: "/accounting", label: "Thống kê tài chính" },
       { href: "/accounting/financial-reports", label: "Lập báo cáo tài chính" },
@@ -250,8 +266,14 @@
           </summary>
           <div class="staff-account-dropdown">
             <strong><%= currentUser.displayName %></strong>
-            <span><%= currentUser.tenVaiTro %></span>
-            <a href="<%= roleDashboardHref %>">Trang chủ</a>
+            <span><%= roleDisplayLabelByRole[roleId] || currentUser.tenVaiTro %></span>
+            <a href="<%= roleDashboardHref %>">Về bảng điều hành</a>
+            <% if (roleId === 1) { %>
+              <div class="staff-account-section-label">Chức năng quản trị</div>
+              <% adminQuickLinks.forEach((item) => { %>
+                <a class="staff-account-uc-link <%= activePath === item.href ? "is-active" : "" %>" href="<%= item.href %>"><%= item.label %></a>
+              <% }) %>
+            <% } %>
             <% if (roleId === 3) { %>
               <div class="staff-account-section-label">Chức năng kế toán</div>
               <% accountingQuickLinks.forEach((item) => { %>

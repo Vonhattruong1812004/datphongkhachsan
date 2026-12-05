@@ -5,705 +5,260 @@
   const selectedBackup = payload?.selectedBackupInfo || null;
   const hotelSummary = payload?.hotelSummary || {};
   const selectedName = selectedBackup?.name || "";
+
   const formatSize = (bytes) => {
     const value = Number(bytes || 0);
     if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(2)} MB`;
     return `${(value / 1024).toFixed(1)} KB`;
   };
-  const typeText = (type) => type === "hom_nay" ? "Trong ngày" : (type === "chon_ngay" ? "Theo ngày chọn" : (type === "toan_bo" ? "Toàn bộ" : "SQL"));
+
+  const typeText = (type) => type === "hom_nay" ? "Phát sinh hôm nay" : (type === "chon_ngay" ? "Theo ngày chọn" : "Toàn bộ hệ thống");
+  const scopeText = (scope) => (!scope || scope === "multi_hotel_system_wide") ? "Toàn hệ thống" : scope;
   const isRestorable = (item) => item && (!item.backupType || item.backupType === "toan_bo");
   const selectedRestorable = isRestorable(selectedBackup);
-  const readyScore = selectedBackup ? Math.min(100, 70 + (Number(selectedBackup.hotelCount || hotelSummary.count || 0) ? 15 : 0) + (selectedBackup.createdAt ? 15 : 0)) : (backups.length ? 45 : 10);
-  const readyLabel = selectedBackup ? (selectedRestorable ? "Sẵn sàng phục hồi" : "Chỉ để đối soát") : (backups.length ? "Cần chọn file" : "Chưa có backup");
+  const readyLabel = selectedBackup
+    ? (selectedRestorable ? "Sẵn sàng khôi phục" : "Tệp chỉ dùng đối soát")
+    : (backups.length ? "Vui lòng chọn tệp" : "Chưa có bản sao lưu");
 %>
 <style>
-  .restore-workspace{
-    --rs-ink:#101828;
-    --rs-muted:#667085;
-    --rs-line:rgba(16,24,40,.10);
-    --rs-card:rgba(255,255,255,.86);
-    --rs-green:#10b981;
-    --rs-cyan:#06b6d4;
-    --rs-blue:#2563eb;
-    --rs-amber:#f59e0b;
-    --rs-red:#f43f5e;
-    --rs-violet:#8b5cf6;
-    --rs-shadow:0 24px 80px rgba(15,23,42,.12);
-    min-height:calc(100vh - 84px);
-    padding:34px 18px 58px;
-    color:var(--rs-ink);
-    background:
-      linear-gradient(rgba(255,255,255,.45) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.45) 1px, transparent 1px),
-      radial-gradient(circle at 8% 8%, rgba(139,92,246,.20), transparent 29%),
-      radial-gradient(circle at 88% 10%, rgba(244,63,94,.16), transparent 30%),
-      radial-gradient(circle at 54% 106%, rgba(6,182,212,.15), transparent 34%),
-      linear-gradient(135deg,#fbf8ff 0%,#f0fbff 48%,#fff8fb 100%);
-    background-size:auto,42px 42px,auto,auto,auto,auto;
-  }
-  .rs-wrap{max-width:1180px;margin:0 auto}
-  .rs-panel,.rs-score,.rs-stat,.rs-card,.rs-file,.rs-empty,.rs-warning{border:1px solid var(--rs-line);background:var(--rs-card);box-shadow:var(--rs-shadow);backdrop-filter:blur(22px)}
-  .rs-hero{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:stretch}
-  .rs-panel{position:relative;overflow:hidden;border-radius:30px;padding:30px}
-  .rs-panel::before{content:"";position:absolute;inset:0;background:linear-gradient(120deg,rgba(255,255,255,.86),transparent 38%),radial-gradient(circle at 88% 18%,rgba(139,92,246,.17),transparent 32%);pointer-events:none}
-  .rs-label{position:relative;z-index:1;display:inline-flex;align-items:center;gap:10px;border-radius:999px;padding:8px 13px;background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.18);color:#6d28d9;font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.08em}
-  .rs-label::before{content:"";width:8px;height:8px;border-radius:999px;background:var(--rs-violet);box-shadow:0 0 0 7px rgba(139,92,246,.14)}
-  .rs-panel h1{position:relative;z-index:1;margin:22px 0 10px;max-width:780px;font-size:clamp(40px,5vw,68px);line-height:.94;letter-spacing:-.06em}
-  .rs-panel h1 span{color:transparent;background:linear-gradient(135deg,#8b5cf6,#06b6d4 52%,#f43f5e);-webkit-background-clip:text;background-clip:text}
-  .rs-lead{position:relative;z-index:1;max-width:720px;margin:0;color:var(--rs-muted);font-size:16px;line-height:1.62}
-  .rs-actions{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
-  .rs-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border:1px solid rgba(16,24,40,.12);border-radius:999px;padding:10px 16px;background:rgba(255,255,255,.78);color:var(--rs-ink);font:inherit;font-size:14px;font-weight:950;text-decoration:none;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease,opacity .18s ease}
-  .rs-button:hover{transform:translateY(-2px);border-color:var(--rs-violet);box-shadow:0 18px 42px rgba(139,92,246,.14)}
-  .rs-button[disabled]{opacity:.48;cursor:not-allowed;transform:none;box-shadow:none}
-  .rs-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#8b5cf6,#06b6d4);box-shadow:0 18px 44px rgba(139,92,246,.22)}
-  .rs-button--danger{border-color:transparent;color:#fff;background:linear-gradient(135deg,#f43f5e,#f59e0b);box-shadow:0 18px 44px rgba(244,63,94,.20)}
-  .rs-score{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:30px;padding:24px;background:linear-gradient(160deg,rgba(255,255,255,.94),rgba(245,243,255,.78))}
-  .rs-ring{--score:<%= readyScore %>;position:relative;width:194px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--rs-violet) calc(var(--score)*1%),rgba(16,24,40,.09) 0);box-shadow:inset 0 0 0 15px rgba(255,255,255,.84),0 22px 70px rgba(139,92,246,.18)}
-  .rs-ring::after{content:"";position:absolute;inset:28px;border-radius:50%;border:1px solid rgba(16,24,40,.08);background:rgba(255,255,255,.95)}
-  .rs-ring-value{position:relative;z-index:1;text-align:center}
-  .rs-ring-value strong{display:block;font-size:46px;line-height:1;letter-spacing:-.07em}
-  .rs-ring-value span{display:block;margin-top:7px;color:var(--rs-muted);font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.07em}
-  .rs-score h2{margin:18px 0 6px;font-size:25px;letter-spacing:-.04em;text-align:center}
-  .rs-score p{margin:0;color:var(--rs-muted);font-size:13px;text-align:center;line-height:1.5}
-  .rs-flash{margin:18px 0 0;border-radius:18px;padding:13px 15px;font-weight:850;border:1px solid rgba(16,24,40,.10);background:rgba(255,255,255,.72)}
-  .rs-flash--success{color:#047857;background:rgba(16,185,129,.12)}
-  .rs-flash--error{color:#be123c;background:rgba(244,63,94,.12)}
-  .rs-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
-  .rs-stat{position:relative;overflow:hidden;border-radius:24px;padding:18px;background:rgba(255,255,255,.74)}
-  .rs-stat::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--stat-color),transparent)}
-  .rs-stat strong{display:block;font-size:30px;line-height:1;letter-spacing:-.05em;word-break:break-word}
-  .rs-stat span{display:block;margin-top:8px;color:var(--rs-muted);font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em}
-  .rs-section{margin-top:20px}
-  .rs-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px}
-  .rs-section-head h2{margin:0;font-size:25px;letter-spacing:-.04em}
-  .rs-section-head p{margin:4px 0 0;color:var(--rs-muted);font-size:13px}
-  .rs-grid{display:grid;grid-template-columns:390px minmax(0,1fr);gap:14px;align-items:start}
-  .rs-card{border-radius:28px;padding:20px;background:rgba(255,255,255,.78)}
-  .rs-card h3{margin:0 0 6px;font-size:21px;letter-spacing:-.03em}
-  .rs-card p{margin:0 0 16px;color:var(--rs-muted);font-size:13px;line-height:1.55}
-  .rs-field{display:flex;flex-direction:column;gap:7px}
-  .rs-field label{font-size:12px;font-weight:1000;color:#475467;text-transform:uppercase;letter-spacing:.05em}
-  .rs-field select{width:100%;min-height:48px;border:1px solid rgba(16,24,40,.13);border-radius:16px;padding:10px 13px;background:rgba(255,255,255,.92);color:var(--rs-ink);font:inherit;font-weight:800;outline:none}
-  .rs-warning{border-radius:22px;padding:16px;background:rgba(255,247,237,.82);border-color:rgba(245,158,11,.20);box-shadow:none}
-  .rs-warning strong{display:block;color:#9a3412;margin-bottom:7px}
-  .rs-warning p{margin:0;color:#9a3412;font-size:13px;line-height:1.5}
-  .rs-check{display:flex;gap:10px;align-items:flex-start;margin:14px 0;color:#475467;font-size:13px;line-height:1.5;font-weight:850}
-  .rs-check input{width:18px;height:18px;margin-top:1px;accent-color:#8b5cf6}
-  .rs-preview{border-radius:22px;padding:16px;background:rgba(248,250,252,.84);border:1px solid rgba(16,24,40,.08)}
-  .rs-preview h4{margin:0 0 12px;font-size:16px}
-  .rs-preview dl{display:grid;grid-template-columns:120px 1fr;gap:9px 12px;margin:0;font-size:13px}
-  .rs-preview dt{color:var(--rs-muted);font-weight:950}
-  .rs-preview dd{margin:0;font-weight:850;word-break:break-word}
-  .rs-file-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-  .rs-file{position:relative;overflow:hidden;border-radius:24px;padding:17px;background:rgba(255,255,255,.78)}
-  .rs-file::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,#8b5cf6,#06b6d4,transparent)}
-  .rs-badge{display:inline-flex;width:max-content;border-radius:999px;padding:6px 10px;background:rgba(139,92,246,.12);color:#6d28d9;font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.04em}
-  .rs-file h3{margin:12px 0 6px;font-size:17px;line-height:1.25;word-break:break-word}
-  .rs-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
-  .rs-meta div{border-radius:14px;padding:9px 10px;background:rgba(248,250,252,.82);border:1px solid rgba(16,24,40,.07)}
-  .rs-meta span{display:block;color:var(--rs-muted);font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.04em}
-  .rs-meta strong{display:block;margin-top:4px;font-size:13px}
-  .rs-empty{border-radius:26px;padding:28px;background:rgba(255,255,255,.72);text-align:center}
-  .rs-empty strong{display:block;font-size:21px;margin-bottom:8px}
-  .rs-empty p{margin:0 auto 18px;max-width:520px;color:var(--rs-muted);font-size:13px;line-height:1.55}
-  @media(max-width:1080px){.rs-hero,.rs-grid{grid-template-columns:1fr}.rs-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:760px){.restore-workspace{padding:22px 12px 48px}.rs-panel,.rs-score,.rs-card{padding:20px;border-radius:26px}.rs-panel h1{font-size:42px}.rs-stats,.rs-file-grid,.rs-meta{grid-template-columns:1fr}.rs-section-head{display:block}.rs-ring{width:176px}.rs-preview dl{grid-template-columns:1fr}}
-
-  /* UC4 Admin restore: galaxy UI refresh only. */
-  .restore-workspace{
-    --rs-ink:#f8fbff;
-    --rs-muted:#bfd4ea;
-    --rs-line:rgba(125,211,252,.22);
-    --rs-card:rgba(8,18,40,.82);
-    --rs-green:#5eead4;
-    --rs-cyan:#67e8f9;
-    --rs-blue:#60a5fa;
-    --rs-amber:#facc15;
-    --rs-red:#fb7185;
-    --rs-violet:#a78bfa;
-    --rs-shadow:0 34px 100px rgba(0,0,0,.38);
-    position:relative;
-    isolation:isolate;
-    overflow:hidden;
-    background:
-      radial-gradient(circle at 15% 12%,rgba(34,211,238,.22),transparent 30%),
-      radial-gradient(circle at 86% 18%,rgba(168,85,247,.24),transparent 34%),
-      radial-gradient(circle at 48% 108%,rgba(20,184,166,.16),transparent 42%),
-      linear-gradient(135deg,#03111f 0%,#071634 45%,#160d33 76%,#070814 100%);
-    background-size:auto;
-  }
-  .restore-workspace::before,
-  .restore-workspace::after{
-    content:"";
-    position:absolute;
-    pointer-events:none;
-    z-index:0;
-  }
-  .restore-workspace::before{
-    inset:0;
-    opacity:.78;
-    background:
-      radial-gradient(circle,#e0f2fe 0 1px,transparent 2px) 8% 12% / 140px 140px,
-      radial-gradient(circle,#a7f3d0 0 1px,transparent 2px) 44% 28% / 190px 190px,
-      radial-gradient(circle,#fde68a 0 1px,transparent 2px) 76% 8% / 160px 160px,
-      linear-gradient(115deg,transparent 0 52%,rgba(125,211,252,.24) 53%,transparent 57% 100%);
-    animation:rs-stars 28s linear infinite;
-  }
-  .restore-workspace::after{
-    right:-14%;
-    bottom:-34%;
-    width:660px;
-    height:660px;
-    border-radius:999px;
-    opacity:.42;
-    background:conic-gradient(from 130deg,rgba(34,211,238,.34),rgba(167,139,250,.24),rgba(250,204,21,.16),rgba(20,184,166,.22),rgba(34,211,238,.34));
-    filter:blur(10px);
-  }
-  .rs-wrap{
-    position:relative;
-    z-index:1;
-    max-width:1280px;
-  }
-  .rs-hero{
-    grid-template-columns:minmax(0,1.03fr) 370px;
-    gap:24px;
-  }
-  .rs-panel,
-  .rs-score,
-  .rs-stat,
-  .rs-card,
-  .rs-file,
-  .rs-empty,
-  .rs-warning{
-    color:#f8fbff;
-    border-color:rgba(125,211,252,.24);
-    background:
-      linear-gradient(145deg,rgba(8,18,40,.90),rgba(13,25,56,.76)),
-      radial-gradient(circle at 88% 12%,rgba(34,211,238,.16),transparent 32%);
-    box-shadow:0 30px 92px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .rs-panel{
-    min-height:340px;
-    padding:38px;
-    border-radius:34px;
-  }
-  .rs-panel::before{
-    background:
-      linear-gradient(120deg,rgba(255,255,255,.12),transparent 30%),
-      radial-gradient(circle at 86% 18%,rgba(250,204,21,.18),transparent 26%);
-  }
-  .rs-label{
-    color:#dffcff;
-    background:rgba(8,18,40,.76);
-    border-color:rgba(125,211,252,.30);
-    box-shadow:0 16px 42px rgba(34,211,238,.12);
-  }
-  .rs-label::before{
-    background:#facc15;
-    box-shadow:0 0 0 7px rgba(250,204,21,.18),0 0 24px rgba(250,204,21,.42);
-  }
-  .rs-panel h1,
-  .rs-score h2,
-  .rs-card h3,
-  .rs-empty strong{
-    color:#fff;
-    text-shadow:0 14px 38px rgba(0,0,0,.30);
-  }
-  .rs-panel h1 span{
-    color:#0060c9;
-    background:none;
-  }
-  .rs-lead,
-  .rs-score p,
-  .rs-card p,
-  .rs-empty p{
-    color:#c7d9ec;
-  }
-  .rs-button{
-    color:#f8fbff;
-    border-color:rgba(125,211,252,.28);
-    background:rgba(10,24,52,.76);
-    box-shadow:0 16px 36px rgba(0,0,0,.20);
-  }
-  .rs-button:hover{
-    border-color:rgba(103,232,249,.56);
-    box-shadow:0 20px 52px rgba(34,211,238,.20);
-  }
-  .rs-button--primary{
-    color:#061426;
-    border-color:rgba(255,255,255,.22);
-    background:linear-gradient(135deg,#67e8f9,#5eead4 58%,#facc15);
-    box-shadow:0 20px 54px rgba(34,211,238,.28);
-  }
-  .rs-button--danger{
-    color:#fff;
-    background:linear-gradient(135deg,#fb7185,#e11d48 56%,#f59e0b);
-    box-shadow:0 20px 54px rgba(251,113,133,.24);
-  }
-  .rs-button[disabled]{
-    color:#94a3b8;
-    background:rgba(15,23,42,.62);
-    border-color:rgba(148,163,184,.18);
-  }
-  .rs-score{
-    border-radius:34px;
-    background:
-      radial-gradient(circle at 32% 20%,rgba(34,211,238,.20),transparent 30%),
-      linear-gradient(155deg,rgba(8,18,40,.92),rgba(18,12,45,.84));
-  }
-  .rs-ring{
-    background:conic-gradient(#a78bfa calc(var(--score)*1%),rgba(148,163,184,.18) 0);
-    box-shadow:inset 0 0 0 15px rgba(8,18,40,.70),0 0 0 1px rgba(125,211,252,.18),0 24px 76px rgba(167,139,250,.26);
-  }
-  .rs-ring::after{
-    border-color:rgba(125,211,252,.20);
-    background:linear-gradient(145deg,rgba(8,18,40,.96),rgba(15,23,42,.88));
-  }
-  .rs-ring-value strong{
-    color:#fff;
-  }
-  .rs-ring-value span{
-    color:#a9c7df;
-  }
-  .rs-flash{
-    color:#e8fbff;
-    border-color:rgba(125,211,252,.24);
-    background:rgba(10,24,52,.72);
-  }
-  .rs-flash--success{
-    color:#d1fae5;
-    background:rgba(16,185,129,.18);
-  }
-  .rs-flash--error{
-    color:#ffe4e6;
-    background:rgba(244,63,94,.18);
-  }
-  .rs-stats{
-    gap:18px;
-    margin-top:24px;
-  }
-  .rs-stat{
-    min-height:136px;
-    border-radius:26px;
-    background:
-      radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),
-      linear-gradient(135deg,var(--stat-color,#67e8f9),#2563eb 58%,#312e81 100%);
-    border-color:rgba(255,255,255,.20);
-  }
-  .rs-stat:nth-child(2){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#10b981,#14b8a6 52%,#2563eb);
-  }
-  .rs-stat:nth-child(3){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#f59e0b,#fb7185 58%,#7c3aed);
-  }
-  .rs-stat:nth-child(4){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#fb7185,#a855f7 54%,#0ea5e9);
-  }
-  .rs-stat::before{
-    height:6px;
-    background:linear-gradient(90deg,rgba(255,255,255,.92),rgba(255,255,255,.10));
-  }
-  .rs-stat strong{
-    color:#fff;
-    font-size:34px;
-    text-shadow:0 12px 30px rgba(0,0,0,.25);
-  }
-  .rs-stat span{
-    color:rgba(255,255,255,.88);
-  }
-  .rs-section{
-    margin-top:30px;
-  }
-  .rs-section-head{
-    margin-bottom:18px;
-  }
-  .rs-section-head h2{
-    color:#0f2442;
-    text-shadow:none;
-    font-size:30px;
-  }
-  .rs-section-head p{color:#52657b}
-  .rs-grid{
-    grid-template-columns:420px minmax(0,1fr);
-    gap:22px;
-  }
-  .rs-card{
-    border-radius:30px;
-    padding:24px;
-  }
-  .rs-field label{
-    color:#e6f7ff;
-  }
-  .rs-field select{
-    min-height:52px;
-    color:#092033;
-    background:#ffffff;
-    border:2px solid rgba(186,230,253,.70);
-    box-shadow:0 14px 34px rgba(0,0,0,.16);
-  }
-  .rs-field select:focus{
-    border-color:#67e8f9;
-    box-shadow:0 0 0 4px rgba(103,232,249,.18),0 16px 38px rgba(0,0,0,.18);
-  }
-  .rs-warning{
-    background:linear-gradient(135deg,rgba(245,158,11,.20),rgba(251,113,133,.16));
-    border-color:rgba(250,204,21,.28);
-  }
-  .rs-warning strong{
-    color:#fff7ed;
-  }
-  .rs-warning p{
-    color:#ffe8d2;
-  }
-  .rs-check{
-    color:#e6f7ff;
-    background:rgba(10,24,52,.62);
-    border:1px solid rgba(125,211,252,.20);
-    border-radius:18px;
-    padding:12px;
-  }
-  .rs-check input{
-    accent-color:#67e8f9;
-  }
-  .rs-preview{
-    background:#ffffff;
-    border:2px solid rgba(186,230,253,.70);
-    box-shadow:0 14px 34px rgba(0,0,0,.16);
-  }
-  .rs-preview h4,
-  .rs-preview dd{
-    color:#092033;
-  }
-  .rs-preview dt{
-    color:#486176;
-  }
-  .rs-file-grid{
-    gap:18px;
-  }
-  .rs-file{
-    min-height:252px;
-    padding:22px;
-    border-radius:28px;
-    background:
-      radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),
-      linear-gradient(135deg,#06b6d4,#2563eb 58%,#312e81 100%);
-    border-color:rgba(255,255,255,.20);
-  }
-  .rs-file:nth-child(4n+2){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#10b981,#14b8a6 52%,#2563eb);
-  }
-  .rs-file:nth-child(4n+3){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#f59e0b,#fb7185 58%,#7c3aed);
-  }
-  .rs-file:nth-child(4n+4){
-    background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.16),transparent 34%),linear-gradient(135deg,#fb7185,#a855f7 54%,#0ea5e9);
-  }
-  .rs-file::before{
-    height:6px;
-    background:linear-gradient(90deg,rgba(255,255,255,.92),rgba(255,255,255,.10));
-  }
-  .rs-badge{
-    color:#061426;
-    background:rgba(255,255,255,.84);
-    border:1px solid rgba(255,255,255,.42);
-    box-shadow:0 12px 30px rgba(0,0,0,.15);
-  }
-  .rs-file h3{
-    color:#fff;
-    font-size:20px;
-    text-shadow:0 12px 30px rgba(0,0,0,.25);
-  }
-  .rs-meta{
-    gap:10px;
-  }
-  .rs-meta div{
-    color:#061426;
-    background:rgba(255,255,255,.88);
-    border-color:rgba(255,255,255,.42);
-    box-shadow:0 12px 30px rgba(0,0,0,.14);
-  }
-  .rs-meta span{
-    color:#486176;
-  }
-  .rs-meta strong{
-    color:#071827;
-  }
-  .rs-file .rs-actions .rs-button{
-    color:#061426;
-    background:rgba(255,255,255,.88);
-    border-color:rgba(255,255,255,.42);
-  }
-  .rs-file .rs-actions .rs-button--primary{
-    background:linear-gradient(135deg,#ffffff,#dffcff);
-  }
-  .rs-empty{
-    color:#c7d9ec;
-    background:rgba(8,18,40,.76);
-    border-color:rgba(125,211,252,.30);
-  }
-  @keyframes rs-stars{
-    0%{background-position:8% 12%,44% 28%,76% 8%,0 0}
-    100%{background-position:8% 132%,44% 128%,76% 118%,240px 0}
-  }
-  @media(max-width:1080px){
-    .rs-hero,
-    .rs-grid{
-      grid-template-columns:1fr;
-    }
-  }
-  @media(max-width:760px){
-    .restore-workspace{
-      padding:18px 12px 42px;
-    }
-    .rs-panel,
-    .rs-score,
-    .rs-card{
-      padding:22px;
-      border-radius:28px;
-    }
-    .rs-section-head h2{
-      font-size:26px;
-    }
-  }
-
-  /* Admin restore cleanup: avoid duplicate falling stars inside the page content. */
-  .restore-workspace{
-    width:100%;
-    max-width:100%;
-    overflow-x:hidden !important;
-    background:
-      linear-gradient(135deg,rgba(3,17,31,.86) 0%,rgba(7,22,52,.80) 48%,rgba(22,13,51,.84) 100%) !important;
-  }
-  .restore-workspace,
-  .restore-workspace *{
-    box-sizing:border-box;
-  }
-  .rs-wrap,
-  .rs-panel,
-  .rs-score,
-  .rs-stat,
-  .rs-card,
-  .rs-file,
-  .rs-empty,
-  .rs-warning,
-  .rs-preview,
-  .rs-meta div,
-  .rs-actions{
-    min-width:0;
-    max-width:100%;
-  }
-  .rs-field select{
-    min-width:0;
-    max-width:100%;
-  }
-  .rs-panel h1,
-  .rs-file h3,
-  .rs-preview h4,
-  .rs-preview dd,
-  .rs-meta strong,
-  .rs-score p,
-  .rs-stat strong,
-  .rs-flash,
-  .rs-button,
-  .rs-check span{
-    overflow-wrap:anywhere;
-    word-break:break-word;
-  }
-  .restore-workspace::before,
-  .restore-workspace::after{
-    display:none !important;
-    content:none !important;
-    animation:none !important;
-  }
-  .rs-panel,
-  .rs-score,
-  .rs-stat,
-  .rs-card,
-  .rs-file,
-  .rs-empty,
-  .rs-warning{
-    -webkit-backdrop-filter:none !important;
-    backdrop-filter:none !important;
-    will-change:auto !important;
-    box-shadow:0 18px 52px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08) !important;
-  }
-  @media(max-width:760px){
-    .rs-wrap{
-      width:100%;
-      max-width:100%;
-    }
-    .rs-panel,
-    .rs-score,
-    .rs-stat,
-    .rs-card,
-    .rs-file,
-    .rs-empty,
-    .rs-warning,
-    .rs-preview{
-      overflow:hidden;
-    }
-    .rs-actions{
-      display:grid;
-      grid-template-columns:1fr;
-      width:100%;
-    }
-    .rs-button{
-      width:100%;
-      padding-left:12px;
-      padding-right:12px;
-      text-align:center;
-    }
+  .adm-restore-selected-row td {
+    background: #eff6ff !important;
   }
 </style>
 
-<main class="restore-workspace">
-  <div class="rs-wrap">
-    <section class="rs-hero" aria-label="Phục hồi dữ liệu">
-      <div class="rs-panel">
-        <div class="rs-label">Admin restore workspace</div>
-        <h1>Phục hồi <span>dữ liệu từ backup</span></h1>
-        <p class="rs-lead">Chọn đúng snapshot SQL, kiểm tra metadata và xác nhận trước khi phục hồi. Thao tác này sẽ ghi đè dữ liệu hiện tại, vì vậy nên tạo backup mới trước khi chạy.</p>
-        <div class="rs-actions">
-          <a class="rs-button rs-button--primary" href="/admin/backups">Sao lưu dữ liệu</a>
-          <a class="rs-button" href="/admin/diagnostics">Sức khỏe hệ thống</a>
-          <a class="rs-button" href="/dashboard/admin">Về dashboard Admin</a>
-          <a class="rs-button" href="/api/admin/backups">Backup JSON</a>
-        </div>
-        <% if (success) { %>
-          <div class="rs-flash rs-flash--success"><%= success %></div>
-        <% } %>
-        <% if (error) { %>
-          <div class="rs-flash rs-flash--error"><%= error %></div>
-        <% } %>
-      </div>
-      <aside class="rs-score">
-        <div class="rs-ring" aria-label="Điểm sẵn sàng phục hồi">
-          <div class="rs-ring-value"><strong><%= readyScore %></strong><span>Điểm</span></div>
-        </div>
-        <h2><%= readyLabel %></h2>
-        <p><%= selectedBackup ? (selectedRestorable ? selectedBackup.name : "File theo ngày không dùng để restore toàn hệ thống.") : "Chọn một file backup để xem metadata và phục hồi." %></p>
-      </aside>
-    </section>
+<main class="adm-page" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/admin-uc-sidebar", { activeHref: "/admin/restore" }) %>
 
-    <section class="rs-stats" aria-label="Tổng quan phục hồi">
-      <article class="rs-stat" style="--stat-color:#8b5cf6"><strong><%= backups.length %></strong><span>File có sẵn</span></article>
-      <article class="rs-stat" style="--stat-color:#06b6d4"><strong><%= selectedBackup ? typeText(selectedBackup.backupType) : "Chưa chọn" %></strong><span>Loại backup</span></article>
-      <article class="rs-stat" style="--stat-color:#10b981"><strong><%= selectedBackup ? (selectedBackup.hotelCount || hotelSummary.count || 0) : (hotelSummary.count || 0) %></strong><span>Cơ sở trong scope</span></article>
-      <article class="rs-stat" style="--stat-color:#f59e0b"><strong><%= selectedBackup ? formatSize(selectedBackup.size) : "0 KB" %></strong><span>Dung lượng chọn</span></article>
-    </section>
+    <div class="adm-main">
+      <nav class="adm-subtabs" aria-label="Chuyển đổi giữa Sao lưu và Phục hồi">
+        <a class="adm-subtab" href="/admin/backups">UC 03 · Sao lưu dữ liệu</a>
+        <a class="adm-subtab is-active" href="/admin/restore" aria-current="page">UC 04 · Phục hồi dữ liệu</a>
+      </nav>
 
-    <section class="rs-section" aria-label="Hành động phục hồi">
-      <div class="rs-section-head">
-        <div>
-          <h2>Phục hồi có kiểm soát</h2>
-          <p>Chỉ file “Toàn bộ hệ thống” mới được phép phục hồi. File theo ngày chỉ dùng để đối soát/xuất dữ liệu.</p>
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> UC 04 · Khôi phục hệ thống có kiểm soát</span>
+          <h1>Phục hồi dữ liệu từ bản sao lưu</h1>
+          <p>Chọn tệp sao lưu toàn hệ thống, kiểm tra kỹ thông tin tệp và tích xác nhận trước khi khôi phục. Hệ thống luôn tự tạo một bản lưu dự phòng trước khi ghi đè.</p>
+          <div class="adm-toolbar">
+            <a class="adm-btn adm-btn--primary" href="/admin/backups#manual-backup">+ Tạo bản sao lưu mới trước</a>
+            <a class="adm-btn" href="/admin/diagnostics">Kiểm tra sức khỏe hệ thống</a>
+            <a class="adm-btn adm-btn--ghost" href="/api/admin/backups">Dữ liệu API</a>
+          </div>
         </div>
-      </div>
-      <div class="rs-grid">
-        <article class="rs-card">
-          <h3>Chọn snapshot</h3>
-          <p>Ưu tiên file mới nhất hoặc file đã được tạo ngay trước thay đổi lớn.</p>
-          <form method="post" action="/admin/restore" id="restoreForm">
-            <div class="rs-field">
-              <label for="backup_file">File backup</label>
+        <div class="adm-header__meta">
+          <div class="adm-score-pill" aria-label="Trạng thái tệp phục hồi">
+            <strong><%= backups.length %> tệp</strong>
+            <div>
+              <b><%= readyLabel %></b>
+              <small><%= selectedBackup ? selectedBackup.name : "Chưa chọn tệp sao lưu" %></small>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <% if (success) { %>
+        <div class="adm-alert adm-alert--ok" role="status">
+          <strong>✓ Phục hồi dữ liệu thành công</strong>
+          <p><%= success %></p>
+        </div>
+      <% } %>
+      <% if (error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert">
+          <strong>Không thể phục hồi dữ liệu</strong>
+          <p><%= error %></p>
+        </div>
+      <% } %>
+
+      <section class="adm-kpis" aria-label="Tóm tắt thông số phục hồi">
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Tệp có trong kho</span>
+          <strong class="adm-kpi__value"><%= backups.length %></strong>
+          <p class="adm-kpi__note"><%= backups.filter((b) => isRestorable(b)).length %> tệp cho phép khôi phục</p>
+        </article>
+        <article class="adm-kpi <%= selectedRestorable ? 'is-ok' : 'is-warn' %>">
+          <span class="adm-kpi__label">Loại tệp đang chọn</span>
+          <strong class="adm-kpi__value" style="font-size:20px"><%= selectedBackup ? typeText(selectedBackup.backupType) : "Chưa chọn" %></strong>
+          <p class="adm-kpi__note"><%= selectedRestorable ? "Đủ điều kiện khôi phục" : "Chọn bản lưu toàn hệ thống" %></p>
+        </article>
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Phạm vi cơ sở</span>
+          <strong class="adm-kpi__value"><%= selectedBackup ? (selectedBackup.hotelCount || hotelSummary.count || 0) : (hotelSummary.count || 0) %></strong>
+          <p class="adm-kpi__note">Cơ sở lưu trú trong hệ thống</p>
+        </article>
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Dung lượng tệp chọn</span>
+          <strong class="adm-kpi__value"><%= selectedBackup ? formatSize(selectedBackup.size) : "0 KB" %></strong>
+          <p class="adm-kpi__note">Kích thước tệp SQL</p>
+        </article>
+      </section>
+
+      <div class="adm-split">
+        <section class="adm-card" aria-label="Khung xác nhận phục hồi dữ liệu">
+          <div class="adm-card__head">
+            <div>
+              <h2>Bước 1 · Chọn tệp &amp; xác nhận phục hồi</h2>
+              <p>Nút phục hồi chỉ mở khóa khi bạn chọn đúng tệp toàn hệ thống và tích ô xác nhận.</p>
+            </div>
+          </div>
+
+          <form method="post" action="/admin/restore" id="restoreForm" style="display:grid;gap:14px">
+            <div class="adm-field" style="grid-column:auto">
+              <label for="backup_file">Tệp sao lưu cần khôi phục *</label>
               <select id="backup_file" name="backup_file" required>
-                <option value="">-- Chọn file backup --</option>
+                <option value="">-- Chọn một tệp sao lưu (.sql) --</option>
                 <% backups.forEach((item) => { %>
                   <option value="<%= item.name %>" <%= selectedName === item.name ? "selected" : "" %>>
-                    <%= item.name %> · <%= typeText(item.backupType) %> · <%= item.createdAt || "Không rõ" %>
+                    <%= item.name %> · <%= typeText(item.backupType) %> (<%= formatSize(item.size) %>)
                   </option>
                 <% }) %>
               </select>
             </div>
-            <div class="rs-warning" style="margin-top:14px;">
-              <strong>Cảnh báo ghi đè dữ liệu</strong>
-              <p>Restore sẽ import lại dữ liệu từ file SQL vào database hiện tại. Khi bấm phục hồi, hệ thống sẽ tự tạo một bản pre_restore trước rồi mới ghi đè.</p>
+
+            <div class="adm-alert adm-alert--warn">
+              <strong>Cảnh báo ghi đè dữ liệu hiện tại</strong>
+              <p>Thao tác này sẽ nạp lại toàn bộ dữ liệu từ tệp SQL đã chọn vào hệ thống. Để bảo vệ an toàn, hệ thống sẽ <strong>tự động tạo 1 bản sao lưu dự phòng (pre_restore)</strong> của dữ liệu hiện tại ngay trước khi khôi phục.</p>
             </div>
+
             <% if (selectedBackup && !selectedRestorable) { %>
-              <div class="rs-warning" style="margin-top:12px;">
-                <strong>Không thể phục hồi file này</strong>
-                <p>File “<%= typeText(selectedBackup.backupType) %>” là bản trích xuất theo phạm vi nhỏ. Nếu restore như snapshot toàn bộ, dữ liệu ngoài phạm vi có thể bị mất nên hệ thống đã chặn.</p>
+              <div class="adm-alert adm-alert--danger">
+                <strong>Tệp này không dùng để khôi phục toàn hệ thống</strong>
+                <p>Tệp “<%= selectedBackup.name %>” là bản trích xuất theo ngày phục vụ đối soát. Vui lòng chọn tệp có loại “Toàn bộ hệ thống” để không làm mất dữ liệu các ngày khác.</p>
               </div>
             <% } %>
-            <label class="rs-check">
+
+            <label class="adm-check-row" for="restoreConfirm">
               <input id="restoreConfirm" type="checkbox" />
-              <span>Tôi đã kiểm tra đúng file backup và hiểu thao tác phục hồi sẽ ghi đè dữ liệu hiện tại.</span>
+              <span>Tôi đã kiểm tra đúng tên tệp sao lưu ở khung bên phải và đồng ý thực hiện phục hồi dữ liệu.</span>
             </label>
-            <div class="rs-actions">
-              <button class="rs-button rs-button--danger" id="restoreSubmit" type="submit" data-restorable="<%= selectedRestorable ? "true" : "false" %>" disabled>Phục hồi ngay</button>
-              <a class="rs-button" href="/admin/backups#manual-backup">Tạo backup trước</a>
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button
+                class="adm-btn adm-btn--danger-solid"
+                id="restoreSubmit"
+                type="submit"
+                data-restorable="<%= selectedRestorable ? 'true' : 'false' %>"
+                disabled
+              >Thực hiện phục hồi ngay</button>
+              <a class="adm-btn" href="/admin/backups#manual-backup">Tạo bản sao lưu trước</a>
             </div>
           </form>
-        </article>
+        </section>
 
-        <article class="rs-card">
-          <h3>File đang chọn</h3>
+        <section class="adm-card" aria-label="Thông tin tệp sao lưu đang chọn">
+          <div class="adm-card__head">
+            <div>
+              <h2>Bước 2 · Kiểm tra thông tin tệp đang chọn</h2>
+              <p>Đối chiếu ngày tạo và dung lượng trước khi bấm khôi phục.</p>
+            </div>
+          </div>
+
           <% if (!selectedBackup) { %>
-            <div class="rs-empty">
-              <strong>Chưa chọn snapshot</strong>
-              <p>Chọn một file ở form bên trái hoặc từ danh sách bên dưới để xem metadata trước khi phục hồi.</p>
+            <div class="adm-empty">
+              <strong>Chưa có tệp nào được chọn</strong>
+              <p>Hãy chọn một tệp từ danh sách bên trái hoặc bấm “Chọn tệp này” ở bảng phía dưới.</p>
             </div>
           <% } else { %>
-            <div class="rs-preview">
-              <h4><%= selectedBackup.name %></h4>
-              <dl>
-                <dt>Loại backup</dt><dd><%= typeText(selectedBackup.backupType) %></dd>
-                <dt>Tạo lúc</dt><dd><%= selectedBackup.createdAt || "Không rõ" %></dd>
-                <dt>Scope</dt><dd><%= selectedBackup.backupScope || "Toàn hệ thống" %></dd>
-                <dt>Cơ sở</dt><dd><%= selectedBackup.hotelCount || 0 %></dd>
-                <dt>Dung lượng</dt><dd><%= formatSize(selectedBackup.size) %></dd>
-              </dl>
-            </div>
+            <dl class="adm-dl">
+              <dt>Tên tệp SQL</dt>
+              <dd><%= selectedBackup.name %></dd>
+              <dt>Loại bản lưu</dt>
+              <dd><%= typeText(selectedBackup.backupType) %></dd>
+              <dt>Thời điểm tạo</dt>
+              <dd><%= selectedBackup.createdAt || "Bản khởi tạo hệ thống" %></dd>
+              <dt>Phạm vi dữ liệu</dt>
+              <dd><%= scopeText(selectedBackup.backupScope) %></dd>
+              <dt>Dung lượng tệp</dt>
+              <dd><%= formatSize(selectedBackup.size) %></dd>
+              <dt>Điều kiện phục hồi</dt>
+              <dd>
+                <% if (selectedRestorable) { %>
+                  <span class="adm-badge adm-badge--ok">✓ Hợp lệ — Có thể phục hồi</span>
+                <% } else { %>
+                  <span class="adm-badge adm-badge--danger">Chỉ đối soát — Đã khóa nút phục hồi</span>
+                <% } %>
+              </dd>
+            </dl>
           <% } %>
-        </article>
+        </section>
       </div>
-    </section>
 
-    <section class="rs-section" aria-label="Danh sách file backup">
-      <div class="rs-section-head">
-        <div>
-          <h2>File có thể phục hồi</h2>
-          <p>Danh sách đọc từ `storage/backups`, sắp xếp file mới nhất lên trước.</p>
+      <section class="adm-card" aria-label="Danh sách các tệp sao lưu trong kho">
+        <div class="adm-card__head">
+          <div>
+            <h2>Danh sách tệp trong kho sao lưu (<%= backups.length %> tệp)</h2>
+            <p>Bấm “Chọn tệp này” để nạp thông tin tệp lên khung kiểm tra phía trên.</p>
+          </div>
         </div>
-      </div>
-      <% if (!backups.length) { %>
-        <div class="rs-empty">
-          <strong>Chưa có file backup</strong>
-          <p>Hãy quay lại UC Sao lưu dữ liệu để tạo bản backup đầu tiên trước khi phục hồi.</p>
-          <a class="rs-button rs-button--primary" href="/admin/backups#manual-backup">Tạo backup</a>
-        </div>
-      <% } else { %>
-        <div class="rs-file-grid">
-          <% backups.forEach((item) => { %>
-            <article class="rs-file">
-              <span class="rs-badge"><%= typeText(item.backupType) %></span>
-              <h3><%= item.name %></h3>
-              <div class="rs-meta">
-                <div><span>Tạo lúc</span><strong><%= item.createdAt || "Không rõ" %></strong></div>
-                <div><span>Dung lượng</span><strong><%= formatSize(item.size) %></strong></div>
-                <div><span>Scope</span><strong><%= item.backupScope || "Toàn hệ thống" %></strong></div>
-                <div><span>Cơ sở</span><strong><%= item.hotelCount || 0 %></strong></div>
-              </div>
-              <div class="rs-actions">
-                <a class="rs-button <%= isRestorable(item) ? "rs-button--primary" : "" %>" href="/admin/restore?file=<%= encodeURIComponent(item.name) %>"><%= isRestorable(item) ? "Chọn file" : "Xem metadata" %></a>
-                <a class="rs-button" href="/admin/backups?file=<%= encodeURIComponent(item.name) %>">Xem bên sao lưu</a>
-              </div>
-            </article>
-          <% }) %>
-        </div>
-      <% } %>
-    </section>
+
+        <% if (!backups.length) { %>
+          <div class="adm-empty">
+            <strong>Kho sao lưu đang trống</strong>
+            <p>Hãy sang trang Sao lưu dữ liệu để tạo tệp sao lưu đầu tiên.</p>
+            <div style="margin-top:12px">
+              <a class="adm-btn adm-btn--primary" href="/admin/backups#manual-backup">Mở trang Sao lưu dữ liệu</a>
+            </div>
+          </div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Tên tệp sao lưu</th>
+                  <th>Loại bản lưu</th>
+                  <th>Thời điểm tạo</th>
+                  <th>Dung lượng</th>
+                  <th>Khả năng khôi phục</th>
+                  <th style="text-align:right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% backups.forEach((item) => {
+                  const isCurrent = selectedName === item.name;
+                %>
+                  <tr class="<%= isCurrent ? 'adm-restore-selected-row' : '' %>">
+                    <td>
+                      <strong><%= item.name %></strong>
+                      <% if (isCurrent) { %><span class="adm-badge adm-badge--info" style="margin-left:6px">Đang chọn</span><% } %>
+                    </td>
+                    <td><%= typeText(item.backupType) %></td>
+                    <td><%= item.createdAt || "Bản khởi tạo" %></td>
+                    <td><%= formatSize(item.size) %></td>
+                    <td>
+                      <% if (isRestorable(item)) { %>
+                        <span class="adm-badge adm-badge--ok">✓ Khôi phục được</span>
+                      <% } else { %>
+                        <span class="adm-badge adm-badge--neutral">Chỉ đối soát</span>
+                      <% } %>
+                    </td>
+                    <td>
+                      <div class="adm-row-actions">
+                        <a class="adm-btn adm-btn--sm <%= isRestorable(item) ? 'adm-btn--primary' : '' %>" href="/admin/restore?file=<%= encodeURIComponent(item.name) %>">
+                          <%= isCurrent ? "Đang xem" : (isRestorable(item) ? "Chọn tệp này" : "Xem thông tin") %>
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </section>
+    </div>
   </div>
 </main>
 
 <script>
   (() => {
     const select = document.getElementById("backup_file");
-    const confirm = document.getElementById("restoreConfirm");
+    const confirmBox = document.getElementById("restoreConfirm");
     const submit = document.getElementById("restoreSubmit");
     const sync = () => {
-      const restorable = submit?.dataset.restorable === "true";
-      submit.disabled = !select.value || !confirm.checked || !restorable;
+      if (!submit || !select || !confirmBox) return;
+      const restorable = submit.dataset.restorable === "true";
+      submit.disabled = !select.value || !confirmBox.checked || !restorable;
     };
     select?.addEventListener("change", () => {
       if (select.value) {
@@ -712,7 +267,7 @@
         sync();
       }
     });
-    confirm?.addEventListener("change", sync);
+    confirmBox?.addEventListener("change", sync);
     sync();
   })();
 </script>

@@ -1,15 +1,39 @@
 import type { Request, Response } from "express";
 import { ROLE, ROLE_LABELS } from "../../../shared/constants/roles";
 import { HttpError } from "../../../shared/http/http-error";
+import { AdminService } from "../../admin/services/admin.service";
 import { DashboardService } from "../services/dashboard.service";
 
 const dashboardService = new DashboardService();
+const adminService = new AdminService();
 
 export async function renderDashboard(req: Request, res: Response) {
   const scope = res.locals.dashboardScope as string;
   const cards = dashboardService.getScopeCards(scope);
   const hero = dashboardService.getHero(scope);
   const actions = dashboardService.getActions(scope);
+  if (scope === "admin") {
+    const [stats, usersData, runtime, system, backupsData] = await Promise.all([
+      dashboardService.getStatsSnapshot(scope),
+      adminService.listUsers({ per_page: "5" }),
+      adminService.runtimeDiagnostics(),
+      adminService.systemReadiness(),
+      adminService.getBackupDashboard()
+    ]);
+    return res.render("dashboard/admin", {
+      title: "Bảng điều hành Quản trị hệ thống",
+      scope,
+      hero,
+      cards,
+      actions,
+      stats,
+      usersSummary: usersData.summary,
+      runtime,
+      system,
+      backupsData
+    });
+  }
+
   if (scope === "cskh") {
     const stats = await dashboardService.getStatsSnapshot(scope);
     return res.render("dashboard/cskh", {

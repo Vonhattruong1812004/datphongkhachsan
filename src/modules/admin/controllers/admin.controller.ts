@@ -6,7 +6,7 @@ const adminService = new AdminService();
 export async function renderUsersPage(req: Request, res: Response) {
   const payload = await adminService.listUsers(req.query);
   return res.render("admin/users", {
-    title: "Quan tri nguoi dung",
+    title: "Người dùng & Phân quyền",
     payload
   });
 }
@@ -43,7 +43,7 @@ export async function renderDiagnosticsPage(_req: Request, res: Response) {
   ]);
 
   return res.render("admin/diagnostics", {
-    title: "Admin diagnostics",
+    title: "Tổng quan sức khỏe hệ thống",
     runtime,
     system
   });
@@ -51,18 +51,18 @@ export async function renderDiagnosticsPage(_req: Request, res: Response) {
 
 export async function runtimeDiagnosticsApi(_req: Request, res: Response) {
   const payload = await adminService.runtimeDiagnostics();
-  return res.json({ ok: true, message: "Tai runtime diagnostics thanh cong.", data: payload });
+  return res.json({ ok: true, message: "Tải kiểm tra hạ tầng thành công.", data: payload });
 }
 
 export async function systemDiagnosticsApi(_req: Request, res: Response) {
   const payload = await adminService.systemReadiness();
-  return res.json({ ok: true, message: "Tai system readiness thanh cong.", data: payload });
+  return res.json({ ok: true, message: "Tải độ sẵn sàng hệ thống thành công.", data: payload });
 }
 
 export async function renderRuntimeHealthPage(_req: Request, res: Response) {
   const payload = await adminService.runtimeDiagnostics();
   return res.render("admin/runtime-health", {
-    title: "Runtime health",
+    title: "Kiểm tra hạ tầng & máy chủ",
     payload
   });
 }
@@ -70,7 +70,7 @@ export async function renderRuntimeHealthPage(_req: Request, res: Response) {
 export async function renderSystemReadinessPage(_req: Request, res: Response) {
   const payload = await adminService.systemReadiness();
   return res.render("admin/system-readiness", {
-    title: "System readiness",
+    title: "Độ sẵn sàng các phân hệ",
     payload
   });
 }
@@ -78,7 +78,7 @@ export async function renderSystemReadinessPage(_req: Request, res: Response) {
 export async function renderMobileReadinessPage(_req: Request, res: Response) {
   const payload = await adminService.mobileReadiness();
   return res.render("admin/mobile-readiness", {
-    title: "Mobile readiness",
+    title: "Giao diện điện thoại & Web App",
     payload
   });
 }
@@ -86,7 +86,7 @@ export async function renderMobileReadinessPage(_req: Request, res: Response) {
 export async function renderAiDiagnosticsPage(_req: Request, res: Response) {
   const payload = await adminService.aiDiagnostics();
   return res.render("admin/ai-diagnostics", {
-    title: "AI diagnostics",
+    title: "Giám sát trợ lý tư vấn & gợi ý",
     payload
   });
 }
@@ -94,7 +94,7 @@ export async function renderAiDiagnosticsPage(_req: Request, res: Response) {
 export async function renderMultiHotelDiagnosticsPage(_req: Request, res: Response) {
   const payload = await adminService.multiHotelDiagnostics();
   return res.render("admin/multi-hotel-diagnostics", {
-    title: "Multi-hotel diagnostics",
+    title: "Giám sát dữ liệu đa cơ sở",
     payload
   });
 }
@@ -117,7 +117,7 @@ export async function multiHotelDiagnosticsApi(_req: Request, res: Response) {
 export async function renderBackupsPage(req: Request, res: Response) {
   const payload = await adminService.getBackupDashboard(typeof req.query.file === "string" ? req.query.file : "");
   return res.render("admin/backups", {
-    title: "Admin backup",
+    title: "Sao lưu dữ liệu hệ thống",
     payload,
     success: typeof req.query.success === "string" ? req.query.success : "",
     error: typeof req.query.error === "string" ? req.query.error : ""
@@ -127,7 +127,7 @@ export async function renderBackupsPage(req: Request, res: Response) {
 export async function renderRestorePage(req: Request, res: Response) {
   const payload = await adminService.getBackupDashboard(typeof req.query.file === "string" ? req.query.file : "");
   return res.render("admin/restore", {
-    title: "Admin restore",
+    title: "Phục hồi dữ liệu hệ thống",
     payload,
     success: typeof req.query.success === "string" ? req.query.success : "",
     error: typeof req.query.error === "string" ? req.query.error : ""

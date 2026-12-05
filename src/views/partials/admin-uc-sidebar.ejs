@@ -1,0 +1,68 @@
+<%
+  const admActivePath = typeof activeHref === "string" && activeHref
+    ? activeHref
+    : (typeof currentPath === "string" ? currentPath : "");
+
+  const isAdmActive = (href) => {
+    if (!admActivePath) return false;
+    if (href === "/dashboard/admin") return admActivePath === "/dashboard/admin";
+    return admActivePath === href || admActivePath.startsWith(`${href}/`);
+  };
+
+  const admGroups = [
+    {
+      label: "Tổng quan",
+      items: [
+        { href: "/dashboard/admin", label: "Bảng điều hành chung" }
+      ]
+    },
+    {
+      label: "UC 1 · Tài khoản & Quyền",
+      items: [
+        { href: "/admin/users", label: "Người dùng & Phân quyền" }
+      ]
+    },
+    {
+      label: "UC 2 · Giám sát hệ thống",
+      items: [
+        { href: "/admin/diagnostics", label: "Tổng quan sức khỏe" },
+        { href: "/admin/runtime-health", label: "Hạ tầng & Máy chủ", sub: true },
+        { href: "/admin/system-readiness", label: "Các phân hệ nghiệp vụ", sub: true },
+        { href: "/admin/mobile-readiness", label: "Giao diện điện thoại", sub: true },
+        { href: "/admin/ai-diagnostics", label: "Trợ lý tư vấn & Gợi ý", sub: true },
+        { href: "/ai/analytics", label: "Thống kê hỏi đáp phòng", sub: true },
+        { href: "/admin/multi-hotel-diagnostics", label: "Dữ liệu đa cơ sở", sub: true }
+      ]
+    },
+    {
+      label: "UC 3 & 4 · An toàn dữ liệu",
+      items: [
+        { href: "/admin/backups", label: "Sao lưu dữ liệu" },
+        { href: "/admin/restore", label: "Phục hồi dữ liệu" }
+      ]
+    }
+  ];
+%>
+<aside class="adm-sidebar" aria-label="Menu chức năng Quản trị viên">
+  <div class="adm-sidebar__brand">
+    <span class="adm-sidebar__icon" aria-hidden="true">QT</span>
+    <div>
+      <strong>Quản trị hệ thống</strong>
+      <span>Vai trò 1 · Toàn quyền Admin</span>
+    </div>
+  </div>
+  <div class="adm-sidebar__groups">
+    <% admGroups.forEach((group) => { %>
+      <div class="adm-sidebar__group">
+        <div class="adm-sidebar__group-label"><%= group.label %></div>
+        <% group.items.forEach((item) => { %>
+          <a
+            class="adm-sidebar__link <%= item.sub ? 'adm-sidebar__sub' : '' %> <%= isAdmActive(item.href) ? 'is-active' : '' %>"
+            href="<%= item.href %>"
+            <%- isAdmActive(item.href) ? 'aria-current="page"' : '' %>
+          ><%= item.label %></a>
+        <% }) %>
+      </div>
+    <% }) %>
+  </div>
+</aside>
