@@ -5,1157 +5,457 @@
   const rooms = payload?.rooms || [];
   const edit = payload?.edit || null;
   const form = edit?.form || {};
-  const services = edit?.services || [];
   const serviceCatalog = edit?.serviceCatalog || [];
   const availableRooms = edit?.availableRooms || [];
   const addRoomOptions = edit?.addRoomOptions || [];
   const leader = edit?.leader || {};
   const capacity = edit?.capacity || {};
-  const promotion = edit?.promotion || { label: "Khong ap dung", value: 0, type: "PERCENT" };
+  const promotion = edit?.promotion || { label: "Không áp dụng", value: 0, type: "PERCENT" };
   const money = edit?.money || {};
   const isCheckedInRoom = form?.trangThai === "CheckedIn";
+  const quickList = Array.isArray(typeof recentQuickList !== "undefined" ? recentQuickList : null) ? recentQuickList : [];
+
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const capFirst = (s) => {
+    const str = String(s || "").trim();
+    return str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
+  };
+  const translateStatus = (status) => {
+    const map = {
+      Booked: "Chờ nhận phòng",
+      CheckedIn: "Đang lưu trú",
+      Stayed: "Đang lưu trú",
+      CheckedOut: "Đã trả phòng",
+      Paid: "Đã tất toán",
+      DaHuy: "Đã hủy",
+      Cancelled: "Đã hủy"
+    };
+    return map[status] || status || "Đang xử lý";
+  };
+  const statusTone = (status) => {
+    if (["CheckedIn", "Stayed"].includes(status)) return "adm-badge--ok";
+    if (["Booked"].includes(status)) return "adm-badge--info";
+    if (["Cancelled", "DaHuy"].includes(status)) return "adm-badge--danger";
+    return "adm-badge--neutral";
+  };
 %>
 <style>
-  .edit-booking-shell{
-    --ux-card:rgba(15,23,42,.94);
-    --ux-card-soft:rgba(30,41,59,.68);
-    --ux-border:rgba(148,163,184,.24);
-    --ux-border-strong:rgba(103,200,255,.42);
-    --ux-text:#e5e7eb;
-    --ux-heading:#f8fafc;
-    --ux-muted:#9fb0c8;
-    --ux-cyan:#67c8ff;
-    --ux-green:#51d0b1;
-    --ux-red:#fb7185;
-    --ux-amber:#f4c46c;
-    --ux-shadow:0 22px 60px rgba(0,0,0,.32);
-    max-width:1180px;margin:0 auto;padding:24px 18px 48px
+  .fd-svc-qty-input {
+    width: 84px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 8px !important;
+    border-radius: 8px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    text-align: center;
+    font-weight: 700;
   }
-  .edit-booking-title{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:18px}
-  .edit-booking-title h1{margin:4px 0 6px;font-size:28px;color:var(--ux-heading)}
-  .edit-booking-shell .button{background:rgba(15,23,42,.88);border-color:var(--ux-border);color:var(--ux-text)}
-  .edit-booking-shell .button:hover{border-color:var(--ux-border-strong);transform:translateY(-1px)}
-  .edit-booking-shell .button--primary{background:linear-gradient(135deg,rgba(14,165,233,.92),rgba(37,99,235,.78));border-color:rgba(103,200,255,.55);color:#f8fafc;box-shadow:0 14px 34px rgba(14,165,233,.22)}
-  .edit-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(103,200,255,.12);border:1px solid rgba(103,200,255,.28);color:#bae6fd;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
-  .edit-muted{color:var(--ux-muted);font-size:13px}
-  .edit-card{background:linear-gradient(180deg,rgba(15,23,42,.96),rgba(8,21,37,.94));border:1px solid var(--ux-border);border-radius:24px;padding:20px;margin-bottom:18px;box-shadow:var(--ux-shadow)}
-  .edit-card h2{margin:0 0 8px;font-size:20px;color:var(--ux-heading)}
-  .edit-card .tag{display:inline-flex;margin-left:8px;padding:3px 9px;border-radius:999px;background:rgba(103,200,255,.12);border:1px solid rgba(103,200,255,.24);color:#bae6fd;font-size:12px;font-weight:800}
-  .edit-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-  .edit-row--4{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .edit-field{display:flex;flex-direction:column;gap:6px}
-  .edit-field label{font-size:13px;font-weight:800;color:#cbd5e1}
-  .edit-field input,.edit-field select{width:100%;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:12px 14px;background:rgba(2,6,23,.72);color:var(--ux-heading);font:inherit;outline:none;transition:border-color .16s ease,box-shadow .16s ease,background .16s ease}
-  .edit-field input:focus,.edit-field select:focus{border-color:rgba(103,200,255,.62);box-shadow:0 0 0 3px rgba(103,200,255,.12);background:rgba(2,6,23,.9)}
-  .edit-field input[readonly],.edit-field input:disabled{background:rgba(15,23,42,.72);color:#cbd5e1}
-  .edit-field select option{background:#0f172a;color:#e5e7eb}
-  .edit-actions{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px}
-  .edit-actions__right{display:flex;gap:10px;flex-wrap:wrap}
-  .edit-alert{border-radius:18px;padding:12px 14px;margin-bottom:14px}
-  .edit-alert--error{background:rgba(251,113,133,.14);color:#fecdd3;border:1px solid rgba(251,113,133,.36)}
-  .edit-alert--success{background:rgba(81,208,177,.14);color:#bbf7d0;border:1px solid rgba(81,208,177,.36)}
-  .edit-error-msg{font-size:12px;color:#fda4af;min-height:16px}
-  .input-error{border-color:rgba(251,113,133,.78)!important;background:rgba(127,29,29,.22)!important}
-  .edit-table-wrap{overflow:auto;border:1px solid var(--ux-border);border-radius:18px;margin-top:12px;background:rgba(2,6,23,.42)}
-  .edit-table{width:100%;border-collapse:collapse;font-size:14px;min-width:760px;background:transparent;color:var(--ux-text)}
-  .edit-table th,.edit-table td{padding:12px;border-bottom:1px solid rgba(148,163,184,.16);text-align:left;white-space:nowrap}
-  .edit-table th{background:rgba(15,23,42,.92);color:#cbd5e1;font-size:12px;text-transform:uppercase;letter-spacing:.08em}
-  .edit-table tr:last-child td{border-bottom:0}
-  .edit-table tbody tr:hover{background:rgba(103,200,255,.06)}
-  .edit-badge{display:inline-flex;border-radius:999px;padding:4px 9px;background:rgba(103,200,255,.14);color:#bae6fd;border:1px solid rgba(103,200,255,.26);font-size:12px;font-weight:800}
-  .edit-badge--red{background:rgba(251,113,133,.16);color:#fecdd3;border-color:rgba(251,113,133,.34)}
-  .edit-badge--green{background:rgba(81,208,177,.16);color:#bbf7d0;border-color:rgba(81,208,177,.34)}
-  .service-qty{max-width:110px}
-  .edit-info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0 18px}
-  .edit-info-tile{border:1px solid var(--ux-border);border-radius:18px;padding:12px;background:rgba(255,255,255,.64)}
-  .edit-info-tile small{display:block;color:var(--ux-muted);font-weight:800;text-transform:uppercase;letter-spacing:.06em}
-  .edit-info-tile strong{display:block;margin-top:4px;color:var(--ux-heading)}
-  .edit-section-title{margin:18px 0 10px;padding-top:4px;color:var(--ux-heading);font-size:18px;font-weight:900;letter-spacing:-.02em}
-  .capacity-hint{display:none;margin-top:10px;border-radius:16px;padding:12px;border:1px solid #fed7aa;background:#fff7ed;color:#9a3412;font-size:13px;line-height:1.45}
-  .edit-lock-note{margin:10px 0 16px;border:1px solid rgba(81,208,177,.28);border-radius:18px;padding:12px 14px;background:rgba(81,208,177,.1);color:#bbf7d0;font-size:13px;line-height:1.5}
-  .payment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-  @media (max-width:800px){.edit-booking-title,.edit-actions{flex-direction:column}.edit-row,.edit-row--4,.payment-grid,.edit-info-grid{grid-template-columns:1fr}.edit-card{padding:16px}}
-</style>
-<style>
-  body{
-    background:
-      radial-gradient(circle at 10% 12%, rgba(45,212,191,.24), transparent 24%),
-      radial-gradient(circle at 88% 10%, rgba(251,113,133,.16), transparent 26%),
-      radial-gradient(circle at 52% 100%, rgba(250,204,21,.16), transparent 28%),
-      linear-gradient(160deg,#fffef5 0%,#effffd 32%,#eef8ff 66%,#fff4f8 100%);
-    color:#14314b;
+  .fd-svc-room-select {
+    min-width: 170px;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 28px 0 10px !important;
+    border-radius: 8px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    font-size: 13px;
   }
-  .edit-booking-shell{
-    --ux-card:rgba(255,255,255,.84);
-    --ux-card-soft:rgba(255,255,255,.72);
-    --ux-border:rgba(19,48,74,.12);
-    --ux-border-strong:rgba(14,165,233,.34);
-    --ux-text:#14314b;
-    --ux-heading:#102033;
-    --ux-muted:#5f778f;
-    --ux-cyan:#0ea5e9;
-    --ux-green:#10b981;
-    --ux-red:#ef476f;
-    --ux-amber:#f59e0b;
-    --ux-shadow:0 26px 72px rgba(12,39,64,.14);
-    position:relative;
-    overflow:hidden;
-    max-width:1220px;
-    padding:30px 18px 56px;
-    background:
-      radial-gradient(circle at 8% 10%, rgba(20,184,166,.26), transparent 26%),
-      radial-gradient(circle at 88% 12%, rgba(251,113,133,.18), transparent 28%),
-      radial-gradient(circle at 54% 100%, rgba(250,204,21,.14), transparent 30%),
-      linear-gradient(135deg,#fbfffb 0%,#ecfff8 36%,#eef8ff 68%,#fff6eb 100%);
-    border-radius:34px;
-  }
-  .edit-booking-shell::before,.edit-booking-shell::after{content:"";position:absolute;width:420px;height:420px;border-radius:999px;pointer-events:none;opacity:.44;z-index:0;animation:edit-float 12s ease-in-out infinite alternate}
-  .edit-booking-shell::before{top:-210px;right:-120px;background:conic-gradient(from 130deg,rgba(14,165,233,.42),rgba(20,184,166,.32),rgba(250,204,21,.26),rgba(251,113,133,.26),rgba(14,165,233,.42))}
-  .edit-booking-shell::after{left:-180px;bottom:-220px;background:conic-gradient(from 20deg,rgba(251,113,133,.28),rgba(245,158,11,.22),rgba(45,212,191,.24),rgba(59,130,246,.22),rgba(251,113,133,.28));animation-delay:-4s}
-  .edit-booking-title,.edit-card,.edit-alert{position:relative;z-index:1}
-  .edit-booking-title h1{color:var(--ux-heading);font-size:34px;letter-spacing:-.05em}
-  .edit-booking-shell .button{background:rgba(255,255,255,.76);border-color:var(--ux-border);color:var(--ux-text);box-shadow:0 14px 32px rgba(12,39,64,.08)}
-  .edit-booking-shell .button--primary{background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e);border-color:transparent;color:#fff;box-shadow:0 18px 38px rgba(20,184,166,.18)}
-  .edit-booking-shell .button:not(.button--primary){background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(242,251,255,.86))}
-  .edit-chip{background:rgba(20,184,166,.12);border-color:rgba(20,184,166,.18);color:#0f766e}
-  .edit-card{background:
-      linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.76)),
-      radial-gradient(circle at 100% 0%, rgba(14,165,233,.1), transparent 34%);
-    border-color:var(--ux-border);
-    box-shadow:var(--ux-shadow)}
-  .edit-card h2{color:var(--ux-heading);font-size:24px;letter-spacing:-.04em}
-  .edit-card .tag{background:rgba(14,165,233,.1);border-color:rgba(14,165,233,.16);color:#0c6e90}
-  .edit-field label{color:#173651}
-  .edit-field input,.edit-field select{background:rgba(255,255,255,.92);border-color:rgba(19,48,74,.12);color:var(--ux-heading)}
-  .edit-field input[readonly],.edit-field input:disabled{background:rgba(255,255,255,.74);color:var(--ux-muted)}
-  .edit-field select option{background:#fff;color:#173651}
-  .edit-table-wrap{background:rgba(255,255,255,.66);border-color:var(--ux-border)}
-  .edit-table{color:var(--ux-text)}
-  .edit-table th{background:rgba(255,255,255,.84);color:#36506a}
-  .edit-table tbody tr:hover{background:rgba(14,165,233,.06)}
-  .edit-badge{background:rgba(14,165,233,.1);border-color:rgba(14,165,233,.16);color:#0c6e90}
-  .edit-badge--green{background:rgba(16,185,129,.1);border-color:rgba(16,185,129,.18);color:#047857}
-  .edit-badge--red{background:rgba(239,71,111,.1);border-color:rgba(239,71,111,.18);color:#be123c}
-  .edit-card--payment{margin:18px 0 0;padding:18px;background:
-      linear-gradient(180deg,rgba(255,255,255,.88),rgba(255,255,255,.72)),
-      radial-gradient(circle at 100% 0, rgba(250,204,21,.12), transparent 36%)}
-  .edit-booking-shell{
-    background:transparent;
-    overflow:visible;
-    border-radius:0;
-  }
-  .edit-booking-shell::before,.edit-booking-shell::after{display:none}
-  .edit-card{
-    background:rgba(255,255,255,.92);
-    border:1px solid rgba(15,23,42,.10);
-    box-shadow:0 20px 54px rgba(15,23,42,.10);
-  }
-  .edit-card h2{font-size:23px}
-  .edit-muted{color:#607086}
-  .edit-search-grid{
-    display:grid;
-    grid-template-columns:minmax(260px,1fr) auto;
-    gap:14px;
-    align-items:end;
-  }
-  .edit-search-actions{
-    display:flex;
-    gap:10px;
-    align-items:center;
-    justify-content:flex-end;
-    padding-bottom:22px;
-    white-space:nowrap;
-  }
-  .edit-field input,.edit-field select{
-    min-height:48px;
-    background:#fff;
-    border-color:rgba(15,23,42,.14);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.75);
-  }
-  .edit-field input:focus,.edit-field select:focus{
-    background:#fff;
-    border-color:rgba(14,165,233,.55);
-    box-shadow:0 0 0 4px rgba(14,165,233,.13);
-  }
-  .edit-booking-shell .button{
-    min-height:44px;
-    border-radius:999px;
-  }
-  .edit-alert--error{background:#fff1f2;color:#9f1239;border-color:#fecdd3}
-  .edit-alert--success{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
-  .edit-table th{background:#f1f8ff;color:#31465f}
-  .edit-table td{border-bottom-color:rgba(15,23,42,.08)}
-  /* UC4 visual-only pass: vivid work zones, white controls, no logic changes */
-  .edit-booking-title{
-    margin-bottom:24px;
-  }
-  #formSearch.edit-card{
-    background:
-      radial-gradient(circle at 8% 0%,rgba(255,255,255,.30),transparent 24%),
-      linear-gradient(135deg,#2dd4bf 0%,#0ea5e9 48%,#2563eb 100%) !important;
-    border-color:rgba(186,230,253,.72);
-    box-shadow:
-      inset 0 1px 0 rgba(255,255,255,.38),
-      0 26px 60px rgba(14,165,233,.24),
-      0 14px 30px rgba(15,23,42,.18);
-  }
-  #formEditBooking.edit-card{
-    background:
-      radial-gradient(circle at 9% 0%,rgba(255,255,255,.28),transparent 24%),
-      linear-gradient(135deg,#22c55e 0%,#14b8a6 48%,#0ea5e9 100%) !important;
-    border-color:rgba(187,247,208,.72);
-    box-shadow:
-      inset 0 1px 0 rgba(255,255,255,.38),
-      0 26px 60px rgba(20,184,166,.23),
-      0 14px 30px rgba(15,23,42,.18);
-  }
-  .edit-booking-shell > section.edit-card{
-    background:
-      radial-gradient(circle at 8% 0%,rgba(255,255,255,.28),transparent 24%),
-      linear-gradient(135deg,#60a5fa 0%,#818cf8 52%,#c084fc 100%) !important;
-    border-color:rgba(199,210,254,.76);
-    box-shadow:
-      inset 0 1px 0 rgba(255,255,255,.38),
-      0 26px 60px rgba(129,140,248,.22),
-      0 14px 30px rgba(15,23,42,.18);
-  }
-  #formSearch.edit-card h2,
-  #formSearch.edit-card > .edit-muted,
-  #formSearch.edit-card .edit-field label,
-  #formEditBooking.edit-card > h2,
-  #formEditBooking.edit-card > .edit-muted,
-  #formEditBooking.edit-card > .edit-row .edit-field label,
-  #formEditBooking.edit-card > .edit-section-title,
-  #formEditBooking.edit-card > h2[style],
-  #formEditBooking.edit-card > .edit-row .edit-muted,
-  .edit-booking-shell > section.edit-card h2,
-  .edit-booking-shell > section.edit-card > .edit-muted{
-    color:#fff;
-    text-shadow:0 2px 12px rgba(15,23,42,.28);
-  }
-  #formEditBooking.edit-card > .edit-row .edit-muted strong,
-  .edit-booking-shell > section.edit-card > .edit-muted strong{
-    color:#fff;
-  }
-  .edit-card .tag{
-    color:#083344;
-    background:rgba(255,255,255,.86);
-    border-color:rgba(255,255,255,.72);
-    text-shadow:none;
-  }
-  .edit-field input,
-  .edit-field select,
-  .edit-table select,
-  .edit-table input{
-    min-height:54px;
-    background:#ffffff !important;
-    border:2px solid rgba(8,47,73,.55);
-    color:#102a3d;
-    box-shadow:
-      0 0 0 4px rgba(255,255,255,.68),
-      0 10px 0 rgba(8,47,73,.14),
-      0 20px 34px rgba(8,47,73,.18);
-  }
-  .edit-field input[readonly],
-  .edit-field input:disabled,
-  .edit-field select:disabled{
-    background:#f8fbff !important;
-    border-color:rgba(8,47,73,.46);
-    color:#26465c;
-  }
-  .edit-field input:focus,
-  .edit-field select:focus,
-  .edit-table select:focus,
-  .edit-table input:focus{
-    border-color:#facc15;
-    background:#fff !important;
-    box-shadow:
-      0 0 0 4px rgba(250,204,21,.32),
-      0 10px 0 rgba(8,47,73,.16),
-      0 20px 34px rgba(8,47,73,.20);
-  }
-  .edit-search-actions .button:not(.button--primary),
-  #formEditBooking .button:not(.button--primary),
-  .edit-booking-shell > section.edit-card .button:not(.button--primary){
-    background:rgba(255,255,255,.88);
-    color:#0f2d42;
-    border-color:rgba(255,255,255,.72);
-  }
-  .edit-booking-shell .button--primary{
-    background:linear-gradient(135deg,#facc15,#fb7185 48%,#8b5cf6);
-    color:#0f172a;
-    border-color:rgba(255,255,255,.36);
-    box-shadow:0 18px 36px rgba(15,23,42,.24);
-  }
-  .edit-info-tile{
-    background:#ffffff;
-    border:2px solid rgba(8,47,73,.16);
-    box-shadow:
-      0 0 0 4px rgba(255,255,255,.52),
-      0 16px 30px rgba(8,47,73,.14);
-  }
-  .edit-info-tile small{
-    color:#4b6b80;
-  }
-  .edit-info-tile strong{
-    color:#102a3d;
-  }
-  .edit-info-tile .edit-muted{
-    color:#526d80;
-    text-shadow:none;
-  }
-  .edit-lock-note{
-    background:linear-gradient(135deg,#fef3c7 0%,#ccfbf1 100%);
-    border:2px solid rgba(8,47,73,.16);
-    color:#102a3d;
-    box-shadow:0 0 0 4px rgba(255,255,255,.50),0 14px 28px rgba(8,47,73,.12);
-  }
-  .capacity-hint{
-    background:#fff7ed;
-    border:2px solid rgba(245,158,11,.34);
-    color:#9a3412;
-    box-shadow:0 0 0 4px rgba(255,255,255,.58);
-  }
-  #formEditBooking > section.edit-card--payment{
-    background:
-      radial-gradient(circle at 10% 0%,rgba(255,255,255,.28),transparent 24%),
-      linear-gradient(135deg,#facc15 0%,#fb7185 52%,#8b5cf6 100%) !important;
-    border-color:rgba(254,240,138,.72);
-    box-shadow:0 18px 38px rgba(15,23,42,.20);
-  }
-  #formEditBooking > section.edit-card--payment:last-of-type{
-    background:
-      radial-gradient(circle at 10% 0%,rgba(255,255,255,.28),transparent 24%),
-      linear-gradient(135deg,#2563eb 0%,#7c3aed 50%,#db2777 100%) !important;
-    border-color:rgba(221,214,254,.72);
-  }
-  #formEditBooking > section.edit-card--payment h2,
-  #formEditBooking > section.edit-card--payment > .edit-muted,
-  #formEditBooking > section.edit-card--payment .edit-field label,
-  #formEditBooking > section.edit-card--payment .edit-actions .edit-muted{
-    color:#fff;
-    text-shadow:0 2px 12px rgba(15,23,42,.30);
-  }
-  #formEditBooking > section.edit-card--payment > .edit-muted strong{
-    color:#fff;
-  }
-  .edit-table-wrap{
-    background:#ffffff;
-    border:2px solid rgba(8,47,73,.20);
-    box-shadow:
-      0 0 0 5px rgba(255,255,255,.56),
-      0 18px 38px rgba(8,47,73,.16);
-  }
-  .edit-table{
-    color:#123149;
-    background:#ffffff;
-  }
-  .edit-table th{
-    background:linear-gradient(135deg,#dff3ff,#c7f9ee);
-    color:#16384f;
-  }
-  .edit-table td{
-    background:#ffffff;
-    border-bottom-color:rgba(8,47,73,.10);
-  }
-  .edit-table tbody tr:hover td{
-    background:#f1fbff;
-  }
-  .edit-badge{
-    background:#e0f2fe;
-    border-color:rgba(14,165,233,.20);
-    color:#075985;
-  }
-  .edit-badge--green{
-    background:#dcfce7;
-    border-color:rgba(22,163,74,.22);
-    color:#166534;
-  }
-  .edit-badge--red{
-    background:#ffe4e6;
-    border-color:rgba(225,29,72,.22);
-    color:#9f1239;
-  }
-
-  /* UC4 final UI/UX pass: clean OTA-style edit-booking workspace, UI only. */
-  body {
-    background: linear-gradient(180deg, #eaf4ff 0%, #f5f9fe 52%, #edf6ff 100%) !important;
-    color: #243044;
-  }
-
-  .edit-booking-shell {
-    --ux-border: #d6e4f2;
-    --ux-border-strong: #9cc7f2;
-    --ux-text: #243044;
-    --ux-heading: #0f172a;
-    --ux-muted: #64748b;
-    --ux-cyan: #006ce4;
-    --ux-green: #00a884;
-    --ux-red: #e11d48;
-    --ux-shadow: 0 10px 28px rgba(15, 36, 66, 0.08);
-    max-width: 1180px;
-    padding: 18px 18px 34px;
-    color: #243044;
-    background: transparent !important;
-  }
-
-  .edit-booking-title {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 14px;
-    align-items: center;
-    margin-bottom: 14px;
-  }
-
-  .edit-booking-title h1 {
-    margin: 0;
-    color: #0f172a;
-    font-size: 30px;
-    line-height: 1.2;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-
-  .edit-chip,
-  .edit-booking-title > div > .edit-muted,
-  #formSearch > .edit-muted {
+  .capacity-hint {
     display: none;
-  }
-
-  .edit-card,
-  #formSearch.edit-card,
-  #formEditBooking.edit-card,
-  .edit-booking-shell > section.edit-card,
-  #formEditBooking > section.edit-card--payment,
-  #formEditBooking > section.edit-card--payment:last-of-type {
-    margin-bottom: 16px;
-    padding: 18px;
-    color: #243044;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: 0 10px 28px rgba(15, 36, 66, 0.08) !important;
-  }
-
-  .edit-card h2,
-  #formSearch.edit-card h2,
-  #formEditBooking.edit-card > h2,
-  #formEditBooking > section.edit-card--payment h2,
-  .edit-booking-shell > section.edit-card h2,
-  #formEditBooking.edit-card > h2[style] {
-    margin: 0 0 14px;
-    padding-bottom: 10px;
-    color: #0f172a;
-    border-bottom: 1px solid #e5edf6;
-    font-size: 19px;
-    line-height: 1.25;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-
-  .edit-card .tag {
-    margin-left: 6px;
-    padding: 4px 9px;
-    color: #004cb8;
-    border: 1px solid #cfe4ff;
-    border-radius: 999px;
-    background: #eef6ff;
-    font-size: 11px;
-    font-weight: 800;
-    text-shadow: none;
-  }
-
-  .edit-muted,
-  #formEditBooking.edit-card > .edit-row .edit-muted,
-  #formEditBooking > section.edit-card--payment > .edit-muted,
-  #formEditBooking > section.edit-card--payment .edit-actions .edit-muted,
-  .edit-booking-shell > section.edit-card > .edit-muted {
-    color: #64748b;
-    font-size: 13px;
-    line-height: 1.5;
-    text-shadow: none;
-  }
-
-  .edit-muted strong,
-  #formEditBooking.edit-card > .edit-row .edit-muted strong,
-  #formEditBooking > section.edit-card--payment > .edit-muted strong,
-  .edit-booking-shell > section.edit-card > .edit-muted strong {
-    color: #0f172a;
-  }
-
-  .edit-search-grid {
-    grid-template-columns: minmax(0, 1fr) 250px;
-    gap: 12px;
-    align-items: end;
-  }
-
-  .edit-search-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    padding-bottom: 14px;
-    white-space: normal;
-  }
-
-  .edit-search-actions .button {
-    min-width: 0;
-  }
-
-  .edit-row,
-  .edit-row--4,
-  .payment-grid {
-    gap: 10px;
-  }
-
-  .edit-field {
-    min-width: 0;
-    gap: 5px;
-  }
-
-  .edit-field label,
-  #formSearch.edit-card .edit-field label,
-  #formEditBooking.edit-card > .edit-row .edit-field label,
-  #formEditBooking > section.edit-card--payment .edit-field label {
-    color: #243044;
-    font-size: 12px;
-    font-weight: 750;
-    line-height: 1.3;
-    text-shadow: none;
-  }
-
-  .edit-field input,
-  .edit-field select,
-  .edit-table select,
-  .edit-table input {
-    min-height: 42px;
-    width: 100%;
+    margin-top: 8px;
     padding: 10px 12px;
-    color: #0f172a;
-    border: 1px solid #c9d8e8;
     border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: none;
-    font-size: 14px;
+    border: 1px solid #fcd34d;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 12.5px;
+    line-height: 1.45;
+    font-weight: 600;
   }
-
-  .edit-field input[readonly],
-  .edit-field input:disabled,
-  .edit-field select:disabled {
-    color: #475569;
-    border-color: #d6e4f2;
-    background: #f8fbff !important;
+  .fd-sub-box {
+    margin-top: 18px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fafc;
   }
-
-  .edit-field input:hover,
-  .edit-field select:hover,
-  .edit-table select:hover,
-  .edit-table input:hover {
-    border-color: #9cc7f2;
-    box-shadow: none;
-  }
-
-  .edit-field input:focus,
-  .edit-field select:focus,
-  .edit-table select:focus,
-  .edit-table input:focus {
-    border-color: #006ce4;
-    background: #ffffff !important;
-    box-shadow: 0 0 0 3px rgba(0, 108, 228, 0.13);
-  }
-
-  .edit-error-msg {
-    min-height: 14px;
-    color: #be123c;
-    font-size: 12px;
-  }
-
-  .edit-info-grid {
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 10px;
-    margin: 12px 0 16px;
-  }
-
-  .edit-info-tile {
-    padding: 12px;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #f8fbff;
-    box-shadow: none;
-  }
-
-  .edit-info-tile small {
-    color: #64748b;
-    font-size: 11px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .edit-info-tile strong {
-    color: #0f172a;
-    font-size: 15px;
-  }
-
-  .edit-section-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 16px 0 10px;
-    color: #0f172a !important;
-    font-size: 14px;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-
-  .edit-section-title::before {
-    content: "";
-    width: 8px;
-    height: 8px;
-    flex: 0 0 auto;
-    border-radius: 999px;
-    background: #006ce4;
-  }
-
-  .edit-lock-note,
-  .capacity-hint {
-    border: 1px solid #b7ebd3;
-    border-radius: 8px;
-    background: #ecfdf5;
-    color: #064e3b;
-    box-shadow: none;
-  }
-
-  .capacity-hint {
-    border-color: #fed7aa;
-    background: #fff7ed;
-    color: #9a3412;
-  }
-
-  .edit-table-wrap {
-    max-width: 100%;
-    overflow-x: auto;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: none;
-  }
-
-  .edit-table {
-    min-width: 760px;
-    color: #243044;
-    background: #ffffff;
-    font-size: 13px;
-  }
-
-  .edit-table th {
-    padding: 10px 12px;
-    color: #334155;
-    border-bottom: 1px solid #dfeaf5;
-    background: #f1f6fb;
-    font-size: 12px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .edit-table td {
-    padding: 11px 12px;
-    color: #243044;
-    border-bottom: 1px solid #e5edf6;
-    background: #ffffff;
-  }
-
-  .edit-table tbody tr:hover td {
-    background: #f8fbff;
-  }
-
-  .edit-badge {
-    color: #004cb8;
-    border-color: #cfe4ff;
-    background: #eef6ff;
-  }
-
-  .edit-badge--green {
-    color: #047857;
-    border-color: #a7f3d0;
-    background: #ecfdf5;
-  }
-
-  .edit-badge--red {
-    color: #be123c;
-    border-color: #fecdd3;
-    background: #fff1f2;
-  }
-
-  .edit-actions {
-    align-items: center;
-    gap: 8px;
-    margin-top: 14px;
-  }
-
-  .edit-actions__right {
-    gap: 8px;
-  }
-
-  .edit-booking-shell .button,
-  .edit-search-actions .button:not(.button--primary),
-  #formEditBooking .button:not(.button--primary),
-  .edit-booking-shell > section.edit-card .button:not(.button--primary) {
-    min-height: 42px;
-    padding: 10px 14px;
-    color: #0f2442;
-    border: 1px solid #cbd8e6;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: none;
-    font-size: 13px;
-    font-weight: 800;
-  }
-
-  .edit-booking-shell .button:hover {
-    transform: none;
-    border-color: #9cc7f2;
-    box-shadow: none;
-  }
-
-  .edit-booking-shell .button--primary {
-    color: #ffffff;
-    border-color: #006ce4;
-    background: #006ce4;
-    box-shadow: none;
-  }
-
-  .edit-alert {
-    border-radius: 8px;
-    box-shadow: none;
-  }
-
-  .input-error {
-    border-color: #e11d48 !important;
-    background: #fff7f8 !important;
-  }
-
-  @media (max-width: 900px) {
-    .edit-booking-title {
-      grid-template-columns: minmax(0, 1fr);
-      align-items: stretch;
-    }
-
-    .edit-search-grid,
-    .edit-row,
-    .edit-row--4,
-    .payment-grid,
-    .edit-info-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .edit-search-actions,
-    .edit-actions,
-    .edit-actions__right {
-      flex-direction: column;
-      align-items: stretch;
-      justify-content: stretch;
-      padding-bottom: 0;
-    }
-
-    .edit-booking-shell .button {
-      width: 100%;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .edit-booking-shell {
-      padding: 12px 10px 28px;
-    }
-
-    .edit-booking-title h1 {
-      font-size: 25px;
-    }
-
-    .edit-card,
-    #formSearch.edit-card,
-    #formEditBooking.edit-card,
-    .edit-booking-shell > section.edit-card,
-    #formEditBooking > section.edit-card--payment {
-      padding: 14px;
-    }
-
-    .edit-card h2,
-    #formSearch.edit-card h2,
-    #formEditBooking.edit-card > h2,
-    #formEditBooking > section.edit-card--payment h2,
-    .edit-booking-shell > section.edit-card h2 {
-      font-size: 18px;
-    }
-  }
-  @keyframes edit-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(24px,20px,0) rotate(14deg)}}
-  @media (max-width:800px){.edit-search-grid{grid-template-columns:1fr}.edit-search-actions{justify-content:flex-start;padding-bottom:0;white-space:normal}}
 </style>
 
-<main class="edit-booking-shell">
-  <section class="edit-booking-title">
-    <div>
-      <div class="edit-chip">Sửa thông tin đặt phòng · Lễ tân</div>
-      <h1>Sửa thông tin đặt phòng</h1>
-      <div class="edit-muted">Tìm giao dịch, chọn đúng phòng, chỉnh thông tin trưởng đoàn/phòng/dịch vụ và lưu lại.</div>
-    </div>
-    <a class="button" href="/frontdesk">Quay lại trang lễ tân</a>
-  </section>
+<main class="adm-page adm-page--frontdesk" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/frontdesk/edit-booking" }) %>
 
-  <% if (notice?.error) { %>
-    <div class="edit-alert edit-alert--error"><%= notice.error %></div>
-  <% } %>
-  <% if (notice?.success) { %>
-    <div class="edit-alert edit-alert--success"><%= notice.success %></div>
-  <% } %>
-  <div id="clientErrors" class="edit-alert edit-alert--error" style="display:none">
-    <strong>Có lỗi xảy ra:</strong>
-    <ul id="clientErrorsList" style="margin:8px 0 0 18px;padding:0"></ul>
-  </div>
-
-  <form method="post" action="/frontdesk/edit-booking" id="formSearch" class="edit-card">
-    <h2>Tìm kiếm giao dịch <span class="tag">Bước 1</span></h2>
-    <p class="edit-muted">Nhập mã giao dịch, mã đặt chỗ, CMND/CCCD hoặc số điện thoại của trưởng đoàn/khách trong phòng.</p>
-    <div class="edit-search-grid">
-      <div class="edit-field">
-        <label for="search_keyword">Mã giao dịch / mã đặt chỗ / CMND/CCCD / SĐT</label>
-        <input id="search_keyword" name="search_keyword" value="<%= keyword || "" %>" placeholder="VD: 335, 012345678901 hoặc 0901234567" />
-        <div class="edit-error-msg" id="err_search_keyword"></div>
-      </div>
-      <div class="edit-search-actions">
-        <button class="button button--primary" type="submit" name="btn_action" value="search">Tìm kiếm</button>
-        <button class="button" type="submit" name="btn_action" value="cancel">Hủy thao tác</button>
-      </div>
-    </div>
-  </form>
-
-  <form method="post" action="/frontdesk/edit-booking" id="formEditBooking" class="edit-card">
-    <h2>Thông tin đặt phòng hiện tại <span class="tag">Bước 2</span></h2>
-
-    <% if (transaction && edit) { %>
-      <input type="hidden" name="ma_giao_dich" value="<%= transaction.maGiaoDich %>" />
-      <input type="hidden" name="ma_phong_cu" value="<%= form.maPhongCu %>" />
-      <input type="hidden" name="search_keyword" value="<%= keyword || transaction.maGiaoDich %>" />
-      <input type="hidden" id="km_giatri" value="<%= promotion.value || 0 %>" />
-      <input type="hidden" id="km_type" value="<%= promotion.type || "PERCENT" %>" />
-      <% if (isCheckedInRoom) { %>
-        <input type="hidden" name="ngay_den" value="<%= form.ngayDen || "" %>" />
-        <input type="hidden" name="ma_phong" value="<%= form.maPhong || "" %>" />
-        <div class="edit-lock-note">
-          Phòng đang ở: được sửa thông tin khách, số người trong sức chứa, dịch vụ và gia hạn ngày đi nếu không trùng lịch. Không đổi ngày đến, không đổi phòng trong màn này; trả sớm xử lý bằng check-out.
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Điều chỉnh đơn đặt phòng</span>
+          <h1>Đổi phòng &amp; Sửa thông tin đơn đặt</h1>
+          <p>Tra cứu đơn đặt phòng, chọn phòng cần điều chỉnh, đổi sang phòng khác cùng cơ sở, gia hạn ngày trả, thêm phòng mới cho đoàn hoặc cập nhật dịch vụ đi kèm.</p>
         </div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn" href="/frontdesk/cancel-booking<%= keyword ? `?keyword=${encodeURIComponent(keyword)}` : '' %>">Chuyển sang Hủy phòng</a>
+            <a class="adm-btn" href="/dashboard/letan">Về bảng điều hành</a>
+          </div>
+        </div>
+      </header>
+
+      <% if (notice?.error) { %>
+        <div class="edit-alert edit-alert--error"><%= notice.error %></div>
       <% } %>
-
-      <div class="edit-row">
-        <div class="edit-field">
-          <label>Tổng tiền hiện tại</label>
-          <input type="text" value="<%= transaction.tongTienFormatted %>" readonly />
-        </div>
-        <div class="edit-field">
-          <label>Khuyến mãi áp dụng</label>
-          <input type="text" value="<%= promotion.label %>" readonly />
-          <span class="edit-muted">Tiền giảm realtime tính theo khuyến mãi đang gắn với giao dịch.</span>
-        </div>
+      <% if (notice?.success) { %>
+        <div class="edit-alert edit-alert--success"><%= notice.success %></div>
+      <% } %>
+      <div id="clientErrors" class="edit-alert edit-alert--error" style="display:none">
+        <strong>Vui lòng kiểm tra lại:</strong>
+        <ul id="clientErrorsList" style="margin:6px 0 0 18px;padding:0"></ul>
       </div>
 
-      <div class="edit-row">
-        <div class="edit-field">
-          <label>Mã giao dịch</label>
-          <input type="text" value="<%= transaction.maGiaoDich %>" disabled />
+      <form method="post" action="/frontdesk/edit-booking" id="formSearch" class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Bước 1 · Tìm đơn đặt phòng cần sửa</h2>
+            <p>Nhập mã đơn, mã đặt chỗ, số CCCD hoặc số điện thoại của người đại diện.</p>
+          </div>
+          <span class="adm-badge adm-badge--info">Bước 1 / 2</span>
         </div>
-        <div class="edit-field">
-          <label>Trạng thái giao dịch</label>
-          <input type="text" value="<%= transaction.trangThai %>" disabled />
-        </div>
-      </div>
 
-      <div class="edit-info-grid">
-        <div class="edit-info-tile">
-          <small>Cơ sở</small>
-          <strong><%= edit.facility?.label || "Chưa phân cơ sở" %></strong>
+        <div class="adm-search-inline">
+          <div class="adm-field" style="grid-column:auto">
+            <label for="search_keyword">Mã đơn / Mã đặt chỗ / Số CCCD / Số điện thoại</label>
+            <input id="search_keyword" name="search_keyword" value="<%= keyword || '' %>" placeholder="VD: 802, 079202001234 hoặc 0901234567" />
+            <div class="adm-field-error" id="err_search_keyword"></div>
+          </div>
+          <div class="adm-search-inline__actions">
+            <button class="adm-btn adm-btn--primary" type="submit" name="btn_action" value="search">Tìm đơn đặt</button>
+            <a class="adm-btn" href="/frontdesk/edit-booking">Xóa trắng</a>
+            <button class="adm-btn adm-btn--ghost" type="submit" name="btn_action" value="cancel">Về quầy</button>
+          </div>
         </div>
-        <div class="edit-info-tile">
-          <small>Trưởng đoàn</small>
-          <strong><%= leader.tenKhach || "Chưa có" %></strong>
-        </div>
-        <div class="edit-info-tile">
-          <small>CCCD trưởng đoàn</small>
-          <strong><%= leader.cccd || "Chưa có" %></strong>
-        </div>
-        <div class="edit-info-tile">
-          <small>Tổng khách hiện tại</small>
-          <strong><%= capacity.totalGuests || 0 %> khách</strong>
-          <span class="edit-muted">Cộng tất cả phòng trong giao dịch.</span>
-        </div>
-        <div class="edit-info-tile">
-          <small>Tổng sức chứa</small>
-          <strong><%= capacity.totalCapacity || 0 %> khách</strong>
-          <span class="edit-muted">Cộng sức chứa các phòng đang đặt/đang ở.</span>
-        </div>
-      </div>
 
-      <div class="edit-section-title">Trưởng đoàn & khách đại diện phòng đang sửa</div>
-      <div class="edit-row">
-        <div class="edit-field">
-          <label for="ten_kh">Khách đại diện phòng *</label>
-          <input id="ten_kh" name="ten_kh" value="<%= form.tenKhach || "" %>" />
-          <div class="edit-error-msg" id="err_ten_kh"></div>
-        </div>
-        <div class="edit-field">
-          <label for="cccd">CMND/CCCD *</label>
-          <input id="cccd" name="cccd" value="<%= form.cccd || "" %>" />
-          <div class="edit-error-msg" id="err_cccd"></div>
-        </div>
-      </div>
-
-      <div class="edit-row">
-        <div class="edit-field">
-          <label for="sdt">Số điện thoại *</label>
-          <input id="sdt" name="sdt" value="<%= form.sdt || "" %>" />
-          <div class="edit-error-msg" id="err_sdt"></div>
-        </div>
-        <div class="edit-field">
-          <label for="email">Email *</label>
-          <input id="email" name="email" value="<%= form.email || "" %>" />
-          <div class="edit-error-msg" id="err_email"></div>
-        </div>
-      </div>
-
-      <div class="edit-section-title">Lịch ở, sức chứa và phòng trong cùng cơ sở</div>
-      <div class="edit-row edit-row--4">
-        <div class="edit-field">
-          <label for="ngay_den">Ngày đến *</label>
-          <input type="date" id="ngay_den" name="ngay_den" value="<%= form.ngayDen || "" %>" <%= isCheckedInRoom ? "disabled" : "" %> />
-          <% if (isCheckedInRoom) { %>
-            <span class="edit-muted">Đã check-in nên ngày đến được giữ nguyên.</span>
-          <% } %>
-          <div class="edit-error-msg" id="err_ngay_den"></div>
-        </div>
-        <div class="edit-field">
-          <label for="ngay_di">Ngày đi *</label>
-          <input type="date" id="ngay_di" name="ngay_di" value="<%= form.ngayDi || "" %>" />
-          <% if (isCheckedInRoom) { %>
-            <span class="edit-muted">Chỉ gia hạn ngày đi tại đây. Trả sớm dùng check-out để tính tiền đúng.</span>
-          <% } %>
-          <div class="edit-error-msg" id="err_ngay_di"></div>
-        </div>
-        <div class="edit-field">
-          <label>Số đêm</label>
-          <input type="text" id="so_dem" value="0" readonly />
-        </div>
-        <div class="edit-field">
-          <label for="so_nguoi">Số người phòng đang sửa *</label>
-          <input type="number" min="1" id="so_nguoi" name="so_nguoi" value="<%= form.soNguoi || 1 %>" />
-          <span class="edit-muted">
-            Riêng phòng đang chọn. Tổng đoàn hiện có <%= capacity.totalGuests || 0 %> khách.
-            Sau sửa: <strong id="projectedGuestsText"><%= capacity.totalGuests || 0 %> khách</strong>.
-          </span>
-          <div class="edit-error-msg" id="err_so_nguoi"></div>
-          <div
-            class="capacity-hint"
-            id="capacityHint"
-            data-total-capacity="<%= capacity.totalCapacity || 0 %>"
-            data-total-guests="<%= capacity.totalGuests || 0 %>"
-            data-current-guests="<%= form.soNguoi || 1 %>"
-            data-current-capacity="<%= capacity.selectedRoomCapacity || 0 %>"
-          ></div>
-        </div>
-      </div>
-
-      <div class="edit-row">
-        <div class="edit-field">
-          <label for="ma_phong">Phòng *</label>
-          <span class="edit-muted">Chỉ hiển thị phòng thuộc <strong><%= edit.facility?.label || "cơ sở hiện tại" %></strong>.</span>
-          <select id="ma_phong" name="ma_phong" <%= isCheckedInRoom ? "disabled" : "" %>>
-            <option value="">-- Chọn phòng --</option>
-            <% availableRooms.forEach((room) => { %>
-              <option value="<%= room.maPhong %>" data-dongia="<%= room.gia %>" data-capacity="<%= room.soKhachToiDa %>" <%= room.maPhong === form.maPhong ? "selected" : "" %>>
-                <%= room.soPhong %> - <%= room.loaiPhong %> - <%= room.soKhachToiDa %> khách - <%= room.giaFormatted %>
-              </option>
+        <% if (!transaction && quickList.length) { %>
+          <div class="adm-chips">
+            <span style="font-size:12.5px;font-weight:800;color:#475569;align-self:center">Đơn đang mở có thể sửa nhanh:</span>
+            <% quickList.slice(0, 6).forEach((b) => { %>
+              <a class="adm-chip" href="/frontdesk/edit-booking?keyword=<%= encodeURIComponent(b.transactionId) %>">
+                #<%= b.transactionId %> · <%= fmtHotel(b.customerName) %> (<%= b.roomSummary %>)
+              </a>
             <% }) %>
-          </select>
-          <% if (isCheckedInRoom) { %>
-            <span class="edit-muted">Phòng đã nhận khách nên không đổi phòng trong UC sửa thông tin.</span>
-          <% } %>
-          <div class="edit-error-msg" id="err_ma_phong"></div>
-        </div>
-      </div>
+          </div>
+        <% } %>
+      </form>
 
-      <section class="edit-card edit-card--payment">
-        <h2>Thêm phòng cho đoàn <span class="tag">Tách phòng / tăng khách</span></h2>
-        <p class="edit-muted">Dùng khi khách muốn ở riêng hoặc đoàn tăng người. Phòng mới chỉ lấy trong <strong><%= edit.facility?.label || "cơ sở hiện tại" %></strong>, được thêm vào cùng mã giao dịch và lưu đúng người đại diện phòng để check-in/check-out.</p>
-        <div class="edit-row edit-row--4">
-          <div class="edit-field">
-            <label for="add_ngay_den">Ngày đến</label>
-            <input type="date" id="add_ngay_den" name="add_ngay_den" value="<%= form.ngayDen || "" %>" />
+      <% if (transaction && rooms.length) { %>
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Danh sách phòng trong đơn #<%= transaction.maGiaoDich %></h2>
+              <p>Nếu đơn có nhiều phòng, bấm <strong>Chọn sửa</strong> ở dòng phòng bạn muốn thay đổi thông tin.</p>
+            </div>
+            <span class="adm-badge <%= statusTone(transaction.trangThai) %>"><%= translateStatus(transaction.trangThai) %></span>
           </div>
-          <div class="edit-field">
-            <label for="add_ngay_di">Ngày đi</label>
-            <input type="date" id="add_ngay_di" name="add_ngay_di" value="<%= form.ngayDi || "" %>" />
-          </div>
-          <div class="edit-field">
-            <label for="add_so_nguoi">Số người phòng mới</label>
-            <input type="number" min="1" id="add_so_nguoi" name="add_so_nguoi" value="1" />
-          </div>
-          <div class="edit-field">
-            <label for="add_ma_phong">Phòng mới</label>
-            <select id="add_ma_phong" name="add_ma_phong">
-              <option value="">-- Chọn phòng trống --</option>
-              <% addRoomOptions.forEach((room) => { %>
-                <option value="<%= room.maPhong %>" data-dongia="<%= room.gia %>" data-capacity="<%= room.soKhachToiDa %>">
-                  <%= room.soPhong %> - <%= room.loaiPhong %> - <%= room.soKhachToiDa %> khách - <%= room.giaFormatted %>
-                </option>
-              <% }) %>
-            </select>
-          </div>
-        </div>
-        <div class="edit-row">
-          <div class="edit-field">
-            <label for="add_ten_kh">Khách đại diện phòng mới</label>
-            <input id="add_ten_kh" name="add_ten_kh" value="" placeholder="Nguyen Van B" />
-          </div>
-          <div class="edit-field">
-            <label for="add_cccd">CMND/CCCD</label>
-            <input id="add_cccd" name="add_cccd" value="" placeholder="012345678901" />
-          </div>
-        </div>
-        <div class="edit-row">
-          <div class="edit-field">
-            <label for="add_sdt">Số điện thoại</label>
-            <input id="add_sdt" name="add_sdt" value="" placeholder="0900000000" />
-          </div>
-          <div class="edit-field">
-            <label for="add_email">Email</label>
-            <input type="email" id="add_email" name="add_email" value="" placeholder="guest@example.com" />
-          </div>
-        </div>
-        <div class="capacity-hint" id="addRoomHint" style="<%= addRoomOptions.length ? "" : "display:block" %>">
-          <%= addRoomOptions.length ? "" : "Chưa có phòng trống phù hợp trong khung ngày hiện tại. Hãy đổi ngày hoặc kiểm tra lại tình trạng phòng." %>
-        </div>
-        <div class="edit-actions" style="margin-top:12px">
-          <span class="edit-muted">Nút này chỉ thêm phòng mới, không lưu các thay đổi ở phần sửa phòng hiện tại.</span>
-          <button type="submit" class="button button--primary" name="btn_action" value="add_room">Thêm phòng vào giao dịch</button>
-        </div>
-      </section>
 
-      <% if (serviceCatalog.length) { %>
-        <h2 style="margin-top:18px">Dịch vụ đi kèm</h2>
-        <p class="edit-muted">Nhập số lượng để thêm/cập nhật dịch vụ và chọn phòng nhận dịch vụ để bộ phận phục vụ giao đúng phòng. Đặt 0 để xóa dịch vụ khỏi giao dịch.</p>
-        <div class="edit-table-wrap">
-          <table class="edit-table">
-            <thead>
-              <tr>
-                <th>Dịch vụ</th>
-                <th>Đơn giá</th>
-                <th>Phòng nhận dịch vụ</th>
-                <th>Số lượng</th>
-                <th>Thành tiền</th>
-              </tr>
-            </thead>
-            <tbody>
-              <% serviceCatalog.forEach((service) => { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
                 <tr>
-                  <td><%= service.tenDichVu %></td>
-                  <td><%= service.giaFormatted %></td>
-                  <td>
-                    <select name="service_rooms[svc_<%= service.id %>]" class="serviceRoom">
-                      <% rooms.filter((room) => ["Booked", "CheckedIn"].includes(room.trangThai)).forEach((room) => { %>
-                        <option value="<%= room.maPhong %>" <%= Number(service.maPhongHienTai || form.maPhong) === Number(room.maPhong) ? "selected" : "" %>>
-                          P<%= room.soPhong %> · <%= room.tenKhach || leader.tenKhach || "Khách" %>
-                        </option>
-                      <% }) %>
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      min="0"
-                      class="service-qty serviceQty"
-                      name="services[svc_<%= service.id %>]"
-                      value="<%= service.soLuongHienTai || 0 %>"
-                      data-madv="<%= service.id %>"
-                      data-dongia="<%= service.giaDichVu %>"
-                    />
-                  </td>
-                  <td class="serviceLineTotal" data-madv="<%= service.id %>"><%= ((service.soLuongHienTai || 0) * service.giaDichVu).toLocaleString("vi-VN") %> đ</td>
+                  <th>Số phòng</th>
+                  <th>Hạng phòng</th>
+                  <th>Khách đại diện phòng</th>
+                  <th>Số CCCD</th>
+                  <th>Lịch ở</th>
+                  <th>Số khách / Sức chứa</th>
+                  <th>Trạng thái</th>
+                  <th style="text-align:right">Thao tác</th>
                 </tr>
-              <% }) %>
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                <% rooms.forEach((room) => {
+                  const isEditingThis = Number(room.maPhong) === Number(form.maPhongCu);
+                %>
+                  <tr>
+                    <td><strong>P<%= room.soPhong %></strong> <small style="color:#64748b">(#<%= room.maPhong %>)</small></td>
+                    <td><%= room.loaiPhong %></td>
+                    <td><%= fmtHotel(room.tenKhach || leader.tenKhach || "Chưa có") %></td>
+                    <td><%= room.cccd || leader.cccd || "—" %></td>
+                    <td><%= room.ngayNhanLabel %> → <%= room.ngayTraLabel %></td>
+                    <td><strong><%= room.soNguoi || 0 %></strong> / <%= room.soKhachToiDa || 0 %> khách</td>
+                    <td><span class="adm-badge <%= statusTone(room.trangThai) %>"><%= translateStatus(room.trangThai) %></span></td>
+                    <td style="text-align:right">
+                      <% if (isEditingThis) { %>
+                        <span class="adm-badge adm-badge--info">Đang chọn sửa</span>
+                      <% } else { %>
+                        <form method="post" action="/frontdesk/edit-booking" style="display:inline">
+                          <input type="hidden" name="search_keyword" value="<%= keyword || transaction.maGiaoDich %>" />
+                          <input type="hidden" name="ma_giao_dich" value="<%= transaction.maGiaoDich %>" />
+                          <input type="hidden" name="ma_phong_cu" value="<%= room.maPhong %>" />
+                          <button class="adm-btn adm-btn--sm" type="submit" name="btn_action" value="pick_room">Chọn sửa</button>
+                        </form>
+                      <% } %>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        </section>
       <% } %>
 
-      <section class="edit-card edit-card--payment">
-        <h2>Thông tin thanh toán <span class="tag">Tự động tính</span></h2>
-        <div class="payment-grid">
-          <div class="edit-field"><label>Đơn giá phòng</label><input type="text" id="view_dongia_phong" value="<%= money.donGiaHienTaiFormatted || "0 đ" %>" readonly /></div>
-          <div class="edit-field"><label>Tổng tiền phòng</label><input type="text" id="view_tong_phong" value="<%= money.tongPhongFormatted || "0 đ" %>" readonly /></div>
-          <div class="edit-field"><label>Tổng tiền dịch vụ</label><input type="text" id="view_tong_dv" value="<%= money.tongDVFormatted || "0 đ" %>" readonly /></div>
-          <div class="edit-field"><label>Tổng trước giảm</label><input type="text" id="view_tong_truoc_giam" value="<%= money.tongTruocGiamFormatted || "0 đ" %>" readonly /></div>
-          <div class="edit-field"><label>Tiền giảm</label><input type="text" id="view_tien_giam" value="<%= money.tienGiamFormatted || "0 đ" %>" readonly /></div>
-          <div class="edit-field"><label>THÀNH TIỀN</label><input type="text" id="view_thanh_tien" value="<%= money.thanhTienFormatted || "0 đ" %>" readonly style="font-weight:900" /></div>
+      <form method="post" action="/frontdesk/edit-booking" id="formEditBooking" class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Bước 2 · Chỉnh sửa thông tin phòng &amp; dịch vụ</h2>
+            <p>Thay đổi khách đại diện, lịch lưu trú, đổi phòng trống cùng cơ sở hoặc cập nhật số lượng dịch vụ.</p>
+          </div>
+          <span class="adm-badge adm-badge--ok">Bước 2 / 2</span>
         </div>
-      </section>
 
-      <div class="edit-actions">
-        <button type="reset" class="button">Làm lại</button>
-        <div class="edit-actions__right">
-          <button type="submit" class="button" name="btn_action" value="cancel">Hủy thao tác</button>
-          <button type="submit" class="button button--primary" name="btn_action" value="save">Lưu thông tin</button>
-        </div>
-      </div>
-    <% } else { %>
-      <p class="edit-muted">Chưa có giao dịch nào được chọn. Vui lòng tìm kiếm ở phần trên.</p>
-    <% } %>
-  </form>
+        <% if (transaction && edit) { %>
+          <input type="hidden" name="ma_giao_dich" value="<%= transaction.maGiaoDich %>" />
+          <input type="hidden" name="ma_phong_cu" value="<%= form.maPhongCu %>" />
+          <input type="hidden" name="search_keyword" value="<%= keyword || transaction.maGiaoDich %>" />
+          <input type="hidden" id="km_giatri" value="<%= promotion.value || 0 %>" />
+          <input type="hidden" id="km_type" value="<%= promotion.type || 'PERCENT' %>" />
 
-  <% if (transaction && rooms.length) { %>
-    <section class="edit-card">
-      <h2>Phòng & người ở trong giao dịch</h2>
-      <p class="edit-muted">Đối chiếu trưởng đoàn, khách đại diện từng phòng, số người và sức chứa. Chọn đúng phòng cần sửa rồi bấm “Sửa phòng này”.</p>
-      <div class="edit-table-wrap">
-        <table class="edit-table">
-          <thead>
-            <tr>
-              <th>Mã phòng</th>
-              <th>Số phòng</th>
-              <th>Loại phòng</th>
-              <th>Khách đại diện</th>
-              <th>CCCD</th>
-              <th>Ngày bắt đầu</th>
-              <th>Ngày kết thúc</th>
-              <th>Số người / sức chứa</th>
-              <th>Trạng thái</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% rooms.forEach((room) => {
-              const badgeClass = room.trangThai === "Cancelled" || room.trangThai === "DaHuy" ? "edit-badge--red" : (["CheckedIn", "Stayed"].includes(room.trangThai) ? "edit-badge--green" : "");
-            %>
-              <tr>
-                <td><%= room.maPhong %></td>
-                <td><%= room.soPhong %></td>
-                <td><%= room.loaiPhong %></td>
-                <td><%= room.tenKhach || leader.tenKhach || "Chưa có" %></td>
-                <td><%= room.cccd || leader.cccd || "Chưa có" %></td>
-                <td><%= room.ngayNhanLabel %></td>
-                <td><%= room.ngayTraLabel %></td>
-                <td><%= room.soNguoi || 0 %> / <%= room.soKhachToiDa || 0 %></td>
-                <td><span class="edit-badge <%= badgeClass %>"><%= room.trangThai %></span></td>
-                <td>
-                  <form method="post" action="/frontdesk/edit-booking" style="display:inline">
-                    <input type="hidden" name="search_keyword" value="<%= keyword || transaction.maGiaoDich %>" />
-                    <input type="hidden" name="ma_giao_dich" value="<%= transaction.maGiaoDich %>" />
-                    <input type="hidden" name="ma_phong_cu" value="<%= room.maPhong %>" />
-                    <button class="button" type="submit" name="btn_action" value="pick_room">Sửa phòng này</button>
-                  </form>
-                </td>
-              </tr>
-            <% }) %>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  <% } %>
+          <% if (isCheckedInRoom) { %>
+            <input type="hidden" name="ngay_den" value="<%= form.ngayDen || '' %>" />
+            <input type="hidden" name="ma_phong" value="<%= form.maPhong || '' %>" />
+            <div class="adm-alert adm-alert--warn" style="margin-bottom:16px">
+              <strong>Phòng này khách đã nhận và đang ở:</strong> Bạn có thể cập nhật thông tin khách, số người (trong sức chứa), dịch vụ và gia hạn ngày trả phòng. Nếu khách muốn trả sớm, vui lòng chuyển sang màn <strong>Trả phòng &amp; Thu tiền</strong>.
+            </div>
+          <% } %>
+
+          <div class="adm-summary-strip" style="margin-bottom:16px">
+            <div class="adm-summary-item">
+              <span>Cơ sở lưu trú</span>
+              <strong style="font-size:15px"><%= fmtHotel(edit.facility?.label || "Chưa phân cơ sở") %></strong>
+            </div>
+            <div class="adm-summary-item">
+              <span>Trưởng đoàn</span>
+              <strong style="font-size:15px"><%= fmtHotel(leader.tenKhach || "Chưa có") %></strong>
+            </div>
+            <div class="adm-summary-item">
+              <span>Ưu đãi áp dụng</span>
+              <strong style="font-size:15px"><%= fmtHotel(promotion.label || "Không áp dụng") %></strong>
+            </div>
+            <div class="adm-summary-item">
+              <span>Tổng khách / Sức chứa</span>
+              <strong style="font-size:15px"><%= capacity.totalGuests || 0 %> / <%= capacity.totalCapacity || 0 %> khách</strong>
+            </div>
+          </div>
+
+          <div class="adm-section-label" style="margin-top:0">
+            <span>1. Khách đại diện của phòng đang chọn sửa</span>
+          </div>
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--6">
+              <label for="ten_kh">Họ tên khách đại diện <span class="adm-req">*</span></label>
+              <input id="ten_kh" name="ten_kh" value="<%= form.tenKhach || '' %>" />
+              <div class="adm-field-error" id="err_ten_kh"></div>
+            </div>
+            <div class="adm-field adm-field--6">
+              <label for="cccd">Số CCCD / Hộ chiếu <span class="adm-req">*</span></label>
+              <input id="cccd" name="cccd" value="<%= form.cccd || '' %>" />
+              <div class="adm-field-error" id="err_cccd"></div>
+            </div>
+            <div class="adm-field adm-field--6">
+              <label for="sdt">Số điện thoại <span class="adm-req">*</span></label>
+              <input id="sdt" name="sdt" value="<%= form.sdt || '' %>" />
+              <div class="adm-field-error" id="err_sdt"></div>
+            </div>
+            <div class="adm-field adm-field--6">
+              <label for="email">Địa chỉ Email <span class="adm-req">*</span></label>
+              <input id="email" name="email" value="<%= form.email || '' %>" />
+              <div class="adm-field-error" id="err_email"></div>
+            </div>
+          </div>
+
+          <div class="adm-section-label">
+            <span>2. Lịch lưu trú, số người &amp; Đổi phòng cùng cơ sở</span>
+            <small>Sau chỉnh sửa tổng đoàn: <strong id="projectedGuestsText"><%= capacity.totalGuests || 0 %> khách</strong></small>
+          </div>
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--3">
+              <label for="ngay_den">Ngày nhận phòng <span class="adm-req">*</span></label>
+              <input type="date" id="ngay_den" name="ngay_den" value="<%= form.ngayDen || '' %>" <%= isCheckedInRoom ? "disabled" : "" %> />
+              <div class="adm-field-error" id="err_ngay_den"></div>
+            </div>
+            <div class="adm-field adm-field--3">
+              <label for="ngay_di">Ngày trả phòng <span class="adm-req">*</span></label>
+              <input type="date" id="ngay_di" name="ngay_di" value="<%= form.ngayDi || '' %>" />
+              <div class="adm-field-error" id="err_ngay_di"></div>
+            </div>
+            <div class="adm-field adm-field--3">
+              <label for="so_dem">Số đêm lưu trú</label>
+              <input type="text" id="so_dem" value="0" readonly />
+            </div>
+            <div class="adm-field adm-field--3">
+              <label for="so_nguoi">Số khách ở phòng này <span class="adm-req">*</span></label>
+              <input type="number" min="1" id="so_nguoi" name="so_nguoi" value="<%= form.soNguoi || 1 %>" />
+              <div class="adm-field-error" id="err_so_nguoi"></div>
+            </div>
+
+            <div class="adm-field adm-field--12">
+              <label for="ma_phong">Phòng lưu trú (thuộc <%= fmtHotel(edit.facility?.label || "cơ sở hiện tại") %>) <span class="adm-req">*</span></label>
+              <select id="ma_phong" name="ma_phong" <%= isCheckedInRoom ? "disabled" : "" %>>
+                <option value="">-- Chọn phòng --</option>
+                <% availableRooms.forEach((room) => { %>
+                  <option value="<%= room.maPhong %>" data-dongia="<%= room.gia %>" data-capacity="<%= room.soKhachToiDa %>" <%= room.maPhong === form.maPhong ? "selected" : "" %>>
+                    Phòng <%= room.soPhong %> · <%= room.loaiPhong %> · Tối đa <%= room.soKhachToiDa %> khách · <%= room.giaFormatted %>/đêm
+                  </option>
+                <% }) %>
+              </select>
+              <div class="adm-field-error" id="err_ma_phong"></div>
+              <div
+                class="capacity-hint"
+                id="capacityHint"
+                data-total-capacity="<%= capacity.totalCapacity || 0 %>"
+                data-total-guests="<%= capacity.totalGuests || 0 %>"
+                data-current-guests="<%= form.soNguoi || 1 %>"
+                data-current-capacity="<%= capacity.selectedRoomCapacity || 0 %>"
+              ></div>
+            </div>
+          </div>
+
+          <section class="fd-sub-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+              <div>
+                <strong style="font-size:15px;color:#0f172a">Thêm phòng mới vào cùng đơn đặt (khi đoàn tăng người / tách phòng)</strong>
+                <div style="font-size:12.5px;color:#64748b;margin-top:2px">Chỉ lấy phòng trống tại <strong><%= fmtHotel(edit.facility?.label || "cơ sở hiện tại") %></strong>. Nút "Thêm phòng vào đơn" sẽ cộng phòng mới ngay lập tức.</div>
+              </div>
+              <span class="adm-badge adm-badge--neutral">Tùy chọn</span>
+            </div>
+
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--3">
+                <label for="add_ngay_den">Ngày nhận</label>
+                <input type="date" id="add_ngay_den" name="add_ngay_den" value="<%= form.ngayDen || '' %>" />
+              </div>
+              <div class="adm-field adm-field--3">
+                <label for="add_ngay_di">Ngày trả</label>
+                <input type="date" id="add_ngay_di" name="add_ngay_di" value="<%= form.ngayDi || '' %>" />
+              </div>
+              <div class="adm-field adm-field--2">
+                <label for="add_so_nguoi">Số khách</label>
+                <input type="number" min="1" id="add_so_nguoi" name="add_so_nguoi" value="1" />
+              </div>
+              <div class="adm-field adm-field--4">
+                <label for="add_ma_phong">Chọn phòng trống mới</label>
+                <select id="add_ma_phong" name="add_ma_phong">
+                  <option value="">-- Chọn phòng trống --</option>
+                  <% addRoomOptions.forEach((room) => { %>
+                    <option value="<%= room.maPhong %>" data-dongia="<%= room.gia %>" data-capacity="<%= room.soKhachToiDa %>">
+                      P<%= room.soPhong %> · <%= room.loaiPhong %> · <%= room.soKhachToiDa %> khách · <%= room.giaFormatted %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field adm-field--3">
+                <label for="add_ten_kh">Họ tên khách đại diện</label>
+                <input id="add_ten_kh" name="add_ten_kh" value="" placeholder="VD: Trần Thị B" />
+              </div>
+              <div class="adm-field adm-field--3">
+                <label for="add_cccd">Số CCCD</label>
+                <input id="add_cccd" name="add_cccd" value="" placeholder="9–12 chữ số" />
+              </div>
+              <div class="adm-field adm-field--3">
+                <label for="add_sdt">Số điện thoại</label>
+                <input id="add_sdt" name="add_sdt" value="" placeholder="0901234567" />
+              </div>
+              <div class="adm-field adm-field--3">
+                <label for="add_email">Email</label>
+                <input type="email" id="add_email" name="add_email" value="" placeholder="khach@gmail.com" />
+              </div>
+            </div>
+
+            <div class="capacity-hint" id="addRoomHint" style="<%= addRoomOptions.length ? '' : 'display:block' %>">
+              <%= addRoomOptions.length ? "" : "Hiện không còn phòng trống phù hợp trong khung ngày này tại cơ sở." %>
+            </div>
+
+            <div class="adm-row-actions" style="margin-top:12px">
+              <button type="submit" class="adm-btn adm-btn--primary" name="btn_action" value="add_room">+ Thêm phòng mới vào đơn</button>
+            </div>
+          </section>
+
+          <% if (serviceCatalog.length) { %>
+            <div class="adm-section-label">
+              <span>3. Dịch vụ đi kèm theo đơn</span>
+              <small>Nhập số lượng 0 nếu muốn gỡ dịch vụ khỏi đơn</small>
+            </div>
+            <div class="adm-table-wrap adm-scroll-box" style="max-height:280px">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Tên dịch vụ</th>
+                    <th>Đơn giá</th>
+                    <th>Phòng sử dụng</th>
+                    <th>Số lượng</th>
+                    <th>Thành tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% serviceCatalog.forEach((service) => { %>
+                    <tr>
+                      <td><strong><%= capFirst(service.tenDichVu) %></strong></td>
+                      <td><%= service.giaFormatted %></td>
+                      <td>
+                        <select name="service_rooms[svc_<%= service.id %>]" class="serviceRoom fd-svc-room-select">
+                          <% rooms.filter((room) => ["Booked", "CheckedIn"].includes(room.trangThai)).forEach((room) => { %>
+                            <option value="<%= room.maPhong %>" <%= Number(service.maPhongHienTai || form.maPhong) === Number(room.maPhong) ? "selected" : "" %>>
+                              P<%= room.soPhong %> · <%= fmtHotel(room.tenKhach || leader.tenKhach || "Khách") %>
+                            </option>
+                          <% }) %>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min="0"
+                          class="service-qty serviceQty fd-svc-qty-input"
+                          name="services[svc_<%= service.id %>]"
+                          value="<%= service.soLuongHienTai || 0 %>"
+                          data-madv="<%= service.id %>"
+                          data-dongia="<%= service.giaDichVu %>"
+                        />
+                      </td>
+                      <td><strong class="serviceLineTotal" data-madv="<%= service.id %>"><%= ((service.soLuongHienTai || 0) * service.giaDichVu).toLocaleString("vi-VN") %> đ</strong></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+
+          <div class="adm-section-label">
+            <span>4. Bảng tính tiền cập nhật tự động</span>
+          </div>
+          <div class="adm-form-grid">
+            <div class="adm-field adm-field--4"><label>Đơn giá phòng / đêm</label><input type="text" id="view_dongia_phong" value="<%= money.donGiaHienTaiFormatted || '0 đ' %>" readonly /></div>
+            <div class="adm-field adm-field--4"><label>Tiền phòng đang sửa</label><input type="text" id="view_tong_phong" value="<%= money.tongPhongFormatted || '0 đ' %>" readonly /></div>
+            <div class="adm-field adm-field--4"><label>Tổng tiền dịch vụ</label><input type="text" id="view_tong_dv" value="<%= money.tongDVFormatted || '0 đ' %>" readonly /></div>
+            <div class="adm-field adm-field--4"><label>Tạm tính trước giảm</label><input type="text" id="view_tong_truoc_giam" value="<%= money.tongTruocGiamFormatted || '0 đ' %>" readonly /></div>
+            <div class="adm-field adm-field--4"><label>Tiền giảm giá</label><input type="text" id="view_tien_giam" value="<%= money.tienGiamFormatted || '0 đ' %>" readonly /></div>
+            <div class="adm-field adm-field--4"><label>Thành tiền sau cập nhật</label><input type="text" id="view_thanh_tien" value="<%= money.thanhTienFormatted || '0 đ' %>" readonly style="font-weight:900;color:#047857 !important;background:#ecfdf5 !important;border-color:#6ee7b7 !important" /></div>
+          </div>
+
+          <div class="adm-row-actions" style="margin-top:16px;justify-content:space-between;flex-wrap:wrap">
+            <button type="reset" class="adm-btn">Khôi phục dữ liệu cũ</button>
+            <div class="adm-row-actions">
+              <button type="submit" class="adm-btn adm-btn--danger" name="btn_action" value="cancel">Hủy thao tác</button>
+              <button type="submit" class="adm-btn adm-btn--ok" name="btn_action" value="save">✓ Lưu cập nhật đặt phòng</button>
+            </div>
+          </div>
+        <% } else { %>
+          <div class="adm-empty">
+            <strong>Chưa chọn đơn đặt phòng cần sửa</strong>
+            Nhập mã đơn, CCCD hoặc số điện thoại ở Bước 1 (hoặc bấm chọn nhanh một đơn đang mở ở thanh gợi ý).
+          </div>
+        <% } %>
+      </form>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -1177,9 +477,9 @@ document.addEventListener("DOMContentLoaded", function () {
   function validateSearch(fromSubmit) {
     const value = (searchField?.value || "").trim();
     clearSearchError();
-    if (!value && fromSubmit) return setSearchError("Vui lòng nhập mã giao dịch, mã đặt chỗ, CMND/CCCD hoặc SĐT."), false;
-    if (value && !/\d/.test(value)) return setSearchError("Thông tin tìm kiếm cần có ít nhất một chữ số."), false;
-    if (value.length > 18) return setSearchError("Tối đa 18 số."), false;
+    if (!value && fromSubmit) return setSearchError("Vui lòng nhập mã đơn, mã đặt chỗ, số CCCD hoặc SĐT."), false;
+    if (value && !/\d/.test(value)) return setSearchError("Mã tra cứu cần có ít nhất một chữ số."), false;
+    if (value.length > 24) return setSearchError("Độ dài tối đa 24 ký tự."), false;
     return true;
   }
 
@@ -1239,22 +539,22 @@ document.addEventListener("DOMContentLoaded", function () {
     clearError("ngay_di");
     const d1 = fields.ngay_den?.value || "";
     const d2 = fields.ngay_di?.value || "";
-    if (!d1) setError("ngay_den", "Chọn ngày đến.");
-    if (!d2) setError("ngay_di", "Chọn ngày đi.");
+    if (!d1) setError("ngay_den", "Vui lòng chọn ngày nhận.");
+    if (!d2) setError("ngay_di", "Vui lòng chọn ngày trả.");
     if (d1 && d2 && new Date(d2) <= new Date(d1)) {
-      setError("ngay_di", "Ngày đi phải lớn hơn ngày đến.");
+      setError("ngay_di", "Ngày trả phải sau ngày nhận.");
     }
   }
   function validateField(name) {
     clearError(name);
     const value = (fields[name]?.value || "").trim();
-    if (name === "ten_kh" && (!value || value.length < 2 || /\d/.test(value))) setError(name, "Họ tên không hợp lệ.");
-    if (name === "cccd" && !/^\d{9,12}$/.test(value)) setError(name, "Chỉ 9-12 số.");
+    if (name === "ten_kh" && (!value || value.length < 2)) setError(name, "Vui lòng nhập họ tên hợp lệ.");
+    if (name === "cccd" && !/^\d{9,12}$/.test(value)) setError(name, "Số CCCD gồm 9–12 chữ số.");
     if (name === "sdt" && !/^0\d{8,10}$/.test(value)) setError(name, "Số điện thoại không hợp lệ.");
     if (name === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) setError(name, "Email không hợp lệ.");
     if (name === "ngay_den" || name === "ngay_di") validateDates();
-    if (name === "so_nguoi" && (!value || Number(value) <= 0)) setError(name, "Số người > 0.");
-    if (name === "ma_phong" && !value) setError(name, "Hãy chọn phòng.");
+    if (name === "so_nguoi" && (!value || Number(value) <= 0)) setError(name, "Số khách phải lớn hơn 0.");
+    if (name === "ma_phong" && !value && !fields.ma_phong?.disabled) setError(name, "Vui lòng chọn phòng.");
     updateCapacityHint();
   }
   Object.keys(fields).forEach((name) => {
@@ -1262,7 +562,7 @@ document.addEventListener("DOMContentLoaded", function () {
     fields[name]?.addEventListener("change", () => validateField(name));
   });
 
-  function money(value) {
+  function moneyFmt(value) {
     return Math.round(Number(value || 0)).toLocaleString("vi-VN") + " đ";
   }
   function calcNights() {
@@ -1279,7 +579,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const id = input.dataset.madv;
       total += qty * price;
       const line = document.querySelector('.serviceLineTotal[data-madv="' + id + '"]');
-      if (line) line.textContent = money(qty * price);
+      if (line) line.textContent = moneyFmt(qty * price);
     });
     return total;
   }
@@ -1288,7 +588,7 @@ document.addEventListener("DOMContentLoaded", function () {
     updateCapacityHint();
     const nights = calcNights();
     const soDem = document.getElementById("so_dem");
-    if (soDem) soDem.value = String(nights);
+    if (soDem) soDem.value = nights ? `${nights} đêm` : "0";
     const selected = fields.ma_phong?.selectedOptions?.[0];
     const roomPrice = Number(selected?.dataset?.dongia || 0);
     const roomTotal = nights * roomPrice;
@@ -1308,12 +608,12 @@ document.addEventListener("DOMContentLoaded", function () {
       tienGiam: document.getElementById("view_tien_giam"),
       thanhTien: document.getElementById("view_thanh_tien")
     };
-    if (view.dgPhong) view.dgPhong.value = money(roomPrice);
-    if (view.tongPhong) view.tongPhong.value = money(roomTotal);
-    if (view.tongDV) view.tongDV.value = money(serviceTotal);
-    if (view.tongTruocGiam) view.tongTruocGiam.value = money(beforeDiscount);
-    if (view.tienGiam) view.tienGiam.value = money(discount);
-    if (view.thanhTien) view.thanhTien.value = money(finalTotal);
+    if (view.dgPhong) view.dgPhong.value = moneyFmt(roomPrice);
+    if (view.tongPhong) view.tongPhong.value = moneyFmt(roomTotal);
+    if (view.tongDV) view.tongDV.value = moneyFmt(serviceTotal);
+    if (view.tongTruocGiam) view.tongTruocGiam.value = moneyFmt(beforeDiscount);
+    if (view.tienGiam) view.tienGiam.value = moneyFmt(discount);
+    if (view.thanhTien) view.thanhTien.value = moneyFmt(finalTotal);
   }
   function updateCapacityHint() {
     if (!capacityHint) return;
@@ -1333,7 +633,7 @@ document.addEventListener("DOMContentLoaded", function () {
     capacityHint.textContent = "";
 
     if (selectedCapacity > 0 && newGuests > selectedCapacity) {
-      const message = `Phòng đang chọn chỉ chứa tối đa ${selectedCapacity} khách. Hãy chọn phòng có sức chứa lớn hơn trong danh sách gợi ý, hoặc tạo thêm phòng cho đoàn trước khi lưu.`;
+      const message = `Phòng đang chọn chỉ chứa tối đa ${selectedCapacity} khách. Hãy đổi sang phòng lớn hơn hoặc thêm phòng mới cho đoàn.`;
       capacityHint.style.display = "block";
       capacityHint.textContent = message;
       fields.so_nguoi?.classList.add("input-error");
@@ -1342,7 +642,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (projectedCapacity > 0 && projectedGuests > projectedCapacity) {
-      const message = `Sau chỉnh sửa, đoàn có ${projectedGuests} khách nhưng tổng sức chứa dự kiến chỉ ${projectedCapacity}. Cần đổi sang phòng lớn hơn hoặc đặt thêm phòng để tổng sức chứa đủ cho đoàn.`;
+      const message = `Tổng đoàn dự kiến ${projectedGuests} khách vượt sức chứa ${projectedCapacity} khách. Cần đổi phòng lớn hơn hoặc đặt thêm phòng.`;
       capacityHint.style.display = "block";
       capacityHint.textContent = message;
       fields.so_nguoi?.classList.add("input-error");
@@ -1368,7 +668,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (event.target?.classList?.contains("serviceQty")) updateMoney();
   });
   fields.ma_phong?.addEventListener("change", updateMoney);
-  updateMoney();
+  if (fields.ngay_den) updateMoney();
 
   function refreshAddRoomOptions() {
     if (!addFields.add_ma_phong) return;
@@ -1386,7 +686,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const selectedCapacity = Number(selected?.dataset?.capacity || 0);
     if (addRoomHint && selectedCapacity > 0 && guests > selectedCapacity) {
       addRoomHint.style.display = "block";
-      addRoomHint.textContent = `Phòng mới chỉ chứa tối đa ${selectedCapacity} khách. Hãy chọn phòng khác hoặc giảm số người phòng mới.`;
+      addRoomHint.textContent = `Phòng mới chỉ chứa tối đa ${selectedCapacity} khách. Hãy chọn phòng lớn hơn hoặc giảm số người.`;
     } else if (addRoomHint && addRoomHint.textContent.includes("tối đa")) {
       addRoomHint.style.display = "none";
       addRoomHint.textContent = "";
@@ -1410,13 +710,13 @@ document.addEventListener("DOMContentLoaded", function () {
     if (action === "add_room") {
       const messages = [];
       const addValue = (name) => (addFields[name]?.value || "").trim();
-      if (!addValue("add_ngay_den")) messages.push("Chọn ngày đến cho phòng mới.");
-      if (!addValue("add_ngay_di")) messages.push("Chọn ngày đi cho phòng mới.");
-      if (addValue("add_ngay_den") && addValue("add_ngay_di") && new Date(addValue("add_ngay_di")) <= new Date(addValue("add_ngay_den"))) messages.push("Ngày đi phòng mới phải lớn hơn ngày đến.");
-      if (!Number(addValue("add_so_nguoi")) || Number(addValue("add_so_nguoi")) <= 0) messages.push("Số người phòng mới phải lớn hơn 0.");
-      if (!addValue("add_ma_phong")) messages.push("Chọn phòng mới cần thêm.");
-      if (!addValue("add_ten_kh") || addValue("add_ten_kh").length < 2 || /\d/.test(addValue("add_ten_kh"))) messages.push("Họ tên khách đại diện phòng mới không hợp lệ.");
-      if (!/^\d{9,12}$/.test(addValue("add_cccd"))) messages.push("CCCD phòng mới phải gồm 9-12 số.");
+      if (!addValue("add_ngay_den")) messages.push("Vui lòng chọn ngày nhận cho phòng mới.");
+      if (!addValue("add_ngay_di")) messages.push("Vui lòng chọn ngày trả cho phòng mới.");
+      if (addValue("add_ngay_den") && addValue("add_ngay_di") && new Date(addValue("add_ngay_di")) <= new Date(addValue("add_ngay_den"))) messages.push("Ngày trả phòng mới phải sau ngày nhận.");
+      if (!Number(addValue("add_so_nguoi")) || Number(addValue("add_so_nguoi")) <= 0) messages.push("Số khách phòng mới phải lớn hơn 0.");
+      if (!addValue("add_ma_phong")) messages.push("Vui lòng chọn phòng trống cần thêm.");
+      if (!addValue("add_ten_kh") || addValue("add_ten_kh").length < 2) messages.push("Vui lòng nhập họ tên khách đại diện phòng mới.");
+      if (!/^\d{9,12}$/.test(addValue("add_cccd"))) messages.push("Số CCCD phòng mới phải gồm 9–12 chữ số.");
       if (!/^0\d{8,10}$/.test(addValue("add_sdt"))) messages.push("Số điện thoại phòng mới không hợp lệ.");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addValue("add_email"))) messages.push("Email phòng mới không hợp lệ.");
       const selected = addFields.add_ma_phong?.selectedOptions?.[0];

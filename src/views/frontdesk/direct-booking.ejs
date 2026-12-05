@@ -1,3431 +1,1259 @@
+<%- include("../partials/head") %>
+<%- include("../partials/header") %>
 <%
-const userName = currentUser?.username || currentUser?.Username || "letan";
-const selectedRooms = Array.isArray(form?.selected_rooms) ? form.selected_rooms.map(Number) : [];
-const searchRooms = payload?.search?.items || [];
-const roomLookup = new Map(searchRooms.map((room) => [Number(room.id), room]));
-const roomGuests = form?.room_guests || {};
-const serviceQuantities = form?.service_quantities || {};
-const serviceRooms = form?.service_rooms || {};
-const paymentPending = Boolean(result?.paymentPending);
-const createdAccounts = paymentPending ? [] : (result?.createdAccounts || []);
+  const selectedRooms = Array.isArray(form?.selected_rooms) ? form.selected_rooms.map(Number) : [];
+  const searchRooms = payload?.search?.items || [];
+  const roomLookup = new Map(searchRooms.map((room) => [Number(room.id), room]));
+  const roomGuests = form?.room_guests || {};
+  const serviceQuantities = form?.service_quantities || {};
+  const serviceRooms = form?.service_rooms || {};
+  const paymentPending = Boolean(result?.paymentPending);
+  const createdAccounts = paymentPending ? [] : (result?.createdAccounts || []);
+
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => v || "";
+  const capFirst = (s) => {
+    const str = String(s || "").trim();
+    return str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
+  };
+  const formatPromoOption = (promotion) => {
+    const code = promotion.maGiamGia ? `${promotion.maGiamGia} · ` : "";
+    const isFixed = String(promotion.loaiUuDai || "").toUpperCase() === "FIXED";
+    const discountText = isFixed
+      ? `Giảm ${Number(promotion.mucUuDai || 0).toLocaleString("vi-VN")} đ`
+      : `Giảm ${promotion.mucUuDai}%`;
+    return `${code}${promotion.tenChuongTrinh} (${discountText})`;
+  };
 %>
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>" />
-  <title><%= title %> · Bento Booking</title>
-  <script>
-    (() => {
-      const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
-      const nativeFetch = window.fetch;
-
-      if (!token || !nativeFetch || window.__abcCsrfFetchReady) {
-        return;
-      }
-
-      window.__abcCsrfFetchReady = true;
-      window.fetch = (input, init = {}) => {
-        const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
-        const sameOrigin = typeof input === "string"
-          ? input.startsWith("/") || input.startsWith(window.location.origin)
-          : input instanceof Request
-            ? new URL(input.url, window.location.href).origin === window.location.origin
-            : true;
-
-        if (sameOrigin && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-          const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
-          if (!headers.has("x-csrf-token")) {
-            headers.set("x-csrf-token", token);
-          }
-          return nativeFetch(input, { ...init, headers });
-        }
-
-        return nativeFetch(input, init);
-      };
-    })();
-  </script>
-  <style>
-    :root {
-      --bg-body: #f4fbff;
-      --surface: rgba(255, 255, 255, 0.94);
-      --surface-soft: rgba(248, 252, 255, 0.88);
-      --bg-chip: #eef8ff;
-      --border-soft: rgba(22, 78, 99, 0.16);
-      --table-line: rgba(22, 78, 99, 0.12);
-      --text-main: #184057;
-      --text-soft: #64798a;
-      --text-strong: #102a3d;
-      --accent: #0284c7;
-      --accent-2: #10b981;
-      --accent-3: #f59e0b;
-      --danger: #dc2626;
-      --success: #059669;
-      --shadow-strong: 0 22px 54px rgba(15, 82, 112, 0.12);
-    }
-
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; min-height: 100%; }
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(ellipse at 16% 12%, rgba(37, 99, 235, 0.30), transparent 34%),
-        radial-gradient(ellipse at 84% 14%, rgba(168, 85, 247, 0.20), transparent 30%),
-        radial-gradient(ellipse at 52% 108%, rgba(34, 211, 238, 0.16), transparent 42%),
-        linear-gradient(180deg, #020617 0%, #071126 46%, #120a2b 78%, #020617 100%);
-      color: var(--text-main);
-      isolation: isolate;
-      overflow-x: hidden;
-    }
-
-    body > * { position: relative; z-index: 1; }
-
-    .system-galaxy-background {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-      overflow: hidden;
-    }
-
-    .system-galaxy-background::before,
-    .system-galaxy-background::after {
-      content: "";
-      position: absolute;
-      inset: -18%;
-      pointer-events: none;
-    }
-
-    .system-galaxy-background::before {
-      opacity: .46;
-      background:
-        radial-gradient(circle, rgba(255,255,255,.92) 0 .8px, transparent 1.8px),
-        radial-gradient(circle, rgba(125,211,252,.62) 0 1px, transparent 2.2px),
-        radial-gradient(circle, rgba(196,181,253,.48) 0 .8px, transparent 1.9px),
-        radial-gradient(circle, rgba(255,255,255,.36) 0 .7px, transparent 1.8px);
-      background-size: 118px 118px, 196px 196px, 310px 310px, 74px 74px;
-      background-position: 0 0, 34px 52px, 72px 8px, 18px 22px;
-    }
-
-    .system-galaxy-background::after {
-      opacity: .34;
-      background:
-        radial-gradient(ellipse at 18% 24%, rgba(59,130,246,.28), transparent 28%),
-        radial-gradient(ellipse at 72% 18%, rgba(168,85,247,.20), transparent 28%),
-        radial-gradient(ellipse at 70% 78%, rgba(20,184,166,.12), transparent 32%),
-        radial-gradient(ellipse at 50% 54%, rgba(255,255,255,.12), transparent 18%);
-      filter: blur(2px);
-    }
-
-    .system-galaxy-comet {
-      position: absolute;
-      width: 128px;
-      height: 2px;
-      border-radius: 999px;
-      opacity: 0;
-      background: linear-gradient(90deg, transparent, rgba(219,234,254,.98), rgba(103,232,249,.72), transparent);
-      box-shadow: 0 0 16px rgba(125,211,252,.40);
-    }
-
-    .system-galaxy-comet--one { left: 4%; top: 18%; animation: system-comet-horizontal 8.5s linear infinite; }
-    .system-galaxy-comet--two { right: 6%; top: 34%; animation: system-comet-horizontal-reverse 10s linear infinite 1.2s; }
-    .system-galaxy-comet--three { left: 22%; top: 0; width: 92px; animation: system-comet-fall 7.8s linear infinite .6s; }
-    .system-galaxy-comet--four { left: 62%; bottom: 0; width: 96px; animation: system-comet-rise 9s linear infinite 2s; }
-
-    @keyframes system-galaxy-star-drift { from { transform: translate3d(0,0,0); } to { transform: translate3d(-120px,90px,0); } }
-    @keyframes system-galaxy-nebula-breathe { from { transform: scale(.98); opacity: .22; } to { transform: scale(1.04); opacity: .38; } }
-    @keyframes system-comet-horizontal { 0%,8% { transform: translate3d(-32vw,0,0); opacity: 0; } 14%,74% { opacity: .88; } 92%,100% { transform: translate3d(120vw,0,0); opacity: 0; } }
-    @keyframes system-comet-horizontal-reverse { 0%,8% { transform: translate3d(32vw,0,0); opacity: 0; } 14%,74% { opacity: .88; } 92%,100% { transform: translate3d(-120vw,0,0); opacity: 0; } }
-    @keyframes system-comet-fall { 0%,6% { transform: translate3d(0,-42vh,0) rotate(90deg); opacity: 0; } 12%,84% { opacity: .82; } 96%,100% { transform: translate3d(0,118vh,0) rotate(90deg); opacity: 0; } }
-    @keyframes system-comet-rise { 0%,6% { transform: translate3d(0,42vh,0) rotate(90deg); opacity: 0; } 12%,84% { opacity: .82; } 96%,100% { transform: translate3d(0,-118vh,0) rotate(90deg); opacity: 0; } }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(18px);
-      background: rgba(255, 255, 255, 0.9);
-      border-bottom: 1px solid var(--table-line);
-      box-shadow: 0 14px 32px rgba(15, 82, 112, 0.08);
-    }
-
-    .topbar-inner, .container {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding-left: 18px;
-      padding-right: 18px;
-    }
-
-    .topbar-inner {
-      min-height: 72px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-logo {
-      width: 40px;
-      height: 40px;
-      border-radius: 999px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: conic-gradient(from 210deg, #0ea5e9, #4f46e5, #22c55e, #0ea5e9);
-      color: #fff;
-      font-weight: 800;
-      box-shadow: 0 14px 32px rgba(14, 165, 233, 0.26);
-    }
-
-    .brand-title {
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: .16em;
-      text-transform: uppercase;
-      color: var(--text-strong);
-    }
-
-    .brand-subtitle {
-      font-size: 12px;
-      color: var(--text-soft);
-    }
-
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-    }
-
-    .topbar-clock {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      min-height: 38px;
-      border-radius: 999px;
-      padding: 6px 9px;
-      border: 1px solid rgba(14, 165, 233, 0.18);
-      background: rgba(240, 249, 255, 0.86);
-      color: var(--text-main);
-      white-space: nowrap;
-    }
-
-    .topbar-clock span,
-    .topbar-clock strong {
-      border-radius: 999px;
-      padding: 4px 8px;
-      font-size: 12px;
-    }
-
-    .topbar-clock span {
-      background: rgba(14, 165, 233, 0.12);
-      color: #0369a1;
-      font-weight: 800;
-      text-transform: capitalize;
-    }
-
-    .topbar-clock strong {
-      background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(34, 197, 94, 0.14));
-      color: var(--text-strong);
-      font-weight: 900;
-    }
-
-    .user-pill, .nav-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 38px;
-      padding: 0 14px;
-      border-radius: 999px;
-      border: 1px solid var(--border-soft);
-      background: #ffffff;
-      color: var(--text-main);
-      text-decoration: none;
-      font-size: 12px;
-    }
-
-    .nav-link.logout {
-      border-color: rgba(239, 68, 68, 0.3);
-      background: linear-gradient(135deg, #ef4444, #b91c1c);
-      color: #fff;
-    }
-
-    .container { padding-top: 24px; padding-bottom: 36px; }
-
-    .page-header {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-      align-items: flex-start;
-      margin-bottom: 18px;
-    }
-
-    .page-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      background: var(--bg-chip);
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      color: var(--text-soft);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
-
-    h1 {
-      margin: 10px 0 8px;
-      font-size: 28px;
-      color: var(--text-strong);
-      line-height: 1.15;
-    }
-
-    .page-subtitle {
-      max-width: 780px;
-      color: var(--text-soft);
-      font-size: 14px;
-      line-height: 1.6;
-    }
-
-    .back-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      min-height: 42px;
-      padding: 0 16px;
-      border-radius: 999px;
-      color: #ffffff;
-      text-decoration: none;
-      border: 1px solid rgba(2, 132, 199, 0.22);
-      background: linear-gradient(135deg, #0284c7, #0f766e);
-      box-shadow: 0 16px 34px rgba(2, 132, 199, 0.20);
-      white-space: nowrap;
-    }
-
-    .alert {
-      border-radius: 16px;
-      padding: 12px 14px;
-      margin-bottom: 14px;
-      border: 1px solid transparent;
-      box-shadow: 0 16px 38px rgba(15, 82, 112, 0.10);
-      font-size: 13px;
-      line-height: 1.6;
-    }
-
-    .alert ul { margin: 8px 0 0 18px; padding: 0; }
-    .alert-error {
-      background: #fff1f2;
-      border-color: rgba(220, 38, 38, 0.22);
-      color: #991b1b;
-    }
-    .alert-success {
-      background: #ecfdf5;
-      border-color: rgba(5, 150, 105, 0.22);
-      color: #065f46;
-    }
-    .alert-warning {
-      background: #fffbeb;
-      border-color: rgba(245, 158, 11, 0.26);
-      color: #92400e;
-    }
-
-    .payment-qr-block {
-      margin-top: 16px;
-      display: grid;
-      grid-template-columns: 220px minmax(0, 1fr);
-      gap: 18px;
-      align-items: center;
-    }
-
-    .payment-qr-image {
-      width: 220px;
-      height: 220px;
-      border-radius: 22px;
-      background: #ffffff;
-      border: 1px solid rgba(15, 23, 42, 0.14);
-      padding: 10px;
-      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.14);
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2.35fr);
-      gap: 20px;
-    }
-
-    .card {
-      border-radius: 22px;
-      border: 1px solid var(--border-soft);
-      background:
-        radial-gradient(circle at 0 0, rgba(14, 165, 233, 0.08), transparent 54%),
-        var(--surface);
-      box-shadow: var(--shadow-strong);
-      padding: 18px;
-    }
-
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      align-items: baseline;
-      margin-bottom: 8px;
-    }
-
-    .card-title {
-      margin: 0;
-      font-size: 19px;
-      color: var(--text-strong);
-    }
-
-    .card-tag {
-      font-size: 11px;
-      padding: 4px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border-soft);
-      background: var(--bg-chip);
-      color: var(--text-soft);
-      white-space: nowrap;
-    }
-
-    .caption {
-      margin: 0 0 12px;
-      color: var(--text-soft);
-      font-size: 13px;
-      line-height: 1.6;
-    }
-
-    .divider {
-      height: 1px;
-      margin: 10px 0 14px;
-      background: linear-gradient(to right, transparent, rgba(22, 78, 99, 0.18), transparent);
-    }
-
-    .section-title {
-      margin: 14px 0 8px;
-      color: var(--text-main);
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
-
-    .section-title span {
-      color: var(--text-soft);
-      font-weight: 500;
-      letter-spacing: normal;
-      text-transform: none;
-    }
-
-    .row {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-    }
-
-    .field {
-      margin-bottom: 12px;
-    }
-
-    label {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 5px;
-      color: var(--text-main);
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    label .note {
-      color: var(--text-soft);
-      font-size: 11px;
-      font-weight: 400;
-    }
-
-    input, select {
-      width: 100%;
-      min-height: 44px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      border: 1px solid rgba(22, 78, 99, 0.18);
-      background: #ffffff;
-      color: var(--text-strong);
-      font-size: 13px;
-      outline: none;
-    }
-
-    input::placeholder { color: #94a3b8; }
-    input:focus, select:focus {
-      border-color: rgba(2, 132, 199, 0.72);
-      box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.12);
-    }
-
-    input[readonly] { color: var(--text-soft); }
-    .input-error { border-color: rgba(220, 38, 38, 0.65) !important; background: #fff7f7; }
-    .error-msg { min-height: 16px; margin-top: 4px; color: #b91c1c; font-size: 11px; font-weight: 700; }
-
-    .customer-mode-tabs {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      padding: 5px;
-      border-radius: 18px;
-      border: 1px solid var(--border-soft);
-      background: #eff8ff;
-      margin-bottom: 12px;
-    }
-
-    .customer-mode-tab {
-      min-height: 44px;
-      border: 0;
-      border-radius: 14px;
-      color: var(--text-soft);
-      background: transparent;
-      cursor: pointer;
-      font-weight: 800;
-    }
-
-    .customer-mode-tab.is-active {
-      color: #ffffff;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      box-shadow: 0 12px 26px rgba(14, 165, 233, 0.22);
-    }
-
-    .customer-mode-panel {
-      display: none;
-      padding: 14px;
-      border-radius: 18px;
-      border: 1px solid var(--border-soft);
-      background: var(--surface-soft);
-      margin-bottom: 14px;
-    }
-
-    .customer-mode-panel.is-active { display: block; }
-
-    .customer-lookup-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 10px;
-      align-items: start;
-    }
-
-    .customer-results {
-      display: grid;
-      gap: 8px;
-      margin-top: 10px;
-    }
-
-    .customer-result-card,
-    .customer-selected-card {
-      border: 1px solid var(--border-soft);
-      border-radius: 16px;
-      background: #ffffff;
-      padding: 12px;
-      color: var(--text-main);
-    }
-
-    .customer-result-card {
-      cursor: pointer;
-      text-align: left;
-      width: 100%;
-      transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
-    }
-
-    .customer-result-card:hover {
-      transform: translateY(-1px);
-      border-color: rgba(14, 165, 233, 0.38);
-      box-shadow: 0 14px 30px rgba(12, 39, 64, 0.10);
-    }
-
-    .customer-result-card strong,
-    .customer-selected-card strong {
-      display: block;
-      margin-bottom: 4px;
-      color: var(--text-strong);
-      font-size: 14px;
-    }
-
-    .customer-result-card span,
-    .customer-selected-card span {
-      display: block;
-      color: var(--text-soft);
-      font-size: 12px;
-      line-height: 1.5;
-    }
-
-    .customer-selected-card {
-      display: none;
-      border-color: rgba(5, 150, 105, 0.28);
-      background: #ecfdf5;
-      margin-top: 10px;
-    }
-
-    .customer-selected-card.is-visible { display: block; }
-
-    .button-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-      margin-top: 10px;
-    }
-
-    .button-group {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .button, .button-secondary, .button-link {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      min-height: 42px;
-      padding: 0 16px;
-      border-radius: 999px;
-      text-decoration: none;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .button {
-      border: none;
-      color: #fff;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      box-shadow: 0 14px 30px rgba(2, 132, 199, 0.22);
-    }
-
-    .button-secondary, .button-link {
-      border: 1px solid var(--border-soft);
-      color: var(--text-main);
-      background: #ffffff;
-    }
-
-    .danger-banner {
-      display: none;
-      align-items: center;
-      gap: 8px;
-      min-height: 38px;
-      padding: 0 12px;
-      border-radius: 999px;
-      border: 1px solid rgba(220, 38, 38, 0.26);
-      background: #fff1f2;
-      color: #991b1b;
-      font-size: 12px;
-    }
-
-    .room-list {
-      border-radius: 16px;
-      overflow: hidden;
-      border: 1px solid var(--border-soft);
-      background: #ffffff;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-
-    th, td {
-      padding: 10px 12px;
-      text-align: left;
-      border-bottom: 1px solid var(--table-line);
-    }
-
-    th {
-      color: #385568;
-      background: #f1f9ff;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: .08em;
-    }
-
-    tbody tr:hover { background: #f4fbff; }
-
-    .table-empty {
-      text-align: center;
-      padding: 18px;
-      color: var(--text-soft);
-      font-size: 13px;
-    }
-
-    .room-guests-wrapper {
-      margin-top: 14px;
-      padding: 12px;
-      border-radius: 16px;
-      border: 1px dashed rgba(22, 78, 99, 0.24);
-      background: #f8fcff;
-    }
-
-    .room-guests-header {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 8px;
-      font-size: 12px;
-      color: var(--text-soft);
-    }
-
-    .room-guest-card {
-      margin-top: 10px;
-      padding: 12px;
-      border-radius: 14px;
-      border: 1px solid var(--border-soft);
-      background: #ffffff;
-    }
-
-    .room-guest-title {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 8px;
-      font-size: 13px;
-      color: var(--text-main);
-      font-weight: 700;
-    }
-
-    .room-guest-title small {
-      color: var(--text-soft);
-      font-weight: 500;
-    }
-
-    .totals {
-      margin-top: 14px;
-      padding-top: 12px;
-      border-top: 1px solid var(--table-line);
-      font-size: 13px;
-      line-height: 1.9;
-    }
-
-    .totals strong { color: var(--text-strong); }
-    .totals .grand-total { font-size: 16px; color: #047857; font-weight: 900; }
-
-    /* UC1 visual hierarchy refresh */
-    .container {
-      max-width: 1248px;
-      padding-top: 32px;
-      padding-bottom: 52px;
-    }
-
-    .page-header {
-      gap: 24px;
-      margin-bottom: 30px;
-    }
-
-    .page-chip {
-      color: #dff8ff;
-      border-color: rgba(125, 211, 252, 0.28);
-      background: rgba(2, 8, 23, 0.66);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
-    }
-
-    h1 {
-      margin: 14px 0 10px;
-      color: #f8fbff;
-      font-size: clamp(34px, 4vw, 48px);
-      letter-spacing: -0.035em;
-      text-shadow: 0 18px 48px rgba(0, 0, 0, 0.36);
-    }
-
-    .page-subtitle {
-      color: #d4eaff;
-      font-size: 16px;
-      line-height: 1.7;
-    }
-
-    .grid {
-      gap: 28px;
-      align-items: start;
-    }
-
-    .card {
-      border-radius: 30px;
-      padding: 26px;
-      border-color: rgba(125, 211, 252, 0.24);
-      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.22);
-    }
-
-    .grid > .card:nth-child(1) {
-      background:
-        linear-gradient(180deg, rgba(245, 250, 255, 0.98), rgba(232, 243, 250, 0.96)),
-        radial-gradient(circle at 0 0, rgba(14, 165, 233, 0.14), transparent 42%);
-    }
-
-    .grid > .card:nth-child(2) {
-      background:
-        linear-gradient(180deg, rgba(250, 253, 255, 0.98), rgba(238, 247, 250, 0.96)),
-        radial-gradient(circle at 100% 0, rgba(16, 185, 129, 0.14), transparent 42%);
-    }
-
-    .card + .card {
-      margin-top: 0;
-    }
-
-    .card-header {
-      margin-bottom: 12px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid rgba(22, 78, 99, 0.12);
-    }
-
-    .card-title {
-      font-size: 23px;
-      line-height: 1.18;
-      letter-spacing: -0.02em;
-    }
-
-    .card-tag {
-      padding: 6px 11px;
-      color: #075985;
-      background: #e0f2fe;
-      font-size: 12px;
-      font-weight: 800;
-    }
-
-    .caption {
-      margin-bottom: 18px;
-      color: #536f82;
-      font-size: 14.5px;
-      line-height: 1.68;
-    }
-
-    .divider {
-      margin: 22px 0;
-      background: linear-gradient(to right, rgba(14, 165, 233, 0.22), rgba(16, 185, 129, 0.16), transparent);
-    }
-
-    .section-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 28px 0 16px;
-      padding: 12px 14px;
-      border-radius: 16px;
-      border: 1px solid rgba(14, 165, 233, 0.16);
-      background: linear-gradient(135deg, rgba(224, 242, 254, 0.82), rgba(240, 253, 250, 0.74));
-      color: #0f3a52;
-      font-size: 13.5px;
-      letter-spacing: 0.08em;
-    }
-
-    .section-title::before {
-      content: "";
-      flex: 0 0 auto;
-      width: 9px;
-      height: 9px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      box-shadow: 0 0 0 6px rgba(14, 165, 233, 0.12);
-    }
-
-    .section-title span {
-      color: #60798b;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-
-    .row {
-      gap: 16px;
-    }
-
-    .field {
-      margin-bottom: 18px;
-    }
-
-    label {
-      margin-bottom: 8px;
-      color: #16384d;
-      font-size: 13.5px;
-      font-weight: 800;
-    }
-
-    label .note {
-      color: #64798a;
-      font-size: 12px;
-      font-weight: 650;
-    }
-
-    input,
-    select {
-      min-height: 50px;
-      border-radius: 15px;
-      color: #0f2f44;
-      font-size: 15px;
-      border: 1.5px solid rgba(21, 94, 117, 0.34);
-      background:
-        linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.95),
-        0 7px 18px rgba(15, 82, 112, 0.08);
-    }
-
-    input:hover,
-    select:hover {
-      border-color: rgba(14, 116, 144, 0.52);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.95),
-        0 10px 22px rgba(15, 82, 112, 0.11);
-    }
-
-    input:focus,
-    select:focus {
-      background: #ffffff;
-      border-color: rgba(2, 132, 199, 0.86);
-      box-shadow:
-        0 0 0 4px rgba(14, 165, 233, 0.16),
-        0 12px 28px rgba(2, 132, 199, 0.15);
-    }
-
-    .field {
-      position: relative;
-    }
-
-    .field > input,
-    .field > select {
-      outline: 1px solid rgba(255, 255, 255, 0.82);
-      outline-offset: -3px;
-    }
-
-    .customer-mode-tabs {
-      gap: 10px;
-      padding: 7px;
-      margin-bottom: 18px;
-      border-radius: 20px;
-      background: #e7f4fb;
-    }
-
-    .customer-mode-tab {
-      min-height: 50px;
-      font-size: 14px;
-    }
-
-    .customer-mode-panel {
-      padding: 18px;
-      margin-bottom: 22px;
-      border-radius: 22px;
-      background: linear-gradient(135deg, rgba(248, 252, 255, 0.96), rgba(238, 250, 255, 0.92));
-      box-shadow: inset 4px 0 0 rgba(14, 165, 233, 0.24);
-    }
-
-    .room-list {
-      border-radius: 20px;
-      border-color: rgba(22, 78, 99, 0.18);
-      box-shadow: 0 12px 32px rgba(15, 82, 112, 0.08);
-    }
-
-    table {
-      font-size: 13.5px;
-    }
-
-    th,
-    td {
-      padding: 13px 14px;
-    }
-
-    th {
-      color: #23485c;
-      background: #eaf6fc;
-      font-size: 12px;
-    }
-
-    .table-empty {
-      padding: 24px;
-      font-size: 14px;
-      line-height: 1.55;
-    }
-
-    .room-guests-wrapper {
-      margin-top: 20px;
-      padding: 18px;
-      border-radius: 22px;
-      border-color: rgba(14, 165, 233, 0.22);
-      background: linear-gradient(135deg, rgba(240, 249, 255, 0.96), rgba(236, 253, 245, 0.82));
-    }
-
-    .room-guests-header {
-      margin-bottom: 14px;
-      font-size: 13.5px;
-      line-height: 1.55;
-    }
-
-    .room-guest-card {
-      margin-top: 14px;
-      padding: 16px;
-      border-radius: 18px;
-    }
-
-    .button-row {
-      margin-top: 18px;
-    }
-
-    .button,
-    .button-secondary,
-    .button-link {
-      min-height: 48px;
-      padding: 0 20px;
-      font-size: 14px;
-      font-weight: 800;
-    }
-
-    .totals {
-      margin-top: 22px;
-      padding: 18px;
-      border: 1px solid rgba(16, 185, 129, 0.18);
-      border-radius: 22px;
-      background: linear-gradient(135deg, rgba(236, 253, 245, 0.92), rgba(240, 249, 255, 0.86));
-      font-size: 15px;
-      line-height: 2;
-    }
-
-    .totals .grand-total {
-      margin-top: 4px;
-      font-size: 19px;
-    }
-
-    /* UC1 polished galaxy form skin */
-    .grid > .card:nth-child(1),
-    .grid > .card:nth-child(2) {
-      color: #eaf7ff;
-      border: 1px solid rgba(125, 211, 252, 0.24);
-      background:
-        linear-gradient(145deg, rgba(8, 13, 31, 0.92), rgba(15, 23, 42, 0.82)),
-        radial-gradient(circle at 90% 0, rgba(34, 211, 238, 0.15), transparent 34%);
-      box-shadow:
-        0 30px 88px rgba(0, 0, 0, 0.34),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
-
-    .grid > .card:nth-child(2) {
-      background:
-        linear-gradient(145deg, rgba(7, 14, 31, 0.94), rgba(9, 28, 45, 0.82)),
-        radial-gradient(circle at 94% 0, rgba(52, 211, 153, 0.14), transparent 34%);
-    }
-
-    .card-header {
-      border-bottom-color: rgba(125, 211, 252, 0.18);
-    }
-
-    .card-title,
-    .room-guest-title,
-    .totals strong {
-      color: #f8fbff;
-    }
-
-    .caption,
-    .room-guests-header,
-    label .note {
-      color: #b9d6ea;
-    }
-
-    label {
-      color: #e8f7ff;
-    }
-
-    .card-tag {
-      color: #dff8ff;
-      border-color: rgba(125, 211, 252, 0.24);
-      background: rgba(15, 23, 42, 0.72);
-    }
-
-    .divider {
-      background: linear-gradient(to right, transparent, rgba(125, 211, 252, 0.22), transparent);
-    }
-
-    .section-title,
-    .customer-mode-panel,
-    .room-guests-wrapper,
-    .totals {
-      border-color: rgba(125, 211, 252, 0.18);
-      background:
-        linear-gradient(145deg, rgba(2, 8, 23, 0.58), rgba(15, 23, 42, 0.46)),
-        radial-gradient(circle at 100% 0, rgba(34, 211, 238, 0.08), transparent 38%);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    }
-
-    .section-title {
-      color: #f8fbff;
-    }
-
-    .section-title span {
-      color: #b9d6ea;
-    }
-
-    .customer-mode-tabs {
-      border-color: rgba(125, 211, 252, 0.18);
-      background: rgba(2, 8, 23, 0.58);
-    }
-
-    .customer-mode-tab {
-      color: #b9d6ea;
-    }
-
-    .customer-mode-tab.is-active {
-      color: #031827;
-      background: linear-gradient(135deg, #67e8f9, #a7f3d0);
-      box-shadow: 0 14px 34px rgba(34, 211, 238, 0.20);
-    }
-
-    input,
-    select {
-      color: #0b2538;
-      border: 1.5px solid rgba(125, 211, 252, 0.46);
-      background: linear-gradient(180deg, #ffffff 0%, #eef8ff 100%);
-      box-shadow:
-        0 0 0 3px rgba(2, 8, 23, 0.20),
-        0 12px 28px rgba(0, 0, 0, 0.16);
-    }
-
-    input::placeholder {
-      color: #7893a6;
-    }
-
-    input[readonly] {
-      color: #526b7d;
-      background: linear-gradient(180deg, #eef6fb 0%, #dfeef6 100%);
-    }
-
-    .field > input,
-    .field > select {
-      outline: none;
-    }
-
-    input:hover,
-    select:hover {
-      border-color: rgba(103, 232, 249, 0.82);
-      box-shadow:
-        0 0 0 3px rgba(14, 165, 233, 0.16),
-        0 14px 30px rgba(0, 0, 0, 0.18);
-    }
-
-    input:focus,
-    select:focus {
-      border-color: #67e8f9;
-      box-shadow:
-        0 0 0 4px rgba(103, 232, 249, 0.18),
-        0 16px 34px rgba(14, 165, 233, 0.18);
-    }
-
-    .room-list {
-      border-color: rgba(125, 211, 252, 0.18);
-      background: rgba(2, 8, 23, 0.42);
-      box-shadow: none;
-    }
-
-    table {
-      color: #dff1ff;
-    }
-
-    th {
-      color: #bdeeff;
-      background: rgba(8, 47, 73, 0.70);
-      border-bottom-color: rgba(125, 211, 252, 0.18);
-    }
-
-    td {
-      border-bottom-color: rgba(125, 211, 252, 0.12);
-    }
-
-    tbody tr:hover {
-      background: rgba(14, 165, 233, 0.10);
-    }
-
-    .table-empty {
-      color: #bdd8ea;
-    }
-
-    .button-secondary,
-    .button-link {
-      color: #dff8ff;
-      border-color: rgba(125, 211, 252, 0.24);
-      background: rgba(2, 8, 23, 0.54);
-    }
-
-    .button {
-      color: #031827;
-      background: linear-gradient(135deg, #67e8f9, #34d399);
-      box-shadow: 0 18px 42px rgba(34, 211, 238, 0.24);
-    }
-
-    .totals {
-      color: #dff1ff;
-    }
-
-    .totals .grand-total,
-    .totals .grand-total strong {
-      color: #a7f3d0;
-    }
-
-    /* UC1 readability pass: bright work surface on galaxy background */
-    .grid {
-      grid-template-columns: minmax(0, 1.12fr) minmax(420px, .88fr);
-      gap: 30px;
-    }
-
-    .grid > .card:nth-child(1),
-    .grid > .card:nth-child(2) {
-      color: #123047;
-      border: 1px solid rgba(14, 116, 144, 0.24);
-      background:
-        linear-gradient(180deg, rgba(252, 254, 255, 0.98), rgba(237, 246, 252, 0.96)) !important;
-      box-shadow:
-        0 28px 74px rgba(0, 0, 0, 0.22),
-        inset 0 1px 0 rgba(255, 255, 255, 0.88);
-    }
-
-    .grid > .card:nth-child(2) {
-      background:
-        linear-gradient(180deg, rgba(253, 255, 255, 0.98), rgba(240, 249, 246, 0.96)) !important;
-    }
-
-    .card-header {
-      align-items: flex-start;
-      margin-bottom: 18px;
-      border-bottom: 1px solid rgba(14, 116, 144, 0.16);
-    }
-
-    .card-title,
-    .room-guest-title,
-    .totals strong {
-      color: #102a3d;
-    }
-
-    .card-title {
-      font-size: 25px;
-      line-height: 1.16;
-    }
-
-    .card-tag {
-      color: #075985;
-      border-color: rgba(14, 165, 233, 0.24);
-      background: #e0f2fe;
-    }
-
-    .caption,
-    .room-guests-header,
-    label .note {
-      color: #5c7284;
-    }
-
-    .caption {
-      font-size: 15px;
-    }
-
-    label {
-      color: #15354b;
-      font-size: 14px;
-    }
-
-    .section-title,
-    .customer-mode-panel,
-    .room-guests-wrapper,
-    .totals {
-      border: 1px solid rgba(14, 116, 144, 0.18);
-      background:
-        linear-gradient(135deg, rgba(224, 242, 254, 0.86), rgba(236, 253, 245, 0.76)) !important;
-      color: #10334a;
-      box-shadow: inset 5px 0 0 rgba(14, 165, 233, 0.28);
-    }
-
-    .section-title {
-      margin: 32px 0 18px;
-      padding: 13px 16px;
-      color: #0f3a52;
-      font-size: 14px;
-    }
-
-    .section-title span {
-      color: #60798b;
-      font-size: 13.5px;
-    }
-
-    .customer-mode-tabs {
-      border-color: rgba(14, 116, 144, 0.18);
-      background: #e6f4fb;
-    }
-
-    .customer-mode-tab {
-      color: #516a7d;
-    }
-
-    .customer-mode-tab.is-active {
-      color: #ffffff;
-      background: linear-gradient(135deg, #0284c7, #10b981);
-      box-shadow: 0 14px 30px rgba(14, 165, 233, 0.24);
-    }
-
-    .row {
-      gap: 18px;
-    }
-
-    .field {
-      margin-bottom: 20px;
-    }
-
-    input,
-    select {
-      min-height: 52px;
-      color: #0c2d43;
-      border: 1.5px solid rgba(15, 82, 112, 0.32);
-      background: #ffffff !important;
-      box-shadow:
-        0 0 0 3px rgba(255, 255, 255, 0.72),
-        0 10px 24px rgba(15, 82, 112, 0.10);
-    }
-
-    input::placeholder {
-      color: #879bad;
-    }
-
-    input[readonly] {
-      color: #486174;
-      background: #eef6fb !important;
-    }
-
-    input:hover,
-    select:hover {
-      border-color: rgba(2, 132, 199, 0.58);
-      box-shadow:
-        0 0 0 3px rgba(224, 242, 254, 0.9),
-        0 12px 26px rgba(15, 82, 112, 0.12);
-    }
-
-    input:focus,
-    select:focus {
-      border-color: #0284c7;
-      box-shadow:
-        0 0 0 4px rgba(14, 165, 233, 0.18),
-        0 14px 30px rgba(2, 132, 199, 0.14);
-    }
-
-    .room-list {
-      border-color: rgba(15, 82, 112, 0.18);
-      background: #ffffff;
-      box-shadow: 0 16px 36px rgba(15, 82, 112, 0.09);
-    }
-
-    table {
-      color: #14354b;
-      font-size: 14px;
-    }
-
-    th {
-      color: #23485c;
-      background: #e8f4fb;
-      border-bottom-color: rgba(15, 82, 112, 0.14);
-    }
-
-    td {
-      border-bottom-color: rgba(15, 82, 112, 0.11);
-    }
-
-    tbody tr:hover {
-      background: #f1f9ff;
-    }
-
-    .table-empty {
-      color: #60798b;
-    }
-
-    .room-guests-wrapper {
-      margin-top: 24px;
-      box-shadow: inset 5px 0 0 rgba(16, 185, 129, 0.28);
-    }
-
-    .button-secondary,
-    .button-link {
-      color: #123047;
-      border-color: rgba(15, 82, 112, 0.18);
-      background: #ffffff;
-      box-shadow: 0 10px 24px rgba(15, 82, 112, 0.08);
-    }
-
-    .button {
-      color: #ffffff;
-      background: linear-gradient(135deg, #0284c7, #10b981);
-      box-shadow: 0 18px 40px rgba(2, 132, 199, 0.24);
-    }
-
-    .totals {
-      color: #14354b;
-      background:
-        linear-gradient(135deg, rgba(236, 253, 245, 0.94), rgba(224, 242, 254, 0.86)) !important;
-      box-shadow: inset 5px 0 0 rgba(16, 185, 129, 0.34);
-    }
-
-    .totals .grand-total,
-    .totals .grand-total strong {
-      color: #047857;
-    }
-
-    /* UC1 overlap fix */
-    .card {
-      padding: 30px;
-    }
-
-    .row {
-      gap: 24px 28px;
-    }
-
-    .field {
-      margin-bottom: 28px;
-    }
-
-    label {
-      min-height: 24px;
-      align-items: flex-end;
-      margin-bottom: 10px;
-      line-height: 1.25;
-    }
-
-    label .note {
-      flex: 0 0 auto;
-      max-width: 48%;
-      text-align: right;
-      line-height: 1.25;
-    }
-
-    input,
-    select {
-      min-height: 48px;
-      border-radius: 14px;
-      box-shadow:
-        0 0 0 2px rgba(255, 255, 255, 0.74),
-        0 6px 16px rgba(15, 82, 112, 0.08);
-    }
-
-    input:hover,
-    select:hover {
-      box-shadow:
-        0 0 0 2px rgba(224, 242, 254, 0.95),
-        0 8px 18px rgba(15, 82, 112, 0.10);
-    }
-
-    input:focus,
-    select:focus {
-      box-shadow:
-        0 0 0 3px rgba(14, 165, 233, 0.18),
-        0 10px 22px rgba(2, 132, 199, 0.12);
-    }
-
-    .section-title {
-      margin-top: 38px;
-      margin-bottom: 22px;
-      align-items: flex-start;
-    }
-
-    .section-title span {
-      display: block;
-      margin-left: auto;
-      max-width: 58%;
-      text-align: left;
-    }
-
-    th,
-    td {
-      vertical-align: middle;
-    }
-
-    td input,
-    td select {
-      min-height: 44px;
-      border-radius: 12px;
-      font-size: 14px;
-      box-shadow:
-        0 0 0 2px rgba(255, 255, 255, 0.72),
-        0 5px 12px rgba(15, 82, 112, 0.07);
-    }
-
-    .js-service-qty {
-      width: 104px !important;
-    }
-
-    .js-service-room {
-      min-width: 150px;
-    }
-
-    /* UC1 color separation pass */
-    .grid > .card:nth-child(1) {
-      border-color: rgba(14, 116, 144, 0.30);
-      background:
-        linear-gradient(180deg, #f8fdff 0%, #e8f6ff 100%) !important;
-      box-shadow:
-        inset 8px 0 0 rgba(14, 165, 233, 0.45),
-        0 28px 74px rgba(0, 0, 0, 0.22);
-    }
-
-    .grid > .card:nth-child(2) {
-      border-color: rgba(15, 118, 110, 0.30);
-      background:
-        linear-gradient(180deg, #fbfffd 0%, #e9fbf4 100%) !important;
-      box-shadow:
-        inset 8px 0 0 rgba(16, 185, 129, 0.42),
-        0 28px 74px rgba(0, 0, 0, 0.22);
-    }
-
-    .grid > .card:nth-child(1) .section-title,
-    .grid > .card:nth-child(1) .customer-mode-panel {
-      border-color: rgba(2, 132, 199, 0.30);
-      background:
-        linear-gradient(135deg, #dff3ff 0%, #c8ebff 100%) !important;
-      box-shadow: inset 6px 0 0 #0284c7;
-    }
-
-    .grid > .card:nth-child(2) .section-title,
-    .grid > .card:nth-child(2) .room-guests-wrapper {
-      border-color: rgba(15, 118, 110, 0.30);
-      background:
-        linear-gradient(135deg, #dffaf0 0%, #c7f2e2 100%) !important;
-      box-shadow: inset 6px 0 0 #10b981;
-    }
-
-    .grid > .card:nth-child(2) .section-title:nth-of-type(2) {
-      border-color: rgba(245, 158, 11, 0.32);
-      background:
-        linear-gradient(135deg, #fff2cc 0%, #ffe4a3 100%) !important;
-      box-shadow: inset 6px 0 0 #f59e0b;
-    }
-
-    input,
-    select {
-      border-color: rgba(15, 82, 112, 0.42);
-      background: #ffffff !important;
-    }
-
-    .totals {
-      border-color: rgba(4, 120, 87, 0.30);
-      background:
-        linear-gradient(135deg, #d8fbe8 0%, #bff3d5 100%) !important;
-      box-shadow: inset 6px 0 0 #059669;
-    }
-
-    /* UC1 contrast pass: make sections and inputs clearly different */
-    .grid > .card:nth-child(1) {
-      background: linear-gradient(180deg, #d8eefb 0%, #c7e3f4 100%) !important;
-    }
-
-    .grid > .card:nth-child(2) {
-      background: linear-gradient(180deg, #d9f4e7 0%, #c8eadb 100%) !important;
-    }
-
-    .grid > .card:nth-child(1) .section-title,
-    .grid > .card:nth-child(1) .customer-mode-panel {
-      background: linear-gradient(135deg, #b8e3fb 0%, #9bd4f5 100%) !important;
-      border-color: rgba(2, 132, 199, 0.44);
-    }
-
-    .grid > .card:nth-child(2) .section-title,
-    .grid > .card:nth-child(2) .room-guests-wrapper {
-      background: linear-gradient(135deg, #b9efd7 0%, #9ee0c4 100%) !important;
-      border-color: rgba(15, 118, 110, 0.44);
-    }
-
-    .grid > .card:nth-child(2) .section-title:nth-of-type(2) {
-      background: linear-gradient(135deg, #ffe39a 0%, #ffc766 100%) !important;
-      border-color: rgba(217, 119, 6, 0.44);
-    }
-
-    input,
-    select,
-    td input,
-    td select {
-      background: #ffffff !important;
-      border: 2px solid #7f9aab;
-      box-shadow:
-        0 0 0 4px rgba(255, 255, 255, 0.76),
-        0 7px 0 rgba(15, 82, 112, 0.13),
-        0 14px 26px rgba(15, 82, 112, 0.12);
-    }
-
-    input:hover,
-    select:hover,
-    td input:hover,
-    td select:hover {
-      border-color: #0e7490;
-      box-shadow:
-        0 0 0 4px rgba(255, 255, 255, 0.84),
-        0 7px 0 rgba(14, 116, 144, 0.18),
-        0 14px 28px rgba(15, 82, 112, 0.16);
-    }
-
-    input:focus,
-    select:focus,
-    td input:focus,
-    td select:focus {
-      border-color: #0284c7;
-      box-shadow:
-        0 0 0 4px rgba(14, 165, 233, 0.24),
-        0 7px 0 rgba(2, 132, 199, 0.20),
-        0 14px 30px rgba(2, 132, 199, 0.18);
-    }
-
-    input::placeholder {
-      color: #6f879b;
-    }
-
-    /* UC1 vivid color-block palette like the BA sample */
-    .grid > .card:nth-child(1) {
-      color: #ffffff;
-      border-color: rgba(191, 219, 254, 0.72);
-      background:
-        radial-gradient(circle at 8% 8%, rgba(255, 255, 255, 0.40), transparent 12%),
-        linear-gradient(135deg, #2dd4bf 0%, #0ea5e9 52%, #4f46e5 100%) !important;
-      box-shadow:
-        0 34px 96px rgba(14, 165, 233, 0.28),
-        inset 0 0 0 1px rgba(255, 255, 255, 0.26);
-    }
-
-    .grid > .card:nth-child(2) {
-      color: #ffffff;
-      border-color: rgba(187, 247, 208, 0.72);
-      background:
-        radial-gradient(circle at 8% 8%, rgba(255, 255, 255, 0.40), transparent 12%),
-        linear-gradient(135deg, #86efac 0%, #22c55e 38%, #14b8a6 72%, #0ea5e9 100%) !important;
-      box-shadow:
-        0 34px 96px rgba(16, 185, 129, 0.26),
-        inset 0 0 0 1px rgba(255, 255, 255, 0.26);
-    }
-
-    .grid > .card .card-title,
-    .grid > .card label,
-    .grid > .card .room-guest-title,
-    .grid > .card .section-title,
-    .grid > .card .totals strong {
-      color: #ffffff !important;
-      text-shadow: 0 2px 18px rgba(15, 23, 42, 0.28);
-    }
-
-    .grid > .card .caption,
-    .grid > .card label .note,
-    .grid > .card .section-title span,
-    .grid > .card .room-guests-header {
-      color: rgba(255, 255, 255, 0.86) !important;
-    }
-
-    .grid > .card .card-tag {
-      color: #ffffff;
-      border-color: rgba(255, 255, 255, 0.34);
-      background: rgba(15, 23, 42, 0.20);
-    }
-
-    .grid > .card:nth-child(1) .section-title,
-    .grid > .card:nth-child(1) .customer-mode-panel,
-    .grid > .card:nth-child(2) .section-title,
-    .grid > .card:nth-child(2) .room-guests-wrapper {
-      border-color: rgba(255, 255, 255, 0.34);
-      background:
-        linear-gradient(135deg, rgba(15, 23, 42, 0.28), rgba(255, 255, 255, 0.10)) !important;
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-        0 18px 40px rgba(15, 23, 42, 0.16);
-    }
-
-    .grid > .card:nth-child(2) .divider + .section-title {
-      border-color: rgba(255, 255, 255, 0.42);
-      background:
-        radial-gradient(circle at 8% 8%, rgba(255, 255, 255, 0.34), transparent 16%),
-        linear-gradient(135deg, #fbbf24 0%, #fb923c 45%, #f43f5e 100%) !important;
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-        0 18px 42px rgba(251, 146, 60, 0.22);
-    }
-
-    .customer-mode-tabs {
-      border-color: rgba(255, 255, 255, 0.30);
-      background: rgba(15, 23, 42, 0.20);
-    }
-
-    .customer-mode-tab {
-      color: rgba(255, 255, 255, 0.86);
-    }
-
-    .customer-mode-tab.is-active {
-      color: #0f2f44;
-      background: #ffffff;
-      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
-    }
-
-    input,
-    select,
-    td input,
-    td select {
-      color: #0f2f44;
-      background: #ffffff !important;
-      border-color: rgba(15, 23, 42, 0.36);
-      box-shadow:
-        0 0 0 4px rgba(255, 255, 255, 0.78),
-        0 8px 0 rgba(15, 23, 42, 0.12),
-        0 16px 30px rgba(15, 23, 42, 0.16);
-    }
-
-    input[readonly] {
-      color: #40586b;
-      background: #f8fafc !important;
-    }
-
-    .room-list {
-      border-color: rgba(255, 255, 255, 0.38);
-      background: #ffffff;
-      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
-    }
-
-    .service-room-list {
-      overflow: hidden;
-    }
-
-    .service-table {
-      table-layout: fixed;
-      width: 100%;
-    }
-
-    .service-table th,
-    .service-table td {
-      padding: 14px 12px;
-      line-height: 1.2;
-      overflow-wrap: anywhere;
-    }
-
-    .service-table th:nth-child(1),
-    .service-table td:nth-child(1) {
-      width: 22%;
-    }
-
-    .service-table th:nth-child(2),
-    .service-table td:nth-child(2) {
-      width: 24%;
-    }
-
-    .service-table th:nth-child(3),
-    .service-table td:nth-child(3) {
-      width: 23%;
-    }
-
-    .service-table th:nth-child(4),
-    .service-table td:nth-child(4) {
-      width: 31%;
-    }
-
-    .service-table .js-service-qty,
-    .service-table .js-service-room {
-      width: 100% !important;
-      min-width: 0;
-      max-width: 100%;
-      margin: 0;
-    }
-
-    .service-table .js-service-qty {
-      text-align: left;
-    }
-
-    .service-table .js-service-room {
-      padding-left: 10px;
-      padding-right: 28px;
-      white-space: nowrap;
-    }
-
-    .room-list table {
-      color: #14354b;
-    }
-
-    .room-list th {
-      color: #173651;
-      background: #eaf6ff;
-    }
-
-    .room-list td {
-      background: #ffffff;
-    }
-
-    .totals {
-      color: #064e3b;
-      border-color: rgba(255, 255, 255, 0.48);
-      background:
-        linear-gradient(135deg, #bef264 0%, #34d399 52%, #14b8a6 100%) !important;
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.24),
-        0 22px 48px rgba(16, 185, 129, 0.28);
-    }
-
-    .totals .grand-total,
-    .totals .grand-total strong {
-      color: #052e24 !important;
-      text-shadow: none;
-    }
-
-    @media (max-width: 720px) {
-      label {
-        display: block;
-      }
-      label .note {
-        display: block;
-        max-width: none;
-        margin-top: 4px;
-        text-align: left;
-      }
-      .section-title span {
-        max-width: none;
-        margin: 8px 0 0;
-      }
-    }
-
-    @media (max-width: 980px) {
-      .grid { grid-template-columns: 1fr; }
-    }
-
-	    @media (max-width: 720px) {
-	      .topbar-inner, .container { padding-left: 12px; padding-right: 12px; }
-	      .page-header { flex-direction: column; }
-	      .card { padding: 20px; border-radius: 24px; }
-	      .card-title { font-size: 20px; }
-      .section-title { display: block; }
-      .section-title::before { display: inline-block; margin-right: 8px; vertical-align: middle; }
-      .row { grid-template-columns: 1fr; }
-      .button-row { align-items: stretch; }
-      .button-group { width: 100%; }
-      .button, .button-secondary, .button-link { width: 100%; }
-      .payment-qr-block { grid-template-columns: 1fr; }
-      .payment-qr-image { width: min(100%, 260px); height: auto; aspect-ratio: 1 / 1; justify-self: center; }
-      table { display: block; overflow-x: auto; white-space: nowrap; }
-	      .service-room-list { overflow-x: auto; }
-	      .service-table { min-width: 560px; }
-	    }
-
-	    /* UC1 final UI/UX pass: clean OTA-style frontdesk form, UI only. */
-	    :root {
-	      --bg-body: #eaf4ff;
-	      --surface: #ffffff;
-	      --surface-soft: #f8fbff;
-	      --bg-chip: #eef6ff;
-	      --border-soft: #d6e4f2;
-	      --table-line: #e5edf6;
-	      --text-main: #243044;
-	      --text-soft: #64748b;
-	      --text-strong: #0f172a;
-	      --accent: #006ce4;
-	      --accent-2: #00a884;
-	      --accent-3: #f59e0b;
-	      --shadow-strong: 0 10px 28px rgba(15, 36, 66, 0.08);
-	    }
-
-	    body {
-	      background: linear-gradient(180deg, #eaf4ff 0%, #f4f8fd 48%, #edf6ff 100%) !important;
-	      color: var(--text-main);
-	    }
-
-	    .system-galaxy-background {
-	      display: none !important;
-	    }
-
-	    .topbar {
-	      backdrop-filter: none;
-	      background: #ffffff !important;
-	      border-bottom: 1px solid #dbe5f1;
-	      box-shadow: 0 6px 20px rgba(15, 36, 66, 0.06);
-	    }
-
-	    .topbar-inner,
-	    .container {
-	      max-width: 1260px;
-	    }
-
-	    .container {
-	      padding-top: 18px;
-	      padding-bottom: 34px;
-	    }
-
-	    .brand-logo {
-	      border-radius: 10px;
-	      background: #006ce4;
-	      box-shadow: none;
-	    }
-
-	    .brand-title {
-	      letter-spacing: 0;
-	      text-transform: none;
-	      color: #0f172a;
-	      font-size: 16px;
-	    }
-
-	    .brand-subtitle,
-	    .user-pill,
-	    .nav-link,
-	    .topbar-clock span,
-	    .topbar-clock strong {
-	      font-size: 12px;
-	    }
-
-	    .topbar-clock,
-	    .user-pill,
-	    .nav-link {
-	      border-color: #dbe5f1;
-	      background: #f8fbff;
-	      color: #243044;
-	      box-shadow: none;
-	    }
-
-	    .nav-link.logout {
-	      color: #ffffff;
-	      border-color: #006ce4;
-	      background: #006ce4;
-	    }
-
-	    .page-header {
-	      margin-bottom: 14px;
-	    }
-
-	    .page-chip {
-	      color: #004cb8;
-	      border-color: #cfe4ff;
-	      background: #eef6ff;
-	      box-shadow: none;
-	      letter-spacing: 0;
-	      text-transform: none;
-	      font-size: 12px;
-	    }
-
-	    h1 {
-	      margin: 8px 0 0;
-	      color: #0f172a !important;
-	      font-size: 30px;
-	      line-height: 1.2;
-	      letter-spacing: 0;
-	      text-shadow: none;
-	    }
-
-	    .grid {
-	      grid-template-columns: minmax(0, 1.02fr) minmax(420px, .98fr);
-	      gap: 16px;
-	      align-items: start;
-	    }
-
-	    .card,
-	    .grid > .card:nth-child(1),
-	    .grid > .card:nth-child(2) {
-	      color: #243044;
-	      border: 1px solid #d6e4f2;
-	      border-radius: 8px;
-	      background: #ffffff !important;
-	      box-shadow: 0 10px 28px rgba(15, 36, 66, 0.08);
-	      padding: 18px;
-	    }
-
-	    .card-header {
-	      align-items: center;
-	      margin-bottom: 12px;
-	      padding-bottom: 10px;
-	      border-bottom: 1px solid #e5edf6;
-	    }
-
-	    .card-title,
-	    .room-guest-title,
-	    .totals strong,
-	    .grid > .card .card-title,
-	    .grid > .card label,
-	    .grid > .card .room-guest-title,
-	    .grid > .card .section-title,
-	    .grid > .card .totals strong {
-	      color: #0f172a !important;
-	      text-shadow: none;
-	    }
-
-	    .card-title {
-	      font-size: 19px;
-	      line-height: 1.25;
-	      letter-spacing: 0;
-	    }
-
-	    .card-tag {
-	      color: #004cb8;
-	      border-color: #cfe4ff;
-	      background: #eef6ff;
-	      border-radius: 999px;
-	      font-size: 11px;
-	      font-weight: 800;
-	    }
-
-	    .caption,
-	    .room-guests-header,
-	    label .note,
-	    .grid > .card .caption,
-	    .grid > .card label .note,
-	    .grid > .card .section-title span,
-	    .grid > .card .room-guests-header {
-	      color: #64748b !important;
-	      text-shadow: none;
-	    }
-
-	    .caption {
-	      margin-bottom: 10px;
-	      font-size: 12.5px;
-	      line-height: 1.5;
-	    }
-
-	    .divider {
-	      height: 1px;
-	      margin: 12px 0;
-	      background: #e5edf6;
-	    }
-
-	    .section-title,
-	    .grid > .card:nth-child(1) .section-title,
-	    .grid > .card:nth-child(2) .section-title,
-	    .grid > .card:nth-child(2) .divider + .section-title {
-	      display: flex;
-	      align-items: center;
-	      gap: 8px;
-	      margin: 16px 0 10px;
-	      padding: 0;
-	      border: 0;
-	      border-radius: 0;
-	      color: #0f172a !important;
-	      background: transparent !important;
-	      box-shadow: none;
-	      font-size: 13px;
-	      letter-spacing: 0;
-	      text-transform: none;
-	    }
-
-	    .section-title::before {
-	      width: 8px;
-	      height: 8px;
-	      box-shadow: none;
-	      background: #006ce4;
-	    }
-
-	    .section-title span {
-	      margin-left: 0;
-	      max-width: none;
-	      color: #64748b !important;
-	      font-size: 12px;
-	    }
-
-	    .row {
-	      gap: 10px;
-	    }
-
-	    .field {
-	      margin-bottom: 10px;
-	    }
-
-	    label {
-	      min-height: 0;
-	      align-items: center;
-	      margin-bottom: 5px;
-	      color: #243044 !important;
-	      font-size: 12px;
-	      font-weight: 750;
-	      line-height: 1.3;
-	    }
-
-	    label .note {
-	      max-width: 52%;
-	      font-size: 11px;
-	      font-weight: 600;
-	      text-align: right;
-	    }
-
-	    input,
-	    select,
-	    td input,
-	    td select {
-	      min-height: 40px;
-	      border-radius: 8px;
-	      border: 1px solid #cbd8e6;
-	      background: #ffffff !important;
-	      color: #0f172a;
-	      font-size: 13px;
-	      box-shadow: none;
-	      outline: none;
-	    }
-
-	    input:hover,
-	    select:hover,
-	    td input:hover,
-	    td select:hover {
-	      border-color: #99c7ff;
-	      box-shadow: none;
-	    }
-
-	    input:focus,
-	    select:focus,
-	    td input:focus,
-	    td select:focus {
-	      border-color: #006ce4;
-	      box-shadow: 0 0 0 3px rgba(0, 108, 228, 0.12);
-	    }
-
-	    input[readonly] {
-	      color: #64748b;
-	      background: #f1f5f9 !important;
-	    }
-
-	    .customer-mode-tabs {
-	      gap: 6px;
-	      padding: 4px;
-	      margin-bottom: 10px;
-	      border-radius: 8px;
-	      border-color: #d6e4f2;
-	      background: #f1f7ff;
-	    }
-
-	    .customer-mode-tab {
-	      min-height: 38px;
-	      border-radius: 6px;
-	      color: #475569;
-	      font-size: 13px;
-	    }
-
-	    .customer-mode-tab.is-active {
-	      color: #ffffff;
-	      background: #006ce4;
-	      box-shadow: none;
-	    }
-
-	    .customer-mode-panel,
-	    .grid > .card:nth-child(1) .customer-mode-panel,
-	    .grid > .card:nth-child(2) .room-guests-wrapper,
-	    .room-guests-wrapper {
-	      padding: 12px;
-	      margin-bottom: 12px;
-	      border: 1px solid #d6e4f2;
-	      border-radius: 8px;
-	      background: #f8fbff !important;
-	      box-shadow: none;
-	    }
-
-	    .customer-lookup-row {
-	      grid-template-columns: minmax(0, 1fr) 112px;
-	      gap: 8px;
-	    }
-
-	    .room-list {
-	      border-color: #d6e4f2;
-	      border-radius: 8px;
-	      background: #ffffff;
-	      box-shadow: none;
-	    }
-
-	    .room-list table,
-	    table {
-	      color: #243044;
-	      font-size: 12.5px;
-	    }
-
-	    th,
-	    td,
-	    .service-table th,
-	    .service-table td {
-	      padding: 9px 10px;
-	      border-bottom-color: #e5edf6;
-	      line-height: 1.35;
-	    }
-
-	    th,
-	    .room-list th {
-	      color: #475569;
-	      background: #f1f5f9;
-	      font-size: 11px;
-	      letter-spacing: 0;
-	      text-transform: none;
-	    }
-
-	    .room-list td {
-	      background: #ffffff;
-	    }
-
-	    tbody tr:hover {
-	      background: #f8fbff;
-	    }
-
-	    .table-empty {
-	      padding: 16px;
-	      color: #64748b;
-	      font-size: 12.5px;
-	    }
-
-	    .room-guests-wrapper {
-	      margin-top: 12px;
-	    }
-
-	    .room-guests-header {
-	      margin-bottom: 8px;
-	      font-size: 12px;
-	      line-height: 1.45;
-	    }
-
-	    .room-guest-card {
-	      margin-top: 8px;
-	      padding: 10px;
-	      border-radius: 8px;
-	      border-color: #d6e4f2;
-	      background: #ffffff;
-	    }
-
-	    .button-row {
-	      margin-top: 10px;
-	    }
-
-	    .button-group {
-	      gap: 8px;
-	    }
-
-	    .button,
-	    .button-secondary,
-	    .button-link {
-	      min-height: 40px;
-	      border-radius: 8px;
-	      padding: 0 13px;
-	      font-size: 13px;
-	      font-weight: 800;
-	      box-shadow: none;
-	    }
-
-	    .button {
-	      color: #ffffff;
-	      background: #006ce4;
-	    }
-
-	    .button-secondary,
-	    .button-link {
-	      color: #0f2442;
-	      border-color: #cbd8e6;
-	      background: #ffffff;
-	    }
-
-	    .totals {
-	      margin-top: 12px;
-	      padding: 12px;
-	      border: 1px solid #b7ebd3;
-	      border-radius: 8px;
-	      color: #064e3b;
-	      background: #ecfdf5 !important;
-	      box-shadow: none;
-	      font-size: 13px;
-	      line-height: 1.65;
-	    }
-
-	    .totals .grand-total,
-	    .totals .grand-total strong {
-	      color: #047857 !important;
-	      font-size: 16px;
-	      text-shadow: none;
-	    }
-
-	    .danger-banner {
-	      border-radius: 8px;
-	    }
-
-	    @media (max-width: 980px) {
-	      .grid {
-	        grid-template-columns: 1fr;
-	      }
-	    }
-
-	    @media (max-width: 720px) {
-	      .topbar-inner,
-	      .container {
-	        padding-left: 10px;
-	        padding-right: 10px;
-	      }
-
-	      .topbar-inner {
-	        min-height: 64px;
-	      }
-
-	      .container {
-	        padding-top: 12px;
-	      }
-
-	      h1 {
-	        font-size: 25px;
-	      }
-
-	      .card {
-	        padding: 14px;
-	        border-radius: 8px;
-	      }
-
-	      .row {
-	        grid-template-columns: 1fr;
-	      }
-
-	      label .note {
-	        display: inline;
-	        max-width: none;
-	        margin-top: 0;
-	      }
-
-	      .customer-lookup-row {
-	        grid-template-columns: 1fr;
-	      }
-
-	      .button,
-	      .button-secondary,
-	      .button-link {
-	        width: 100%;
-	      }
-	    }
-
-	    .grid,
-	    .grid > .card,
-	    .card,
-	    .row,
-	    .field {
-	      min-width: 0;
-	    }
-
-	    .grid > .card,
-	    .card {
-	      width: 100%;
-	      max-width: 100%;
-	    }
-
-	    .room-list,
-	    .service-room-list,
-	    .room-guests-wrapper,
-	    .customer-mode-panel {
-	      max-width: 100%;
-	      overflow-x: auto;
-	    }
-
-	    .page-chip,
-	    #formDatPhongV2 > .grid > .card > .caption {
-	      display: none;
-	    }
-
-	    @media (max-width: 720px) {
-	      .grid {
-	        grid-template-columns: minmax(0, 1fr) !important;
-	      }
-
-	      .card-header,
-	      .section-title {
-	        align-items: flex-start;
-	        flex-wrap: wrap;
-	      }
-
-	      .customer-mode-tabs {
-	        grid-template-columns: minmax(0, 1fr) !important;
-	      }
-
-	      .section-title span {
-	        flex-basis: 100%;
-	        max-width: 100%;
-	      }
-
-	      .room-list {
-	        overflow-x: auto;
-	      }
-
-	      .room-list table,
-	      .service-table {
-	        min-width: 560px;
-	      }
-	    }
-	  </style>
-</head>
-<body>
-  <div class="system-galaxy-background" aria-hidden="true">
-    <span class="system-galaxy-comet system-galaxy-comet--one"></span>
-    <span class="system-galaxy-comet system-galaxy-comet--two"></span>
-    <span class="system-galaxy-comet system-galaxy-comet--three"></span>
-    <span class="system-galaxy-comet system-galaxy-comet--four"></span>
-  </div>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-logo">BB</div>
-        <div>
-          <div class="brand-title">Bento Booking</div>
-          <div class="brand-subtitle">Bảng điều khiển · Lễ tân</div>
+<style>
+  .fd-db-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(420px, 0.98fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .fd-customer-panel {
+    display: none;
+    margin-top: 10px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fafc;
+  }
+  .fd-customer-panel.is-active {
+    display: block;
+  }
+  .fd-customer-results {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .fd-customer-card {
+    width: 100%;
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    cursor: pointer;
+    box-shadow: none !important;
+  }
+  .fd-customer-card:hover {
+    border-color: #0066cc !important;
+    background: #eff6ff !important;
+  }
+  .fd-customer-card strong {
+    display: block;
+    font-size: 13.5px;
+    color: #0f172a !important;
+  }
+  .fd-customer-card span {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: #64748b !important;
+    white-space: normal;
+  }
+  .fd-customer-selected {
+    display: none;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid #a7f3d0;
+    background: #ecfdf5;
+    color: #065f46;
+    font-size: 13px;
+  }
+  .fd-customer-selected.is-visible {
+    display: block;
+  }
+  .fd-room-guest-box {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px dashed #cbd5e1;
+    background: #f8fafc;
+  }
+  .fd-room-guest-card {
+    margin-top: 10px;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #dbe4f0;
+    background: #ffffff;
+  }
+  .fd-room-guest-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .fd-room-guest-title small {
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+  }
+  .fd-totals-card {
+    margin-top: 14px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid #a7f3d0;
+    background: #ecfdf5;
+    display: grid;
+    gap: 6px;
+    font-size: 13.5px;
+    color: #065f46;
+  }
+  .fd-totals-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .fd-totals-row--grand {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid #a7f3d0;
+    font-size: 17px;
+    font-weight: 900;
+    color: #047857;
+  }
+  .fd-danger-pill {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid #fecdd3;
+    background: #fff1f2;
+    color: #9f1239;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .fd-svc-qty {
+    width: 78px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 8px !important;
+    border-radius: 8px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    text-align: center;
+    font-weight: 700;
+  }
+  .fd-svc-room {
+    width: 100%;
+    min-width: 130px;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 28px 0 10px !important;
+    border-radius: 8px !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    font-size: 13px;
+  }
+  @media (max-width: 1120px) {
+    .fd-db-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<main class="adm-page adm-page--frontdesk" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/frontdesk/direct-booking" }) %>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Nghiệp vụ đón khách trực tiếp</span>
+          <h1>Đặt phòng trực tiếp tại quầy</h1>
+          <p>Nhập thông tin khách đại diện, chọn ngày đến – ngày đi để lọc phòng trống, thêm dịch vụ nếu cần và tạo mã QR giữ chỗ nhận cọc ngay tại quầy.</p>
         </div>
-      </div>
-      <div class="topbar-right">
-        <div class="topbar-clock" aria-label="Đồng hồ và lịch">
-          <span id="directBookingDate">--/--/----</span>
-          <strong id="directBookingTime">--:--:--</strong>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn" href="/frontdesk/checkin">Chuyển sang Nhận phòng</a>
+            <a class="adm-btn" href="/dashboard/letan">Về bảng điều hành</a>
+          </div>
         </div>
-        <div class="user-pill">Đang đăng nhập · <strong><%= userName %></strong></div>
-        <a class="nav-link" href="/frontdesk">Trang lễ tân</a>
-        <a class="nav-link logout" href="/auth/logout">Đăng xuất</a>
-      </div>
-    </div>
-  </header>
+      </header>
 
-  <main class="container">
-    <section class="page-header">
-      <div>
-        <div class="page-chip">Đặt phòng trực tiếp V2 · Lễ tân</div>
-        <h1>Đặt phòng tại quầy</h1>
-      </div>
-    </section>
+      <% if (error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert">
+          <strong>Chưa thể hoàn tất:</strong>
+          <p><%= error %></p>
+        </div>
+      <% } %>
 
-    <% if (error) { %>
-      <section class="alert alert-error"><strong>Có lỗi xảy ra:</strong><div><%= error %></div></section>
-    <% } %>
-
-    <% if (success) { %>
-      <section
-        id="paymentHoldAlert"
-        class="alert <%= paymentPending ? 'alert-warning' : 'alert-success' %>"
-        data-payment-expires-at="<%= result?.expiresAt || '' %>"
-        data-payment-hold-id="<%= result?.holdId || '' %>"
-      >
-        <strong><%= success %></strong>
-        <% if (result) { %>
-          <div><%= paymentPending ? `Mã giữ chỗ #${result.holdId}` : `Mã giao dịch #${result.transactionId}` %> · Tổng tiền <%= result.totalFormatted %></div>
-          <% if (result.paymentTransfer) { %>
-            <div id="paymentQrBlock" class="payment-qr-block">
-              <img class="payment-qr-image" src="<%= result.paymentTransfer.qrImageUrl %>" alt="QR cọc SePay" />
-              <div>
-                <div><strong>Tiền phòng:</strong> <%= result.roomAmountFormatted %> · <strong>Dịch vụ:</strong> <%= result.serviceAmountFormatted %></div>
-                <div><strong>Khuyến mãi:</strong> - <%= result.discountAmountFormatted %> · <strong>Tổng hóa đơn:</strong> <%= result.totalFormatted %></div>
-                <div><strong>Cọc 50%:</strong> <%= result.depositAmountFormatted %></div>
-                <div><strong>Nội dung:</strong> <code><%= result.paymentTransfer.content %></code></div>
-                <div><strong>Hạn giữ phòng:</strong> <span id="paymentCountdown"><%= result.paymentTransfer.expiresInMinutes %>:00</span></div>
-                <div><%= result.paymentTransfer.bankName %> · <%= result.paymentTransfer.accountNo %> · <%= result.paymentTransfer.accountName %></div>
-                <div><strong>Trạng thái:</strong> <span id="paymentStatusLine">Đang chờ SePay xác nhận cọc.</span></div>
+      <% if (success) { %>
+        <section
+          id="paymentHoldAlert"
+          class="adm-alert <%= paymentPending ? 'adm-alert--warn' : 'adm-alert--ok' %>"
+          data-payment-expires-at="<%= result?.expiresAt || '' %>"
+          data-payment-hold-id="<%= result?.holdId || '' %>"
+        >
+          <strong><%= success %></strong>
+          <% if (result) { %>
+            <p style="margin-top:4px !important">
+              <%= paymentPending ? `Mã giữ chỗ tạm #${result.holdId}` : `Mã đơn đặt phòng #${result.transactionId}` %> · Tổng hóa đơn: <strong><%= result.totalFormatted %></strong>
+            </p>
+            <% if (result.paymentTransfer) { %>
+              <div id="paymentQrBlock" class="adm-qr-panel" style="margin-top:12px">
+                <img src="<%= result.paymentTransfer.qrImageUrl %>" alt="Mã QR đặt cọc giữ phòng" />
+                <div style="display:grid;gap:8px">
+                  <div class="adm-qr-kv">
+                    <div><span>Tiền phòng &amp; Dịch vụ</span><strong><%= result.roomAmountFormatted %> + <%= result.serviceAmountFormatted %></strong></div>
+                    <div><span>Giảm giá áp dụng</span><strong>- <%= result.discountAmountFormatted %></strong></div>
+                    <div><span>Số tiền cọc (50%)</span><strong style="color:#047857"><%= result.depositAmountFormatted %></strong></div>
+                    <div><span>Thời gian giữ phòng</span><strong><span id="paymentCountdown"><%= result.paymentTransfer.expiresInMinutes %>:00</span></strong></div>
+                    <div><span>Tài khoản nhận</span><strong><%= result.paymentTransfer.bankName %> · <%= result.paymentTransfer.accountNo %></strong></div>
+                    <div><span>Nội dung chuyển khoản</span><strong><code><%= result.paymentTransfer.content %></code></strong></div>
+                  </div>
+                  <div style="font-size:13px;color:#065f46">
+                    <strong>Trạng thái:</strong> <span id="paymentStatusLine">Đang chờ khách quét mã QR thanh toán tiền cọc...</span>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div id="paymentSuccessDetails" style="display:none;margin-top:12px;"></div>
+              <div id="paymentSuccessDetails" style="display:none;margin-top:12px"></div>
+            <% } %>
           <% } %>
-        <% } %>
-      </section>
-    <% } %>
-
-    <% if (createdAccounts.length) { %>
-      <section class="card" style="margin-bottom:16px;">
-        <div class="card-header">
-          <h2 class="card-title">Tài khoản vừa tạo</h2>
-          <div class="card-tag">Hoàn tất</div>
-        </div>
-        <p class="caption">Hệ thống đã tạo tài khoản sau khi cọc thành công. Tài khoản trưởng đoàn dùng SĐT làm username, mật khẩu mặc định là <strong>123456</strong>.</p>
-        <div class="room-list">
-          <table>
-            <thead>
-              <tr>
-                <th>Họ tên</th>
-                <th>Username</th>
-                <th>Password</th>
-                <th>Vai trò</th>
-              </tr>
-            </thead>
-            <tbody>
-              <% createdAccounts.forEach((account) => { %>
-                <tr>
-                  <td><%= account.hoTen %></td>
-                  <td><strong><%= account.username %></strong></td>
-                  <td><%= account.password %></td>
-                  <td><%= account.vaiTro %></td>
-                </tr>
-              <% }) %>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    <% } %>
-
-    <div id="clientErrors" class="alert alert-error" style="display:none;">
-      <strong>Có lỗi phía trình duyệt:</strong>
-      <ul id="clientErrorsList"></ul>
-    </div>
-
-    <form method="post" action="/frontdesk/direct-booking" id="formDatPhongV2">
-      <input type="hidden" id="services_json" name="services_json" value="" />
-      <input type="hidden" id="customer_mode" name="customer_mode" value="<%= form.customer_mode || 'new' %>" />
-      <input type="hidden" id="existing_customer_id" name="existing_customer_id" value="<%= form.existing_customer_id || '' %>" />
-      <div class="grid">
-        <section class="card">
-          <div class="card-header">
-            <h2 class="card-title">Trưởng đoàn & thông tin booking</h2>
-            <div class="card-tag">Bước 1</div>
-          </div>
-          <p class="caption">Thông tin trưởng đoàn dùng để liên hệ, tạo tài khoản và gắn vào booking.</p>
-          <div class="divider"></div>
-
-          <div class="customer-mode-tabs" role="tablist" aria-label="Chọn loại khách hàng">
-            <button class="customer-mode-tab <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="existing">Khách hàng cũ</button>
-            <button class="customer-mode-tab <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="new">Khách hàng mới</button>
-          </div>
-
-          <div class="customer-mode-panel <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" id="existingCustomerPanel">
-            <div class="section-title">Tra cứu khách cũ <span>Chọn hồ sơ để không tạo trùng khách hàng/tài khoản</span></div>
-            <div class="customer-lookup-row">
-              <div class="field" style="margin-bottom:0;">
-                <label for="existingCustomerKeyword">SĐT / CCCD / email / tên</label>
-                <input id="existingCustomerKeyword" type="search" placeholder="Nhập ít nhất 2 ký tự..." autocomplete="off" />
-              </div>
-              <button class="button-secondary" type="button" id="btnLookupExistingCustomer">Tìm khách</button>
-            </div>
-            <div class="customer-results" id="existingCustomerResults"></div>
-            <div class="customer-selected-card <%= form.customer_mode === 'existing' && form.existing_customer_id ? 'is-visible' : '' %>" id="selectedCustomerCard">
-              <strong>Đã chọn khách hàng cũ</strong>
-              <span id="selectedCustomerText">Hồ sơ #<%= form.existing_customer_id || '' %> sẽ được dùng làm trưởng đoàn.</span>
-            </div>
-          </div>
-
-          <div class="customer-mode-panel <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" id="newCustomerPanel">
-            <div class="section-title">Khách hàng mới <span>Nhập hồ sơ mới, hệ thống sẽ tạo khách/tài khoản sau khi thanh toán cọc</span></div>
-            <p class="caption">Nếu khách đã từng lưu trú, hãy chuyển sang tab khách hàng cũ để tránh trùng CCCD, SĐT, email hoặc tài khoản.</p>
-          </div>
-
-          <div class="field">
-            <label>Họ tên trưởng đoàn <span class="note">Bắt buộc</span></label>
-            <input id="leader_ten_kh" name="leader_ten_kh" value="<%= form.leader_ten_kh %>" placeholder="Nguyen Van A" />
-            <div class="error-msg" id="err_leader_ten_kh"></div>
-          </div>
-
-          <div class="row">
-            <div class="field">
-              <label>CCCD trưởng đoàn <span class="note">9-12 chữ số</span></label>
-              <input id="leader_cccd" name="leader_cccd" value="<%= form.leader_cccd %>" placeholder="012345678901" />
-              <div class="error-msg" id="err_leader_cccd"></div>
-            </div>
-            <div class="field">
-              <label>Số điện thoại <span class="note">Bắt đầu bằng 0</span></label>
-              <input id="leader_sdt" name="leader_sdt" value="<%= form.leader_sdt %>" placeholder="0900000000" />
-              <div class="error-msg" id="err_leader_sdt"></div>
-            </div>
-          </div>
-
-          <div class="row">
-            <div class="field">
-              <label>Email <span class="note">Bắt buộc</span></label>
-              <input id="leader_email" type="email" name="leader_email" value="<%= form.leader_email %>" placeholder="leader@example.com" />
-              <div class="error-msg" id="err_leader_email"></div>
-            </div>
-            <div class="field">
-              <label>Địa chỉ <span class="note">Không bắt buộc</span></label>
-              <input name="leader_diachi" value="<%= form.leader_diachi %>" placeholder="Dia chi lien he" />
-            </div>
-          </div>
-
-          <div class="section-title">Thông tin đặt phòng <span>Tìm phòng trước, sau đó mới chốt booking</span></div>
-
-          <div class="row">
-            <div class="field">
-              <label>Ngày đến</label>
-              <input id="ngay_den" type="date" name="ngay_den" value="<%= form.ngay_den %>" />
-              <div class="error-msg" id="err_ngay_den"></div>
-            </div>
-            <div class="field">
-              <label>Ngày đi</label>
-              <input id="ngay_di" type="date" name="ngay_di" value="<%= form.ngay_di %>" />
-              <div class="error-msg" id="err_ngay_di"></div>
-            </div>
-          </div>
-
-          <div class="row">
-            <div class="field">
-              <label>Số đêm</label>
-              <input id="so_dem_display" value="<%= form.so_dem || '' %>" readonly />
-              <input id="so_dem" type="hidden" name="so_dem" value="<%= form.so_dem || '' %>" />
-            </div>
-            <div class="field">
-              <label>Số khách ước tính</label>
-              <input id="so_nguoi" type="number" min="1" name="so_nguoi" value="<%= form.so_nguoi %>" />
-              <div class="error-msg" id="err_so_nguoi"></div>
-            </div>
-          </div>
-
-          <div class="row">
-            <div class="field">
-              <label>Khuyến mãi</label>
-              <select name="ma_khuyen_mai" id="ma_khuyen_mai">
-                <option value="">-- Không áp dụng --</option>
-                <% payload.promotions.forEach((promotion) => { %>
-                  <option
-                    value="<%= promotion.id %>"
-                    data-discount-type="<%= promotion.loaiUuDai %>"
-                    data-discount-value="<%= promotion.mucUuDai %>"
-                    <%= String(form.ma_khuyen_mai) === String(promotion.id) ? "selected" : "" %>
-                  >
-                    <%= promotion.maGiamGia ? `${promotion.maGiamGia} · ` : "" %><%= promotion.tenChuongTrinh %> · <%= promotion.loaiUuDai %> · <%= promotion.mucUuDai %>
-                  </option>
-                <% }) %>
-              </select>
-            </div>
-            <div class="field">
-              <label>Ghi chú chung</label>
-              <input name="ghichu" value="<%= form.ghichu %>" placeholder="Yeu cau dac biet, luu y booking..." />
-            </div>
-          </div>
-
-          <div class="button-row">
-            <span></span>
-            <div class="button-group">
-              <a class="button-link" href="/frontdesk/direct-booking">Làm mới</a>
-              <button class="button-secondary" type="submit" name="btn_action" value="search">Tìm phòng phù hợp</button>
-            </div>
-          </div>
         </section>
+      <% } %>
 
-        <section class="card">
-          <div class="card-header">
-            <h2 class="card-title">Phòng, khách theo phòng và dịch vụ</h2>
-            <div class="card-tag">Bước 2-3</div>
+      <% if (createdAccounts.length) { %>
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Tài khoản khách hàng vừa được cấp</h2>
+              <p>Hệ thống tự động tạo tài khoản tra cứu đơn cho trưởng đoàn (tên đăng nhập là số điện thoại, mật khẩu mặc định <strong>123456</strong>).</p>
+            </div>
+            <span class="adm-badge adm-badge--ok">Đã kích hoạt</span>
           </div>
-          <p class="caption">
-            Chọn ít nhất một phòng sau khi tìm kiếm. Nếu khách ở từng phòng khác trưởng đoàn thì nhập riêng thông tin theo phòng.
-          </p>
-          <div class="divider"></div>
-
-          <div class="section-title">Danh sách phòng phù hợp</div>
-          <div class="room-list">
-            <table>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
               <thead>
                 <tr>
-                  <th></th>
-                  <th>Phòng</th>
-                  <th>Loại</th>
-                  <th>Sức chứa</th>
-                  <th>Giá / đêm</th>
-                  <th>View</th>
+                  <th>Họ tên khách</th>
+                  <th>Tên đăng nhập</th>
+                  <th>Mật khẩu mặc định</th>
+                  <th>Vai trò</th>
                 </tr>
               </thead>
               <tbody>
-                <% if (!hasSearch) { %>
-                  <tr><td class="table-empty" colspan="6">Chưa tìm kiếm. Nhập ngày đến, ngày đi và số khách rồi bấm “Tìm phòng phù hợp”.</td></tr>
-                <% } else if (!searchRooms.length) { %>
-                  <tr><td class="table-empty" colspan="6">Không còn phòng phù hợp cho bộ lọc hiện tại.</td></tr>
-                <% } else { %>
-                  <% searchRooms.forEach((room) => { %>
-                    <tr data-room-id="<%= room.id %>" data-room-name="<%= room.soPhong %>" data-room-price="<%= room.gia %>">
-                      <td>
-                        <input
-                          type="checkbox"
-                          class="room-checkbox"
-                          name="rooms[]"
-                          value="<%= room.id %>"
-                          <%= selectedRooms.includes(Number(room.id)) ? "checked" : "" %>
-                        />
-                      </td>
-                      <td><strong>P<%= room.soPhong %></strong></td>
-                      <td><%= room.loaiPhong %></td>
-                      <td><%= room.soKhachToiDa %> khách</td>
-                      <td><%= room.giaFormatted %></td>
-                      <td><%= room.viewPhong || "-" %></td>
-                    </tr>
-                  <% }) %>
-                <% } %>
+                <% createdAccounts.forEach((account) => { %>
+                  <tr>
+                    <td><%= account.hoTen %></td>
+                    <td><strong><%= account.username %></strong></td>
+                    <td><code><%= account.password %></code></td>
+                    <td><%= account.vaiTro %></td>
+                  </tr>
+                <% }) %>
               </tbody>
             </table>
           </div>
+        </section>
+      <% } %>
 
-          <div class="room-guests-wrapper" id="roomGuestsWrapper">
-            <div class="room-guests-header">
-              <strong>Khách theo từng phòng</strong>
-              <span>Để trống nghĩa là dùng thông tin trưởng đoàn cho phòng đó.</span>
+      <div id="clientErrors" class="adm-alert adm-alert--danger" style="display:none" role="alert">
+        <strong>Vui lòng kiểm tra lại các thông tin sau:</strong>
+        <ul id="clientErrorsList" style="margin:6px 0 0 18px;padding:0"></ul>
+      </div>
+
+      <form method="post" action="/frontdesk/direct-booking" id="formDatPhongV2">
+        <input type="hidden" id="services_json" name="services_json" value="" />
+        <input type="hidden" id="customer_mode" name="customer_mode" value="<%= form.customer_mode || 'new' %>" />
+        <input type="hidden" id="existing_customer_id" name="existing_customer_id" value="<%= form.existing_customer_id || '' %>" />
+
+        <div class="fd-db-grid">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Bước 1 · Người đại diện &amp; Ngày lưu trú</h2>
+                <p>Chọn hồ sơ khách cũ hoặc nhập khách mới, sau đó bấm <strong>Tìm phòng trống</strong>.</p>
+              </div>
+              <span class="adm-badge adm-badge--info">Bước 1 / 2</span>
             </div>
-            <div id="roomGuestsContainer">
-              <% selectedRooms.forEach((roomId) => {
-                const guest = roomGuests[String(roomId)] || {};
-                const roomMeta = roomLookup.get(Number(roomId));
-                const roomLabel = roomMeta?.soPhong ? `Phòng ${roomMeta.soPhong}` : `Phòng #${roomId}`;
-              %>
-                <div class="room-guest-card" data-room-id="<%= roomId %>">
-                  <div class="room-guest-title">
-                    <span><%= roomLabel %></span>
-                    <small>Để trống = dùng trưởng đoàn</small>
-                  </div>
-                  <div class="field">
-                    <label>Tên khách phòng</label>
-                    <input name="room_guests[<%= roomId %>][TenKhach]" value="<%= guest.TenKhach || '' %>" placeholder="Nếu khác trưởng đoàn" />
-                  </div>
-                  <div class="row">
-                    <div class="field">
-                      <label>CCCD khách</label>
-                      <input name="room_guests[<%= roomId %>][CCCD]" value="<%= guest.CCCD || '' %>" placeholder="9-12 chữ số" />
-                    </div>
-                    <div class="field">
-                      <label>SĐT khách</label>
-                      <input name="room_guests[<%= roomId %>][SDT]" value="<%= guest.SDT || '' %>" placeholder="Nếu khác trưởng đoàn" />
-                    </div>
-                  </div>
-                  <div class="row">
-                    <div class="field">
-                      <label>Email khách</label>
-                      <input type="email" name="room_guests[<%= roomId %>][Email]" value="<%= guest.Email || '' %>" placeholder="Nếu khác trưởng đoàn" />
-                    </div>
-                    <div class="field">
-                      <label>Địa chỉ khách</label>
-                      <input name="room_guests[<%= roomId %>][DiaChi]" value="<%= guest.DiaChi || '' %>" placeholder="Nếu khác trưởng đoàn" />
-                    </div>
-                  </div>
+
+            <div class="adm-seg-tabs" role="tablist" aria-label="Phân loại khách hàng">
+              <button class="adm-seg-tab <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="new">Khách mới lần đầu</button>
+              <button class="adm-seg-tab <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" type="button" data-customer-mode-tab="existing">Khách cũ đã lưu trú</button>
+            </div>
+
+            <div class="fd-customer-panel <%= form.customer_mode === 'existing' ? 'is-active' : '' %>" id="existingCustomerPanel">
+              <div class="adm-search-inline">
+                <div class="adm-field" style="grid-column:auto">
+                  <label for="existingCustomerKeyword">Tìm khách cũ theo SĐT, CCCD, Email hoặc Họ tên</label>
+                  <input id="existingCustomerKeyword" type="search" placeholder="Nhập ít nhất 2 ký tự rồi bấm Tìm khách..." autocomplete="off" />
                 </div>
-              <% }) %>
+                <div class="adm-search-inline__actions">
+                  <button class="adm-btn adm-btn--primary" type="button" id="btnLookupExistingCustomer">Tìm khách</button>
+                </div>
+              </div>
+              <div class="fd-customer-results" id="existingCustomerResults"></div>
+              <div class="fd-customer-selected <%= form.customer_mode === 'existing' && form.existing_customer_id ? 'is-visible' : '' %>" id="selectedCustomerCard">
+                <strong>Đã chọn hồ sơ khách hàng cũ</strong>
+                <div id="selectedCustomerText" style="margin-top:2px">Mã hồ sơ #<%= form.existing_customer_id || '' %> sẽ đứng tên người đại diện đơn này.</div>
+              </div>
             </div>
-          </div>
 
-          <div class="divider"></div>
-          <div class="section-title">Dịch vụ kèm theo <span>Số lượng > 0 bắt buộc phải gán vào một phòng đã chọn</span></div>
+            <div class="fd-customer-panel <%= form.customer_mode !== 'existing' ? 'is-active' : '' %>" id="newCustomerPanel">
+              <div style="font-size:13px;color:#475569;line-height:1.5">
+                Nhập thông tin khách mới bên dưới. Nếu khách báo đã từng ở hệ thống, hãy chuyển sang mục <strong>Khách cũ đã lưu trú</strong> để tự điền nhanh và tránh trùng SĐT/CCCD.
+              </div>
+            </div>
 
-          <% if (!payload.services.length) { %>
-            <div class="caption">Hiện chưa có dịch vụ hoạt động.</div>
-          <% } else { %>
-            <div class="room-list service-room-list">
-              <table class="service-table">
+            <div class="adm-form-grid" style="margin-top:14px">
+              <div class="adm-field adm-field--12">
+                <label for="leader_ten_kh">Họ và tên người đại diện <span class="adm-req">*</span> <span class="adm-label-note">Bắt buộc</span></label>
+                <input id="leader_ten_kh" name="leader_ten_kh" value="<%= form.leader_ten_kh %>" placeholder="VD: Nguyễn Văn An" />
+                <div class="adm-field-error" id="err_leader_ten_kh"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="leader_cccd">Số CCCD / Hộ chiếu <span class="adm-req">*</span> <span class="adm-label-note">9–12 chữ số</span></label>
+                <input id="leader_cccd" name="leader_cccd" value="<%= form.leader_cccd %>" placeholder="VD: 079202001234" />
+                <div class="adm-field-error" id="err_leader_cccd"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="leader_sdt">Số điện thoại liên hệ <span class="adm-req">*</span> <span class="adm-label-note">10 số</span></label>
+                <input id="leader_sdt" name="leader_sdt" value="<%= form.leader_sdt %>" placeholder="VD: 0901234567" />
+                <div class="adm-field-error" id="err_leader_sdt"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="leader_email">Địa chỉ Email <span class="adm-req">*</span></label>
+                <input id="leader_email" type="email" name="leader_email" value="<%= form.leader_email %>" placeholder="VD: khachhang@gmail.com" />
+                <div class="adm-field-error" id="err_leader_email"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="leader_diachi">Địa chỉ liên hệ <span class="adm-label-note">Tùy chọn</span></label>
+                <input id="leader_diachi" name="leader_diachi" value="<%= form.leader_diachi %>" placeholder="Số nhà, đường, tỉnh/thành phố" />
+              </div>
+            </div>
+
+            <div class="adm-section-label">
+              <span>Thời gian lưu trú &amp; Ưu đãi</span>
+              <small>Chọn ngày đến, ngày đi rồi bấm Tìm phòng trống</small>
+            </div>
+
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--6">
+                <label for="ngay_den">Ngày nhận phòng <span class="adm-req">*</span></label>
+                <input id="ngay_den" type="date" name="ngay_den" value="<%= form.ngay_den %>" />
+                <div class="adm-field-error" id="err_ngay_den"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="ngay_di">Ngày trả phòng <span class="adm-req">*</span></label>
+                <input id="ngay_di" type="date" name="ngay_di" value="<%= form.ngay_di %>" />
+                <div class="adm-field-error" id="err_ngay_di"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="so_dem_display">Số đêm lưu trú</label>
+                <input id="so_dem_display" value="<%= form.so_dem || '' %>" readonly placeholder="Tự động tính" />
+                <input id="so_dem" type="hidden" name="so_dem" value="<%= form.so_dem || '' %>" />
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="so_nguoi">Tổng số khách dự kiến <span class="adm-req">*</span></label>
+                <input id="so_nguoi" type="number" min="1" name="so_nguoi" value="<%= form.so_nguoi %>" />
+                <div class="adm-field-error" id="err_so_nguoi"></div>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="ma_khuyen_mai">Chương trình giảm giá</label>
+                <select name="ma_khuyen_mai" id="ma_khuyen_mai">
+                  <option value="">-- Không áp dụng mã giảm giá --</option>
+                  <% payload.promotions.forEach((promotion) => { %>
+                    <option
+                      value="<%= promotion.id %>"
+                      data-discount-type="<%= promotion.loaiUuDai %>"
+                      data-discount-value="<%= promotion.mucUuDai %>"
+                      <%= String(form.ma_khuyen_mai) === String(promotion.id) ? "selected" : "" %>
+                    >
+                      <%= formatPromoOption(promotion) %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field adm-field--6">
+                <label for="ghichu">Ghi chú yêu cầu của khách</label>
+                <input id="ghichu" name="ghichu" value="<%= form.ghichu %>" placeholder="VD: Tầng thấp, thêm gối, nhận phòng trễ..." />
+              </div>
+            </div>
+
+            <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between">
+              <a class="adm-btn" href="/frontdesk/direct-booking">Làm mới biểu mẫu</a>
+              <button class="adm-btn adm-btn--primary" type="submit" name="btn_action" value="search">1. Tìm phòng trống phù hợp</button>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Bước 2 · Chọn phòng, Dịch vụ &amp; Giữ chỗ</h2>
+                <p>Tích chọn ít nhất 1 phòng trống. Nếu nhiều phòng có người ở riêng, có thể ghi tên từng phòng bên dưới.</p>
+              </div>
+              <span class="adm-badge adm-badge--ok">Bước 2 / 2</span>
+            </div>
+
+            <div class="adm-section-label" style="margin-top:0">
+              <span>Danh sách phòng trống (<%= searchRooms.length %>)</span>
+              <% if (searchRooms.length > 6) { %>
+                <input id="quickRoomFilter" type="search" placeholder="Lọc nhanh số phòng, cơ sở, hạng phòng..." style="height:32px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px;min-width:220px;background:#fff;color:#0f172a" />
+              <% } %>
+            </div>
+
+            <div class="adm-table-wrap adm-scroll-box">
+              <table class="adm-table adm-table--compact" id="availableRoomsTable">
                 <thead>
                   <tr>
-                    <th>Dịch vụ</th>
-                    <th>Giá</th>
-                    <th>Số lượng</th>
-                    <th>Phòng sử dụng</th>
+                    <th style="width:38px">Chọn</th>
+                    <th>Phòng</th>
+                    <th>Cơ sở &amp; Hạng phòng</th>
+                    <th style="text-align:right">Giá / đêm</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <% payload.services.forEach((service) => { %>
+                  <% if (!hasSearch) { %>
                     <tr>
-                      <td><%= service.tenDichVu %></td>
-                      <td><%= service.giaDichVuFormatted %></td>
-                      <td>
-                        <input
-                          type="number"
-                          min="0"
-                          style="width:90px;"
-                          class="js-service-qty"
-                          name="services[<%= service.id %>]"
-                          data-price="<%= service.giaDichVu %>"
-                          value="<%= serviceQuantities[String(service.id)] || 0 %>"
-                        />
-                      </td>
-                      <td>
-                        <select
-                          class="js-service-room"
-                          name="services_room[<%= service.id %>]"
-                          data-selected-room="<%= serviceRooms[String(service.id)] || '' %>"
-                        >
-                          <option value="">-- Chọn phòng --</option>
-                          <% selectedRooms.forEach((roomId) => {
-                            const roomMeta = roomLookup.get(Number(roomId));
-                            const roomLabel = roomMeta?.soPhong ? `Phòng ${roomMeta.soPhong}` : `Phòng #${roomId}`;
-                          %>
-                            <option value="<%= roomId %>" <%= String(serviceRooms[String(service.id)] || '') === String(roomId) ? "selected" : "" %>><%= roomLabel %></option>
-                          <% }) %>
-                        </select>
+                      <td colspan="4" style="text-align:center;padding:22px;color:#64748b">
+                        Chưa lọc phòng trống. Hãy chọn <strong>Ngày nhận</strong>, <strong>Ngày trả</strong> ở Bước 1 rồi bấm <strong>1. Tìm phòng trống phù hợp</strong>.
                       </td>
                     </tr>
-                  <% }) %>
+                  <% } else if (!searchRooms.length) { %>
+                    <tr>
+                      <td colspan="4" style="text-align:center;padding:22px;color:#9f1239;font-weight:700">
+                        Không còn phòng trống phù hợp trong khoảng ngày này. Vui lòng đổi ngày lưu trú khác.
+                      </td>
+                    </tr>
+                  <% } else { %>
+                    <% searchRooms.forEach((room) => { %>
+                      <tr
+                        data-room-id="<%= room.id %>"
+                        data-room-name="<%= room.soPhong %>"
+                        data-room-price="<%= room.gia %>"
+                        data-room-search="<%= `${room.soPhong} ${fmtHotel(room.khachSan)} ${fmtLoc(room.tinhThanh)} ${room.loaiPhong} ${room.viewPhong || ''}`.toLowerCase() %>"
+                      >
+                        <td>
+                          <input
+                            type="checkbox"
+                            class="room-checkbox"
+                            name="rooms[]"
+                            value="<%= room.id %>"
+                            style="width:18px;height:18px;accent-color:#0066cc"
+                            <%= selectedRooms.includes(Number(room.id)) ? "checked" : "" %>
+                          />
+                        </td>
+                        <td style="white-space:nowrap"><strong>P<%= room.soPhong %></strong></td>
+                        <td>
+                          <strong><%= room.loaiPhong %></strong> <span style="font-size:12px;color:#475569">· Tối đa <%= room.soKhachToiDa %> khách</span>
+                          <div style="font-size:12px;color:#64748b"><%= fmtHotel(room.khachSan) %><%= room.tinhThanh ? ` · ${fmtLoc(room.tinhThanh)}` : "" %></div>
+                        </td>
+                        <td style="text-align:right;white-space:nowrap"><strong><%= room.giaFormatted %></strong></td>
+                      </tr>
+                    <% }) %>
+                  <% } %>
                 </tbody>
               </table>
             </div>
-          <% } %>
 
-          <div class="totals">
-            <div>Tiền phòng: <strong id="sumRoom">0 đ</strong></div>
-            <div>Tiền dịch vụ: <strong id="sumService">0 đ</strong></div>
-            <div>Khuyến mãi: <strong id="sumDiscount">- 0 đ</strong></div>
-            <div class="grand-total">Tổng thanh toán: <strong id="sumTotal">0 đ</strong></div>
-          </div>
-
-          <div class="button-row" style="margin-top:16px;">
-            <div class="danger-banner" id="btnDanger">Thiếu hoặc sai thông tin. Vui lòng kiểm tra lại các ô màu đỏ.</div>
-            <div class="button-group">
-              <button class="button" type="submit" name="btn_action" value="book">Giữ phòng & tạo QR cọc</button>
+            <div class="fd-room-guest-box" id="roomGuestsWrapper">
+              <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#475569">
+                <strong style="color:#0f172a">Người đại diện theo từng phòng đã chọn</strong>
+                <span>Bỏ trống = mặc định lấy thông tin người đại diện ở Bước 1</span>
+              </div>
+              <div id="roomGuestsContainer">
+                <% selectedRooms.forEach((roomId) => {
+                  const guest = roomGuests[String(roomId)] || {};
+                  const roomMeta = roomLookup.get(Number(roomId));
+                  const roomLabel = roomMeta?.soPhong ? `Phòng ${roomMeta.soPhong}` : `Phòng #${roomId}`;
+                %>
+                  <div class="fd-room-guest-card room-guest-card" data-room-id="<%= roomId %>">
+                    <div class="fd-room-guest-title">
+                      <span><%= roomLabel %></span>
+                      <small>Bỏ trống nếu trùng người đại diện</small>
+                    </div>
+                    <div class="adm-form-grid">
+                      <div class="adm-field adm-field--12">
+                        <label>Họ tên khách ở phòng</label>
+                        <input name="room_guests[<%= roomId %>][TenKhach]" value="<%= guest.TenKhach || '' %>" placeholder="Nhập nếu khác người đại diện" />
+                      </div>
+                      <div class="adm-field adm-field--6">
+                        <label>Số CCCD</label>
+                        <input name="room_guests[<%= roomId %>][CCCD]" value="<%= guest.CCCD || '' %>" placeholder="9–12 chữ số" />
+                      </div>
+                      <div class="adm-field adm-field--6">
+                        <label>Số điện thoại</label>
+                        <input name="room_guests[<%= roomId %>][SDT]" value="<%= guest.SDT || '' %>" placeholder="Số điện thoại khách phòng" />
+                      </div>
+                      <div class="adm-field adm-field--6">
+                        <label>Email</label>
+                        <input type="email" name="room_guests[<%= roomId %>][Email]" value="<%= guest.Email || '' %>" placeholder="Tùy chọn" />
+                      </div>
+                      <div class="adm-field adm-field--6">
+                        <label>Địa chỉ</label>
+                        <input name="room_guests[<%= roomId %>][DiaChi]" value="<%= guest.DiaChi || '' %>" placeholder="Tùy chọn" />
+                      </div>
+                    </div>
+                  </div>
+                <% }) %>
+              </div>
             </div>
-          </div>
-        </section>
-      </div>
-    </form>
-  </main>
 
-  <script>
-    (() => {
-      const dateEl = document.getElementById("directBookingDate");
-      const timeEl = document.getElementById("directBookingTime");
-      if (!dateEl || !timeEl) return;
-      const updateClock = () => {
-        const now = new Date();
-        dateEl.textContent = now.toLocaleDateString("vi-VN", {
-          weekday: "short",
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric"
-        });
-        timeEl.textContent = now.toLocaleTimeString("vi-VN", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit"
-        });
-      };
-      updateClock();
-      window.setInterval(updateClock, 1000);
+            <div class="adm-section-label">
+              <span>Dịch vụ đặt kèm (không bắt buộc)</span>
+              <small>Nếu nhập số lượng &gt; 0, cần chọn phòng sử dụng</small>
+            </div>
+
+            <% if (!payload.services.length) { %>
+              <div class="adm-empty" style="padding:16px">Hiện chưa có dịch vụ đi kèm nào đang mở bán.</div>
+            <% } else { %>
+              <div class="adm-table-wrap adm-scroll-box" style="max-height:260px">
+                <table class="adm-table adm-table--compact">
+                  <thead>
+                    <tr>
+                      <th>Tên dịch vụ</th>
+                      <th style="white-space:nowrap">Đơn giá</th>
+                      <th style="width:82px">SL</th>
+                      <th>Gán vào phòng</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% payload.services.forEach((service) => { %>
+                      <tr>
+                        <td><strong><%= capFirst(service.tenDichVu) %></strong></td>
+                        <td style="white-space:nowrap"><%= service.giaDichVuFormatted %></td>
+                        <td>
+                          <input
+                            type="number"
+                            min="0"
+                            class="js-service-qty fd-svc-qty"
+                            name="services[<%= service.id %>]"
+                            data-price="<%= service.giaDichVu %>"
+                            value="<%= serviceQuantities[String(service.id)] || 0 %>"
+                          />
+                        </td>
+                        <td>
+                          <select
+                            class="js-service-room fd-svc-room"
+                            name="services_room[<%= service.id %>]"
+                            data-selected-room="<%= serviceRooms[String(service.id)] || '' %>"
+                          >
+                            <option value="">-- Chọn phòng --</option>
+                            <% selectedRooms.forEach((roomId) => {
+                              const roomMeta = roomLookup.get(Number(roomId));
+                              const roomLabel = roomMeta?.soPhong ? `Phòng ${roomMeta.soPhong}` : `Phòng #${roomId}`;
+                            %>
+                              <option value="<%= roomId %>" <%= String(serviceRooms[String(service.id)] || '') === String(roomId) ? "selected" : "" %>><%= roomLabel %></option>
+                            <% }) %>
+                          </select>
+                        </td>
+                      </tr>
+                    <% }) %>
+                  </tbody>
+                </table>
+              </div>
+            <% } %>
+
+            <div class="fd-totals-card" aria-live="polite">
+              <div class="fd-totals-row"><span>Tiền phòng tạm tính:</span><strong id="sumRoom">0 đ</strong></div>
+              <div class="fd-totals-row"><span>Tiền dịch vụ đi kèm:</span><strong id="sumService">0 đ</strong></div>
+              <div class="fd-totals-row"><span>Giảm giá khuyến mãi:</span><strong id="sumDiscount">- 0 đ</strong></div>
+              <div class="fd-totals-row fd-totals-row--grand"><span>Tổng thanh toán dự kiến:</span><strong id="sumTotal">0 đ</strong></div>
+            </div>
+
+            <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
+              <div class="fd-danger-pill" id="btnDanger">Thiếu hoặc sai thông tin — vui lòng xem thông báo đỏ phía trên.</div>
+              <button class="adm-btn adm-btn--ok" type="submit" name="btn_action" value="book" style="margin-left:auto">
+                2. Giữ phòng &amp; Tạo mã QR đặt cọc
+              </button>
+            </div>
+          </section>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("formDatPhongV2");
+    const clientErrors = document.getElementById("clientErrors");
+    const clientErrorsList = document.getElementById("clientErrorsList");
+    const btnDanger = document.getElementById("btnDanger");
+    const roomGuestsContainer = document.getElementById("roomGuestsContainer");
+    const customerModeInput = document.getElementById("customer_mode");
+    const existingCustomerIdInput = document.getElementById("existing_customer_id");
+    const modeTabs = document.querySelectorAll("[data-customer-mode-tab]");
+    const existingPanel = document.getElementById("existingCustomerPanel");
+    const newPanel = document.getElementById("newCustomerPanel");
+    const existingKeyword = document.getElementById("existingCustomerKeyword");
+    const lookupExistingButton = document.getElementById("btnLookupExistingCustomer");
+    const existingResults = document.getElementById("existingCustomerResults");
+    const selectedCustomerCard = document.getElementById("selectedCustomerCard");
+    const selectedCustomerText = document.getElementById("selectedCustomerText");
+    const quickRoomFilter = document.getElementById("quickRoomFilter");
+
+    quickRoomFilter?.addEventListener("input", () => {
+      const q = (quickRoomFilter.value || "").trim().toLowerCase();
+      document.querySelectorAll("#availableRoomsTable tbody tr[data-room-id]").forEach((row) => {
+        const hay = row.getAttribute("data-room-search") || "";
+        row.style.display = !q || hay.includes(q) ? "" : "none";
+      });
+    });
+
+    const fields = {
+      leader_ten_kh: document.getElementById("leader_ten_kh"),
+      leader_cccd: document.getElementById("leader_cccd"),
+      leader_sdt: document.getElementById("leader_sdt"),
+      leader_email: document.getElementById("leader_email"),
+      ngay_den: document.getElementById("ngay_den"),
+      ngay_di: document.getElementById("ngay_di"),
+      so_nguoi: document.getElementById("so_nguoi")
+    };
+
+    const errsDom = {
+      leader_ten_kh: document.getElementById("err_leader_ten_kh"),
+      leader_cccd: document.getElementById("err_leader_cccd"),
+      leader_sdt: document.getElementById("err_leader_sdt"),
+      leader_email: document.getElementById("err_leader_email"),
+      ngay_den: document.getElementById("err_ngay_den"),
+      ngay_di: document.getElementById("err_ngay_di"),
+      so_nguoi: document.getElementById("err_so_nguoi")
+    };
+
+    const touched = {
+      leader_ten_kh: false,
+      leader_cccd: false,
+      leader_sdt: false,
+      leader_email: false,
+      ngay_den: false,
+      ngay_di: false,
+      so_nguoi: false
+    };
+
+    const todayInputDate = (() => {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, "0");
+      const day = String(now.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
     })();
 
-    document.addEventListener("DOMContentLoaded", () => {
-      const form = document.getElementById("formDatPhongV2");
-      const clientErrors = document.getElementById("clientErrors");
-      const clientErrorsList = document.getElementById("clientErrorsList");
-      const btnDanger = document.getElementById("btnDanger");
-      const roomGuestsContainer = document.getElementById("roomGuestsContainer");
-      const customerModeInput = document.getElementById("customer_mode");
-      const existingCustomerIdInput = document.getElementById("existing_customer_id");
-      const modeTabs = document.querySelectorAll("[data-customer-mode-tab]");
-      const existingPanel = document.getElementById("existingCustomerPanel");
-      const newPanel = document.getElementById("newCustomerPanel");
-      const existingKeyword = document.getElementById("existingCustomerKeyword");
-      const lookupExistingButton = document.getElementById("btnLookupExistingCustomer");
-      const existingResults = document.getElementById("existingCustomerResults");
-      const selectedCustomerCard = document.getElementById("selectedCustomerCard");
-      const selectedCustomerText = document.getElementById("selectedCustomerText");
+    function isValidDateInput(value) {
+      const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return false;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const parsed = new Date(year, month - 1, day);
+      return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+    }
 
-      const fields = {
-        leader_ten_kh: document.getElementById("leader_ten_kh"),
-        leader_cccd: document.getElementById("leader_cccd"),
-        leader_sdt: document.getElementById("leader_sdt"),
-        leader_email: document.getElementById("leader_email"),
-        ngay_den: document.getElementById("ngay_den"),
-        ngay_di: document.getElementById("ngay_di"),
-        so_nguoi: document.getElementById("so_nguoi")
+    function syncDateLimits() {
+      if (fields.ngay_den) fields.ngay_den.min = todayInputDate;
+      if (fields.ngay_di) fields.ngay_di.min = fields.ngay_den?.value && fields.ngay_den.value >= todayInputDate
+        ? fields.ngay_den.value
+        : todayInputDate;
+    }
+
+    syncDateLimits();
+
+    function setError(name, message) {
+      if (!fields[name]) return;
+      fields[name].classList.add("input-error");
+      if (errsDom[name]) errsDom[name].textContent = message;
+    }
+
+    function clearError(name) {
+      if (!fields[name]) return;
+      fields[name].classList.remove("input-error");
+      if (errsDom[name]) errsDom[name].textContent = "";
+    }
+
+    function formatVnd(value) {
+      return new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " đ";
+    }
+
+    function escapeHtml(value) {
+      return String(value || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function translateEkyc(status) {
+      const map = {
+        DaXacThuc: "Đã xác thực CCCD",
+        ThanhCong: "Đã xác thực CCCD",
+        DangXuLy: "Đang chờ duyệt CCCD",
+        ThatBai: "CCCD cần gửi lại",
+        ChuaXacThuc: "Chưa gửi ảnh CCCD"
       };
+      return map[status] || "Chưa gửi ảnh CCCD";
+    }
 
-      const errsDom = {
-        leader_ten_kh: document.getElementById("err_leader_ten_kh"),
-        leader_cccd: document.getElementById("err_leader_cccd"),
-        leader_sdt: document.getElementById("err_leader_sdt"),
-        leader_email: document.getElementById("err_leader_email"),
-        ngay_den: document.getElementById("err_ngay_den"),
-        ngay_di: document.getElementById("err_ngay_di"),
-        so_nguoi: document.getElementById("err_so_nguoi")
-      };
+    function setCustomerMode(mode) {
+      const nextMode = mode === "existing" ? "existing" : "new";
+      if (customerModeInput) customerModeInput.value = nextMode;
+      modeTabs.forEach((button) => {
+        button.classList.toggle("is-active", button.getAttribute("data-customer-mode-tab") === nextMode);
+      });
+      existingPanel?.classList.toggle("is-active", nextMode === "existing");
+      newPanel?.classList.toggle("is-active", nextMode === "new");
+      if (nextMode === "new") {
+        if (existingCustomerIdInput) existingCustomerIdInput.value = "";
+        selectedCustomerCard?.classList.remove("is-visible");
+      }
+    }
 
-      const touched = {
-        leader_ten_kh: false,
-        leader_cccd: false,
-        leader_sdt: false,
-        leader_email: false,
-        ngay_den: false,
-        ngay_di: false,
-        so_nguoi: false
-      };
+    function applyExistingCustomer(customer) {
+      if (!customer) return;
+      setCustomerMode("existing");
+      if (existingCustomerIdInput) existingCustomerIdInput.value = customer.id || "";
+      if (fields.leader_ten_kh) fields.leader_ten_kh.value = customer.tenKhach || "";
+      if (fields.leader_cccd) fields.leader_cccd.value = customer.cccd || "";
+      if (fields.leader_sdt) fields.leader_sdt.value = customer.sdt || "";
+      if (fields.leader_email) fields.leader_email.value = customer.email || "";
+      const addressInput = form?.querySelector('[name="leader_diachi"]');
+      if (addressInput) addressInput.value = customer.diaChi || "";
+      selectedCustomerCard?.classList.add("is-visible");
+      if (selectedCustomerText) {
+        selectedCustomerText.textContent = `${customer.tenKhach || "Khách hàng"} · CCCD ${customer.cccd || "chưa có"} · Đã đặt ${customer.bookingCount || 0} lần${customer.hasAccount ? " · Đã có tài khoản" : " · Chưa có tài khoản"}`;
+      }
+      ["leader_ten_kh", "leader_cccd", "leader_sdt", "leader_email"].forEach((name) => {
+        touched[name] = true;
+        validateField(name, true);
+      });
+    }
 
-      const todayInputDate = (() => {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, "0");
-        const day = String(now.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-      })();
-
-      function isValidDateInput(value) {
-        const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (!match) return false;
-        const year = Number(match[1]);
-        const month = Number(match[2]);
-        const day = Number(match[3]);
-        const parsed = new Date(year, month - 1, day);
-        return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+    async function lookupExistingCustomers() {
+      if (!existingResults || !existingKeyword) return;
+      const keyword = existingKeyword.value.trim();
+      existingResults.innerHTML = "";
+      if (keyword.length < 2) {
+        existingResults.innerHTML = '<div style="font-size:12.5px;color:#64748b">Vui lòng nhập ít nhất 2 ký tự để tra cứu khách cũ.</div>';
+        return;
       }
 
-      function syncDateLimits() {
-        if (fields.ngay_den) fields.ngay_den.min = todayInputDate;
-        if (fields.ngay_di) fields.ngay_di.min = fields.ngay_den?.value && fields.ngay_den.value >= todayInputDate
-          ? fields.ngay_den.value
-          : todayInputDate;
-      }
-
-      syncDateLimits();
-
-      function setError(name, message) {
-        if (!fields[name]) return;
-        fields[name].classList.add("input-error");
-        if (errsDom[name]) errsDom[name].textContent = message;
-      }
-
-      function clearError(name) {
-        if (!fields[name]) return;
-        fields[name].classList.remove("input-error");
-        if (errsDom[name]) errsDom[name].textContent = "";
-      }
-
-      function formatVnd(value) {
-        return new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " đ";
-      }
-
-      function escapeHtml(value) {
-        return String(value || "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#039;");
-      }
-
-      function setCustomerMode(mode) {
-        const nextMode = mode === "existing" ? "existing" : "new";
-        if (customerModeInput) customerModeInput.value = nextMode;
-        modeTabs.forEach((button) => {
-          button.classList.toggle("is-active", button.getAttribute("data-customer-mode-tab") === nextMode);
+      lookupExistingButton.disabled = true;
+      lookupExistingButton.textContent = "Đang tìm...";
+      try {
+        const response = await fetch(`/api/frontdesk/direct-booking/customers?keyword=${encodeURIComponent(keyword)}`, {
+          headers: { Accept: "application/json" }
         });
-        existingPanel?.classList.toggle("is-active", nextMode === "existing");
-        newPanel?.classList.toggle("is-active", nextMode === "new");
-        if (nextMode === "new") {
-          if (existingCustomerIdInput) existingCustomerIdInput.value = "";
-          selectedCustomerCard?.classList.remove("is-visible");
-        }
-      }
-
-      function applyExistingCustomer(customer) {
-        if (!customer) return;
-        setCustomerMode("existing");
-        if (existingCustomerIdInput) existingCustomerIdInput.value = customer.id || "";
-        if (fields.leader_ten_kh) fields.leader_ten_kh.value = customer.tenKhach || "";
-        if (fields.leader_cccd) fields.leader_cccd.value = customer.cccd || "";
-        if (fields.leader_sdt) fields.leader_sdt.value = customer.sdt || "";
-        if (fields.leader_email) fields.leader_email.value = customer.email || "";
-        const addressInput = form?.querySelector('[name="leader_diachi"]');
-        if (addressInput) addressInput.value = customer.diaChi || "";
-        selectedCustomerCard?.classList.add("is-visible");
-        if (selectedCustomerText) {
-          selectedCustomerText.textContent = `${customer.tenKhach || "Khách hàng"} · CCCD ${customer.cccd || "chưa có"} · ${customer.bookingCount || 0} booking trước đó${customer.hasAccount ? " · đã có tài khoản" : " · chưa có tài khoản"}`;
-        }
-        ["leader_ten_kh", "leader_cccd", "leader_sdt", "leader_email"].forEach((name) => {
-          touched[name] = true;
-          validateField(name, true);
-        });
-      }
-
-      async function lookupExistingCustomers() {
-        if (!existingResults || !existingKeyword) return;
-        const keyword = existingKeyword.value.trim();
-        existingResults.innerHTML = "";
-        if (keyword.length < 2) {
-          existingResults.innerHTML = '<div class="caption">Nhập ít nhất 2 ký tự để tìm khách hàng cũ.</div>';
+        const payload = await response.json();
+        const customers = Array.isArray(payload?.data) ? payload.data : [];
+        if (!customers.length) {
+          existingResults.innerHTML = '<div style="font-size:12.5px;color:#64748b">Không tìm thấy hồ sơ khách cũ phù hợp. Bạn có thể chuyển sang mục Khách mới lần đầu.</div>';
           return;
         }
 
-        lookupExistingButton.disabled = true;
-        lookupExistingButton.textContent = "Đang tìm...";
+        existingResults.innerHTML = customers.map((customer, index) => `
+          <button class="fd-customer-card" type="button" data-customer-index="${index}">
+            <strong>${escapeHtml(customer.tenKhach)} · Mã KH #${escapeHtml(customer.id)}</strong>
+            <span>CCCD: ${escapeHtml(customer.cccd || "chưa có")} · SĐT: ${escapeHtml(customer.sdt || "chưa có")} · Email: ${escapeHtml(customer.email || "chưa có")}</span>
+            <span>${escapeHtml(translateEkyc(customer.trangThaiEkyc))} · ${Number(customer.bookingCount || 0)} lần lưu trú · ${customer.hasAccount ? "Đã có tài khoản" : "Chưa có tài khoản"}</span>
+          </button>
+        `).join("");
+
+        existingResults.querySelectorAll("[data-customer-index]").forEach((button) => {
+          button.addEventListener("click", () => {
+            applyExistingCustomer(customers[Number(button.getAttribute("data-customer-index") || 0)]);
+          });
+        });
+      } catch (_error) {
+        existingResults.innerHTML = '<div style="font-size:12.5px;color:#be123c">Không thể tra cứu khách hàng lúc này.</div>';
+      } finally {
+        lookupExistingButton.disabled = false;
+        lookupExistingButton.textContent = "Tìm khách";
+      }
+    }
+
+    modeTabs.forEach((button) => {
+      button.addEventListener("click", () => setCustomerMode(button.getAttribute("data-customer-mode-tab")));
+    });
+    lookupExistingButton?.addEventListener("click", lookupExistingCustomers);
+    existingKeyword?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        lookupExistingCustomers();
+      }
+    });
+
+    function calcSoDem() {
+      const ngayDen = fields.ngay_den.value;
+      const ngayDi = fields.ngay_di.value;
+      const soDemHidden = document.getElementById("so_dem");
+      const soDemDisplay = document.getElementById("so_dem_display");
+
+      if (!ngayDen || !ngayDi) {
+        soDemHidden.value = "";
+        soDemDisplay.value = "";
+        return 0;
+      }
+
+      const diffMs = new Date(ngayDi).getTime() - new Date(ngayDen).getTime();
+      const nights = diffMs > 0 ? Math.round(diffMs / (1000 * 60 * 60 * 24)) : 0;
+
+      soDemHidden.value = nights || "";
+      soDemDisplay.value = nights ? `${nights} đêm` : "";
+      return nights;
+    }
+
+    const countdownEl = document.getElementById("paymentCountdown");
+    const countdownSource = document.querySelector("[data-payment-expires-at]");
+    const expiresAt = countdownSource?.getAttribute("data-payment-expires-at") || "";
+    const paymentHoldId = countdownSource?.getAttribute("data-payment-hold-id") || "";
+    const paymentStatusLine = document.getElementById("paymentStatusLine");
+    const paymentHoldAlert = document.getElementById("paymentHoldAlert");
+    const paymentQrBlock = document.getElementById("paymentQrBlock");
+    const paymentSuccessDetails = document.getElementById("paymentSuccessDetails");
+    let countdownTimer = null;
+    let paymentPollTimer = null;
+    let paymentHandled = false;
+    if (countdownEl && expiresAt) {
+      const deadline = new Date(expiresAt).getTime();
+      const renderCountdown = () => {
+        const remaining = Math.max(0, deadline - Date.now());
+        const seconds = Math.ceil(remaining / 1000);
+        const minutesText = String(Math.floor(seconds / 60)).padStart(2, "0");
+        const secondsText = String(seconds % 60).padStart(2, "0");
+        countdownEl.textContent = `${minutesText}:${secondsText}`;
+        if (seconds <= 0) {
+          countdownEl.textContent = "Đã hết hạn";
+          clearInterval(countdownTimer);
+        }
+      };
+      countdownTimer = setInterval(renderCountdown, 1000);
+      renderCountdown();
+    }
+
+    if (paymentHoldId && paymentStatusLine) {
+      const renderSuccessDetails = (data) => {
+        if (!paymentSuccessDetails) return;
+        const accounts = Array.isArray(data.createdAccounts) ? data.createdAccounts : [];
+        const accountRows = accounts.length
+          ? `<div class="adm-table-wrap" style="margin-top:10px"><table class="adm-table"><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Vai trò</th></tr></thead><tbody>${accounts.map((account) => `
+              <tr>
+                <td>${escapeHtml(account.hoTen)}</td>
+                <td><strong>${escapeHtml(account.username)}</strong></td>
+                <td><code>${escapeHtml(account.password)}</code></td>
+                <td>${escapeHtml(account.vaiTro)}</td>
+              </tr>
+            `).join("")}</tbody></table></div>`
+          : "";
+
+        paymentSuccessDetails.innerHTML = `
+          <div style="display:grid;gap:6px;padding:12px;border-radius:10px;background:#ffffff;border:1px solid #a7f3d0">
+            <div><strong>Mã đơn đặt phòng:</strong> #${escapeHtml(data.transactionId)} · <a href="/frontdesk/checkin?keyword=${encodeURIComponent(data.transactionId)}" style="color:#0066cc;font-weight:800">Mở nhận phòng ngay →</a></div>
+            <div><strong>Mã đặt chỗ:</strong> ${escapeHtml(data.bookingCode || "Đã tạo")}</div>
+            <div><strong>Tổng hóa đơn:</strong> ${escapeHtml(data.totalFormatted || "")} · <strong>Đã nhận cọc:</strong> ${escapeHtml(data.depositAmountFormatted || "")}</div>
+          </div>
+          ${accountRows}
+        `;
+        paymentSuccessDetails.style.display = "block";
+      };
+
+      const renderPaidState = (data) => {
+        if (paymentHandled) return;
+        paymentHandled = true;
+        paymentStatusLine.innerHTML = `Đã nhận tiền cọc thành công! Hệ thống đã tạo đơn đặt phòng #${escapeHtml(data.transactionId)}${data.bookingCode ? ` (${escapeHtml(data.bookingCode)})` : ""}.`;
+        if (paymentHoldAlert) {
+          paymentHoldAlert.classList.remove("adm-alert--warn");
+          paymentHoldAlert.classList.add("adm-alert--ok");
+        }
+        if (paymentQrBlock) {
+          paymentQrBlock.style.display = "none";
+        }
+        renderSuccessDetails(data);
+        if (countdownEl) countdownEl.textContent = "Đã thanh toán";
+        if (countdownTimer) clearInterval(countdownTimer);
+        if (paymentPollTimer) clearInterval(paymentPollTimer);
+      };
+
+      const renderExpiredState = () => {
+        if (paymentHandled) return;
+        paymentHandled = true;
+        paymentStatusLine.textContent = "Mã QR giữ phòng đã hết hạn 10 phút. Vui lòng bấm giữ phòng để tạo mã QR mới.";
+        if (countdownEl) countdownEl.textContent = "Đã hết hạn";
+        if (countdownTimer) clearInterval(countdownTimer);
+        if (paymentPollTimer) clearInterval(paymentPollTimer);
+      };
+
+      const pollPaymentStatus = async () => {
+        if (paymentHandled) return;
         try {
-          const response = await fetch(`/api/frontdesk/direct-booking/customers?keyword=${encodeURIComponent(keyword)}`, {
+          const response = await fetch(`/api/frontdesk/direct-booking/holds/${paymentHoldId}`, {
             headers: { Accept: "application/json" }
           });
           const payload = await response.json();
-          const customers = Array.isArray(payload?.data) ? payload.data : [];
-          if (!customers.length) {
-            existingResults.innerHTML = '<div class="caption">Không tìm thấy khách phù hợp. Có thể chuyển sang tab khách hàng mới.</div>';
-            return;
+          const data = payload?.data || {};
+          if (data.status === "PAID") {
+            renderPaidState(data);
+          } else if (data.status === "EXPIRED") {
+            renderExpiredState();
           }
-
-          existingResults.innerHTML = customers.map((customer, index) => `
-            <button class="customer-result-card" type="button" data-customer-index="${index}">
-              <strong>${escapeHtml(customer.tenKhach)} · #${escapeHtml(customer.id)}</strong>
-              <span>CCCD ${escapeHtml(customer.cccd || "chưa có")} · ${escapeHtml(customer.sdt || "chưa có SĐT")} · ${escapeHtml(customer.email || "chưa có email")}</span>
-              <span>${escapeHtml(customer.trangThaiEkyc || "ChuaXacThuc")} · ${Number(customer.bookingCount || 0)} booking · ${customer.hasAccount ? "Đã có tài khoản" : "Chưa có tài khoản"}</span>
-            </button>
-          `).join("");
-
-          existingResults.querySelectorAll("[data-customer-index]").forEach((button) => {
-            button.addEventListener("click", () => {
-              applyExistingCustomer(customers[Number(button.getAttribute("data-customer-index") || 0)]);
-            });
-          });
         } catch (_error) {
-          existingResults.innerHTML = '<div class="caption">Không thể tra cứu khách hàng lúc này.</div>';
-        } finally {
-          lookupExistingButton.disabled = false;
-          lookupExistingButton.textContent = "Tìm khách";
+          // Silent background poll
         }
-      }
+      };
 
-      modeTabs.forEach((button) => {
-        button.addEventListener("click", () => setCustomerMode(button.getAttribute("data-customer-mode-tab")));
-      });
-      lookupExistingButton?.addEventListener("click", lookupExistingCustomers);
-      existingKeyword?.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          lookupExistingCustomers();
-        }
-      });
-
-      function calcSoDem() {
-        const ngayDen = fields.ngay_den.value;
-        const ngayDi = fields.ngay_di.value;
-        const soDemHidden = document.getElementById("so_dem");
-        const soDemDisplay = document.getElementById("so_dem_display");
-
-        if (!ngayDen || !ngayDi) {
-          soDemHidden.value = "";
-          soDemDisplay.value = "";
-          return 0;
-        }
-
-        const diffMs = new Date(ngayDi).getTime() - new Date(ngayDen).getTime();
-        const nights = diffMs > 0 ? Math.round(diffMs / (1000 * 60 * 60 * 24)) : 0;
-
-        soDemHidden.value = nights || "";
-        soDemDisplay.value = nights || "";
-        return nights;
-      }
-
-      const countdownEl = document.getElementById("paymentCountdown");
-      const countdownSource = document.querySelector("[data-payment-expires-at]");
-      const expiresAt = countdownSource?.getAttribute("data-payment-expires-at") || "";
-      const paymentHoldId = countdownSource?.getAttribute("data-payment-hold-id") || "";
-      const paymentStatusLine = document.getElementById("paymentStatusLine");
-      const paymentHoldAlert = document.getElementById("paymentHoldAlert");
-      const paymentQrBlock = document.getElementById("paymentQrBlock");
-      const paymentSuccessDetails = document.getElementById("paymentSuccessDetails");
-      let countdownTimer = null;
-      let paymentPollTimer = null;
-      let paymentHandled = false;
-      if (countdownEl && expiresAt) {
-        const deadline = new Date(expiresAt).getTime();
-        const renderCountdown = () => {
-          const remaining = Math.max(0, deadline - Date.now());
-          const seconds = Math.ceil(remaining / 1000);
-          const minutesText = String(Math.floor(seconds / 60)).padStart(2, "0");
-          const secondsText = String(seconds % 60).padStart(2, "0");
-          countdownEl.textContent = `${minutesText}:${secondsText}`;
-          if (seconds <= 0) {
-            countdownEl.textContent = "Đã hết hạn";
-            clearInterval(countdownTimer);
-          }
-        };
-        countdownTimer = setInterval(renderCountdown, 1000);
-        renderCountdown();
-      }
-
-      if (paymentHoldId && paymentStatusLine) {
-        const escapeHtml = (value) => String(value || "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#039;");
-
-        const renderSuccessDetails = (data) => {
-          if (!paymentSuccessDetails) return;
-          const accounts = Array.isArray(data.createdAccounts) ? data.createdAccounts : [];
-          const accountRows = accounts.length
-            ? `<div class="room-list" style="margin-top:10px;"><table><thead><tr><th>Họ tên</th><th>Username</th><th>Password</th><th>Vai trò</th></tr></thead><tbody>${accounts.map((account) => `
-                <tr>
-                  <td>${escapeHtml(account.hoTen)}</td>
-                  <td><strong>${escapeHtml(account.username)}</strong></td>
-                  <td>${escapeHtml(account.password)}</td>
-                  <td>${escapeHtml(account.vaiTro)}</td>
-                </tr>
-              `).join("")}</tbody></table></div>`
-            : "";
-
-          paymentSuccessDetails.innerHTML = `
-            <div style="display:grid;gap:8px;">
-              <div><strong>Mã giao dịch:</strong> #${escapeHtml(data.transactionId)}</div>
-              <div><strong>Mã đặt chỗ:</strong> ${escapeHtml(data.bookingCode || "Đã tạo")}</div>
-              <div><strong>Tổng hóa đơn:</strong> ${escapeHtml(data.totalFormatted || "")}</div>
-              <div><strong>Cọc đã thanh toán:</strong> ${escapeHtml(data.depositAmountFormatted || "")}</div>
-              <div><strong>Trạng thái:</strong> Đã tạo đoàn, tài khoản khách hàng và giao dịch thật.</div>
-            </div>
-            ${accounts.length ? `<p class="caption" style="margin-top:10px;">Tài khoản trưởng đoàn dùng SĐT làm username, mật khẩu mặc định là <strong>123456</strong>.</p>` : ""}
-            ${accountRows}
-          `;
-          paymentSuccessDetails.style.display = "block";
-        };
-
-        const renderPaidState = (data) => {
-          if (paymentHandled) return;
-          paymentHandled = true;
-          paymentStatusLine.innerHTML = `Thanh toán cọc thành công. Đã tạo giao dịch #${data.transactionId}${data.bookingCode ? ` · Mã đặt chỗ ${data.bookingCode}` : ""}.`;
-          if (paymentHoldAlert) {
-            paymentHoldAlert.classList.remove("alert-warning");
-            paymentHoldAlert.classList.add("alert-success");
-          }
-          if (paymentQrBlock) {
-            paymentQrBlock.style.display = "none";
-          }
-          renderSuccessDetails(data);
-          if (countdownEl) {
-            countdownEl.textContent = "Đã thanh toán";
-          }
-          if (countdownTimer) {
-            clearInterval(countdownTimer);
-          }
-          if (paymentPollTimer) {
-            clearInterval(paymentPollTimer);
-          }
-        };
-
-        const renderExpiredState = () => {
-          if (paymentHandled) return;
-          paymentHandled = true;
-          paymentStatusLine.textContent = "Mã giữ phòng đã hết hạn thanh toán. Vui lòng tạo QR giữ phòng mới.";
-          if (countdownEl) {
-            countdownEl.textContent = "Đã hết hạn";
-          }
-          if (countdownTimer) {
-            clearInterval(countdownTimer);
-          }
-          if (paymentPollTimer) {
-            clearInterval(paymentPollTimer);
-          }
-        };
-
-        const pollPaymentStatus = async () => {
-          if (paymentHandled) return;
+      if (window.EventSource) {
+        const stream = new EventSource("/api/realtime/stream?scope=letan");
+        stream.addEventListener("booking_created_after_deposit", (event) => {
           try {
-            const response = await fetch(`/api/frontdesk/direct-booking/holds/${paymentHoldId}`, {
-              headers: { Accept: "application/json" }
-            });
-            const payload = await response.json();
-            const data = payload?.data || {};
-            if (data.status === "PAID") {
-              renderPaidState(data);
-            } else if (data.status === "EXPIRED") {
-              renderExpiredState();
+            const data = JSON.parse(event.data || "{}");
+            if (String(data.holdId || "") === String(paymentHoldId)) {
+              pollPaymentStatus();
+              stream.close();
             }
           } catch (_error) {
-            // Giữ polling im lặng để lễ tân không bị nhiễu nếu mạng chập chờn.
+            // Fallback polling handles format error
           }
-        };
-
-        if (window.EventSource) {
-          const stream = new EventSource("/api/realtime/stream?scope=letan");
-          stream.addEventListener("booking_created_after_deposit", (event) => {
-            try {
-              const data = JSON.parse(event.data || "{}");
-              if (String(data.holdId || "") === String(paymentHoldId)) {
-                // Credentials are fetched through the authorized endpoint, never the shared stream.
-                pollPaymentStatus();
-                stream.close();
-              }
-            } catch (_error) {
-              // Realtime event lỗi định dạng thì polling bên dưới vẫn xử lý.
-            }
-          });
-        }
-
-        paymentPollTimer = setInterval(pollPaymentStatus, 1000);
-        pollPaymentStatus();
+        });
       }
 
-      function validateField(name, fromSubmit = false) {
-        if (!fromSubmit && !touched[name]) {
-          clearError(name);
-          return;
-        }
+      paymentPollTimer = setInterval(pollPaymentStatus, 1000);
+      pollPaymentStatus();
+    }
 
-        const value = (fields[name]?.value || "").trim();
+    function validateField(name, fromSubmit = false, action = "book") {
+      if (!fromSubmit && !touched[name]) {
         clearError(name);
-
-        switch (name) {
-          case "leader_ten_kh":
-            if (!value) {
-              setError(name, "Vui lòng nhập họ tên trưởng đoàn.");
-            }
-            break;
-          case "leader_cccd":
-            if (!/^\d{9,12}$/.test(value)) {
-              setError(name, "CCCD trưởng đoàn phải gồm 9-12 chữ số.");
-            }
-            break;
-          case "leader_sdt":
-            if (!/^(0|\+84)\d{8,10}$/.test(value)) {
-              setError(name, "Số điện thoại trưởng đoàn không hợp lệ.");
-            }
-            break;
-          case "leader_email":
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-              setError(name, "Email trưởng đoàn không hợp lệ.");
-            }
-            break;
-          case "ngay_den":
-          case "ngay_di": {
-            const ngayDen = fields.ngay_den.value;
-            const ngayDi = fields.ngay_di.value;
-            clearError("ngay_den");
-            clearError("ngay_di");
-            syncDateLimits();
-            if (!ngayDen) setError("ngay_den", "Vui lòng chọn ngày đến.");
-            else if (!isValidDateInput(ngayDen)) setError("ngay_den", "Ngày đến không hợp lệ.");
-            else if (ngayDen < todayInputDate) setError("ngay_den", "Ngày đến không được nhỏ hơn ngày hiện tại.");
-            if (!ngayDi) setError("ngay_di", "Vui lòng chọn ngày đi.");
-            else if (!isValidDateInput(ngayDi)) setError("ngay_di", "Ngày đi không hợp lệ.");
-            if (ngayDen && ngayDi && isValidDateInput(ngayDen) && isValidDateInput(ngayDi) && ngayDi <= ngayDen) {
-              setError("ngay_di", "Ngày đi phải lớn hơn ngày đến.");
-            }
-            calcSoDem();
-            break;
-          }
-          case "so_nguoi":
-            if (Number(value || 0) <= 0) {
-              setError(name, "Số khách phải lớn hơn 0.");
-            }
-            break;
-        }
+        return;
       }
 
-      Object.keys(fields).forEach((name) => {
-        fields[name].addEventListener("blur", () => {
-          touched[name] = true;
-          validateField(name, false);
-        });
-        fields[name].addEventListener("input", () => {
-          if (touched[name]) validateField(name, false);
-          if (name === "ngay_den" || name === "ngay_di") {
-            syncDateLimits();
-            calcTotalMoney();
+      const value = (fields[name]?.value || "").trim();
+      clearError(name);
+
+      // When only searching rooms, allow empty customer fields so receptionist can check room availability first!
+      if (action === "search" && ["leader_ten_kh", "leader_cccd", "leader_sdt", "leader_email"].includes(name) && !value) {
+        return;
+      }
+
+      switch (name) {
+        case "leader_ten_kh":
+          if (!value) setError(name, "Vui lòng nhập họ tên người đại diện.");
+          break;
+        case "leader_cccd":
+          if (!/^\d{9,12}$/.test(value)) setError(name, "Số CCCD phải gồm từ 9 đến 12 chữ số.");
+          break;
+        case "leader_sdt":
+          if (!/^(0|\+84)\d{8,10}$/.test(value)) setError(name, "Số điện thoại liên hệ không hợp lệ.");
+          break;
+        case "leader_email":
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) setError(name, "Địa chỉ Email không đúng định dạng.");
+          break;
+        case "ngay_den":
+        case "ngay_di": {
+          const ngayDen = fields.ngay_den.value;
+          const ngayDi = fields.ngay_di.value;
+          clearError("ngay_den");
+          clearError("ngay_di");
+          syncDateLimits();
+          if (!ngayDen) setError("ngay_den", "Vui lòng chọn ngày nhận phòng.");
+          else if (!isValidDateInput(ngayDen)) setError("ngay_den", "Ngày nhận phòng không hợp lệ.");
+          else if (ngayDen < todayInputDate) setError("ngay_den", "Ngày nhận không được trước hôm nay.");
+          if (!ngayDi) setError("ngay_di", "Vui lòng chọn ngày trả phòng.");
+          else if (!isValidDateInput(ngayDi)) setError("ngay_di", "Ngày trả phòng không hợp lệ.");
+          if (ngayDen && ngayDi && isValidDateInput(ngayDen) && isValidDateInput(ngayDi) && ngayDi <= ngayDen) {
+            setError("ngay_di", "Ngày trả phòng phải sau ngày nhận phòng.");
           }
-        });
+          calcSoDem();
+          break;
+        }
+        case "so_nguoi":
+          if (Number(value || 0) <= 0) setError(name, "Số lượng khách phải lớn hơn 0.");
+          break;
+      }
+    }
+
+    Object.keys(fields).forEach((name) => {
+      fields[name]?.addEventListener("blur", () => {
+        touched[name] = true;
+        validateField(name, false);
       });
-
-      function getSelectedRooms() {
-        return Array.from(document.querySelectorAll(".room-checkbox:checked")).map((checkbox) => {
-          const row = checkbox.closest("tr");
-          return {
-            id: checkbox.value,
-            name: row?.getAttribute("data-room-name") || checkbox.value
-          };
-        });
-      }
-
-      function buildRoomGuestCard(roomId, roomName) {
-        const wrapper = document.createElement("div");
-        wrapper.className = "room-guest-card";
-        wrapper.dataset.roomId = roomId;
-        wrapper.innerHTML = `
-          <div class="room-guest-title">
-            <span>Phòng ${roomName}</span>
-            <small>Để trống = dùng trưởng đoàn</small>
-          </div>
-          <div class="field">
-            <label>Tên khách phòng</label>
-            <input name="room_guests[${roomId}][TenKhach]" placeholder="Nếu khác trưởng đoàn" />
-          </div>
-          <div class="row">
-            <div class="field">
-              <label>CCCD khách</label>
-              <input name="room_guests[${roomId}][CCCD]" placeholder="9-12 chữ số" />
-            </div>
-            <div class="field">
-              <label>SĐT khách</label>
-              <input name="room_guests[${roomId}][SDT]" placeholder="Nếu khác trưởng đoàn" />
-            </div>
-          </div>
-          <div class="row">
-            <div class="field">
-              <label>Email khách</label>
-              <input type="email" name="room_guests[${roomId}][Email]" placeholder="Nếu khác trưởng đoàn" />
-            </div>
-            <div class="field">
-              <label>Địa chỉ khách</label>
-              <input name="room_guests[${roomId}][DiaChi]" placeholder="Nếu khác trưởng đoàn" />
-            </div>
-          </div>
-        `;
-        return wrapper;
-      }
-
-      function syncRoomGuestCards() {
-        const selectedRooms = getSelectedRooms();
-        const selectedIds = selectedRooms.map((room) => String(room.id));
-
-        Array.from(roomGuestsContainer.querySelectorAll(".room-guest-card")).forEach((card) => {
-          if (!selectedIds.includes(card.dataset.roomId || "")) {
-            card.remove();
-          }
-        });
-
-        selectedRooms.forEach((room) => {
-          if (!roomGuestsContainer.querySelector(`.room-guest-card[data-room-id="${room.id}"]`)) {
-            roomGuestsContainer.appendChild(buildRoomGuestCard(room.id, room.name));
-          }
-        });
-      }
-
-      function updateServiceRoomOptions() {
-        const selectedRooms = getSelectedRooms();
-        document.querySelectorAll(".js-service-room").forEach((select) => {
-          const current = select.getAttribute("data-selected-room") || select.value || "";
-          select.innerHTML = '<option value="">-- Chọn phòng --</option>';
-          selectedRooms.forEach((room) => {
-            const option = document.createElement("option");
-            option.value = room.id;
-            option.textContent = `Phòng ${room.name}`;
-            if (String(current) === String(room.id)) {
-              option.selected = true;
-            }
-            select.appendChild(option);
-          });
-          if (!selectedRooms.some((room) => String(room.id) === String(current))) {
-            select.value = "";
-          }
-        });
-      }
-
-      function calcTotalMoney() {
-        const soDem = calcSoDem();
-        let sumRoom = 0;
-        let sumService = 0;
-        let discount = 0;
-
-        document.querySelectorAll(".room-checkbox:checked").forEach((checkbox) => {
-          const row = checkbox.closest("tr");
-          const price = Number(row?.getAttribute("data-room-price") || 0);
-          sumRoom += price * soDem;
-        });
-
-        document.querySelectorAll('input[name^="services["]').forEach((input) => {
-          const quantity = Number(input.value || 0);
-          const price = Number(input.getAttribute("data-price") || 0);
-          if (quantity > 0) {
-            sumService += quantity * price;
-          }
-        });
-
-        const promotion = document.getElementById("ma_khuyen_mai");
-        const selectedOption = promotion?.options[promotion.selectedIndex];
-        if (selectedOption && selectedOption.value) {
-          const type = selectedOption.getAttribute("data-discount-type") || "";
-          const value = Number(selectedOption.getAttribute("data-discount-value") || 0);
-          const subtotal = sumRoom + sumService;
-          discount = type === "FIXED" ? value : subtotal * (value / 100);
-          discount = Math.min(discount, subtotal);
-        }
-
-        const total = Math.max(0, sumRoom + sumService - discount);
-        document.getElementById("sumRoom").textContent = formatVnd(sumRoom);
-        document.getElementById("sumService").textContent = formatVnd(sumService);
-        document.getElementById("sumDiscount").textContent = "- " + formatVnd(discount);
-        document.getElementById("sumTotal").textContent = formatVnd(total);
-      }
-
-      function collectServiceSelections() {
-        const selections = [];
-        document.querySelectorAll('input[name^="services["]').forEach((input) => {
-          const quantity = Number(input.value || 0);
-          const match = (input.getAttribute("name") || "").match(/services\[(\d+)\]/);
-          if (!match || quantity <= 0) return;
-
-          const select = document.querySelector(`select[name="services_room[${match[1]}]"]`);
-          selections.push({
-            service_id: Number(match[1]),
-            room_id: Number(select?.value || 0),
-            quantity,
-            note: ""
-          });
-        });
-        return selections;
-      }
-
-      document.querySelectorAll(".room-checkbox").forEach((checkbox) => {
-        checkbox.addEventListener("change", () => {
-          syncRoomGuestCards();
-          updateServiceRoomOptions();
-          calcTotalMoney();
-        });
-      });
-
-      document.addEventListener("change", (event) => {
-        const target = event.target;
-        if (!(target instanceof HTMLElement)) return;
-        const targetName = target.getAttribute("name") || "";
-
-        if (target.classList.contains("js-service-room")) {
-          const match = targetName.match(/services_room\[(\d+)\]/);
-          const qtyInput = match ? document.querySelector(`input[name="services[${match[1]}]"]`) : null;
-          if (target.value && qtyInput && Number(qtyInput.value || 0) <= 0) {
-            qtyInput.value = "1";
-          }
-          calcTotalMoney();
-          return;
-        }
-
-        if (
-          target.id === "ma_khuyen_mai" ||
-          target.id === "ngay_den" ||
-          target.id === "ngay_di" ||
-          targetName.startsWith("services[")
-        ) {
+      fields[name]?.addEventListener("input", () => {
+        if (touched[name]) validateField(name, false);
+        if (name === "ngay_den" || name === "ngay_di") {
+          syncDateLimits();
           calcTotalMoney();
         }
       });
-
-      document.addEventListener("input", (event) => {
-        const target = event.target;
-        if (!(target instanceof HTMLElement)) return;
-        if ((target.getAttribute("name") || "").startsWith("services[")) {
-          const match = (target.getAttribute("name") || "").match(/services\[(\d+)\]/);
-          const select = match ? document.querySelector(`select[name="services_room[${match[1]}]"]`) : null;
-          const selectedRooms = getSelectedRooms();
-          if (Number(target.value || 0) > 0 && select && !select.value && selectedRooms.length === 1) {
-            select.value = selectedRooms[0].id;
-          }
-          calcTotalMoney();
-        }
-      });
-
-      form.addEventListener("submit", (event) => {
-        const submitter = event.submitter;
-        const action = submitter?.value || "search";
-        const servicesJsonInput = document.getElementById("services_json");
-        if (servicesJsonInput) {
-          servicesJsonInput.value = JSON.stringify(collectServiceSelections());
-        }
-
-        clientErrors.style.display = "none";
-        clientErrorsList.innerHTML = "";
-        btnDanger.style.display = "none";
-
-        Object.keys(fields).forEach((name) => validateField(name, true));
-
-        const errors = Object.keys(errsDom)
-          .map((name) => errsDom[name]?.textContent || "")
-          .filter(Boolean);
-
-        if (action === "book") {
-          if (customerModeInput?.value === "existing" && !existingCustomerIdInput?.value) {
-            errors.push("Vui lòng chọn một hồ sơ khách hàng cũ trước khi giữ phòng.");
-          }
-
-          if (!document.querySelector(".room-checkbox:checked")) {
-            errors.push("Vui lòng chọn ít nhất một phòng trước khi đặt.");
-          }
-
-          document.querySelectorAll('input[name^="services["]').forEach((input) => {
-            const quantity = Number(input.value || 0);
-            if (quantity > 0) {
-              const match = (input.getAttribute("name") || "").match(/services\[(\d+)\]/);
-              if (!match) return;
-              const select = document.querySelector(`select[name="services_room[${match[1]}]"]`);
-              if (select && !select.value) {
-                errors.push(`Dịch vụ ${match[1]} có số lượng > 0 nhưng chưa chọn phòng sử dụng.`);
-              }
-            }
-          });
-        }
-
-        if (errors.length) {
-          event.preventDefault();
-          errors.forEach((message) => {
-            const li = document.createElement("li");
-            li.textContent = message;
-            clientErrorsList.appendChild(li);
-          });
-          clientErrors.style.display = "block";
-          btnDanger.style.display = "inline-flex";
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-      });
-
-      syncRoomGuestCards();
-      updateServiceRoomOptions();
-      calcTotalMoney();
     });
-  </script>
-</body>
-</html>
+
+    function getSelectedRooms() {
+      return Array.from(document.querySelectorAll(".room-checkbox:checked")).map((checkbox) => {
+        const row = checkbox.closest("tr");
+        return {
+          id: checkbox.value,
+          name: row?.getAttribute("data-room-name") || checkbox.value
+        };
+      });
+    }
+
+    function buildRoomGuestCard(roomId, roomName) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "fd-room-guest-card room-guest-card";
+      wrapper.dataset.roomId = roomId;
+      wrapper.innerHTML = `
+        <div class="fd-room-guest-title">
+          <span>Phòng ${escapeHtml(roomName)}</span>
+          <small>Bỏ trống nếu trùng người đại diện</small>
+        </div>
+        <div class="adm-form-grid">
+          <div class="adm-field adm-field--12">
+            <label>Họ tên khách ở phòng</label>
+            <input name="room_guests[${escapeHtml(roomId)}][TenKhach]" placeholder="Nhập nếu khác người đại diện" />
+          </div>
+          <div class="adm-field adm-field--6">
+            <label>Số CCCD</label>
+            <input name="room_guests[${escapeHtml(roomId)}][CCCD]" placeholder="9–12 chữ số" />
+          </div>
+          <div class="adm-field adm-field--6">
+            <label>Số điện thoại</label>
+            <input name="room_guests[${escapeHtml(roomId)}][SDT]" placeholder="Số điện thoại khách phòng" />
+          </div>
+          <div class="adm-field adm-field--6">
+            <label>Email</label>
+            <input type="email" name="room_guests[${escapeHtml(roomId)}][Email]" placeholder="Tùy chọn" />
+          </div>
+          <div class="adm-field adm-field--6">
+            <label>Địa chỉ</label>
+            <input name="room_guests[${escapeHtml(roomId)}][DiaChi]" placeholder="Tùy chọn" />
+          </div>
+        </div>
+      `;
+      return wrapper;
+    }
+
+    function syncRoomGuestCards() {
+      const selectedRooms = getSelectedRooms();
+      const selectedIds = selectedRooms.map((room) => String(room.id));
+
+      Array.from(roomGuestsContainer.querySelectorAll(".room-guest-card")).forEach((card) => {
+        if (!selectedIds.includes(card.dataset.roomId || "")) {
+          card.remove();
+        }
+      });
+
+      selectedRooms.forEach((room) => {
+        if (!roomGuestsContainer.querySelector(`.room-guest-card[data-room-id="${room.id}"]`)) {
+          roomGuestsContainer.appendChild(buildRoomGuestCard(room.id, room.name));
+        }
+      });
+    }
+
+    function updateServiceRoomOptions() {
+      const selectedRooms = getSelectedRooms();
+      document.querySelectorAll(".js-service-room").forEach((select) => {
+        const current = select.getAttribute("data-selected-room") || select.value || "";
+        select.innerHTML = '<option value="">-- Chọn phòng --</option>';
+        selectedRooms.forEach((room) => {
+          const option = document.createElement("option");
+          option.value = room.id;
+          option.textContent = `Phòng ${room.name}`;
+          if (String(current) === String(room.id)) {
+            option.selected = true;
+          }
+          select.appendChild(option);
+        });
+        if (!selectedRooms.some((room) => String(room.id) === String(current))) {
+          select.value = "";
+        }
+      });
+    }
+
+    function calcTotalMoney() {
+      const soDem = calcSoDem();
+      let sumRoom = 0;
+      let sumService = 0;
+      let discount = 0;
+
+      document.querySelectorAll(".room-checkbox:checked").forEach((checkbox) => {
+        const row = checkbox.closest("tr");
+        const price = Number(row?.getAttribute("data-room-price") || 0);
+        sumRoom += price * soDem;
+      });
+
+      document.querySelectorAll('input[name^="services["]').forEach((input) => {
+        const quantity = Number(input.value || 0);
+        const price = Number(input.getAttribute("data-price") || 0);
+        if (quantity > 0) {
+          sumService += quantity * price;
+        }
+      });
+
+      const promotion = document.getElementById("ma_khuyen_mai");
+      const selectedOption = promotion?.options[promotion.selectedIndex];
+      if (selectedOption && selectedOption.value) {
+        const type = selectedOption.getAttribute("data-discount-type") || "";
+        const value = Number(selectedOption.getAttribute("data-discount-value") || 0);
+        const subtotal = sumRoom + sumService;
+        discount = type === "FIXED" ? value : subtotal * (value / 100);
+        discount = Math.min(discount, subtotal);
+      }
+
+      const total = Math.max(0, sumRoom + sumService - discount);
+      document.getElementById("sumRoom").textContent = formatVnd(sumRoom);
+      document.getElementById("sumService").textContent = formatVnd(sumService);
+      document.getElementById("sumDiscount").textContent = "- " + formatVnd(discount);
+      document.getElementById("sumTotal").textContent = formatVnd(total);
+    }
+
+    function collectServiceSelections() {
+      const selections = [];
+      document.querySelectorAll('input[name^="services["]').forEach((input) => {
+        const quantity = Number(input.value || 0);
+        const match = (input.getAttribute("name") || "").match(/services\[(\d+)\]/);
+        if (!match || quantity <= 0) return;
+
+        const select = document.querySelector(`select[name="services_room[${match[1]}]"]`);
+        selections.push({
+          service_id: Number(match[1]),
+          room_id: Number(select?.value || 0),
+          quantity,
+          note: ""
+        });
+      });
+      return selections;
+    }
+
+    document.querySelectorAll(".room-checkbox").forEach((checkbox) => {
+      checkbox.addEventListener("change", () => {
+        syncRoomGuestCards();
+        updateServiceRoomOptions();
+        calcTotalMoney();
+      });
+    });
+
+    document.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const targetName = target.getAttribute("name") || "";
+
+      if (target.classList.contains("js-service-room")) {
+        const match = targetName.match(/services_room\[(\d+)\]/);
+        const qtyInput = match ? document.querySelector(`input[name="services[${match[1]}]"]`) : null;
+        if (target.value && qtyInput && Number(qtyInput.value || 0) <= 0) {
+          qtyInput.value = "1";
+        }
+        calcTotalMoney();
+        return;
+      }
+
+      if (
+        target.id === "ma_khuyen_mai" ||
+        target.id === "ngay_den" ||
+        target.id === "ngay_di" ||
+        targetName.startsWith("services[")
+      ) {
+        calcTotalMoney();
+      }
+    });
+
+    document.addEventListener("input", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if ((target.getAttribute("name") || "").startsWith("services[")) {
+        const match = (target.getAttribute("name") || "").match(/services\[(\d+)\]/);
+        const select = match ? document.querySelector(`select[name="services_room[${match[1]}]"]`) : null;
+        const selectedRooms = getSelectedRooms();
+        if (Number(target.value || 0) > 0 && select && !select.value && selectedRooms.length === 1) {
+          select.value = selectedRooms[0].id;
+        }
+        calcTotalMoney();
+      }
+    });
+
+    form?.addEventListener("submit", (event) => {
+      const submitter = event.submitter;
+      const action = submitter?.value || "search";
+      const servicesJsonInput = document.getElementById("services_json");
+      if (servicesJsonInput) {
+        servicesJsonInput.value = JSON.stringify(collectServiceSelections());
+      }
+
+      clientErrors.style.display = "none";
+      clientErrorsList.innerHTML = "";
+      btnDanger.style.display = "none";
+
+      Object.keys(fields).forEach((name) => validateField(name, true, action));
+
+      const errors = Object.keys(errsDom)
+        .map((name) => errsDom[name]?.textContent || "")
+        .filter(Boolean);
+
+      if (action === "book") {
+        if (customerModeInput?.value === "existing" && !existingCustomerIdInput?.value) {
+          errors.push("Vui lòng chọn một hồ sơ khách hàng cũ trước khi giữ phòng.");
+        }
+
+        if (!document.querySelector(".room-checkbox:checked")) {
+          errors.push("Vui lòng tích chọn ít nhất một phòng trống trước khi giữ chỗ.");
+        }
+
+        document.querySelectorAll('input[name^="services["]').forEach((input) => {
+          const quantity = Number(input.value || 0);
+          if (quantity > 0) {
+            const match = (input.getAttribute("name") || "").match(/services\[(\d+)\]/);
+            if (!match) return;
+            const select = document.querySelector(`select[name="services_room[${match[1]}]"]`);
+            if (select && !select.value) {
+              errors.push("Có dịch vụ đã chọn số lượng nhưng chưa chọn phòng sử dụng.");
+            }
+          }
+        });
+      }
+
+      if (errors.length) {
+        event.preventDefault();
+        errors.forEach((message) => {
+          const li = document.createElement("li");
+          li.textContent = message;
+          clientErrorsList.appendChild(li);
+        });
+        clientErrors.style.display = "block";
+        btnDanger.style.display = "inline-flex";
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+
+    syncRoomGuestCards();
+    updateServiceRoomOptions();
+    calcTotalMoney();
+  });
+</script>
+<%- include("../partials/footer") %>

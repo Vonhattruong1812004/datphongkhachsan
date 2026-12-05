@@ -2,10 +2,14 @@ import type { Request, Response } from "express";
 import { ROLE, ROLE_LABELS } from "../../../shared/constants/roles";
 import { HttpError } from "../../../shared/http/http-error";
 import { AdminService } from "../../admin/services/admin.service";
+import { EkycService } from "../../ekyc/services/ekyc.service";
+import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
 import { DashboardService } from "../services/dashboard.service";
 
 const dashboardService = new DashboardService();
 const adminService = new AdminService();
+const frontdeskService = new FrontdeskService();
+const ekycService = new EkycService();
 
 export async function renderDashboard(req: Request, res: Response) {
   const scope = res.locals.dashboardScope as string;
@@ -31,6 +35,24 @@ export async function renderDashboard(req: Request, res: Response) {
       runtime,
       system,
       backupsData
+    });
+  }
+
+  if (scope === "letan") {
+    const [stats, activity, ekycQueue] = await Promise.all([
+      dashboardService.getStatsSnapshot(scope),
+      frontdeskService.getActivityLookupPayload({ keyword: "", days: 7 }),
+      ekycService.getReviewQueue({})
+    ]);
+    return res.render("dashboard/letan", {
+      title: "Bảng điều hành ca trực Lễ tân",
+      scope,
+      hero,
+      cards,
+      actions,
+      stats,
+      activity,
+      ekycOverview: ekycQueue?.overview || { total: 0, pending: 0, approved: 0, rejected: 0, needsAttention: 0 }
     });
   }
 

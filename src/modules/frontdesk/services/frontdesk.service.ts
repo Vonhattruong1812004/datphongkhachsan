@@ -1185,12 +1185,12 @@ export class FrontdeskService {
 
     const transactionId = await this.findTransactionIdForEdit(normalized);
     if (!transactionId) {
-      throw new HttpError(404, "Khong tim thay giao dich phu hop.");
+      throw new HttpError(404, "Không tìm thấy đơn đặt phòng phù hợp.");
     }
 
     const snapshot = await this.getTransactionSnapshot(transactionId);
     if (!snapshot.rooms.length) {
-      throw new HttpError(404, "Giao dich khong co phong.");
+      throw new HttpError(404, "Đơn đặt phòng này chưa có thông tin phòng.");
     }
 
     const customer = await this.getCustomerForEdit(snapshot.transaction.maKhachHang);
@@ -1206,7 +1206,7 @@ export class FrontdeskService {
         leaderName: customer?.tenKhach || snapshot.transaction.customerName || firstRoom?.tenKhach || "",
         leaderCccd: customer?.cccd || snapshot.transaction.cccd || firstRoom?.cccd || "",
         totalGuests,
-        hotelLabel: [firstRoom?.hotelName, firstRoom?.hotelCity].filter(Boolean).join(" · ") || "Chua phan co so",
+        hotelLabel: [firstRoom?.hotelName, firstRoom?.hotelCity].filter(Boolean).join(" · ") || "Chưa phân cơ sở",
         counts: {
           booked: bookedRooms.length,
           checkedIn: checkedInRooms.length,
@@ -1224,19 +1224,31 @@ export class FrontdeskService {
 
     const transactionId = await this.findTransactionIdForEdit(normalized);
     if (!transactionId) {
-      throw new HttpError(404, "Khong tim thay giao dich.");
+      throw new HttpError(404, "Không tìm thấy đơn đặt phòng.");
     }
 
     const snapshot = await this.getTransactionSnapshot(transactionId);
     const checkedInRooms = snapshot.rooms.filter((room) => room.trangThai === "CheckedIn");
     if (!checkedInRooms.length) {
-      throw new HttpError(409, "Giao dich khong co phong nao dang check-in.");
+      throw new HttpError(409, "Đơn đặt phòng này hiện không có phòng nào đang ở để trả phòng.");
     }
 
     const customer = await this.getCustomerForEdit(snapshot.transaction.maKhachHang);
     const firstRoom = checkedInRooms[0];
-    const selectedRoom = checkedInRooms.find((room) => room.maPhong === selectedRoomId) ?? null;
-    const preview = selectedRoom ? await this.getCheckoutPreview(transactionId, selectedRoom.maPhong) : null;
+    const explicitRoom = selectedRoomId ? checkedInRooms.find((room) => room.maPhong === selectedRoomId) ?? null : null;
+    const selectedRoom = explicitRoom ?? firstRoom ?? null;
+    let preview = null;
+    if (selectedRoom) {
+      if (explicitRoom) {
+        preview = await this.getCheckoutPreview(transactionId, selectedRoom.maPhong);
+      } else {
+        try {
+          preview = await this.getCheckoutPreview(transactionId, selectedRoom.maPhong);
+        } catch {
+          preview = null;
+        }
+      }
+    }
 
     return {
       ...snapshot,
@@ -1245,8 +1257,8 @@ export class FrontdeskService {
         leaderName: customer?.tenKhach || snapshot.transaction.customerName || firstRoom?.tenKhach || "",
         leaderCccd: customer?.cccd || snapshot.transaction.cccd || firstRoom?.cccd || "",
         leaderPhone: customer?.sdt || snapshot.transaction.customerPhone || firstRoom?.sdt || "",
-        hotelLabel: [firstRoom?.hotelName, firstRoom?.hotelCity].filter(Boolean).join(" · ") || "Chua phan co so",
-        selectedRoomId: selectedRoom?.maPhong ?? 0,
+        hotelLabel: [firstRoom?.hotelName, firstRoom?.hotelCity].filter(Boolean).join(" · ") || "Chưa phân cơ sở",
+        selectedRoomId: preview && selectedRoom ? selectedRoom.maPhong : (explicitRoom?.maPhong ?? 0),
         preview,
         counts: {
           checkedIn: checkedInRooms.length,
@@ -3493,7 +3505,7 @@ export class FrontdeskService {
     if (!promotionId) {
       return {
         id: null,
-        label: "Khong ap dung",
+        label: "Không áp dụng",
         value: 0,
         type: "PERCENT",
         meta: { minAmount: 0, blackoutDates: [] }
@@ -3525,7 +3537,7 @@ export class FrontdeskService {
     if (!promotion) {
       return {
         id: null,
-        label: "Khong ap dung",
+        label: "Không áp dụng",
         value: 0,
         type: "PERCENT",
         meta: { minAmount: 0, blackoutDates: [] }
@@ -4240,8 +4252,10 @@ export class FrontdeskService {
       refundableBaseFormatted: formatMoney(quote.refundableBase),
       retainedDepositFormatted: formatMoney(quote.retainedDeposit),
       statusText: paidDeposit > 0
-        ? (quote.refundAmount > 0 ? "Co coc SePay, se tao yeu cau hoan tien theo chinh sach." : "Co coc SePay nhung booking dang nam trong vung khong hoan tu dong.")
-        : "Chua ghi nhan coc SePay."
+        ? (quote.refundAmount > 0
+          ? "Đơn đã có tiền đặt cọc — hệ thống sẽ tự tạo phiếu đề nghị hoàn cọc theo quy định."
+          : "Đơn đã có tiền đặt cọc nhưng đang nằm trong khung giờ không hoàn tiền cọc tự động.")
+        : "Đơn đặt phòng này chưa ghi nhận tiền đặt cọc nên không cần nhập tài khoản hoàn tiền."
     };
   }
 

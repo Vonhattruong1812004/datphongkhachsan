@@ -1,0 +1,430 @@
+<%- include("../partials/head") %>
+<%- include("../partials/header") %>
+<%
+  const overview = stats?.overview || {};
+  const act = activity || {};
+  const actSummary = act.summary || {};
+  const overdueCheckins = Array.isArray(act.overdueCheckins) ? act.overdueCheckins : [];
+  const dueCheckouts = Array.isArray(act.dueCheckouts) ? act.dueCheckouts : [];
+  const recentBookings = Array.isArray(act.recentBookings) ? act.recentBookings : [];
+  const ekyc = ekycOverview || {};
+
+  const totalRooms = Number(overview.totalRooms || 0);
+  const availableRooms = Number(overview.availableRooms || 0);
+  const bookedRooms = Number(overview.bookedRooms || 0);
+  const stayedRooms = Number(overview.stayedRooms || 0);
+  const cleaningRooms = Number(overview.cleaningRooms || 0);
+  const maintenanceRooms = Number(overview.maintenanceRooms || 0);
+  const ekycAttention = Number(ekyc.needsAttention || ekyc.pending || 0);
+
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const translateStatus = (status) => {
+    const map = {
+      Booked: "Chờ nhận phòng",
+      CheckedIn: "Đang lưu trú",
+      Stayed: "Đang lưu trú",
+      CheckedOut: "Đã trả phòng",
+      Paid: "Đã tất toán",
+      DaHuy: "Đã hủy",
+      Cancelled: "Đã hủy",
+      ChuaThanhToan: "Chờ thanh toán"
+    };
+    return map[status] || status || "Đang xử lý";
+  };
+  const statusTone = (status) => {
+    if (["Paid", "CheckedOut"].includes(status)) return "adm-badge--ok";
+    if (["Stayed", "CheckedIn"].includes(status)) return "adm-badge--info";
+    if (["Booked"].includes(status)) return "adm-badge--warn";
+    if (["DaHuy", "Cancelled"].includes(status)) return "adm-badge--danger";
+    return "adm-badge--neutral";
+  };
+
+  const ucItems = [
+    {
+      code: "UC 01 · Đặt mới",
+      badgeTone: "adm-badge--info",
+      meta: `${availableRooms} phòng trống`,
+      title: "Đặt phòng trực tiếp tại quầy",
+      desc: "Tạo đơn cho khách lẻ hoặc khách đoàn tới quầy, chọn phòng trống, dịch vụ đi kèm và tạo mã QR đặt cọc.",
+      cta: "Mở đặt phòng tại quầy →",
+      href: "/frontdesk/direct-booking"
+    },
+    {
+      code: "UC 02 · Đón khách",
+      badgeTone: "adm-badge--ok",
+      meta: `${bookedRooms} phòng chờ nhận`,
+      title: "Xác nhận khách nhận phòng",
+      desc: "Tìm theo mã đơn, số CCCD hoặc số điện thoại; kiểm giấy tờ tùy thân bản gốc và giao phòng cho khách.",
+      cta: "Mở màn nhận phòng →",
+      href: "/frontdesk/checkin"
+    },
+    {
+      code: "UC 03 · Phục vụ",
+      badgeTone: "adm-badge--info",
+      meta: `${stayedRooms} phòng đang ở`,
+      title: "Thêm dịch vụ cho phòng đang ở",
+      desc: "Ghi nhận ăn uống, giặt ủi, xe đưa đón, spa đúng số phòng để tự động cộng vào hóa đơn khi trả phòng.",
+      cta: "Thêm dịch vụ ngay →",
+      href: "/service?from=frontdesk"
+    },
+    {
+      code: "UC 04 · Tất toán",
+      badgeTone: "adm-badge--ok",
+      meta: `${dueCheckouts.length} sắp trả`,
+      title: "Trả phòng & Thu tiền cuối kỳ",
+      desc: "Đối soát tiền phòng, dịch vụ phát sinh, trừ tiền cọc đã đóng, cập nhật tình trạng phòng và thu tiền mặt/QR.",
+      cta: "Mở trả phòng & thu tiền →",
+      href: "/frontdesk/checkout-v2"
+    },
+    {
+      code: "UC 05 · Điều chỉnh",
+      badgeTone: "adm-badge--neutral",
+      meta: "Đổi phòng / Gia hạn",
+      title: "Đổi phòng & Sửa thông tin đặt",
+      desc: "Đổi sang phòng khác cùng cơ sở, thêm phòng cho đoàn, gia hạn ngày trả phòng hoặc cập nhật người ở.",
+      cta: "Sửa đơn đặt phòng →",
+      href: "/frontdesk/edit-booking"
+    },
+    {
+      code: "UC 06 · Hủy đơn",
+      badgeTone: "adm-badge--warn",
+      meta: "Tự tính hoàn cọc",
+      title: "Hủy đặt phòng & Đề nghị hoàn cọc",
+      desc: "Hủy toàn bộ hoặc hủy lẻ từng phòng chưa nhận; tự tính tỷ lệ hoàn cọc theo quy định để trình Quản lý duyệt.",
+      cta: "Mở hủy đặt phòng →",
+      href: "/frontdesk/cancel-booking"
+    },
+    {
+      code: "UC 07 · Giám sát ca",
+      badgeTone: "adm-badge--info",
+      meta: `${overdueCheckins.length} quá giờ nhận`,
+      title: "Tra cứu lịch nhận & trả phòng",
+      desc: "Theo dõi tập trung các phòng quá giờ nhận, phòng sắp tới giờ trả và lịch sử đơn đặt mới trong ca trực.",
+      cta: "Mở bảng tra cứu ca →",
+      href: "/frontdesk/activity-lookup"
+    },
+    {
+      code: "UC 08 · Giấy tờ",
+      badgeTone: ekycAttention > 0 ? "adm-badge--warn" : "adm-badge--ok",
+      meta: `${ekycAttention} chờ duyệt`,
+      title: "Duyệt ảnh CCCD khách gửi trước",
+      desc: "Kiểm tra ảnh mặt trước, mặt sau CCCD và ảnh chân dung khách tải lên để rút ngắn thời gian làm thủ tục tại quầy.",
+      cta: "Mở duyệt giấy tờ CCCD →",
+      href: "/ekyc/review"
+    }
+  ];
+%>
+<style>
+  .fd-dash-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .fd-quick-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid #eef2f7;
+  }
+  .fd-quick-search input {
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 9px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    font: inherit;
+    font-size: 14px;
+  }
+  .fd-task-list {
+    display: grid;
+    gap: 10px;
+  }
+  .fd-task-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+  }
+  .fd-task-item strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .fd-task-item small {
+    display: block;
+    margin-top: 3px;
+    font-size: 12.5px;
+    color: #64748b;
+  }
+  .fd-uc-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 1px solid #dbe4f0;
+    background: #ffffff;
+    text-decoration: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .fd-uc-card:hover {
+    border-color: #60a5fa;
+    box-shadow: 0 8px 22px rgba(0, 102, 204, 0.08);
+  }
+  .fd-uc-card h3 {
+    margin: 8px 0 4px !important;
+    font-size: 16px !important;
+    font-weight: 800 !important;
+    color: #0f172a !important;
+  }
+  .fd-uc-card p {
+    margin: 0 !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    color: #64748b !important;
+  }
+  @media (max-width: 1080px) {
+    .fd-dash-cols {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 640px) {
+    .fd-quick-search,
+    .fd-task-item {
+      grid-template-columns: 1fr;
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+</style>
+
+<main class="adm-page adm-page--frontdesk" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/dashboard/letan" }) %>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Vai trò 2 · Quầy Lễ tân &amp; Điều phối lưu trú</span>
+          <h1>Bảng điều hành ca trực Lễ tân</h1>
+          <p>Thực hiện nhanh mọi thao tác tại quầy trên cùng một giao diện: đặt phòng trực tiếp, nhận phòng, thêm dịch vụ, trả phòng thu tiền và hỗ trợ đổi/hủy đơn rõ ràng.</p>
+          <div class="adm-toolbar">
+            <a class="adm-btn adm-btn--primary" href="/frontdesk/direct-booking">+ Đặt phòng tại quầy</a>
+            <a class="adm-btn adm-btn--ok" href="/frontdesk/checkin">Khách nhận phòng</a>
+            <a class="adm-btn" href="/frontdesk/checkout-v2">Trả phòng &amp; Thu tiền</a>
+            <a class="adm-btn" href="/service?from=frontdesk">Thêm dịch vụ</a>
+          </div>
+          <form class="fd-quick-search" method="get" action="/frontdesk/activity-lookup" role="search">
+            <input type="search" name="keyword" placeholder="Tra nhanh mã đơn, tên khách, số điện thoại, CCCD hoặc số phòng..." aria-label="Tra nhanh thông tin đặt phòng" />
+            <button class="adm-btn adm-btn--primary" type="submit">Tra cứu ngay</button>
+          </form>
+        </div>
+        <div class="adm-header__meta">
+          <div class="adm-score-pill" aria-label="Tình trạng quỹ phòng hiện tại">
+            <strong><%= availableRooms %></strong>
+            <div>
+              <b>Phòng trống sẵn sàng</b>
+              <small>Trên tổng số <%= totalRooms %> phòng toàn hệ thống</small>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section class="adm-kpis" aria-label="4 chỉ số ca trực Lễ tân">
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Phòng trống đón khách</span>
+          <strong class="adm-kpi__value"><%= availableRooms %></strong>
+          <p class="adm-kpi__note"><%= cleaningRooms %> phòng chờ dọn · <%= maintenanceRooms %> phòng bảo trì</p>
+          <a class="adm-kpi__link" href="/frontdesk/direct-booking">Tạo đơn đặt tại quầy →</a>
+        </article>
+
+        <article class="adm-kpi <%= overdueCheckins.length > 0 ? 'is-warn' : 'is-info' %>">
+          <span class="adm-kpi__label">Phòng đã đặt chờ nhận</span>
+          <strong class="adm-kpi__value"><%= bookedRooms %></strong>
+          <p class="adm-kpi__note"><%= overdueCheckins.length %> phòng đã quá giờ nhận dự kiến</p>
+          <a class="adm-kpi__link" href="/frontdesk/checkin">Xác nhận nhận phòng →</a>
+        </article>
+
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Phòng đang có khách ở</span>
+          <strong class="adm-kpi__value"><%= stayedRooms %></strong>
+          <p class="adm-kpi__note"><%= dueCheckouts.length %> phòng sắp đến hoặc quá giờ trả</p>
+          <a class="adm-kpi__link" href="/frontdesk/checkout-v2">Trả phòng &amp; Thu tiền →</a>
+        </article>
+
+        <article class="adm-kpi <%= ekycAttention > 0 ? 'is-warn' : 'is-ok' %>">
+          <span class="adm-kpi__label">Ảnh CCCD khách gửi</span>
+          <strong class="adm-kpi__value"><%= ekycAttention %> chờ duyệt</strong>
+          <p class="adm-kpi__note"><%= Number(ekyc.approved || 0) %> hồ sơ đã đối chiếu hợp lệ</p>
+          <a class="adm-kpi__link" href="/ekyc/review">Duyệt giấy tờ khách →</a>
+        </article>
+      </section>
+
+      <section class="adm-card" aria-label="8 nghiệp vụ của nhân viên Lễ tân">
+        <div class="adm-card__head">
+          <div>
+            <h2>Tất cả nghiệp vụ tại quầy Lễ tân</h2>
+            <p>Chọn đúng công việc cần xử lý cho khách — thanh điều hướng bên trái luôn giữ cố định để chuyển nhanh giữa các bước.</p>
+          </div>
+        </div>
+        <div class="adm-grid-2">
+          <% ucItems.forEach((uc) => { %>
+            <a class="fd-uc-card" href="<%= uc.href %>">
+              <div>
+                <div class="adm-tile__top">
+                  <span class="adm-badge <%= uc.badgeTone %>"><%= uc.code %></span>
+                  <span class="adm-badge adm-badge--neutral"><%= uc.meta %></span>
+                </div>
+                <h3><%= uc.title %></h3>
+                <p><%= uc.desc %></p>
+              </div>
+              <span class="adm-tile__cta"><%= uc.cta %></span>
+            </a>
+          <% }) %>
+        </div>
+      </section>
+
+      <div class="fd-dash-cols">
+        <section class="adm-card" aria-label="Các phòng cần ưu tiên xử lý trong ca">
+          <div class="adm-card__head">
+            <div>
+              <h2>Phòng cần lưu ý xử lý ngay</h2>
+              <p>Tự động lọc các phòng quá giờ nhận và các phòng sắp tới hạn trả trong ca trực.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/frontdesk/activity-lookup">Xem đầy đủ</a>
+          </div>
+
+          <div class="adm-section-label" style="margin-top:0">
+            <span>Khách quá giờ nhận phòng (<%= overdueCheckins.length %>)</span>
+            <small>Cần liên hệ xác nhận giờ đến hoặc hủy giữ chỗ</small>
+          </div>
+          <div class="fd-task-list">
+            <% if (!overdueCheckins.length) { %>
+              <div class="adm-empty" style="padding:16px">Không có phòng nào bị trễ giờ nhận phòng.</div>
+            <% } else { %>
+              <% overdueCheckins.slice(0, 4).forEach((item) => { %>
+                <div class="fd-task-item">
+                  <div>
+                    <strong><%= fmtHotel(item.roomLabel) %> · <%= fmtHotel(item.customerName) %></strong>
+                    <small>Đơn #<%= item.transactionId %> · SĐT: <%= item.phone || "Chưa có" %> · Hẹn nhận: <%= item.checkinLabel || "-" %> (<%= item.timeDelta %>)</small>
+                  </div>
+                  <div class="adm-row-actions">
+                    <a class="adm-btn adm-btn--sm adm-btn--primary" href="<%= item.actionHref %>">Nhận phòng</a>
+                    <a class="adm-btn adm-btn--sm" href="<%= item.editHref %>">Sửa</a>
+                  </div>
+                </div>
+              <% }) %>
+            <% } %>
+          </div>
+
+          <div class="adm-section-label">
+            <span>Phòng sắp / quá hạn trả (<%= dueCheckouts.length %>)</span>
+            <small>Kiểm dịch vụ phát sinh và chuẩn bị thu tiền</small>
+          </div>
+          <div class="fd-task-list">
+            <% if (!dueCheckouts.length) { %>
+              <div class="adm-empty" style="padding:16px">Chưa có phòng nào tới hạn trả trong 12 giờ tới.</div>
+            <% } else { %>
+              <% dueCheckouts.slice(0, 4).forEach((item) => { %>
+                <div class="fd-task-item">
+                  <div>
+                    <strong><%= fmtHotel(item.roomLabel) %> · <%= fmtHotel(item.customerName) %></strong>
+                    <small>Đơn #<%= item.transactionId %> · Tổng tạm tính: <%= item.totalFormatted %> · Hẹn trả: <%= item.checkoutLabel || "-" %></small>
+                  </div>
+                  <div class="adm-row-actions">
+                    <a class="adm-btn adm-btn--sm adm-btn--ok" href="<%= item.actionHref %>">Trả phòng</a>
+                  </div>
+                </div>
+              <% }) %>
+            <% } %>
+          </div>
+        </section>
+
+        <section class="adm-card" aria-label="Đơn đặt phòng gần đây">
+          <div class="adm-card__head">
+            <div>
+              <h2>Đơn đặt phòng mới trong 7 ngày</h2>
+              <p>Bấm trực tiếp vào từng đơn để chuyển nhanh sang nhận phòng, trả phòng hoặc xem chi tiết.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/frontdesk/activity-lookup">Tra cứu nâng cao</a>
+          </div>
+
+          <% if (!recentBookings.length) { %>
+            <div class="adm-empty">Chưa có đơn đặt phòng mới trong 7 ngày gần đây.</div>
+          <% } else { %>
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Mã đơn</th>
+                    <th>Khách hàng</th>
+                    <th>Phòng</th>
+                    <th>Tổng tiền</th>
+                    <th>Trạng thái</th>
+                    <th style="text-align:right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% recentBookings.slice(0, 7).forEach((item) => {
+                    const quickHref = item.status === "Booked"
+                      ? `/frontdesk/checkin?keyword=${encodeURIComponent(item.transactionId || item.bookingCode)}`
+                      : (item.status === "Stayed"
+                        ? `/frontdesk/checkout-v2?keyword=${encodeURIComponent(item.transactionId || item.bookingCode)}`
+                        : item.detailHref);
+                    const quickLabel = item.status === "Booked"
+                      ? "Nhận phòng"
+                      : (item.status === "Stayed" ? "Trả phòng" : "Mở xem");
+                  %>
+                    <tr>
+                      <td>
+                        <strong><%= item.bookingCode %></strong>
+                        <div style="font-size:12px;color:#64748b"><%= item.createdAtLabel %></div>
+                      </td>
+                      <td>
+                        <strong><%= fmtHotel(item.customerName) %></strong>
+                        <div style="font-size:12px;color:#64748b"><%= item.customerPhone || item.cccd || "Chưa có SĐT" %></div>
+                      </td>
+                      <td>
+                        <strong><%= item.roomSummary %></strong>
+                        <div style="font-size:12px;color:#64748b"><%= item.roomCount %> phòng</div>
+                      </td>
+                      <td><strong><%= item.totalFormatted %></strong></td>
+                      <td><span class="adm-badge <%= statusTone(item.status) %>"><%= translateStatus(item.status) %></span></td>
+                      <td style="text-align:right">
+                        <a class="adm-btn adm-btn--sm <%= item.status === 'Booked' ? 'adm-btn--primary' : (item.status === 'Stayed' ? 'adm-btn--ok' : '') %>" href="<%= quickHref %>"><%= quickLabel %></a>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  (() => {
+    if (typeof window.EventSource !== "function") return;
+    let source;
+    try {
+      source = new EventSource("/api/realtime/stream?scope=letan");
+      window.addEventListener("pagehide", () => source?.close());
+    } catch (_err) {
+      // Realtime stream optional
+    }
+  })();
+</script>
+<%- include("../partials/footer") %>

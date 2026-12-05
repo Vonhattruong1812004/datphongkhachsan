@@ -11,15 +11,18 @@
   const activeId = Number(selectedId || verification?.id || selected?.id || 0);
   const isLatest = selected?.isLatestForCustomer !== false;
   const roleId = Number(currentUser?.maVaiTro || 0);
+  const hasSidebar = roleId === 2 || roleId === 1;
   const dashboardHref = roleId === 2 ? "/dashboard/letan" : roleId === 1 ? "/dashboard/admin" : "/dashboard/quanly";
   const secondaryHref = roleId === 2 ? "/frontdesk/checkin" : "/manager/customers";
-  const secondaryLabel = roleId === 2 ? "Check-in" : "CRM khách hàng";
+  const secondaryLabel = roleId === 2 ? "Mở Nhận phòng" : "Hồ sơ khách hàng";
+
   const badgeClass = (tone) => ({
-    emerald: "ekyc-badge--ok",
-    rose: "ekyc-badge--bad",
-    amber: "ekyc-badge--wait",
-    slate: "ekyc-badge--idle"
-  }[tone || "slate"] || "ekyc-badge--idle");
+    emerald: "adm-badge--ok",
+    rose: "adm-badge--danger",
+    amber: "adm-badge--warn",
+    slate: "adm-badge--neutral"
+  }[tone || "slate"] || "adm-badge--neutral");
+
   const keepParams = (id) => {
     const params = new URLSearchParams();
     if (id) params.set("id", String(id));
@@ -29,1151 +32,315 @@
   };
 %>
 <style>
-  :root {
-    --ekyc-bg: #f4fbff;
-    --ekyc-ink: #123247;
-    --ekyc-strong: #0d2638;
-    --ekyc-muted: #607789;
-    --ekyc-soft: #f3f9fc;
-    --ekyc-chip: #edf8ff;
-    --ekyc-line: rgba(22, 78, 99, .16);
-    --ekyc-table-line: rgba(22, 78, 99, .11);
-    --ekyc-blue: #0284c7;
-    --ekyc-sky: #38bdf8;
-    --ekyc-teal: #0f766e;
-    --ekyc-mint: #34d399;
-    --ekyc-coral: #fb7185;
-    --ekyc-violet: #8b5cf6;
-    --ekyc-green: #059669;
-    --ekyc-red: #dc2626;
-    --ekyc-amber: #d97706;
-    --ekyc-yellow: #f59e0b;
-    --ekyc-shadow: 0 22px 54px rgba(15, 82, 112, .11);
-    --ekyc-card-shadow: 0 12px 30px rgba(15, 82, 112, .075);
-  }
-
-  body {
-    background:
-      linear-gradient(115deg, rgba(56, 189, 248, .20) 0%, rgba(255, 255, 255, 0) 30%),
-      linear-gradient(245deg, rgba(52, 211, 153, .18) 0%, rgba(255, 255, 255, 0) 34%),
-      linear-gradient(35deg, rgba(251, 113, 133, .10) 0%, rgba(255, 255, 255, 0) 28%),
-      linear-gradient(180deg, #f8fdff 0%, #eefaff 42%, #f7fff7 72%, #fff9ed 100%),
-      var(--ekyc-bg);
-    color: var(--ekyc-ink);
-  }
-
-  .ekyc-shell { max-width: 1320px; padding: 24px 18px 48px; }
-
-  .ekyc-topbar {
+  .fd-ekyc-split {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 340px minmax(0, 1fr);
     gap: 18px;
-    align-items: center;
-    margin-bottom: 16px;
-    padding: 20px;
-    border: 1px solid rgba(14, 165, 233, .18);
-    border-radius: 8px;
-    background:
-      linear-gradient(120deg, rgba(2, 132, 199, .92), rgba(15, 118, 110, .82) 42%, rgba(245, 158, 11, .72)),
-      linear-gradient(315deg, rgba(251, 113, 133, .45), rgba(255, 255, 255, 0) 46%),
-      rgba(255, 255, 255, .94);
-    box-shadow: var(--ekyc-shadow);
-  }
-
-  .ekyc-title-block { min-width: 0; }
-
-  .ekyc-title-block::before {
-    content: "QUẢN LÝ ĐỊNH DANH";
-    display: inline-flex;
-    align-items: center;
-    min-height: 28px;
-    padding: 0 10px;
-    margin-bottom: 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(14, 165, 233, .22);
-    background: rgba(255, 255, 255, .76);
-    color: #075985;
-    font-size: 11px;
-    font-weight: 900;
-    letter-spacing: .08em;
-  }
-
-  .ekyc-title-block h1 {
-    margin: 0 0 6px;
-    font-size: clamp(25px, 2.7vw, 36px);
-    line-height: 1.08;
-    letter-spacing: 0;
-    color: #ffffff;
-    text-shadow: 0 2px 12px rgba(12, 74, 110, .18);
-  }
-
-  .ekyc-title-block p { max-width: 760px; margin: 0; color: rgba(255, 255, 255, .88); line-height: 1.55; }
-
-  .ekyc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
-
-  .ekyc-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 40px;
-    border: 1px solid var(--ekyc-line);
-    border-radius: 8px;
-    padding: 9px 14px;
-    background: rgba(255, 255, 255, .96);
-    color: var(--ekyc-ink);
-    text-decoration: none;
-    font-weight: 800;
-    cursor: pointer;
-    box-shadow: 0 8px 18px rgba(15, 82, 112, .055);
-    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
-  }
-
-  .ekyc-btn:hover { transform: translateY(-1px); }
-
-  .ekyc-btn:hover, .ekyc-btn:focus-visible {
-    border-color: rgba(2, 132, 199, .45);
-    box-shadow: 0 0 0 3px rgba(14, 165, 233, .13), 0 12px 24px rgba(15, 82, 112, .09);
-    outline: none;
-  }
-
-  .ekyc-btn--primary {
-    background: linear-gradient(135deg, #0ea5e9, #14b8a6 56%, #22c55e);
-    border-color: rgba(2, 132, 199, .34);
-    color: #fff;
-    box-shadow: 0 14px 28px rgba(2, 132, 199, .2);
-  }
-  .ekyc-btn--ok {
-    background: linear-gradient(135deg, #22c55e, #10b981, #059669);
-    border-color: rgba(5, 150, 105, .34);
-    color: #fff;
-  }
-  .ekyc-btn--bad {
-    background: linear-gradient(135deg, #fb7185, #ef4444, #b91c1c);
-    border-color: rgba(220, 38, 38, .34);
-    color: #fff;
-  }
-  .ekyc-btn--wait {
-    background: linear-gradient(135deg, #fff7ed, #fffbeb);
-    border-color: #fbbf24;
-    color: #9a3412;
-  }
-  .ekyc-btn[disabled] { opacity: .58; cursor: not-allowed; box-shadow: none; }
-
-  .ekyc-metrics {
-    display: grid;
-    grid-template-columns: minmax(170px, 1.2fr) repeat(4, minmax(140px, 1fr));
-    gap: 12px;
-    margin-bottom: 16px;
-  }
-
-  .ekyc-metric, .ekyc-panel, .ekyc-queue-item, .ekyc-image-box, .ekyc-info-box {
-    background:
-      linear-gradient(135deg, rgba(255, 255, 255, .98), rgba(255, 255, 255, .90)),
-      #fff;
-    border: 1px solid var(--ekyc-line);
-    border-radius: 8px;
-    box-shadow: var(--ekyc-card-shadow);
-  }
-
-  .ekyc-metric {
-    position: relative;
-    min-height: 90px;
-    padding: 16px;
-    overflow: hidden;
-  }
-
-  .ekyc-metric::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 4px;
-    background: linear-gradient(90deg, var(--ekyc-blue), var(--ekyc-sky), var(--ekyc-mint), var(--ekyc-yellow));
-  }
-
-  .ekyc-metric:nth-child(1) { background: linear-gradient(135deg, rgba(224, 242, 254, .92), rgba(255, 255, 255, .96)); }
-  .ekyc-metric:nth-child(2) { background: linear-gradient(135deg, rgba(255, 247, 237, .96), rgba(255, 255, 255, .96)); }
-  .ekyc-metric:nth-child(3) { background: linear-gradient(135deg, rgba(254, 243, 199, .90), rgba(255, 255, 255, .96)); }
-  .ekyc-metric:nth-child(4) { background: linear-gradient(135deg, rgba(220, 252, 231, .92), rgba(255, 255, 255, .96)); }
-  .ekyc-metric:nth-child(5) { background: linear-gradient(135deg, rgba(255, 228, 230, .92), rgba(255, 255, 255, .96)); }
-
-  .ekyc-metric span {
-    display: block;
-    color: var(--ekyc-muted);
-    font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
-  }
-  .ekyc-metric strong { display: block; margin-top: 6px; font-size: 28px; line-height: 1; }
-
-  .ekyc-layout {
-    display: grid;
-    grid-template-columns: minmax(340px, 395px) minmax(0, 1fr);
-    gap: 16px;
     align-items: start;
   }
-
-  .ekyc-panel { padding: 16px; }
-  .ekyc-panel--queue {
-    position: sticky;
-    top: 14px;
-    background:
-      linear-gradient(180deg, rgba(224, 242, 254, .92), rgba(236, 253, 245, .70) 38%, rgba(255, 255, 255, .96)),
-      #fff;
-  }
-
-  .ekyc-panel:not(.ekyc-panel--queue) {
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(240, 253, 250, .56)),
-      #fff;
-  }
-
-  .ekyc-toolbar {
+  .fd-ekyc-queue {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    align-items: end;
-    margin-bottom: 14px;
+    gap: 8px;
+    max-height: 540px;
+    overflow-y: auto;
+    padding-right: 2px;
   }
-  .ekyc-field label {
+  .fd-ekyc-item {
     display: block;
-    margin-bottom: 6px;
-    color: var(--ekyc-muted);
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: .02em;
-  }
-  .ekyc-field input, .ekyc-field select, .ekyc-field textarea {
-    width: 100%;
-    min-height: 40px;
-    border: 1px solid var(--ekyc-line);
-    border-radius: 8px;
-    padding: 9px 11px;
-    background: rgba(255, 255, 255, .98);
-    color: var(--ekyc-ink);
-    font: inherit;
-    box-sizing: border-box;
-  }
-
-  .ekyc-field textarea { min-height: 112px; resize: vertical; }
-
-  .ekyc-field input:focus, .ekyc-field select:focus, .ekyc-field textarea:focus {
-    border-color: rgba(2, 132, 199, .55);
-    box-shadow: 0 0 0 3px rgba(14, 165, 233, .13);
-    outline: none;
-  }
-
-  .ekyc-queue { display: grid; gap: 9px; max-height: calc(100vh - 330px); min-height: 360px; overflow: auto; padding-right: 3px; }
-
-  .ekyc-queue-item {
-    display: block;
-    padding: 13px;
-    color: inherit;
+    padding: 12px 13px;
+    border-radius: 10px;
+    border: 1px solid #dbe4f0;
+    background: #f8fafc;
+    color: #0f172a;
     text-decoration: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
   }
-
-  .ekyc-queue-item:hover, .ekyc-queue-item:focus-visible, .ekyc-queue-item.is-active {
-    border-color: rgba(2, 132, 199, .5);
-    box-shadow: 0 0 0 3px rgba(14, 165, 233, .11), 0 12px 28px rgba(15, 82, 112, .09);
-    outline: none;
+  .fd-ekyc-item:hover {
+    border-color: #93c5fd;
+    background: #ffffff;
   }
-
-  .ekyc-queue-item.is-active {
-    background:
-      linear-gradient(135deg, rgba(14, 165, 233, .18), rgba(52, 211, 153, .13) 58%, rgba(245, 158, 11, .12)),
-      #fff;
+  .fd-ekyc-item.is-active {
+    border-color: #0066cc;
+    background: #eff6ff;
+    box-shadow: inset 4px 0 0 #0066cc;
   }
-
-  .ekyc-queue-item:nth-child(3n + 1):not(.is-active) {
-    background: linear-gradient(135deg, rgba(240, 249, 255, .88), rgba(255, 255, 255, .96));
+  .fd-ekyc-photos {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 14px 0;
   }
-
-  .ekyc-queue-item:nth-child(3n + 2):not(.is-active) {
-    background: linear-gradient(135deg, rgba(240, 253, 244, .88), rgba(255, 255, 255, .96));
+  .fd-ekyc-photo-card {
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fafc;
   }
-
-  .ekyc-queue-item:nth-child(3n):not(.is-active) {
-    background: linear-gradient(135deg, rgba(255, 251, 235, .82), rgba(255, 255, 255, .96));
-  }
-
-  .ekyc-row { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
-  .ekyc-muted { color: var(--ekyc-muted); }
-  .ekyc-name { margin: 0; font-size: 16px; color: var(--ekyc-strong); }
-
-  .ekyc-badge {
-    display: inline-flex;
-    align-items: center;
-    border-radius: 999px;
-    padding: 5px 9px;
-    font-size: 12px;
-    font-weight: 900;
-    white-space: nowrap;
-  }
-
-  .ekyc-badge--ok { background: linear-gradient(135deg, #bbf7d0, #dcfce7); color: #047857; border: 1px solid #86efac; }
-  .ekyc-badge--bad { background: linear-gradient(135deg, #fecdd3, #fee2e2); color: #b91c1c; border: 1px solid #fda4af; }
-  .ekyc-badge--wait { background: linear-gradient(135deg, #fde68a, #fef3c7); color: #92400e; border: 1px solid #fbbf24; }
-  .ekyc-badge--idle { background: linear-gradient(135deg, #bae6fd, #e0f2fe); color: #0369a1; border: 1px solid #7dd3fc; }
-
-  .ekyc-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-
-  .ekyc-chip {
-    border-radius: 999px;
-    padding: 4px 8px;
-    background: linear-gradient(135deg, #e0f2fe, #ecfeff);
-    border: 1px solid rgba(14, 165, 233, .14);
-    color: #336072;
-    font-size: 12px;
+  .fd-ekyc-photo-card strong {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13.5px;
     font-weight: 800;
+    color: #0f172a;
   }
-
-  .ekyc-chip--warn {
-    background: linear-gradient(135deg, #ffedd5, #fef3c7);
-    border-color: #fdba74;
-    color: #9a3412;
-  }
-
-  .ekyc-detail-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 18px;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    margin-bottom: 14px;
-    padding: 14px;
-    border-radius: 8px;
-    background:
-      linear-gradient(120deg, rgba(224, 242, 254, .96), rgba(204, 251, 241, .86) 48%, rgba(254, 243, 199, .84)),
-      var(--ekyc-soft);
-    border: 1px solid var(--ekyc-line);
-  }
-
-  .ekyc-detail-head h2 { margin: 0 0 6px; font-size: 26px; letter-spacing: 0; color: var(--ekyc-strong); }
-  .ekyc-status-stack { min-width: 190px; text-align: right; }
-  .ekyc-image-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .ekyc-image-box, .ekyc-info-box { padding: 14px; }
-  .ekyc-image-box strong, .ekyc-info-box > strong { color: var(--ekyc-strong); }
-
-  .ekyc-image-box:nth-child(1) {
-    background: linear-gradient(135deg, rgba(224, 242, 254, .98), rgba(255, 255, 255, .96));
-  }
-
-  .ekyc-image-box:nth-child(2) {
-    background: linear-gradient(135deg, rgba(236, 253, 245, .98), rgba(255, 255, 255, .96));
-  }
-
-  .ekyc-image-box:nth-child(3) {
-    background: linear-gradient(135deg, rgba(255, 247, 237, .98), rgba(255, 255, 255, .96));
-  }
-
-  .ekyc-image-box img {
+  .fd-ekyc-photo-card img {
     width: 100%;
     aspect-ratio: 4 / 3;
     object-fit: cover;
     border-radius: 8px;
-    border: 1px solid var(--ekyc-line);
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
     display: block;
-    background: linear-gradient(135deg, #e0f2fe, #dcfce7);
   }
-
-  .ekyc-empty-img {
+  .fd-ekyc-photo-empty {
     aspect-ratio: 4 / 3;
     border-radius: 8px;
+    border: 1px dashed #cbd5e1;
+    background: #ffffff;
     display: grid;
     place-items: center;
-    border: 1px dashed #cbd5e1;
-    color: var(--ekyc-muted);
-    background: linear-gradient(135deg, #e0f2fe, #ecfeff 48%, #fffbeb);
+    font-size: 13px;
+    color: #64748b;
   }
-
-  .ekyc-info-grid {
+  .fd-ekyc-decision-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-    margin-top: 12px;
-  }
-  .ekyc-kv {
-    display: grid;
-    grid-template-columns: 138px minmax(0, 1fr);
-    gap: 8px 10px;
-    font-size: 14px;
-  }
-
-  .ekyc-kv strong { color: var(--ekyc-muted); }
-  .ekyc-history { display: grid; gap: 8px; margin-top: 10px; }
-  .ekyc-history-item { border-top: 1px solid var(--ekyc-line); padding-top: 10px; }
-  .ekyc-review-box {
-    margin-top: 12px;
-  }
-  .ekyc-review-box form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr) 230px;
     gap: 14px;
     align-items: end;
   }
-  .ekyc-review-actions {
+  .fd-ekyc-decision-btns {
     display: grid;
     gap: 8px;
   }
-
-  .ekyc-review-actions .ekyc-btn {
-    justify-content: center;
-    width: 100%;
-  }
-
-  .ekyc-flash {
-    margin-bottom: 14px;
-    padding: 12px 14px;
-    border-radius: 8px;
-    font-weight: 800;
-  }
-  .ekyc-flash--success { background: linear-gradient(135deg, #dcfce7, #ecfeff); color: #047857; border: 1px solid #86efac; }
-  .ekyc-flash--error { background: linear-gradient(135deg, #ffe4e6, #fff1f2); color: #b91c1c; border: 1px solid #fda4af; }
-  .ekyc-warning {
-    margin: 10px 0;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: linear-gradient(135deg, #fff7ed, #fef3c7);
-    border: 1px solid #fdba74;
-    color: #9a3412;
-    font-weight: 800;
-  }
-
   @media (max-width: 1080px) {
-    .ekyc-topbar, .ekyc-layout { grid-template-columns: 1fr; }
-    .ekyc-topbar { align-items: flex-start; }
-    .ekyc-toolbar { grid-template-columns: 1fr; }
-    .ekyc-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .ekyc-panel--queue { position: static; }
-    .ekyc-queue { max-height: 520px; }
-    .ekyc-review-box form { grid-template-columns: 1fr; align-items: stretch; }
-    .ekyc-review-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
-
-  @media (max-width: 760px) {
-    .ekyc-shell { padding-left: 12px; padding-right: 12px; }
-    .ekyc-image-grid, .ekyc-info-grid, .ekyc-metrics { grid-template-columns: 1fr; }
-    .ekyc-kv { grid-template-columns: 1fr; }
-    .ekyc-topbar { display: grid; }
-    .ekyc-status-stack { width: 100%; text-align: left; }
-    .ekyc-actions { justify-content: flex-start; }
-    .ekyc-review-actions { grid-template-columns: 1fr; }
-  }
-
-  /* Quan ly UC3: galaxy theme only, keep eKYC review logic untouched. */
-  .ekyc-shell.is-quanly {
-    --ekyc-bg: #020617;
-    --ekyc-ink: #102033;
-    --ekyc-strong: #0f2b42;
-    --ekyc-muted: #5f6f83;
-    --ekyc-soft: #f8fcff;
-    --ekyc-chip: #e9f8ff;
-    --ekyc-line: rgba(125, 211, 252, .22);
-    --ekyc-table-line: rgba(15, 43, 66, .10);
-    --ekyc-blue: #38bdf8;
-    --ekyc-sky: #22d3ee;
-    --ekyc-teal: #14b8a6;
-    --ekyc-mint: #34d399;
-    --ekyc-coral: #fb7185;
-    --ekyc-violet: #a78bfa;
-    --ekyc-yellow: #fbbf24;
-    --ekyc-shadow: 0 30px 96px rgba(34, 211, 238, .18);
-    --ekyc-card-shadow: 0 22px 70px rgba(0, 0, 0, .24);
-    width: 100%;
-    max-width: none;
-    min-height: calc(100vh - 84px);
-    margin: 0;
-    padding: 24px 18px 54px;
-    position: relative;
-    isolation: isolate;
-    overflow: clip;
-    color: #f8fbff;
-    background:
-      radial-gradient(ellipse at 50% 118%, rgba(34,211,238,.14), transparent 42%),
-      radial-gradient(ellipse at 13% 14%, rgba(37,99,235,.30), transparent 34%),
-      radial-gradient(ellipse at 86% 10%, rgba(168,85,247,.22), transparent 32%),
-      radial-gradient(ellipse at 74% 82%, rgba(20,184,166,.12), transparent 34%),
-      linear-gradient(180deg, #020617 0%, #071126 48%, #140a2f 78%, #020617 100%);
-  }
-  .ekyc-shell.is-quanly::before,
-  .ekyc-shell.is-quanly::after {
-    content: "";
-    position: absolute;
-    pointer-events: none;
-    z-index: -1;
-  }
-  .ekyc-shell.is-quanly::before {
-    inset: -18%;
-    opacity: .46;
-    background:
-      radial-gradient(circle, rgba(255,255,255,.92) 0 .8px, transparent 1.8px),
-      radial-gradient(circle, rgba(125,211,252,.62) 0 1px, transparent 2.2px),
-      radial-gradient(circle, rgba(196,181,253,.48) 0 .8px, transparent 1.9px);
-    background-size: 118px 118px, 196px 196px, 310px 310px;
-    animation: ekyc-star-drift 130s linear infinite;
-  }
-  .ekyc-shell.is-quanly::after {
-    inset: -10%;
-    opacity: .28;
-    background:
-      radial-gradient(ellipse at 18% 24%, rgba(59,130,246,.30), transparent 29%),
-      radial-gradient(ellipse at 72% 18%, rgba(168,85,247,.24), transparent 30%),
-      radial-gradient(ellipse at 70% 78%, rgba(20,184,166,.16), transparent 34%),
-      radial-gradient(ellipse at 48% 52%, rgba(255,255,255,.12), transparent 18%);
-    filter: blur(2px);
-    animation: ekyc-nebula-breathe 22s ease-in-out infinite alternate;
-  }
-  .ekyc-shell.is-quanly > * {
-    max-width: 1320px;
-    margin-left: auto;
-    margin-right: auto;
-    position: relative;
-  }
-  .ekyc-shell.is-quanly .ekyc-topbar {
-    min-height: 260px;
-    border-color: rgba(125,211,252,.24);
-    background:
-      radial-gradient(circle at 84% 18%, rgba(34,211,238,.22), transparent 32%),
-      radial-gradient(circle at 18% 88%, rgba(168,85,247,.18), transparent 30%),
-      linear-gradient(145deg, rgba(8,13,31,.92), rgba(15,23,42,.74));
-    box-shadow: var(--ekyc-shadow);
-    overflow: hidden;
-  }
-  .ekyc-shell.is-quanly .ekyc-topbar::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-      radial-gradient(circle at 20% 18%, rgba(255,255,255,.76) 0 1px, transparent 2px),
-      radial-gradient(circle at 68% 34%, rgba(125,211,252,.68) 0 1px, transparent 2px),
-      radial-gradient(circle at 88% 74%, rgba(196,181,253,.70) 0 1px, transparent 2px);
-    background-size: 160px 130px, 210px 170px, 250px 210px;
-    opacity: .54;
-  }
-  .ekyc-shell.is-quanly .ekyc-topbar::after {
-    content: "";
-    position: absolute;
-    right: 38px;
-    bottom: 30px;
-    width: min(320px, 28vw);
-    height: 156px;
-    border-radius: 8px;
-    border: 1px solid rgba(125,211,252,.18);
-    background:
-      radial-gradient(circle at 50% 52%, #67e8f9 0 12%, #2563eb 44%, #020617 76%),
-      rgba(2,6,23,.36);
-    box-shadow: 0 0 38px rgba(34,211,238,.28), inset 0 0 0 1px rgba(255,255,255,.04);
-  }
-  .ekyc-shell.is-quanly .ekyc-title-block,
-  .ekyc-shell.is-quanly .ekyc-actions {
-    position: relative;
-    z-index: 1;
-  }
-  .ekyc-shell.is-quanly .ekyc-title-block::before {
-    border-color: rgba(125,211,252,.28);
-    background: rgba(15,23,42,.72);
-    color: #e6fbff;
-  }
-  .ekyc-shell.is-quanly .ekyc-title-block h1 {
-    font-size: clamp(42px, 6vw, 70px);
-    line-height: .98;
-    color: #fff;
-    text-shadow: 0 0 30px rgba(103,232,249,.16);
-  }
-  .ekyc-shell.is-quanly .ekyc-title-block p {
-    color: #cfe8ff;
-    font-size: 16px;
-  }
-  .ekyc-shell.is-quanly .ekyc-btn {
-    border-radius: 999px;
-    border-color: rgba(125,211,252,.22);
-    background: rgba(15,23,42,.72);
-    color: #eef6ff;
-    box-shadow: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-btn--primary {
-    color: #031827;
-    border-color: transparent;
-    background: linear-gradient(135deg, #67e8f9, #38bdf8 48%, #a78bfa);
-    box-shadow: 0 16px 38px rgba(56,189,248,.20);
-  }
-  .ekyc-shell.is-quanly .ekyc-metric {
-    color: #fff;
-    border-color: rgba(255,255,255,.24);
-    background: linear-gradient(135deg, #2dd4bf 0%, #0ea5e9 56%, #2563eb 100%);
-    box-shadow: 0 22px 64px rgba(14,165,233,.22), 0 18px 70px rgba(0,0,0,.20);
-  }
-  .ekyc-shell.is-quanly .ekyc-metric:nth-child(2) { background: linear-gradient(135deg, #fbbf24 0%, #fb7185 54%, #db2777 100%); }
-  .ekyc-shell.is-quanly .ekyc-metric:nth-child(3) { background: linear-gradient(135deg, #fde68a 0%, #fb923c 48%, #ef4444 100%); }
-  .ekyc-shell.is-quanly .ekyc-metric:nth-child(4) { background: linear-gradient(135deg, #86efac 0%, #22c55e 46%, #14b8a6 100%); }
-  .ekyc-shell.is-quanly .ekyc-metric:nth-child(5) { background: linear-gradient(135deg, #c084fc 0%, #6366f1 52%, #06b6d4 100%); }
-  .ekyc-shell.is-quanly .ekyc-metric::after { background: rgba(255,255,255,.72); }
-  .ekyc-shell.is-quanly .ekyc-metric span { color: rgba(255,255,255,.88); }
-  .ekyc-shell.is-quanly .ekyc-metric strong,
-  .ekyc-shell.is-quanly .ekyc-metric strong[style] {
-    color: #ffffff !important;
-  }
-  .ekyc-shell.is-quanly .ekyc-panel {
-    border-color: rgba(125,211,252,.22);
-    background: rgba(8,13,31,.82);
-    box-shadow: 0 28px 90px rgba(0,0,0,.34);
-    backdrop-filter: blur(24px);
-  }
-  .ekyc-shell.is-quanly .ekyc-panel--queue,
-  .ekyc-shell.is-quanly .ekyc-panel:not(.ekyc-panel--queue) {
-    background: rgba(8,13,31,.82);
-  }
-  .ekyc-shell.is-quanly .ekyc-panel > .ekyc-row strong,
-  .ekyc-shell.is-quanly .ekyc-panel h2 {
-    color: #fff;
-  }
-  .ekyc-shell.is-quanly .ekyc-field label {
-    color: #e6fbff;
-  }
-  .ekyc-shell.is-quanly .ekyc-field input,
-  .ekyc-shell.is-quanly .ekyc-field select,
-  .ekyc-shell.is-quanly .ekyc-field textarea {
-    min-height: 46px;
-    border: 2px solid rgba(15,23,42,.12);
-    background: #ffffff;
-    color: #102033;
-    box-shadow: 0 12px 28px rgba(2,6,23,.16);
-  }
-  .ekyc-shell.is-quanly .ekyc-field textarea {
-    min-height: 118px;
-  }
-  .ekyc-shell.is-quanly .ekyc-field input:focus,
-  .ekyc-shell.is-quanly .ekyc-field select:focus,
-  .ekyc-shell.is-quanly .ekyc-field textarea:focus {
-    border-color: rgba(34,211,238,.70);
-    box-shadow: 0 0 0 4px rgba(34,211,238,.16), 0 16px 34px rgba(2,6,23,.18);
-  }
-  .ekyc-shell.is-quanly .ekyc-queue-item,
-  .ekyc-shell.is-quanly .ekyc-image-box,
-  .ekyc-shell.is-quanly .ekyc-info-box,
-  .ekyc-shell.is-quanly .ekyc-detail-head {
-    border-color: rgba(125,211,252,.20);
-    background: #ffffff;
-    color: #102033;
-    box-shadow: 0 18px 48px rgba(2,6,23,.16);
-  }
-  .ekyc-shell.is-quanly .ekyc-queue-item:nth-child(n):not(.is-active),
-  .ekyc-shell.is-quanly .ekyc-image-box:nth-child(n) {
-    background: #ffffff;
-  }
-  .ekyc-shell.is-quanly .ekyc-queue-item.is-active {
-    border-color: rgba(34,211,238,.55);
-    background:
-      linear-gradient(90deg, rgba(34,211,238,.18) 0 7px, transparent 7px),
-      #ffffff;
-  }
-  .ekyc-shell.is-quanly .ekyc-name,
-  .ekyc-shell.is-quanly .ekyc-detail-head h2,
-  .ekyc-shell.is-quanly .ekyc-image-box strong,
-  .ekyc-shell.is-quanly .ekyc-info-box > strong {
-    color: #0f2b42;
-  }
-  .ekyc-shell.is-quanly .ekyc-muted,
-  .ekyc-shell.is-quanly .ekyc-kv strong {
-    color: #5f6f83;
-  }
-  .ekyc-shell.is-quanly .ekyc-chip {
-    background: #e9f8ff;
-    color: #075985;
-    border-color: rgba(14,165,233,.18);
-  }
-  .ekyc-shell.is-quanly .ekyc-chip--warn {
-    background: #fff7ed;
-    color: #9a3412;
-    border-color: #fdba74;
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions .ekyc-btn--ok {
-    color: #fff;
-    background: linear-gradient(135deg, #22c55e, #10b981, #059669);
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions .ekyc-btn--bad {
-    color: #fff;
-    background: linear-gradient(135deg, #fb7185, #ef4444, #b91c1c);
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions .ekyc-btn--wait {
-    color: #78350f;
-    background: linear-gradient(135deg, #fde68a, #fef3c7);
-  }
-  @keyframes ekyc-star-drift { from { transform: translate3d(0,0,0); } to { transform: translate3d(-120px,90px,0); } }
-  @keyframes ekyc-nebula-breathe { from { transform: scale(.98); opacity: .18; } to { transform: scale(1.04); opacity: .34; } }
-  @media (max-width: 1080px) {
-    .ekyc-shell.is-quanly .ekyc-topbar::after { display: none; }
-  }
-  @media (max-width: 760px) {
-    .ekyc-shell.is-quanly { padding-left: 12px; padding-right: 12px; }
-    .ekyc-shell.is-quanly .ekyc-topbar { min-height: auto; }
-    .ekyc-shell.is-quanly .ekyc-title-block h1 { font-size: 42px; }
-  }
-
-  /* eKYC review cleanup: use the fixed system galaxy only, no page-local moving stars. */
-  .ekyc-shell.is-quanly {
-    overflow: visible !important;
-    background:
-      linear-gradient(135deg, rgba(3,17,31,.86) 0%, rgba(7,22,52,.80) 48%, rgba(22,13,51,.84) 100%) !important;
-  }
-
-  .ekyc-shell.is-quanly::before,
-  .ekyc-shell.is-quanly::after,
-  .ekyc-shell.is-quanly .ekyc-topbar::before,
-  .ekyc-shell.is-quanly .ekyc-topbar::after {
-    display: none !important;
-    content: none !important;
-    animation: none !important;
-  }
-
-  .ekyc-shell.is-quanly .ekyc-topbar {
-    min-height: auto !important;
-    padding: 30px;
-    background:
-      radial-gradient(circle at 88% 16%, rgba(34,211,238,.18), transparent 30%),
-      linear-gradient(145deg, rgba(8,13,31,.94), rgba(15,23,42,.82)) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-
-  .ekyc-shell.is-quanly .ekyc-panel,
-  .ekyc-shell.is-quanly .ekyc-metric,
-  .ekyc-shell.is-quanly .ekyc-queue-item,
-  .ekyc-shell.is-quanly .ekyc-image-box,
-  .ekyc-shell.is-quanly .ekyc-info-box,
-  .ekyc-shell.is-quanly .ekyc-detail-head {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    will-change: auto !important;
-  }
-
-  .ekyc-shell.is-quanly .ekyc-panel {
-    background: linear-gradient(180deg, rgba(8,13,31,.92), rgba(9,20,40,.88)) !important;
-  }
-
-  .ekyc-shell.is-quanly .ekyc-detail-head,
-  .ekyc-shell.is-quanly .ekyc-queue-item,
-  .ekyc-shell.is-quanly .ekyc-image-box,
-  .ekyc-shell.is-quanly .ekyc-info-box {
-    border-color: rgba(125,211,252,.20);
-    background: linear-gradient(180deg, #ffffff 0%, #f3fbff 100%) !important;
-  }
-
-  /* Manager eKYC UC: white/blue operations layout. */
-  .ekyc-shell.is-quanly {
-    width: auto;
-    max-width: 1380px;
-    min-height: calc(100vh - 69px);
-    margin: 0 auto;
-    padding: 12px 18px 42px;
-    overflow: visible !important;
-    color: #102033;
-    background:
-      linear-gradient(180deg, #eaf4ff 0%, #f8fbff 220px, #ffffff 100%) !important;
-  }
-  .ekyc-shell.is-quanly > * {
-    max-width: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-topbar {
-    min-height: 0 !important;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 10px;
-    padding: 13px 16px;
-    border: 1px solid #bfdcff;
-    border-radius: 8px;
-    color: #ffffff;
-    background: linear-gradient(135deg, #006ce4 0%, #0b78ea 52%, #003b95 100%) !important;
-    box-shadow: 0 14px 34px rgba(0, 59, 149, .16);
-  }
-  .ekyc-shell.is-quanly .ekyc-title-block::before,
-  .ekyc-shell.is-quanly .ekyc-title-block p,
-  .ekyc-shell.is-quanly .ekyc-topbar .ekyc-actions {
-    display: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-title-block h1 {
-    width: max-content;
-    max-width: 100%;
-    margin: 0;
-    padding-left: 11px;
-    border-left: 5px solid #ffffff;
-    color: #ffffff;
-    font-size: 25px;
-    line-height: 1.14;
-    text-shadow: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-flash {
-    margin-bottom: 10px;
-  }
-  .ekyc-shell.is-quanly .ekyc-metrics {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .ekyc-shell.is-quanly .ekyc-metric,
-  .ekyc-shell.is-quanly .ekyc-metric:nth-child(n) {
-    min-height: 68px;
-    padding: 11px 13px;
-    border: 1px solid #cfe5ff;
-    color: #003b95;
-    background: #ffffff !important;
-    box-shadow: 0 8px 18px rgba(0, 59, 149, .06);
-  }
-  .ekyc-shell.is-quanly .ekyc-metric::after {
-    height: 0;
-    background: transparent;
-  }
-  .ekyc-shell.is-quanly .ekyc-metric span {
-    color: #64748b;
-    font-size: 11px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-metric strong,
-  .ekyc-shell.is-quanly .ekyc-metric strong[style] {
-    margin-top: 6px;
-    color: #003b95 !important;
-    font-size: 24px;
-  }
-  .ekyc-shell.is-quanly .ekyc-layout {
-    grid-template-columns: 350px minmax(0, 1fr);
-    gap: 10px;
-  }
-  .ekyc-shell.is-quanly .ekyc-panel,
-  .ekyc-shell.is-quanly .ekyc-panel--queue,
-  .ekyc-shell.is-quanly .ekyc-panel:not(.ekyc-panel--queue) {
-    padding: 12px;
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    color: #102033;
-    background: #ffffff !important;
-    box-shadow: 0 10px 24px rgba(0, 59, 149, .08);
-  }
-  .ekyc-shell.is-quanly .ekyc-panel--queue {
-    position: sticky;
-    top: 82px;
-  }
-  .ekyc-shell.is-quanly .ekyc-toolbar {
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .ekyc-shell.is-quanly .ekyc-field label {
-    color: #102033;
-    font-size: 11px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-field input,
-  .ekyc-shell.is-quanly .ekyc-field select,
-  .ekyc-shell.is-quanly .ekyc-field textarea {
-    min-height: 38px;
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    padding: 8px 10px;
-    background: #ffffff;
-    color: #102033;
-    box-shadow: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-field textarea {
-    min-height: 84px;
-  }
-  .ekyc-shell.is-quanly .ekyc-field input:focus,
-  .ekyc-shell.is-quanly .ekyc-field select:focus,
-  .ekyc-shell.is-quanly .ekyc-field textarea:focus {
-    border-color: #006ce4;
-    box-shadow: 0 0 0 3px rgba(0, 108, 228, .12);
-  }
-  .ekyc-shell.is-quanly .ekyc-btn {
-    min-height: 36px;
-    border-radius: 8px;
-    border-color: #bfdbfe;
-    color: #075eb8;
-    background: #ffffff;
-    box-shadow: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-btn--primary {
-    color: #ffffff;
-    border-color: #006ce4;
-    background: #006ce4;
-    box-shadow: 0 10px 22px rgba(0, 108, 228, .18);
-  }
-  .ekyc-shell.is-quanly .ekyc-queue {
-    max-height: calc(100vh - 365px);
-    min-height: 420px;
-    gap: 7px;
-    padding-right: 2px;
-  }
-  .ekyc-shell.is-quanly .ekyc-queue-item,
-  .ekyc-shell.is-quanly .ekyc-queue-item:nth-child(n):not(.is-active) {
-    padding: 11px;
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: none;
-  }
-  .ekyc-shell.is-quanly .ekyc-queue-item.is-active {
-    border-color: #006ce4;
-    background: #eff6ff !important;
-    box-shadow: inset 4px 0 0 #006ce4;
-  }
-  .ekyc-shell.is-quanly .ekyc-name {
-    color: #003b95;
-    font-size: 15px;
-  }
-  .ekyc-shell.is-quanly .ekyc-chip-row {
-    gap: 5px;
-    margin-top: 7px;
-  }
-  .ekyc-shell.is-quanly .ekyc-chip {
-    border-color: #bfdbfe;
-    background: #eff6ff;
-    color: #075eb8;
-  }
-  .ekyc-shell.is-quanly .ekyc-detail-head,
-  .ekyc-shell.is-quanly .ekyc-info-box,
-  .ekyc-shell.is-quanly .ekyc-image-box {
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: 0 8px 18px rgba(0, 59, 149, .05);
-  }
-  .ekyc-shell.is-quanly .ekyc-detail-head {
-    margin-bottom: 10px;
-    padding: 12px;
-    background: #f7fbff !important;
-  }
-  .ekyc-shell.is-quanly .ekyc-detail-head h2 {
-    color: #003b95;
-    font-size: 22px;
-  }
-  .ekyc-shell.is-quanly .ekyc-image-grid,
-  .ekyc-shell.is-quanly .ekyc-info-grid {
-    gap: 10px;
-  }
-  .ekyc-shell.is-quanly .ekyc-image-box,
-  .ekyc-shell.is-quanly .ekyc-info-box {
-    padding: 12px;
-  }
-  .ekyc-shell.is-quanly .ekyc-image-box img,
-  .ekyc-shell.is-quanly .ekyc-empty-img {
-    border-radius: 8px;
-  }
-  .ekyc-shell.is-quanly .ekyc-review-box form {
-    grid-template-columns: minmax(0, 1fr) 220px;
-    gap: 10px;
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions {
-    gap: 7px;
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions .ekyc-btn--ok {
-    color: #ffffff;
-    border-color: #16a34a !important;
-    background: #16a34a !important;
-    box-shadow: 0 10px 22px rgba(22, 163, 74, .18) !important;
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions .ekyc-btn--bad {
-    color: #ffffff;
-    border-color: #dc2626 !important;
-    background: #dc2626 !important;
-    box-shadow: 0 10px 22px rgba(220, 38, 38, .16) !important;
-  }
-  .ekyc-shell.is-quanly .ekyc-review-actions .ekyc-btn--wait {
-    color: #8a5a00 !important;
-    border-color: #fde68a !important;
-    background: #fffbeb !important;
-    box-shadow: none !important;
+    .fd-ekyc-split,
+    .fd-ekyc-decision-grid {
+      grid-template-columns: 1fr;
+    }
+    .fd-ekyc-decision-btns {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 680px) {
+    .fd-ekyc-photos,
+    .fd-ekyc-decision-btns {
+      grid-template-columns: 1fr;
+    }
   }
 </style>
 
-<main class="container ekyc-shell <%= roleId === 6 ? "is-quanly" : "" %>">
-  <section class="ekyc-topbar">
-    <div class="ekyc-title-block">
-      <h1>Duyệt eKYC</h1>
-      <p>Queue hồ sơ mới nhất theo từng khách hàng, đồng bộ trực tiếp về trạng thái định danh dùng cho check-in.</p>
-    </div>
-    <div class="ekyc-actions">
-      <a class="ekyc-btn" href="<%= dashboardHref %>">Dashboard</a>
-      <a class="ekyc-btn" href="<%= secondaryHref %>"><%= secondaryLabel %></a>
-      <a class="ekyc-btn ekyc-btn--primary" href="/api/ekyc/review-queue">JSON</a>
-    </div>
-  </section>
+<main class="adm-page <%= roleId === 2 ? 'adm-page--frontdesk' : '' %>" id="main-content">
+  <div class="adm-shell <%= hasSidebar ? '' : 'adm-shell--single' %>">
+    <% if (roleId === 2) { %>
+      <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/ekyc/review" }) %>
+    <% } else if (roleId === 1) { %>
+      <%- include("../partials/admin-uc-sidebar", { activeHref: "/ekyc/review" }) %>
+    <% } %>
 
-  <% if (flash) { %>
-    <div class="ekyc-flash ekyc-flash--<%= flash.type === "error" ? "error" : "success" %>"><%= flash.message %></div>
-  <% } %>
-
-  <section class="ekyc-metrics" aria-label="Tổng quan eKYC">
-    <article class="ekyc-metric"><span>Tổng hồ sơ</span><strong><%= overview.total || 0 %></strong></article>
-    <article class="ekyc-metric"><span>Cần xử lý</span><strong style="color:var(--ekyc-amber)"><%= overview.needsAttention || 0 %></strong></article>
-    <article class="ekyc-metric"><span>Đang chờ</span><strong style="color:var(--ekyc-amber)"><%= overview.pending || 0 %></strong></article>
-    <article class="ekyc-metric"><span>Đã xác thực</span><strong style="color:var(--ekyc-green)"><%= overview.approved || 0 %></strong></article>
-    <article class="ekyc-metric"><span>Thất bại</span><strong style="color:var(--ekyc-red)"><%= overview.rejected || 0 %></strong></article>
-  </section>
-
-  <section class="ekyc-layout">
-    <aside class="ekyc-panel ekyc-panel--queue">
-      <form class="ekyc-toolbar" method="get" action="/ekyc/review">
-        <div class="ekyc-field">
-          <label for="q">Tìm kiếm</label>
-          <input id="q" name="q" value="<%= filters.q || "" %>" placeholder="Tên, email, SĐT, CCCD..." />
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Kiểm tra giấy tờ tùy thân</span>
+          <h1>Duyệt ảnh CCCD khách gửi trước</h1>
+          <p>Đối chiếu ảnh mặt trước, mặt sau CCCD và ảnh chân dung khách tải lên để xác nhận hợp lệ trước khi khách tới quầy làm thủ tục nhận phòng.</p>
         </div>
-        <div class="ekyc-field">
-          <label for="result">Trạng thái</label>
-          <select id="result" name="result">
-            <option value="">Tất cả</option>
-            <option value="DangXuLy" <%= filters.result === "DangXuLy" ? "selected" : "" %>>Đang xử lý</option>
-            <option value="ThanhCong" <%= filters.result === "ThanhCong" ? "selected" : "" %>>Đã xác thực</option>
-            <option value="ThatBai" <%= filters.result === "ThatBai" ? "selected" : "" %>>Thất bại</option>
-            <option value="ChuaXacThuc" <%= filters.result === "ChuaXacThuc" ? "selected" : "" %>>Chưa xác thực</option>
-          </select>
-        </div>
-        <div class="ekyc-actions">
-          <button class="ekyc-btn ekyc-btn--primary" type="submit">Lọc</button>
-          <a class="ekyc-btn" href="/ekyc/review">Reset</a>
-        </div>
-      </form>
-
-      <div class="ekyc-row" style="margin:2px 0 10px">
-        <strong>Danh sách hồ sơ</strong>
-        <span class="ekyc-muted"><%= items.length %> dòng</span>
-      </div>
-
-      <div class="ekyc-queue">
-        <% if (items.length) { %>
-          <% items.forEach((item) => { %>
-            <a class="ekyc-queue-item <%= Number(item.id) === activeId ? "is-active" : "" %>" href="/ekyc/review?<%= keepParams(item.id) %>">
-              <div class="ekyc-row">
-                <div>
-                  <h3 class="ekyc-name"><%= item.customer_name %></h3>
-                  <div class="ekyc-muted" style="margin-top:4px"><%= item.document_type || "-" %> · <%= item.document_number || "-" %></div>
-                </div>
-                <span class="ekyc-badge <%= badgeClass(item.tone) %>"><%= item.result_label %></span>
-              </div>
-              <div class="ekyc-muted" style="margin-top:8px;font-size:13px">
-                <div><%= item.customer_phone || item.customer_email || "Chưa có liên hệ" %></div>
-                <div><%= item.submitted_at || "Chưa rõ thời gian" %> · Tin cậy <%= item.confidence_label %></div>
-              </div>
-              <div class="ekyc-chip-row">
-                <span class="ekyc-chip <%= item.image_count < 3 ? "ekyc-chip--warn" : "" %>">Ảnh <%= item.image_count %>/3</span>
-                <% if (!item.is_document_match) { %><span class="ekyc-chip ekyc-chip--warn">Lệch CCCD</span><% } %>
-                <% if (item.needs_attention) { %><span class="ekyc-chip ekyc-chip--warn">Cần xử lý</span><% } %>
-              </div>
-            </a>
-          <% }) %>
-        <% } else { %>
-          <div class="ekyc-info-box ekyc-muted">Không có hồ sơ khớp bộ lọc.</div>
-        <% } %>
-      </div>
-    </aside>
-
-    <section class="ekyc-panel">
-      <% if (selected && verification) { %>
-        <div class="ekyc-detail-head">
-          <div>
-            <h2><%= customer?.name || "Khách hàng" %></h2>
-            <div class="ekyc-muted"><%= customer?.email || "-" %> · <%= customer?.phone || "-" %></div>
-            <% if (!isLatest) { %>
-              <div class="ekyc-warning">Đây là hồ sơ cũ. Hồ sơ mới nhất là #<%= selected.latestEkycId %>.</div>
-            <% } %>
-          </div>
-          <div class="ekyc-status-stack">
-            <span class="ekyc-badge <%= badgeClass(review?.tone) %>"><%= review?.result_label || "Chưa xác thực" %></span>
-            <div class="ekyc-muted" style="margin-top:7px"><%= customer?.ekyc_status_label || "Chưa xác thực" %></div>
-            <div class="ekyc-muted">Tin cậy: <%= verification.confidence_label || "0%" %></div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn adm-btn--primary" href="<%= secondaryHref %>"><%= secondaryLabel %></a>
+            <a class="adm-btn" href="<%= dashboardHref %>">Về bảng điều hành</a>
           </div>
         </div>
+      </header>
 
-        <div class="ekyc-image-grid">
-          <% [
-            ["Mặt trước", verification.images?.front_url],
-            ["Mặt sau", verification.images?.back_url],
-            ["Selfie", verification.images?.selfie_url]
-          ].forEach(([label, url]) => { %>
-            <article class="ekyc-image-box">
-              <strong><%= label %></strong>
-              <div style="height:8px"></div>
-              <% if (url) { %>
-                <a href="<%= url %>" target="_blank" rel="noreferrer"><img src="<%= url %>" alt="<%= label %> eKYC của <%= customer?.name || "khách hàng" %>" /></a>
-              <% } else { %>
-                <div class="ekyc-empty-img">Chưa có ảnh</div>
-              <% } %>
-            </article>
-          <% }) %>
-        </div>
-
-        <div class="ekyc-info-grid">
-          <article class="ekyc-info-box">
-            <strong>Đối chiếu giấy tờ</strong>
-            <div class="ekyc-kv" style="margin-top:10px">
-              <strong>Loại giấy tờ</strong><div><%= verification.document_type || "-" %></div>
-              <strong>Số giấy tờ</strong><div><%= verification.document_number || "-" %></div>
-              <strong>CCCD hồ sơ khách</strong><div><%= customer?.cccd || "-" %></div>
-              <strong>Ngày gửi</strong><div><%= verification.submitted_at || "-" %></div>
-              <strong>Ngày xác thực</strong><div><%= verification.verified_at || "-" %></div>
-            </div>
-            <% if (review && !review.is_document_match) { %>
-              <div class="ekyc-warning">Số giấy tờ gửi lên khác CCCD đang lưu. Nếu duyệt, hệ thống sẽ đồng bộ CCCD theo hồ sơ này.</div>
-            <% } %>
-          </article>
-          <article class="ekyc-info-box">
-            <strong>Ghi chú</strong>
-            <p class="ekyc-muted" style="line-height:1.7;margin-bottom:0"><%= verification.note || "Chưa có ghi chú." %></p>
-          </article>
-        </div>
-
-        <article class="ekyc-info-box" style="margin-top:10px">
-          <div class="ekyc-row">
-            <strong>Lịch sử cùng khách</strong>
-            <span class="ekyc-muted"><%= history.length %> lần gửi</span>
-          </div>
-          <div class="ekyc-history">
-            <% if (history.length) { %>
-              <% history.forEach((item) => { %>
-                <div class="ekyc-history-item">
-                  <div class="ekyc-row">
-                    <div>
-                      <strong>#<%= item.id %> · <%= item.document_type || "-" %> · <%= item.document_number || "-" %></strong>
-                      <div class="ekyc-muted" style="font-size:13px;margin-top:4px">Gửi: <%= item.submitted_at || "-" %> · Xác thực: <%= item.verified_at || "-" %></div>
-                    </div>
-                    <span class="ekyc-badge <%= badgeClass(item.tone) %>"><%= item.result_label %></span>
-                  </div>
-                </div>
-              <% }) %>
-            <% } else { %>
-              <div class="ekyc-muted">Chưa có lịch sử hồ sơ.</div>
-            <% } %>
-          </div>
-        </article>
-
-        <article class="ekyc-info-box ekyc-review-box">
-          <form method="post" action="/ekyc/review">
-            <input type="hidden" name="ma_ekyc" value="<%= verification.id %>" />
-            <input type="hidden" name="result_filter" value="<%= filters.result || "" %>" />
-            <input type="hidden" name="q_filter" value="<%= filters.q || "" %>" />
-            <div class="ekyc-field">
-              <label for="review_note">Ghi chú duyệt</label>
-              <textarea id="review_note" name="review_note" placeholder="Ghi nhận đối chiếu giấy tờ, lý do từ chối hoặc yêu cầu khách gửi lại."></textarea>
-            </div>
-            <div class="ekyc-review-actions">
-              <button class="ekyc-btn ekyc-btn--ok" type="submit" name="decision" value="approve" <%= !isLatest ? "disabled" : "" %>>Duyệt xác thực</button>
-              <button class="ekyc-btn ekyc-btn--bad" type="submit" name="decision" value="reject" <%= !isLatest ? "disabled" : "" %>>Từ chối</button>
-              <button class="ekyc-btn ekyc-btn--wait" type="submit" name="decision" value="pending" <%= !isLatest ? "disabled" : "" %>>Chờ xử lý</button>
-            </div>
-          </form>
-        </article>
-      <% } else { %>
-        <div class="ekyc-info-box" style="min-height:360px;display:grid;place-items:center;text-align:center">
-          <div>
-            <h2>Chưa chọn hồ sơ</h2>
-            <p class="ekyc-muted">Danh sách bên trái đang hiển thị hồ sơ mới nhất theo từng khách.</p>
-          </div>
+      <% if (flash) { %>
+        <div class="adm-alert <%= flash.type === 'error' ? 'adm-alert--danger' : 'adm-alert--ok' %>" role="status">
+          <%= flash.message %>
         </div>
       <% } %>
-    </section>
-  </section>
+
+      <section class="adm-kpis" aria-label="Tổng quan hồ sơ giấy tờ">
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Tổng hồ sơ đã gửi</span>
+          <strong class="adm-kpi__value"><%= overview.total || 0 %></strong>
+          <p class="adm-kpi__note">Hồ sơ mới nhất theo từng khách</p>
+        </article>
+        <article class="adm-kpi <%= Number(overview.needsAttention || 0) > 0 ? 'is-warn' : 'is-ok' %>">
+          <span class="adm-kpi__label">Cần kiểm tra ngay</span>
+          <strong class="adm-kpi__value"><%= overview.needsAttention || 0 %></strong>
+          <p class="adm-kpi__note"><%= overview.pending || 0 %> hồ sơ đang chờ duyệt</p>
+        </article>
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Đã duyệt hợp lệ</span>
+          <strong class="adm-kpi__value"><%= overview.approved || 0 %></strong>
+          <p class="adm-kpi__note">Sẵn sàng nhận phòng nhanh</p>
+        </article>
+        <article class="adm-kpi <%= Number(overview.rejected || 0) > 0 ? 'is-danger' : 'is-info' %>">
+          <span class="adm-kpi__label">Từ chối / Chụp lại</span>
+          <strong class="adm-kpi__value"><%= overview.rejected || 0 %></strong>
+          <p class="adm-kpi__note">Ảnh mờ hoặc sai thông tin</p>
+        </article>
+      </section>
+
+      <div class="fd-ekyc-split">
+        <aside class="adm-card" aria-label="Danh sách hồ sơ chờ kiểm duyệt">
+          <form method="get" action="/ekyc/review" style="display:grid;gap:10px;margin-bottom:14px">
+            <div class="adm-field" style="grid-column:auto">
+              <label for="q">Tìm tên khách, SĐT, CCCD</label>
+              <input id="q" name="q" value="<%= filters.q || '' %>" placeholder="Nhập tên, SĐT hoặc số CCCD..." />
+            </div>
+            <div class="adm-field" style="grid-column:auto">
+              <label for="result">Lọc trạng thái</label>
+              <select id="result" name="result">
+                <option value="">Tất cả trạng thái</option>
+                <option value="DangXuLy" <%= filters.result === "DangXuLy" ? "selected" : "" %>>Đang chờ duyệt</option>
+                <option value="ThanhCong" <%= filters.result === "ThanhCong" ? "selected" : "" %>>Đã duyệt hợp lệ</option>
+                <option value="ThatBai" <%= filters.result === "ThatBai" ? "selected" : "" %>>Đã từ chối</option>
+                <option value="ChuaXacThuc" <%= filters.result === "ChuaXacThuc" ? "selected" : "" %>>Chưa gửi đủ ảnh</option>
+              </select>
+            </div>
+            <div class="adm-row-actions" style="justify-content:flex-start">
+              <button class="adm-btn adm-btn--primary adm-btn--sm" type="submit">Lọc danh sách</button>
+              <a class="adm-btn adm-btn--sm" href="/ekyc/review">Xóa lọc</a>
+            </div>
+          </form>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px">
+            <strong style="color:#0f172a">Danh sách khách gửi ảnh</strong>
+            <span style="color:#64748b"><%= items.length %> hồ sơ</span>
+          </div>
+
+          <div class="fd-ekyc-queue">
+            <% if (items.length) { %>
+              <% items.forEach((item) => { %>
+                <a class="fd-ekyc-item <%= Number(item.id) === activeId ? 'is-active' : '' %>" href="/ekyc/review?<%= keepParams(item.id) %>">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                    <strong style="font-size:14px;color:#0f172a"><%= item.customer_name %></strong>
+                    <span class="adm-badge <%= badgeClass(item.tone) %>"><%= item.result_label %></span>
+                  </div>
+                  <div style="margin-top:4px;font-size:12.5px;color:#475569">
+                    <%= item.document_type || "CCCD" %> · <%= item.document_number || "—" %>
+                  </div>
+                  <div style="margin-top:2px;font-size:12px;color:#64748b">
+                    <%= item.customer_phone || item.customer_email || "Chưa có liên hệ" %> · <%= item.submitted_at || "" %>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px">
+                    <span class="adm-badge <%= item.image_count < 3 ? 'adm-badge--warn' : 'adm-badge--neutral' %>">Đủ <%= item.image_count %>/3 ảnh</span>
+                    <% if (!item.is_document_match) { %><span class="adm-badge adm-badge--warn">Khác số CCCD cũ</span><% } %>
+                  </div>
+                </a>
+              <% }) %>
+            <% } else { %>
+              <div class="adm-empty" style="padding:18px">Không có hồ sơ nào khớp bộ lọc.</div>
+            <% } %>
+          </div>
+        </aside>
+
+        <section class="adm-card" aria-label="Chi tiết ảnh giấy tờ khách hàng">
+          <% if (selected && verification) { %>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;padding:14px 16px;border-radius:12px;border:1px solid #dbe4f0;background:#f8fafc">
+              <div>
+                <h2 style="margin:0 0 4px !important;font-size:21px !important;font-weight:800 !important;color:#0f172a !important"><%= customer?.name || "Khách hàng" %></h2>
+                <div style="font-size:13.5px;color:#475569"><%= customer?.phone || "Chưa có SĐT" %> · <%= customer?.email || "Chưa có Email" %></div>
+                <% if (!isLatest) { %>
+                  <div class="adm-alert adm-alert--warn" style="margin-top:8px;padding:8px 12px">
+                    Đây là bản gửi cũ. Bản mới nhất của khách là hồ sơ #<%= selected.latestEkycId %>.
+                  </div>
+                <% } %>
+              </div>
+              <div style="text-align:right">
+                <span class="adm-badge <%= badgeClass(review?.tone) %>"><%= review?.result_label || "Chưa xác thực" %></span>
+                <div style="margin-top:6px;font-size:12.5px;color:#64748b">Độ khớp ảnh tự động: <strong><%= verification.confidence_label || "0%" %></strong></div>
+              </div>
+            </div>
+
+            <div class="fd-ekyc-photos">
+              <% [
+                ["Ảnh mặt trước CCCD", verification.images?.front_url],
+                ["Ảnh mặt sau CCCD", verification.images?.back_url],
+                ["Ảnh chân dung khách", verification.images?.selfie_url]
+              ].forEach(([label, url]) => { %>
+                <article class="fd-ekyc-photo-card">
+                  <strong><%= label %></strong>
+                  <% if (url) { %>
+                    <a href="<%= url %>" target="_blank" rel="noreferrer" title="Bấm để phóng to ảnh gốc">
+                      <img src="<%= url %>" alt="<%= label %> của <%= customer?.name || 'khách hàng' %>" />
+                    </a>
+                  <% } else { %>
+                    <div class="fd-ekyc-photo-empty">Chưa tải ảnh</div>
+                  <% } %>
+                </article>
+              <% }) %>
+            </div>
+
+            <div class="adm-grid-2">
+              <div>
+                <div class="adm-section-label" style="margin-top:0"><span>Thông tin đối chiếu giấy tờ</span></div>
+                <dl class="adm-dl">
+                  <dt>Loại giấy tờ</dt><dd><%= verification.document_type || "CCCD" %></dd>
+                  <dt>Số trên giấy tờ</dt><dd><%= verification.document_number || "—" %></dd>
+                  <dt>CCCD lưu hồ sơ</dt><dd><%= customer?.cccd || "—" %></dd>
+                  <dt>Thời điểm gửi</dt><dd><%= verification.submitted_at || "—" %></dd>
+                  <dt>Thời điểm duyệt</dt><dd><%= verification.verified_at || "Chưa duyệt" %></dd>
+                </dl>
+                <% if (review && !review.is_document_match) { %>
+                  <div class="adm-alert adm-alert--warn" style="margin-top:10px">
+                    Số giấy tờ mới gửi khác với số CCCD cũ trong hồ sơ. Nếu bạn bấm <strong>Duyệt hợp lệ</strong>, hệ thống sẽ tự cập nhật theo số mới này.
+                  </div>
+                <% } %>
+              </div>
+
+              <div>
+                <div class="adm-section-label" style="margin-top:0">
+                  <span>Ghi chú &amp; Lịch sử gửi (<%= history.length %> lần)</span>
+                </div>
+                <div style="padding:12px 14px;border-radius:10px;border:1px solid #dbe4f0;background:#f8fafc;font-size:13.5px;color:#334155;margin-bottom:10px">
+                  <%= verification.note || "Chưa có ghi chú kiểm duyệt trước đó." %>
+                </div>
+                <% if (history.length) { %>
+                  <div style="display:grid;gap:6px">
+                    <% history.slice(0, 4).forEach((item) => { %>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;border:1px solid #e2e8f0;background:#ffffff;font-size:12.5px">
+                        <div>
+                          <strong>#<%= item.id %> · <%= item.document_number || "—" %></strong>
+                          <div style="color:#64748b">Gửi: <%= item.submitted_at || "—" %></div>
+                        </div>
+                        <span class="adm-badge <%= badgeClass(item.tone) %>"><%= item.result_label %></span>
+                      </div>
+                    <% }) %>
+                  </div>
+                <% } %>
+              </div>
+            </div>
+
+            <div style="margin-top:16px;padding:16px 18px;border-radius:12px;border:1px solid #dbe4f0;background:#f8fafc">
+              <form method="post" action="/ekyc/review" class="fd-ekyc-decision-grid">
+                <input type="hidden" name="ma_ekyc" value="<%= verification.id %>" />
+                <input type="hidden" name="result_filter" value="<%= filters.result || '' %>" />
+                <input type="hidden" name="q_filter" value="<%= filters.q || '' %>" />
+
+                <div class="adm-field" style="grid-column:auto">
+                  <label for="review_note">Ghi chú kiểm duyệt / Lý do yêu cầu khách chụp lại</label>
+                  <textarea id="review_note" name="review_note" placeholder="VD: Ảnh CCCD rõ nét, khớp khuôn mặt — hoặc ghi lý do ảnh lóa sáng để khách gửi lại..."></textarea>
+                </div>
+
+                <div class="fd-ekyc-decision-btns">
+                  <button class="adm-btn adm-btn--ok" type="submit" name="decision" value="approve" <%= !isLatest ? "disabled" : "" %>>✓ Duyệt hợp lệ</button>
+                  <button class="adm-btn adm-btn--danger-solid" type="submit" name="decision" value="reject" <%= !isLatest ? "disabled" : "" %>>✕ Từ chối (chụp lại)</button>
+                  <button class="adm-btn adm-btn--warn" type="submit" name="decision" value="pending" <%= !isLatest ? "disabled" : "" %>>◷ Chờ kiểm tra</button>
+                </div>
+              </form>
+            </div>
+          <% } else { %>
+            <div class="adm-empty" style="min-height:320px;display:grid;place-items:center">
+              <div>
+                <strong>Chưa chọn hồ sơ giấy tờ nào</strong>
+                Bấm vào tên khách hàng ở cột danh sách bên trái để xem 3 ảnh giấy tờ và thực hiện phê duyệt.
+              </div>
+            </div>
+          <% } %>
+        </section>
+      </div>
+    </div>
+  </div>
 </main>
 <%- include("../partials/footer") %>

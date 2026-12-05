@@ -185,6 +185,16 @@ function readNotice(req: Request) {
   };
 }
 
+async function loadRecentQuickList(statuses: string[]) {
+  try {
+    const activity = await frontdeskService.getActivityLookupPayload({ keyword: "", days: 30 });
+    const recent = Array.isArray(activity?.recentBookings) ? activity.recentBookings : [];
+    return recent.filter((item: any) => statuses.includes(String(item.status || ""))).slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
 async function renderCheckoutState(
   req: Request,
   res: Response,
@@ -205,15 +215,18 @@ async function renderCheckoutState(
     try {
       payload = await frontdeskService.getCheckoutPayload(keyword, selectedRoomId);
     } catch (err: any) {
-      error = String(err?.message || "Khong the tai du lieu check-out.");
+      error = String(err?.message || "Không thể tải dữ liệu trả phòng.");
     }
   }
 
+  const recentQuickList = !payload ? await loadRecentQuickList(["Stayed"]) : [];
+
   return res.render("frontdesk/checkout-v2", {
-    title: "Hoàn tất check-out",
+    title: "Trả phòng & Thu tiền",
     keyword,
     selectedRoomId,
     payload,
+    recentQuickList,
     notice: {
       success: readText(options.success ?? req.query.success),
       error
@@ -239,14 +252,17 @@ async function renderCheckinState(
     try {
       payload = await frontdeskService.getCheckInPayload(keyword);
     } catch (err: any) {
-      error = String(err?.message || "Khong the tai du lieu check-in.");
+      error = String(err?.message || "Không thể tải dữ liệu nhận phòng.");
     }
   }
 
+  const recentQuickList = !payload ? await loadRecentQuickList(["Booked"]) : [];
+
   return res.render("frontdesk/checkin", {
-    title: "Xác nhận check-in khách hàng",
+    title: "Khách nhận phòng",
     keyword,
     payload,
+    recentQuickList,
     notice: {
       success: readText(options.success ?? req.query.success),
       error
@@ -273,14 +289,17 @@ async function renderEditBookingState(
     try {
       payload = await frontdeskService.getEditBookingPayload(keyword, options.selectedRoomId);
     } catch (err: any) {
-      error = String(err?.message || "Khong the tai thong tin dat phong.");
+      error = String(err?.message || "Không thể tải thông tin đơn đặt phòng.");
     }
   }
 
+  const recentQuickList = !payload ? await loadRecentQuickList(["Booked", "Stayed"]) : [];
+
   return res.render("frontdesk/edit-booking", {
-    title: "Sửa thông tin đặt phòng",
+    title: "Đổi phòng & Sửa đơn đặt",
     keyword,
     payload,
+    recentQuickList,
     notice: {
       success: readText(options.success ?? req.query.success),
       error
@@ -307,14 +326,17 @@ async function renderCancelBookingState(
     try {
       payload = await frontdeskService.getCancelBookingPayload(keyword);
     } catch (err: any) {
-      error = String(err?.message || "Khong the tai thong tin huy dat phong.");
+      error = String(err?.message || "Không thể tải thông tin hủy đặt phòng.");
     }
   }
 
+  const recentQuickList = !payload ? await loadRecentQuickList(["Booked"]) : [];
+
   return res.render("frontdesk/cancel-booking", {
-    title: "Hủy đặt phòng",
+    title: "Hủy phòng & Hoàn cọc",
     keyword,
     payload,
+    recentQuickList,
     cancellationResult: options.cancellationResult ?? (payload as any)?.cancellationResult ?? null,
     notice: {
       success: readText(options.success ?? req.query.success),
@@ -351,7 +373,7 @@ export async function renderDirectBookingPage(req: Request, res: Response) {
   });
 
   return res.render("frontdesk/direct-booking", {
-    title: "Đặt phòng trực tiếp V2",
+    title: "Đặt phòng tại quầy",
     payload,
     form,
     hasSearch: Boolean(payload.search),
@@ -562,16 +584,16 @@ export async function submitDirectBookingPage(req: Request, res: Response) {
         room_guests: mapRoomGuests(form.room_guests),
         services: readDirectBookingServicesFromBody(req.body as Record<string, unknown>)
       });
-      success = `Đã tạo QR giữ phòng 10 phút. Vui lòng thanh toán cọc SePay để hệ thống tạo giao dịch thật.`;
+      success = "Đã tạo mã QR giữ phòng trong 10 phút. Vui lòng hướng dẫn khách quét mã QR thanh toán tiền cọc để hệ thống tạo đơn chính thức.";
     } catch (err: any) {
-      error = String(err?.message || "Khong the tao direct booking luc nay.");
+      error = String(err?.message || "Không thể tạo đơn đặt phòng tại quầy lúc này.");
     }
   } else if (action === "search" && form.ngay_den && form.ngay_di && !payload.search) {
-    error = "Khong the tim phong. Vui long kiem tra ngay den, ngay di va so khach.";
+    error = "Không thể tìm phòng. Vui lòng kiểm tra lại ngày nhận, ngày trả và số lượng khách.";
   }
 
   return res.render("frontdesk/direct-booking", {
-    title: "Đặt phòng trực tiếp V2",
+    title: "Đặt phòng tại quầy",
     payload,
     form,
     hasSearch: Boolean(payload.search),

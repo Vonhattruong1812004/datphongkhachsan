@@ -1,0 +1,65 @@
+<%
+  const fdActivePath = typeof activeHref === "string" && activeHref
+    ? activeHref
+    : (typeof currentPath === "string" ? currentPath : "");
+
+  const isFdActive = (href) => {
+    if (!fdActivePath) return false;
+    const cleanTarget = href.split("?")[0];
+    const cleanActive = fdActivePath.split("?")[0];
+    if (cleanTarget === "/dashboard/letan") {
+      return cleanActive === "/dashboard/letan" || cleanActive === "/frontdesk";
+    }
+    return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
+  };
+
+  const fdGroups = [
+    {
+      label: "Ca trực hôm nay",
+      items: [
+        { href: "/dashboard/letan", label: "Bảng điều hành ca trực" },
+        { href: "/frontdesk/activity-lookup", label: "Tra cứu lịch nhận & trả" }
+      ]
+    },
+    {
+      label: "Đón khách & Lưu trú",
+      items: [
+        { href: "/frontdesk/direct-booking", label: "Đặt phòng tại quầy" },
+        { href: "/frontdesk/checkin", label: "Khách nhận phòng" },
+        { href: "/service?from=frontdesk", label: "Thêm dịch vụ cho phòng" },
+        { href: "/frontdesk/checkout-v2", label: "Trả phòng & Thu tiền" }
+      ]
+    },
+    {
+      label: "Đổi, Hủy & Giấy tờ",
+      items: [
+        { href: "/frontdesk/edit-booking", label: "Đổi phòng / Sửa đơn đặt" },
+        { href: "/frontdesk/cancel-booking", label: "Hủy phòng & Hoàn cọc" },
+        { href: "/ekyc/review", label: "Duyệt ảnh CCCD khách gửi" }
+      ]
+    }
+  ];
+%>
+<aside class="adm-sidebar adm-sidebar--frontdesk" aria-label="Menu nghiệp vụ Lễ tân">
+  <div class="adm-sidebar__brand">
+    <div class="adm-sidebar__icon adm-sidebar__icon--frontdesk" aria-hidden="true">LT</div>
+    <div>
+      <strong>Quầy Lễ tân</strong>
+      <span>Vai trò 2 · Vận hành lưu trú</span>
+    </div>
+  </div>
+  <div class="adm-sidebar__groups">
+    <% fdGroups.forEach((group) => { %>
+      <div class="adm-sidebar__group">
+        <div class="adm-sidebar__group-label"><%= group.label %></div>
+        <% group.items.forEach((item) => { %>
+          <a
+            class="adm-sidebar__link <%= isFdActive(item.href) ? 'is-active' : '' %>"
+            href="<%= item.href %>"
+            <%- isFdActive(item.href) ? 'aria-current="page"' : '' %>
+          ><%= item.label %></a>
+        <% }) %>
+      </div>
+    <% }) %>
+  </div>
+</aside>

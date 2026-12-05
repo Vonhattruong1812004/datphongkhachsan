@@ -3,961 +3,405 @@
 <%
   const data = payload || {};
   const summary = data.summary || {};
-  const recentBookings = data.recentBookings || [];
-  const overdueCheckins = data.overdueCheckins || [];
-  const dueCheckouts = data.dueCheckouts || [];
-  const recentEvents = data.recentEvents || [];
+  const recentBookings = Array.isArray(data.recentBookings) ? data.recentBookings : [];
+  const overdueCheckins = Array.isArray(data.overdueCheckins) ? data.overdueCheckins : [];
+  const dueCheckouts = Array.isArray(data.dueCheckouts) ? data.dueCheckouts : [];
+  const recentEvents = Array.isArray(data.recentEvents) ? data.recentEvents : [];
   const filters = data.filters || { keyword: "", days: 7 };
+
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const translateStatus = (status) => {
+    const map = {
+      Booked: "Chờ nhận phòng",
+      CheckedIn: "Đang lưu trú",
+      Stayed: "Đang lưu trú",
+      CheckedOut: "Đã trả phòng",
+      Paid: "Đã tất toán",
+      DaHuy: "Đã hủy",
+      Cancelled: "Đã hủy",
+      ChuaThanhToan: "Chờ thanh toán"
+    };
+    return map[status] || status || "Đang xử lý";
+  };
+  const statusTone = (status) => {
+    if (["Paid", "CheckedOut"].includes(status)) return "adm-badge--ok";
+    if (["Stayed", "CheckedIn"].includes(status)) return "adm-badge--info";
+    if (["Booked"].includes(status)) return "adm-badge--warn";
+    if (["DaHuy", "Cancelled"].includes(status)) return "adm-badge--danger";
+    return "adm-badge--neutral";
+  };
+  const translatePayment = (method) => {
+    const map = {
+      TienMat: "Tiền mặt",
+      ChuyenKhoan: "Chuyển khoản QR",
+      The: "Quẹt thẻ tại quầy",
+      ViDienTu: "Ví điện tử",
+      ChuaThanhToan: "Chờ thanh toán"
+    };
+    return map[method] || method || "Chưa thu";
+  };
+  const cleanEventText = (text) => {
+    return String(text || "")
+      .replace(/\[SEPAY[^\]]*\]/g, "")
+      .replace(/\bAvailable\b/g, "Phòng trống")
+      .replace(/\bCleaning\b/g, "Chờ dọn vệ sinh")
+      .replace(/\bMaintenance\b/g, "Đang bảo trì")
+      .replace(/\bBooked\b/g, "Đã giữ chỗ")
+      .replace(/\bCheckedIn\b/g, "Đã nhận phòng")
+      .replace(/\bCheckedOut\b/g, "Đã trả phòng")
+      .replace(/\bStayed\b/g, "Đang lưu trú")
+      .replace(/\bPaid\b/g, "Đã tất toán")
+      .replace(/\bTrong\b/g, "Phòng trống")
+      .replace(/\bHeThong\b/g, "Hệ thống")
+      .replace(/\s*\|\s*$/, "")
+      .trim();
+  };
 %>
 <style>
-  body {
-    background:
-      radial-gradient(circle at 9% 8%, rgba(45, 212, 191, .20), transparent 28%),
-      radial-gradient(circle at 92% 8%, rgba(251, 113, 133, .18), transparent 30%),
-      linear-gradient(135deg, #f7fffb 0%, #eef8ff 44%, #fff7fb 100%);
-  }
-
-  .activity-shell {
-    --ink: #102033;
-    --muted: #64748b;
-    --line: rgba(15, 23, 42, .10);
-    --card: rgba(255, 255, 255, .82);
-    --cyan: #06b6d4;
-    --mint: #10b981;
-    --rose: #fb7185;
-    --amber: #f59e0b;
-    max-width: 1240px;
-    margin: 0 auto;
-    padding: 26px 18px 54px;
-    color: var(--ink);
-  }
-
-  .activity-hero {
+  .fd-act-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(300px, .75fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px;
-    align-items: stretch;
-    margin-bottom: 18px;
+    align-items: start;
   }
-
-  .activity-panel {
-    border: 1px solid var(--line);
-    border-radius: 28px;
-    background: var(--card);
-    box-shadow: 0 24px 70px rgba(15, 23, 42, .12);
-    backdrop-filter: blur(18px);
-  }
-
-  .activity-title {
-    position: relative;
-    overflow: hidden;
-    padding: 28px;
-  }
-
-  .activity-title::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background:
-      linear-gradient(110deg, rgba(16, 185, 129, .18), transparent 38%),
-      radial-gradient(circle at 86% 12%, rgba(14, 165, 233, .20), transparent 34%);
-    pointer-events: none;
-  }
-
-  .activity-title > * {
-    position: relative;
-  }
-
-  .activity-kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 16px;
-    padding: 7px 12px;
-    border-radius: 999px;
-    background: rgba(6, 182, 212, .12);
-    color: #0e7490;
-    border: 1px solid rgba(6, 182, 212, .24);
-    font-size: 12px;
-    font-weight: 900;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-  }
-
-  .activity-kicker::before {
-    content: "";
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    background: var(--mint);
-    box-shadow: 0 0 0 6px rgba(16, 185, 129, .14);
-  }
-
-  .activity-title h1 {
-    max-width: 760px;
-    margin: 0;
-    font-size: clamp(34px, 6vw, 72px);
-    line-height: .95;
-    letter-spacing: -.06em;
-  }
-
-  .activity-title p {
-    max-width: 760px;
-    margin: 16px 0 0;
-    color: var(--muted);
-    font-size: 16px;
-    line-height: 1.65;
-  }
-
-  .activity-filter {
-    padding: 22px;
-  }
-
-  .activity-filter h2,
-  .activity-section h2 {
-    margin: 0 0 10px;
-    font-size: 22px;
-    letter-spacing: -.04em;
-  }
-
-  .activity-form {
+  .fd-act-list {
     display: grid;
-    gap: 12px;
-  }
-
-  .activity-field {
-    display: grid;
-    gap: 7px;
-  }
-
-  .activity-field label {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-    letter-spacing: .08em;
-  }
-
-  .activity-field input,
-  .activity-field select {
-    width: 100%;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 13px 14px;
-    background: rgba(255, 255, 255, .86);
-    color: var(--ink);
-    font: inherit;
-    outline: none;
-  }
-
-  .activity-field input:focus,
-  .activity-field select:focus {
-    border-color: rgba(6, 182, 212, .48);
-    box-shadow: 0 0 0 4px rgba(6, 182, 212, .12);
-  }
-
-  .activity-actions {
-    display: flex;
     gap: 10px;
-    flex-wrap: wrap;
-    margin-top: 4px;
   }
-
-  .activity-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 10px 16px;
-    background: rgba(255, 255, 255, .80);
-    color: var(--ink);
-    text-decoration: none;
-    font-weight: 900;
-    cursor: pointer;
-    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
-  }
-
-  .activity-btn:hover {
-    transform: translateY(-1px);
-    border-color: rgba(6, 182, 212, .38);
-    box-shadow: 0 14px 30px rgba(15, 23, 42, .12);
-  }
-
-  .activity-btn--primary {
-    border-color: transparent;
-    color: #fff;
-    background: linear-gradient(135deg, #06b6d4, #10b981);
-  }
-
-  .activity-stats {
+  .fd-act-card {
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid #dbe4f0;
+    background: #f8fafc;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-    margin-bottom: 18px;
+    gap: 10px;
   }
-
-  .activity-stat {
-    border-top: 5px solid var(--accent, var(--cyan));
-    padding: 18px;
+  .fd-act-card.is-extra {
+    display: none;
   }
-
-  .activity-stat strong {
-    display: block;
-    font-size: 36px;
-    line-height: 1;
-    letter-spacing: -.05em;
-  }
-
-  .activity-stat span {
-    display: block;
-    margin-top: 8px;
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 900;
-    text-transform: uppercase;
-    letter-spacing: .07em;
-  }
-
-  .activity-grid {
+  .fd-act-list.is-expanded .fd-act-card.is-extra {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 18px;
   }
-
-  .activity-section {
-    padding: 22px;
-  }
-
-  .activity-section--wide {
-    grid-column: 1 / -1;
-  }
-
-  .activity-section-head {
+  .fd-act-card__top {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 14px;
-    margin-bottom: 14px;
-  }
-
-  .activity-note {
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.55;
-  }
-
-  .activity-list {
-    display: grid;
-    gap: 12px;
-  }
-
-  .activity-card {
-    display: grid;
     gap: 10px;
-    border: 1px solid rgba(15, 23, 42, .09);
-    border-radius: 20px;
-    padding: 15px;
-    background: rgba(255, 255, 255, .72);
   }
-
-  .activity-card-top {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
+  .fd-act-card h3 {
+    margin: 0 !important;
+    font-size: 15.5px !important;
+    font-weight: 800 !important;
+    color: #0f172a !important;
   }
-
-  .activity-card h3 {
-    margin: 0;
-    font-size: 18px;
-    letter-spacing: -.03em;
+  .fd-act-card p {
+    margin: 3px 0 0 !important;
+    font-size: 12.5px !important;
+    color: #64748b !important;
   }
-
-  .activity-card p {
-    margin: 3px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .activity-badge {
-    display: inline-flex;
-    align-items: center;
-    white-space: nowrap;
-    border-radius: 999px;
-    padding: 5px 9px;
-    font-size: 12px;
-    font-weight: 900;
-    color: #075985;
-    background: rgba(14, 165, 233, .12);
-    border: 1px solid rgba(14, 165, 233, .20);
-  }
-
-  .activity-badge--hot {
-    color: #9f1239;
-    background: rgba(251, 113, 133, .14);
-    border-color: rgba(251, 113, 133, .28);
-  }
-
-  .activity-badge--warm {
-    color: #92400e;
-    background: rgba(245, 158, 11, .16);
-    border-color: rgba(245, 158, 11, .30);
-  }
-
-  .activity-meta {
+  .fd-act-meta {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-
-  .activity-meta div {
-    border-radius: 14px;
-    padding: 10px;
-    background: rgba(241, 245, 249, .78);
-    color: var(--muted);
+  .fd-act-meta div {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
     font-size: 12px;
+    color: #64748b;
   }
-
-  .activity-meta strong {
+  .fd-act-meta strong {
     display: block;
-    margin-top: 3px;
-    color: var(--ink);
-    font-size: 14px;
+    margin-top: 2px;
+    font-size: 13px;
+    color: #0f172a;
   }
-
-  .activity-card-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .activity-table-wrap {
-    overflow: auto;
-    border: 1px solid rgba(15, 23, 42, .09);
-    border-radius: 20px;
-    background: rgba(255, 255, 255, .70);
-  }
-
-  .activity-table {
-    width: 100%;
-    min-width: 920px;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-
-  .activity-table th,
-  .activity-table td {
-    padding: 13px 14px;
-    border-bottom: 1px solid rgba(15, 23, 42, .08);
-    text-align: left;
-    vertical-align: top;
-  }
-
-  .activity-table th {
-    color: #475569;
-    background: rgba(241, 245, 249, .84);
-    font-size: 12px;
-    font-weight: 900;
-    letter-spacing: .07em;
-    text-transform: uppercase;
-  }
-
-  .activity-empty {
-    border: 1px dashed rgba(15, 23, 42, .18);
-    border-radius: 18px;
-    padding: 18px;
-    color: var(--muted);
-    background: rgba(255, 255, 255, .54);
-  }
-
-  .activity-events {
+  .fd-filter-row {
     display: grid;
-    gap: 10px;
+    grid-template-columns: minmax(220px, 1.8fr) 180px auto;
+    gap: 12px;
+    align-items: end;
   }
-
-  .activity-event {
+  .fd-event-row {
     display: grid;
-    grid-template-columns: 120px minmax(0, 1fr) auto;
+    grid-template-columns: 132px minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
-    border: 1px solid rgba(15, 23, 42, .08);
-    border-radius: 16px;
-    padding: 12px;
-    background: rgba(255, 255, 255, .68);
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
   }
-
-  .activity-event-time,
-  .activity-event-source {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 800;
-  }
-
   @media (max-width: 980px) {
-    .activity-hero,
-    .activity-grid,
-    .activity-stats {
-      grid-template-columns: 1fr;
-    }
-
-    .activity-event {
+    .fd-act-grid,
+    .fd-filter-row,
+    .fd-event-row {
       grid-template-columns: 1fr;
     }
   }
-
   @media (max-width: 640px) {
-    .activity-title,
-    .activity-filter,
-    .activity-section {
-      padding: 18px;
-    }
-
-    .activity-card-top,
-    .activity-section-head {
-      flex-direction: column;
-    }
-
-    .activity-meta {
+    .fd-act-meta {
       grid-template-columns: 1fr;
-    }
-  }
-
-  /* Frontdesk UC background standard: use the shared static galaxy layer. */
-  body {
-    background:
-      radial-gradient(ellipse at 16% 12%, rgba(37, 99, 235, .30), transparent 34%),
-      radial-gradient(ellipse at 84% 14%, rgba(168, 85, 247, .20), transparent 30%),
-      radial-gradient(ellipse at 52% 108%, rgba(34, 211, 238, .16), transparent 42%),
-      linear-gradient(180deg, #020617 0%, #071126 46%, #120a2b 78%, #020617 100%) !important;
-  }
-
-  .activity-shell {
-    position: relative;
-    z-index: 1;
-  }
-
-  /* UC activity final UI pass: compact frontdesk operations layout, UI only. */
-  body {
-    background: #f3f8ff !important;
-  }
-
-  .activity-shell {
-    --ink: #0f172a;
-    --muted: #64748b;
-    --line: #d6e4f2;
-    --card: #ffffff;
-    --blue: #0b74de;
-    max-width: 1180px;
-    padding: 22px 18px 42px;
-  }
-
-  .activity-hero {
-    grid-template-columns: 1fr;
-    gap: 14px;
-    align-items: start;
-    margin-bottom: 14px;
-  }
-
-  .activity-panel {
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: 0 10px 28px rgba(15, 36, 66, .08);
-    backdrop-filter: none;
-  }
-
-  .activity-title {
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .activity-title::before,
-  .activity-kicker,
-  .activity-title p,
-  .activity-section-head .activity-note {
-    display: none;
-  }
-
-  .activity-title h1 {
-    max-width: none;
-    margin: 4px 0 0;
-    color: #0f172a;
-    font-size: 30px;
-    line-height: 1.2;
-    letter-spacing: 0;
-  }
-
-  .activity-filter,
-  .activity-section {
-    padding: 18px;
-  }
-
-  .activity-filter {
-    padding: 14px 16px;
-  }
-
-  .activity-filter h2 {
-    display: none;
-  }
-
-  .activity-filter h2,
-  .activity-section h2 {
-    margin: 0 0 14px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid #e5edf6;
-    color: #102033;
-    font-size: 19px;
-    line-height: 1.25;
-    letter-spacing: 0;
-  }
-
-  .activity-form {
-    grid-template-columns: minmax(0, 1fr) 160px 330px;
-    align-items: end;
-    gap: 10px;
-  }
-
-  .activity-field {
-    gap: 6px;
-  }
-
-  .activity-field label {
-    color: #334155;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .activity-field input,
-  .activity-field select {
-    min-height: 42px;
-    border: 1px solid #c9d8e8;
-    border-radius: 8px;
-    padding: 10px 12px;
-    background: #ffffff;
-    color: #0f172a;
-    box-shadow: none;
-  }
-
-  .activity-field input:focus,
-  .activity-field select:focus {
-    border-color: #0b74de;
-    box-shadow: 0 0 0 3px rgba(11, 116, 222, .12);
-  }
-
-  .activity-actions,
-  .activity-card-actions {
-    gap: 8px;
-  }
-
-  .activity-actions {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin-top: 2px;
-  }
-
-  .activity-actions .activity-btn[href="/frontdesk"] {
-    grid-column: auto;
-  }
-
-  .activity-btn {
-    min-height: 40px;
-    border: 1px solid #c9d8e8;
-    border-radius: 8px;
-    padding: 8px 13px;
-    background: #ffffff;
-    color: #102033;
-    font-size: 13px;
-    font-weight: 800;
-    box-shadow: none;
-    white-space: nowrap;
-    transition: border-color .16s ease, background .16s ease, color .16s ease;
-  }
-
-  .activity-btn:hover {
-    transform: none;
-    border-color: #0b74de;
-    background: #eef6ff;
-    box-shadow: none;
-  }
-
-  .activity-btn--primary {
-    border-color: #0b74de;
-    color: #ffffff;
-    background: #0b74de;
-  }
-
-  .activity-btn--primary:hover {
-    color: #ffffff;
-    background: #075eb8;
-  }
-
-  .activity-stats {
-    gap: 10px;
-    margin-bottom: 14px;
-  }
-
-  .activity-stat {
-    border-top: 0;
-    padding: 16px;
-    background: #ffffff;
-  }
-
-  .activity-stat strong {
-    color: #102033;
-    font-size: 26px;
-    letter-spacing: 0;
-  }
-
-  .activity-stat span {
-    margin-top: 6px;
-    color: #64748b;
-    font-size: 12px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .activity-grid {
-    gap: 14px;
-  }
-
-  .activity-section-head {
-    margin-bottom: 0;
-  }
-
-  .activity-list {
-    gap: 10px;
-  }
-
-  .activity-card {
-    gap: 10px;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    padding: 14px;
-    background: #ffffff;
-    box-shadow: 0 8px 22px rgba(15, 36, 66, .05);
-  }
-
-  .activity-card-top {
-    align-items: flex-start;
-  }
-
-  .activity-card h3 {
-    color: #102033;
-    font-size: 16px;
-    line-height: 1.25;
-    letter-spacing: 0;
-  }
-
-  .activity-card p,
-  .activity-note,
-  .activity-event-time,
-  .activity-event-source {
-    color: #64748b;
-  }
-
-  .activity-meta {
-    gap: 8px;
-  }
-
-  .activity-meta div {
-    border: 1px solid #e5edf6;
-    border-radius: 8px;
-    background: #f8fbff;
-  }
-
-  .activity-meta strong {
-    color: #102033;
-  }
-
-  .activity-badge,
-  .activity-badge--hot,
-  .activity-badge--warm {
-    border: 1px solid #bfdbfe;
-    border-radius: 999px;
-    background: #eff6ff;
-    color: #075eb8;
-  }
-
-  .activity-badge--hot {
-    border-color: #fecdd3;
-    background: #fff1f2;
-    color: #be123c;
-  }
-
-  .activity-badge--warm {
-    border-color: #fde68a;
-    background: #fffbeb;
-    color: #92400e;
-  }
-
-  .activity-table-wrap {
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff;
-  }
-
-  .activity-table {
-    min-width: 900px;
-  }
-
-  .activity-table th,
-  .activity-table td {
-    padding: 12px 13px;
-    border-bottom: 1px solid #e5edf6;
-  }
-
-  .activity-table th {
-    color: #334155;
-    background: #f8fbff;
-    font-size: 12px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .activity-empty {
-    border: 1px dashed #b9cce0;
-    border-radius: 8px;
-    padding: 16px;
-    background: #f8fbff;
-    color: #64748b;
-  }
-
-  .activity-events {
-    gap: 8px;
-  }
-
-  .activity-event {
-    grid-template-columns: 130px minmax(0, 1fr) 120px;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    padding: 12px 14px;
-    background: #ffffff;
-  }
-
-  @media (max-width: 980px) {
-    .activity-hero {
-      grid-template-columns: 1fr;
-    }
-
-    .activity-stats {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 640px) {
-    .activity-shell {
-      padding: 12px 10px 28px;
-    }
-
-    .activity-title h1 {
-      font-size: 25px;
-    }
-
-    .activity-filter,
-    .activity-section {
-      padding: 14px;
-    }
-
-    .activity-stats,
-    .activity-grid,
-    .activity-actions,
-    .activity-form,
-    .activity-meta,
-    .activity-event {
-      grid-template-columns: 1fr;
-    }
-
-    .activity-card-top,
-    .activity-section-head {
-      flex-direction: column;
-    }
-
-    .activity-card-actions .activity-btn,
-    .activity-actions .activity-btn {
-      width: 100%;
     }
   }
 </style>
 
-<main class="activity-shell">
-  <section class="activity-hero">
-    <div class="activity-panel activity-title">
-      <span class="activity-kicker">Tra cứu hoạt động</span>
-      <h1>Tra cứu hoạt động</h1>
-      <p>Gom lịch sử đặt phòng gần đây, phòng quá hạn check-in và phòng đang ở tới hạn check-out vào một màn riêng cho lễ tân.</p>
-    </div>
+<main class="adm-page adm-page--frontdesk" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/frontdesk/activity-lookup" }) %>
 
-    <form class="activity-panel activity-filter" method="get" action="/frontdesk/activity-lookup">
-      <h2>Bộ lọc nhanh</h2>
-      <div class="activity-form">
-        <div class="activity-field">
-          <label for="keyword">Từ khóa</label>
-          <input id="keyword" name="keyword" value="<%= filters.keyword || '' %>" placeholder="Mã GD, mã đặt chỗ, tên, SĐT, CCCD, phòng">
-        </div>
-        <div class="activity-field">
-          <label for="days">Lịch sử trong</label>
-          <select id="days" name="days">
-            <% [1, 3, 7, 14, 30].forEach((day) => { %>
-              <option value="<%= day %>" <%= Number(filters.days || 7) === day ? "selected" : "" %>><%= day %> ngày</option>
-            <% }) %>
-          </select>
-        </div>
-        <div class="activity-actions">
-          <button class="activity-btn activity-btn--primary" type="submit">Tra cứu</button>
-          <a class="activity-btn" href="/frontdesk/activity-lookup">Đặt lại</a>
-          <a class="activity-btn" href="/frontdesk">Dashboard</a>
-        </div>
-      </div>
-    </form>
-  </section>
+    <div class="adm-main">
+      <%- include("./_notice") %>
 
-  <section class="activity-stats" aria-label="Tóm tắt hoạt động">
-    <article class="activity-panel activity-stat" style="--accent:#06b6d4"><strong><%= summary.recentBookings || 0 %></strong><span>Booking gần đây</span></article>
-    <article class="activity-panel activity-stat" style="--accent:#fb7185"><strong><%= summary.overdueCheckins || 0 %></strong><span>Quá hạn check-in</span></article>
-    <article class="activity-panel activity-stat" style="--accent:#f59e0b"><strong><%= summary.dueCheckouts || 0 %></strong><span>Tới hạn check-out</span></article>
-    <article class="activity-panel activity-stat" style="--accent:#10b981"><strong><%= summary.inHouse || 0 %></strong><span>Đang lưu trú</span></article>
-  </section>
-
-  <section class="activity-grid">
-    <section class="activity-panel activity-section">
-      <div class="activity-section-head">
-        <div>
-          <h2>Quá hạn check-in</h2>
-          <div class="activity-note">Phòng đã Booked, đã qua giờ nhận nhưng chưa check-in.</div>
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Giám sát ca trực Lễ tân</span>
+          <h1>Tra cứu lịch nhận, trả phòng &amp; đơn gần đây</h1>
+          <p>Theo dõi tập trung khách đã quá giờ nhận phòng, phòng đang ở sắp tới giờ trả và toàn bộ lịch sử đặt phòng mới để xử lý ngay không bỏ sót.</p>
         </div>
-      </div>
-      <div class="activity-list">
-        <% if (!overdueCheckins.length) { %>
-          <div class="activity-empty">Không có phòng quá hạn check-in.</div>
-        <% } %>
-        <% overdueCheckins.forEach((item) => { %>
-          <article class="activity-card">
-            <div class="activity-card-top">
-              <div>
-                <h3><%= item.roomLabel %> · <%= item.customerName %></h3>
-                <p>#<%= item.transactionId %> · <%= item.phone || "Chưa có SĐT" %> · <%= item.cccd || "Chưa có CCCD" %></p>
-              </div>
-              <span class="activity-badge activity-badge--hot"><%= item.timeDelta %></span>
-            </div>
-            <div class="activity-meta">
-              <div>Nhận phòng<strong><%= item.checkinLabel || "Chưa có" %></strong></div>
-              <div>Trả phòng<strong><%= item.checkoutLabel || "Chưa có" %></strong></div>
-            </div>
-            <div class="activity-card-actions">
-              <a class="activity-btn activity-btn--primary" href="<%= item.actionHref %>">Xác nhận check-in</a>
-              <a class="activity-btn" href="<%= item.editHref %>">Sửa booking</a>
-            </div>
-          </article>
-        <% }) %>
-      </div>
-    </section>
-
-    <section class="activity-panel activity-section">
-      <div class="activity-section-head">
-        <div>
-          <h2>Tới hạn check-out</h2>
-          <div class="activity-note">Phòng đã CheckedIn và cần chuẩn bị trả phòng.</div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn adm-btn--primary" href="/frontdesk/direct-booking">+ Đặt phòng tại quầy</a>
+            <a class="adm-btn" href="/dashboard/letan">Về bảng điều hành</a>
+          </div>
         </div>
-      </div>
-      <div class="activity-list">
-        <% if (!dueCheckouts.length) { %>
-          <div class="activity-empty">Chưa có phòng tới hạn check-out trong 12 giờ tới.</div>
-        <% } %>
-        <% dueCheckouts.forEach((item) => { %>
-          <article class="activity-card">
-            <div class="activity-card-top">
-              <div>
-                <h3><%= item.roomLabel %> · <%= item.customerName %></h3>
-                <p>#<%= item.transactionId %> · <%= item.phone || "Chưa có SĐT" %> · <%= item.totalFormatted %></p>
-              </div>
-              <span class="activity-badge activity-badge--warm"><%= item.timeDelta %></span>
-            </div>
-            <div class="activity-meta">
-              <div>Đã check-in<strong><%= item.checkedInAtLabel || "Chưa có" %></strong></div>
-              <div>Hạn check-out<strong><%= item.checkoutLabel || "Chưa có" %></strong></div>
-            </div>
-            <div class="activity-card-actions">
-              <a class="activity-btn activity-btn--primary" href="<%= item.actionHref %>">Hoàn tất check-out</a>
-              <a class="activity-btn" href="<%= item.editHref %>">Xem booking</a>
-            </div>
-          </article>
-        <% }) %>
-      </div>
-    </section>
+      </header>
 
-    <section class="activity-panel activity-section activity-section--wide">
-      <div class="activity-section-head">
-        <div>
-          <h2>Lịch sử đặt phòng gần đây</h2>
-          <div class="activity-note">Cập nhật lúc <%= data.generatedAtLabel || "" %>.</div>
-        </div>
-      </div>
-      <% if (!recentBookings.length) { %>
-        <div class="activity-empty">Không tìm thấy booking phù hợp.</div>
-      <% } else { %>
-        <div class="activity-table-wrap">
-          <table class="activity-table">
-            <thead>
-              <tr>
-                <th>Giao dịch</th>
-                <th>Khách</th>
-                <th>Phòng</th>
-                <th>Lưu trú</th>
-                <th>Tiền</th>
-                <th>Trạng thái</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <% recentBookings.forEach((item) => { %>
-                <tr>
-                  <td><strong><%= item.bookingCode %></strong><br><span class="activity-note"><%= item.createdAtLabel %></span></td>
-                  <td><strong><%= item.customerName %></strong><br><span class="activity-note"><%= item.customerPhone || item.cccd || "Chưa có liên hệ" %></span></td>
-                  <td><%= item.roomSummary %><br><span class="activity-note"><%= item.roomCount %> phòng</span></td>
-                  <td><%= item.stayLabel %></td>
-                  <td><strong><%= item.totalFormatted %></strong><br><span class="activity-note"><%= item.paymentMethod %></span></td>
-                  <td><span class="activity-badge"><%= item.status %></span></td>
-                  <td><a class="activity-btn" href="<%= item.detailHref %>">Xem</a></td>
-                </tr>
+      <section class="adm-card" aria-label="Bộ lọc tra cứu hoạt động">
+        <form class="fd-filter-row" method="get" action="/frontdesk/activity-lookup">
+          <div class="adm-field" style="grid-column:auto">
+            <label for="keyword">Tìm theo mã đơn, tên khách, SĐT, CCCD hoặc số phòng</label>
+            <input id="keyword" name="keyword" value="<%= filters.keyword || '' %>" placeholder="VD: 802, Nguyễn Văn A, 0901234567 hoặc P102..." />
+          </div>
+          <div class="adm-field" style="grid-column:auto">
+            <label for="days">Khoảng thời gian</label>
+            <select id="days" name="days">
+              <% [1, 3, 7, 14, 30].forEach((day) => { %>
+                <option value="<%= day %>" <%= Number(filters.days || 7) === day ? "selected" : "" %>>Trong <%= day %> ngày qua</option>
               <% }) %>
-            </tbody>
-          </table>
-        </div>
-      <% } %>
-    </section>
+            </select>
+          </div>
+          <div class="adm-row-actions" style="justify-content:flex-start">
+            <button class="adm-btn adm-btn--primary" type="submit">Lọc kết quả</button>
+            <a class="adm-btn" href="/frontdesk/activity-lookup">Xóa lọc</a>
+          </div>
+        </form>
+      </section>
 
-    <section class="activity-panel activity-section activity-section--wide">
-      <div class="activity-section-head">
-        <div>
-          <h2>Dòng sự kiện gần đây</h2>
-          <div class="activity-note">Theo dõi audit khách hàng: đặt phòng, chỉnh sửa, hủy đơn, hoàn tiền và đổi trạng thái phòng mới nhất.</div>
-        </div>
-      </div>
-      <div class="activity-events">
-        <% if (!recentEvents.length) { %>
-          <div class="activity-empty">Chưa có sự kiện gần đây.</div>
-        <% } %>
-        <% recentEvents.forEach((item) => { %>
-          <article class="activity-event">
-            <div class="activity-event-time"><%= item.happenedAtLabel %></div>
+      <section class="adm-kpis" aria-label="Tóm tắt số liệu hoạt động">
+        <article class="adm-kpi is-info">
+          <span class="adm-kpi__label">Đơn đặt mới (<%= filters.days || 7 %> ngày)</span>
+          <strong class="adm-kpi__value"><%= summary.recentBookings || 0 %></strong>
+          <p class="adm-kpi__note">Khớp từ khóa đang tra cứu</p>
+        </article>
+        <article class="adm-kpi <%= Number(summary.overdueCheckins || 0) > 0 ? 'is-danger' : 'is-ok' %>">
+          <span class="adm-kpi__label">Quá giờ nhận phòng</span>
+          <strong class="adm-kpi__value"><%= summary.overdueCheckins || 0 %></strong>
+          <p class="adm-kpi__note">Phòng đã đặt nhưng khách chưa đến</p>
+        </article>
+        <article class="adm-kpi <%= Number(summary.dueCheckouts || 0) > 0 ? 'is-warn' : 'is-ok' %>">
+          <span class="adm-kpi__label">Sắp / quá giờ trả phòng</span>
+          <strong class="adm-kpi__value"><%= summary.dueCheckouts || 0 %></strong>
+          <p class="adm-kpi__note">Trong vòng 12 giờ tới hoặc quá hạn</p>
+        </article>
+        <article class="adm-kpi is-ok">
+          <span class="adm-kpi__label">Phòng đang có khách ở</span>
+          <strong class="adm-kpi__value"><%= summary.inHouse || 0 %></strong>
+          <p class="adm-kpi__note">Đang lưu trú thực tế tại cơ sở</p>
+        </article>
+      </section>
+
+      <div class="fd-act-grid">
+        <section class="adm-card" aria-label="Danh sách phòng quá giờ nhận">
+          <div class="adm-card__head">
             <div>
-              <strong><%= item.title %></strong>
-              <div class="activity-note"><%= item.detail %></div>
+              <h2>Quá giờ nhận phòng (<%= overdueCheckins.length %>)</h2>
+              <p>Phòng đang giữ chỗ nhưng đã qua giờ hẹn nhận — cần gọi xác nhận hoặc hủy phòng trống lại.</p>
             </div>
-            <div class="activity-event-source"><%= item.source %></div>
-          </article>
-        <% }) %>
+          </div>
+          <% if (!overdueCheckins.length) { %>
+            <div class="adm-empty">Không có phòng nào bị quá giờ nhận phòng.</div>
+          <% } else { %>
+            <div class="fd-act-list" id="overdueList">
+              <% overdueCheckins.forEach((item, idx) => { %>
+                <article class="fd-act-card <%= idx >= 5 ? 'is-extra' : '' %>">
+                  <div class="fd-act-card__top">
+                    <div>
+                      <h3><%= fmtHotel(item.roomLabel) %> · <%= fmtHotel(item.customerName) %></h3>
+                      <p>Đơn #<%= item.transactionId %> · SĐT: <%= item.phone || "Chưa có" %> · CCCD: <%= item.cccd || "Chưa có" %></p>
+                    </div>
+                    <span class="adm-badge adm-badge--danger"><%= item.timeDelta %></span>
+                  </div>
+                  <div class="fd-act-meta">
+                    <div>Giờ hẹn nhận<strong><%= item.checkinLabel || "Chưa rõ" %></strong></div>
+                    <div>Giờ trả dự kiến<strong><%= item.checkoutLabel || "Chưa rõ" %></strong></div>
+                  </div>
+                  <div class="adm-row-actions" style="justify-content:flex-start">
+                    <a class="adm-btn adm-btn--sm adm-btn--primary" href="<%= item.actionHref %>">Cho nhận phòng</a>
+                    <a class="adm-btn adm-btn--sm" href="<%= item.editHref %>">Đổi ngày / Sửa đơn</a>
+                    <a class="adm-btn adm-btn--sm adm-btn--danger" href="/frontdesk/cancel-booking?keyword=<%= item.transactionId %>">Hủy giữ chỗ</a>
+                  </div>
+                </article>
+              <% }) %>
+            </div>
+            <% if (overdueCheckins.length > 5) { %>
+              <div style="margin-top:12px;text-align:center">
+                <button type="button" class="adm-btn adm-btn--sm" data-toggle-list="overdueList" data-more-label="Xem tất cả <%= overdueCheckins.length %> phòng quá giờ nhận" data-less-label="Thu gọn danh sách">
+                  Xem tất cả <%= overdueCheckins.length %> phòng quá giờ nhận
+                </button>
+              </div>
+            <% } %>
+          <% } %>
+        </section>
+
+        <section class="adm-card" aria-label="Danh sách phòng sắp tới giờ trả">
+          <div class="adm-card__head">
+            <div>
+              <h2>Sắp / quá giờ trả phòng (<%= dueCheckouts.length %>)</h2>
+              <p>Phòng đang có khách ở cần chuẩn bị đối soát dịch vụ, kiểm phòng và thu tiền tất toán.</p>
+            </div>
+          </div>
+          <% if (!dueCheckouts.length) { %>
+            <div class="adm-empty">Chưa có phòng nào tới hạn trả trong 12 giờ tới.</div>
+          <% } else { %>
+            <div class="fd-act-list" id="dueCheckoutList">
+              <% dueCheckouts.forEach((item, idx) => { %>
+                <article class="fd-act-card <%= idx >= 5 ? 'is-extra' : '' %>">
+                  <div class="fd-act-card__top">
+                    <div>
+                      <h3><%= fmtHotel(item.roomLabel) %> · <%= fmtHotel(item.customerName) %></h3>
+                      <p>Đơn #<%= item.transactionId %> · SĐT: <%= item.phone || "Chưa có" %> · Tạm tính: <strong><%= item.totalFormatted %></strong></p>
+                    </div>
+                    <span class="adm-badge adm-badge--warn"><%= item.timeDelta %></span>
+                  </div>
+                  <div class="fd-act-meta">
+                    <div>Đã nhận lúc<strong><%= item.checkedInAtLabel || "Chưa ghi nhận" %></strong></div>
+                    <div>Hạn trả phòng<strong><%= item.checkoutLabel || "Chưa rõ" %></strong></div>
+                  </div>
+                  <div class="adm-row-actions" style="justify-content:flex-start">
+                    <a class="adm-btn adm-btn--sm adm-btn--ok" href="<%= item.actionHref %>">Trả phòng &amp; Thu tiền</a>
+                    <a class="adm-btn adm-btn--sm" href="/service?from=frontdesk&keyword=<%= item.transactionId %>">Thêm dịch vụ</a>
+                    <a class="adm-btn adm-btn--sm" href="<%= item.editHref %>">Gia hạn ở thêm</a>
+                  </div>
+                </article>
+              <% }) %>
+            </div>
+            <% if (dueCheckouts.length > 5) { %>
+              <div style="margin-top:12px;text-align:center">
+                <button type="button" class="adm-btn adm-btn--sm" data-toggle-list="dueCheckoutList" data-more-label="Xem tất cả <%= dueCheckouts.length %> phòng tới hạn trả" data-less-label="Thu gọn danh sách">
+                  Xem tất cả <%= dueCheckouts.length %> phòng tới hạn trả
+                </button>
+              </div>
+            <% } %>
+          <% } %>
+        </section>
       </div>
-    </section>
-  </section>
+
+      <section class="adm-card" aria-label="Lịch sử đặt phòng gần đây">
+        <div class="adm-card__head">
+          <div>
+            <h2>Đơn đặt phòng trong <%= filters.days || 7 %> ngày gần đây</h2>
+            <p>Cập nhật lúc <%= data.generatedAtLabel || "vừa xong" %>. Bấm vào thao tác bên phải để mở đúng màn xử lý.</p>
+          </div>
+        </div>
+        <% if (!recentBookings.length) { %>
+          <div class="adm-empty">Không tìm thấy đơn đặt phòng nào khớp với điều kiện lọc hiện tại.</div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Mã đơn</th>
+                  <th>Khách hàng</th>
+                  <th>Phòng</th>
+                  <th>Lịch lưu trú</th>
+                  <th>Tổng tiền</th>
+                  <th>Trạng thái</th>
+                  <th style="text-align:right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% recentBookings.forEach((item) => { %>
+                  <tr>
+                    <td>
+                      <strong><%= item.bookingCode %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= item.createdAtLabel %></div>
+                    </td>
+                    <td>
+                      <strong><%= fmtHotel(item.customerName) %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= item.customerPhone || item.cccd || "Chưa có liên hệ" %></div>
+                    </td>
+                    <td>
+                      <strong><%= item.roomSummary %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= item.roomCount %> phòng</div>
+                    </td>
+                    <td><%= item.stayLabel %></td>
+                    <td>
+                      <strong><%= item.totalFormatted %></strong>
+                      <div style="font-size:12px;color:#64748b"><%= translatePayment(item.paymentMethod) %></div>
+                    </td>
+                    <td><span class="adm-badge <%= statusTone(item.status) %>"><%= translateStatus(item.status) %></span></td>
+                    <td style="text-align:right">
+                      <div class="adm-row-actions">
+                        <% if (item.status === "Booked") { %>
+                          <a class="adm-btn adm-btn--sm adm-btn--primary" href="/frontdesk/checkin?keyword=<%= encodeURIComponent(item.transactionId || item.bookingCode) %>">Nhận phòng</a>
+                        <% } else if (item.status === "Stayed") { %>
+                          <a class="adm-btn adm-btn--sm adm-btn--ok" href="/frontdesk/checkout-v2?keyword=<%= encodeURIComponent(item.transactionId || item.bookingCode) %>">Trả phòng</a>
+                        <% } %>
+                        <a class="adm-btn adm-btn--sm" href="<%= item.detailHref %>">Chi tiết</a>
+                      </div>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </section>
+
+      <section class="adm-card" aria-label="Nhật ký biến động gần đây">
+        <div class="adm-card__head">
+          <div>
+            <h2>Nhật ký thao tác &amp; đổi trạng thái phòng gần đây</h2>
+            <p>Lưu vết các thay đổi đặt phòng, hủy đơn, thanh toán và chuyển trạng thái phòng mới nhất.</p>
+          </div>
+        </div>
+        <% if (!recentEvents.length) { %>
+          <div class="adm-empty">Chưa có biến động mới nào trong khoảng thời gian đang chọn.</div>
+        <% } else { %>
+          <div class="fd-act-list">
+            <% recentEvents.slice(0, 10).forEach((item) => { %>
+              <article class="fd-event-row">
+                <div style="font-size:12.5px;font-weight:700;color:#64748b"><%= item.happenedAtLabel %></div>
+                <div>
+                  <strong style="font-size:14px;color:#0f172a"><%= fmtHotel(item.title) %></strong>
+                  <div style="margin-top:2px;font-size:13px;color:#475569"><%= cleanEventText(item.detail) %></div>
+                </div>
+                <span class="adm-badge adm-badge--neutral"><%= cleanEventText(item.source) %></span>
+              </article>
+            <% }) %>
+          </div>
+        <% } %>
+      </section>
+    </div>
+  </div>
 </main>
 
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-toggle-list]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const listId = btn.getAttribute("data-toggle-list");
+        const list = listId ? document.getElementById(listId) : null;
+        if (!list) return;
+        const expanded = list.classList.toggle("is-expanded");
+        btn.textContent = expanded
+          ? (btn.getAttribute("data-less-label") || "Thu gọn")
+          : (btn.getAttribute("data-more-label") || "Xem thêm");
+      });
+    });
+  });
+</script>
 <%- include("../partials/footer") %>

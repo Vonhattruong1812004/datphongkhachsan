@@ -9,1020 +9,334 @@
   const money = preview?.summary || null;
   const transfer = preview?.paymentTransfer || null;
   const promotion = preview?.promotion || null;
+  const quickStayed = Array.isArray(typeof recentQuickList !== "undefined" ? recentQuickList : null) ? recentQuickList : [];
+
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
+  const translateStatus = (status) => {
+    const map = {
+      Booked: "Chờ nhận phòng",
+      CheckedIn: "Đang lưu trú",
+      Stayed: "Đang lưu trú",
+      CheckedOut: "Đã trả phòng",
+      Paid: "Đã tất toán",
+      DaHuy: "Đã hủy",
+      Cancelled: "Đã hủy"
+    };
+    return map[status] || status || "Đang xử lý";
+  };
+  const statusTone = (status) => {
+    if (["CheckedOut", "Paid"].includes(status)) return "adm-badge--ok";
+    if (["CheckedIn", "Stayed"].includes(status)) return "adm-badge--info";
+    if (["Booked"].includes(status)) return "adm-badge--warn";
+    return "adm-badge--neutral";
+  };
+  const currentRoomCondition = preview?.room?.checkoutCondition || preview?.room?.tinhTrangPhong || "Tot";
 %>
-
 <style>
-  .co-shell{
-    --co-ink:#102033;--co-muted:#667085;--co-card:rgba(255,255,255,.80);--co-line:rgba(16,32,51,.10);
-    --co-blue:#0ea5e9;--co-teal:#14b8a6;--co-lime:#a3e635;--co-rose:#fb7185;--co-amber:#f59e0b;--co-violet:#8b5cf6;
-    --co-shadow:0 24px 70px rgba(15,23,42,.16);
-    min-height:calc(100vh - 84px);position:relative;isolation:isolate;overflow:hidden;padding:34px 18px 56px;color:var(--co-ink);
-    background:
-      radial-gradient(circle at 6% 8%,rgba(20,184,166,.30),transparent 31%),
-      radial-gradient(circle at 86% 10%,rgba(139,92,246,.22),transparent 34%),
-      radial-gradient(circle at 50% 104%,rgba(163,230,53,.20),transparent 42%),
-      linear-gradient(135deg,#fbfffb 0%,#eaf8ff 44%,#fff8fb 100%);
-  }
-  .co-shell::before,.co-shell::after{content:"";position:absolute;width:520px;height:520px;border-radius:999px;z-index:-1;pointer-events:none;opacity:.44;animation:co-float 12s ease-in-out infinite alternate}
-  .co-shell::before{right:-160px;top:-240px;background:conic-gradient(from 160deg,rgba(14,165,233,.36),rgba(20,184,166,.30),rgba(163,230,53,.26),rgba(139,92,246,.24),rgba(14,165,233,.36))}
-  .co-shell::after{left:-220px;bottom:-260px;background:conic-gradient(from 20deg,rgba(251,113,133,.26),rgba(245,158,11,.24),rgba(20,184,166,.26),rgba(14,165,233,.22),rgba(251,113,133,.26));animation-delay:-4s}
-  .co-wrap{max-width:1220px;margin:0 auto;position:relative}
-  .co-hero{display:grid;grid-template-columns:minmax(0,1.15fr) 390px;gap:22px;margin-bottom:22px}
-  .co-card,.co-hero-main,.co-orbit,.co-stat,.co-room,.co-preview{border:1px solid var(--co-line);background:var(--co-card);box-shadow:var(--co-shadow);backdrop-filter:blur(24px)}
-  .co-hero-main{position:relative;overflow:hidden;border-radius:34px;min-height:320px;padding:34px}
-  .co-hero-main::before{content:"";position:absolute;inset:-1px;background:linear-gradient(120deg,rgba(255,255,255,.70),transparent 28%),radial-gradient(circle at 88% 18%,rgba(20,184,166,.24),transparent 32%);pointer-events:none}
-  .co-eyebrow{display:inline-flex;align-items:center;gap:8px;position:relative;z-index:1;border-radius:999px;padding:7px 12px;background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.20);color:#6d28d9;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .co-dot{width:8px;height:8px;border-radius:999px;background:var(--co-teal);box-shadow:0 0 0 7px rgba(20,184,166,.12);animation:co-pulse 1.8s ease-in-out infinite}
-  .co-hero h1{position:relative;z-index:1;max-width:760px;margin:24px 0 14px;color:var(--co-ink);font-size:clamp(38px,5.7vw,70px);line-height:.92;letter-spacing:-.07em}
-  .co-hero h1 span{color:transparent;background:linear-gradient(100deg,#0284c7,#7c3aed 45%,#0f766e);-webkit-background-clip:text;background-clip:text}
-  .co-lead{position:relative;z-index:1;max-width:720px;margin:0;color:var(--co-muted);font-size:16px;line-height:1.72}
-  .co-actions{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
-  .co-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;padding:10px 17px;color:var(--co-ink);text-decoration:none;font-size:14px;font-weight:900;border:1px solid rgba(16,32,51,.12);background:rgba(255,255,255,.76);cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .co-button:hover{transform:translateY(-2px);border-color:rgba(14,165,233,.32);box-shadow:0 18px 42px rgba(14,165,233,.16)}
-  .co-button--primary{color:#fff;border-color:transparent;background:linear-gradient(135deg,#0891b2,#14b8a6);box-shadow:0 18px 38px rgba(20,184,166,.22)}
-  .co-button--danger{color:#fff;border-color:transparent;background:linear-gradient(135deg,#fb7185,#e11d48);box-shadow:0 18px 38px rgba(251,113,133,.22)}
-  .co-orbit{position:relative;overflow:hidden;border-radius:34px;min-height:320px;background:linear-gradient(160deg,rgba(255,255,255,.84),rgba(239,246,255,.66))}
-  .co-orbit-stage{position:absolute;inset:24px;border-radius:32px;background:linear-gradient(145deg,rgba(15,23,42,.88),rgba(49,46,129,.70));overflow:hidden}
-  .co-orbit-stage::before{content:"";position:absolute;inset:24px;border:1px dashed rgba(226,232,240,.24);border-radius:999px;animation:co-spin 18s linear infinite}
-  .co-orbit-stage::after{content:"";position:absolute;width:160px;height:160px;left:calc(50% - 80px);top:calc(50% - 80px);border-radius:42px;background:linear-gradient(135deg,rgba(103,232,249,.92),rgba(196,181,253,.84));box-shadow:0 24px 70px rgba(139,92,246,.30);transform:rotate(14deg);animation:co-breathe 4.2s ease-in-out infinite}
-  .co-word{position:absolute;z-index:2;border-radius:999px;padding:9px 12px;color:#eff6ff;background:rgba(15,23,42,.50);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(14px);font-size:12px;font-weight:1000}
-  .co-word:nth-child(1){left:28px;top:36px;animation:co-drift-a 5.5s ease-in-out infinite}.co-word:nth-child(2){right:34px;top:88px;animation:co-drift-b 6s ease-in-out infinite}.co-word:nth-child(3){left:46px;bottom:62px;animation:co-drift-b 5.8s ease-in-out infinite reverse}.co-word:nth-child(4){right:42px;bottom:42px;animation:co-drift-a 6.4s ease-in-out infinite reverse}
-  .co-alert{border-radius:18px;padding:12px 14px;margin-bottom:14px;border:1px solid transparent}.co-alert--error{background:rgba(251,113,133,.14);color:#be123c;border-color:rgba(251,113,133,.30)}.co-alert--success{background:rgba(20,184,166,.14);color:#0f766e;border-color:rgba(20,184,166,.30)}
-  .co-card{border-radius:30px;padding:22px;margin-bottom:18px}.co-card h2{margin:0 0 8px;color:var(--co-ink);font-size:24px;letter-spacing:-.04em}.co-muted{color:var(--co-muted);font-size:13px;line-height:1.55}
-  .co-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.co-field{display:flex;flex-direction:column;gap:6px;margin-top:10px}.co-field label{font-size:13px;font-weight:900;color:#344054}.co-field input,.co-field select{width:100%;border:1px solid rgba(16,32,51,.14);border-radius:16px;padding:12px 14px;background:rgba(255,255,255,.78);color:var(--co-ink);font:inherit;outline:none}.co-field input:focus,.co-field select:focus{border-color:rgba(14,165,233,.50);box-shadow:0 0 0 3px rgba(14,165,233,.10)}.co-field input[disabled]{background:rgba(255,255,255,.54);color:var(--co-muted)}
-  .co-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:end}
-  .co-search-row .co-field{margin-top:0}
-  .co-search-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-bottom:16px;white-space:nowrap}
-  .co-search-actions .co-button{min-width:126px}
-  .co-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}.co-stat{border-radius:22px;padding:16px;background:rgba(255,255,255,.58)}.co-stat strong{display:block;font-size:28px;line-height:1;color:var(--co-ink);letter-spacing:-.05em}.co-stat span{display:block;margin-top:8px;color:var(--co-muted);font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .co-room{grid-column:span 4;position:relative;overflow:hidden;border-radius:26px;padding:18px;background:rgba(255,255,255,.70)}.co-room.is-selected{outline:3px solid rgba(20,184,166,.22);border-color:rgba(20,184,166,.42)}.co-room h3{margin:12px 0 8px;font-size:22px;letter-spacing:-.04em}.co-room p{margin:0;color:var(--co-muted);font-size:13px;line-height:1.5}.co-radio{display:flex;align-items:center;gap:8px;font-weight:1000;color:#0f766e}.co-badge{display:inline-flex;border-radius:999px;padding:5px 9px;background:rgba(20,184,166,.12);color:#0f766e;font-size:11px;font-weight:1000;letter-spacing:.04em}.co-badge--ai{background:rgba(139,92,246,.12);color:#6d28d9}.co-badge--money{background:rgba(245,158,11,.13);color:#b45309}
-  .co-preview{border-radius:30px;padding:22px;background:rgba(255,255,255,.76)}.co-preview-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.co-preview h3{margin:0;font-size:26px;letter-spacing:-.05em}.co-table-wrap{overflow:auto;border:1px solid var(--co-line);border-radius:22px;background:rgba(255,255,255,.58);margin-top:14px}.co-table{width:100%;border-collapse:collapse;min-width:760px;font-size:14px}.co-table th,.co-table td{padding:13px;border-bottom:1px solid rgba(16,32,51,.08);text-align:left}.co-table th{background:rgba(255,255,255,.68);font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#344054}.co-table tr:last-child td{border-bottom:0}
-  .co-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:16px}.co-summary .co-stat:last-child{grid-column:span 2}.co-total{font-size:32px!important;color:#0f766e!important}
-  .co-pay{display:grid;grid-template-columns:minmax(0,1fr) 520px;gap:16px;margin-top:16px}.co-qr{border-radius:24px;padding:18px;border:1px solid rgba(14,165,233,.16);background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(236,253,245,.62));display:grid;grid-template-columns:240px 1fr;gap:18px;align-items:center}.co-qr img{width:240px;height:240px;border-radius:22px;border:1px solid rgba(16,32,51,.12);background:#fff;padding:10px;box-shadow:0 18px 42px rgba(15,23,42,.14)}.co-bank-grid{display:grid;gap:8px}.co-bank-item{border-radius:14px;padding:9px 11px;background:rgba(255,255,255,.64);border:1px solid rgba(16,32,51,.08)}.co-bank-item span{display:block;font-size:11px;color:var(--co-muted);text-transform:uppercase;letter-spacing:.08em}.co-bank-item strong{display:block;color:var(--co-ink);word-break:break-word}.co-empty{border:1px dashed rgba(16,32,51,.14);border-radius:22px;padding:22px;background:rgba(255,255,255,.58);color:var(--co-muted)}
-  .input-error{border-color:rgba(251,113,133,.72)!important;background:rgba(255,241,242,.86)!important}.co-error-msg{font-size:12px;color:#be123c;min-height:16px}
-  /* UC3 visual-only pass: make each checkout work zone visibly separate from controls */
-  .co-wrap > form#formSearch.co-card{
-    background:
-      radial-gradient(circle at 8% 0%,rgba(255,255,255,.30),transparent 24%),
-      linear-gradient(135deg,#2dd4bf 0%,#0ea5e9 48%,#2563eb 100%);
-    border-color:rgba(186,230,253,.72);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 26px 60px rgba(14,165,233,.24),0 14px 30px rgba(15,23,42,.18);
-  }
-  .co-wrap > section.co-card:nth-of-type(2){
-    background:
-      radial-gradient(circle at 9% 0%,rgba(255,255,255,.28),transparent 24%),
-      linear-gradient(135deg,#22c55e 0%,#14b8a6 48%,#0ea5e9 100%);
-    border-color:rgba(187,247,208,.72);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 26px 60px rgba(20,184,166,.23),0 14px 30px rgba(15,23,42,.18);
-  }
-  .co-wrap > form#formRoomPicker.co-card{
-    background:
-      radial-gradient(circle at 9% 0%,rgba(255,255,255,.28),transparent 25%),
-      linear-gradient(135deg,#facc15 0%,#fb7185 52%,#8b5cf6 100%);
-    border-color:rgba(254,240,138,.76);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 26px 60px rgba(251,113,133,.22),0 14px 30px rgba(15,23,42,.18);
-  }
-  .co-wrap > section.co-card:nth-of-type(3){
-    background:
-      radial-gradient(circle at 9% 0%,rgba(255,255,255,.28),transparent 25%),
-      linear-gradient(135deg,#38bdf8 0%,#2dd4bf 46%,#84cc16 100%);
-    border-color:rgba(186,230,253,.72);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 26px 60px rgba(45,212,191,.22),0 14px 30px rgba(15,23,42,.18);
-  }
-  .co-wrap > form#formSearch.co-card h2,
-  .co-wrap > form#formSearch.co-card > .co-muted,
-  .co-wrap > form#formSearch.co-card .co-field label,
-  .co-wrap > form#formRoomPicker.co-card h2,
-  .co-wrap > form#formRoomPicker.co-card > .co-muted,
-  .co-wrap > section.co-card > h2,
-  .co-wrap > section.co-card > .co-muted,
-  .co-wrap > section.co-card > .co-row .co-field label{
-    color:#fff;
-    text-shadow:0 2px 12px rgba(15,23,42,.28);
-  }
-  .co-field input,
-  .co-field select{
-    min-height:54px;
-    background:#ffffff!important;
-    border:2px solid rgba(8,47,73,.55);
-    color:#102a3d;
-    box-shadow:0 0 0 4px rgba(255,255,255,.68),0 10px 0 rgba(8,47,73,.14),0 20px 34px rgba(8,47,73,.18);
-  }
-  .co-field input[disabled],
-  .co-field select[disabled]{
-    background:#f8fbff!important;
-    border-color:rgba(8,47,73,.46);
-    color:#26465c;
-  }
-  .co-field input:focus,
-  .co-field select:focus{
-    border-color:#facc15;
-    box-shadow:0 0 0 4px rgba(250,204,21,.32),0 10px 0 rgba(8,47,73,.16),0 20px 34px rgba(8,47,73,.20);
-  }
-  .co-wrap > form#formSearch.co-card .co-button:not(.co-button--primary),
-  .co-wrap > form#formRoomPicker.co-card .co-button:not(.co-button--primary){
-    background:rgba(255,255,255,.88);
-    color:#0f2d42;
-    border-color:rgba(255,255,255,.72);
-  }
-  .co-wrap > form#formSearch.co-card .co-button--primary,
-  .co-wrap > form#formRoomPicker.co-card .co-button--primary,
-  #formCheckout.co-card .co-button--primary{
-    background:linear-gradient(135deg,#facc15,#fb7185 48%,#8b5cf6);
-    color:#0f172a;
-    border-color:rgba(255,255,255,.36);
-    box-shadow:0 18px 36px rgba(15,23,42,.24);
-  }
-  .co-wrap > section.co-card .co-stat{
-    background:rgba(255,255,255,.90);
-    border:1px solid rgba(8,47,73,.15);
-    box-shadow:0 16px 28px rgba(8,47,73,.14);
-  }
-  .co-wrap > section.co-card .co-stat strong{
-    color:#123149;
-  }
-  .co-wrap > section.co-card .co-stat span{
-    color:#35556b;
-  }
-  .co-room{
-    border:2px solid rgba(255,255,255,.48);
-    background:linear-gradient(135deg,#38bdf8 0%,#2dd4bf 52%,#22c55e 100%);
-    color:#fff;
-    box-shadow:0 18px 34px rgba(15,23,42,.18);
-  }
-  .co-room:nth-child(2n){
-    background:linear-gradient(135deg,#facc15 0%,#fb7185 56%,#8b5cf6 100%);
-  }
-  .co-room:nth-child(3n){
-    background:linear-gradient(135deg,#60a5fa 0%,#818cf8 50%,#c084fc 100%);
-  }
-  .co-room h3,
-  .co-room p,
-  .co-room p strong,
-  .co-room .co-radio{
-    color:#fff;
-    text-shadow:0 2px 12px rgba(15,23,42,.28);
-  }
-  .co-room .co-badge{
-    background:rgba(255,255,255,.88);
-    border:1px solid rgba(255,255,255,.68);
-    color:#0f2d42;
-  }
-  .co-room.is-selected{
-    outline:4px solid rgba(255,255,255,.72);
-    border-color:#fff;
-    transform:translateY(-2px);
-  }
-  .co-preview{
-    background:#ffffff;
-    border:2px solid rgba(8,47,73,.18);
-    box-shadow:0 0 0 6px rgba(255,255,255,.55),0 20px 40px rgba(8,47,73,.16);
-  }
-  .co-preview h3,
-  .co-preview .co-field label{
-    color:#102a3d;
-    text-shadow:none;
-  }
-  .co-preview .co-muted{
-    color:#536b80;
-    text-shadow:none;
-  }
-  .co-table-wrap{
-    background:#ffffff;
-    border:2px solid rgba(8,47,73,.20);
-    box-shadow:0 0 0 5px rgba(255,255,255,.56),0 18px 38px rgba(8,47,73,.16);
-  }
-  .co-table{
-    color:#123149;
-    background:#ffffff;
-  }
-  .co-table th{
-    background:linear-gradient(135deg,#dff3ff,#c7f9ee);
-    color:#16384f;
-  }
-  .co-table td{
-    background:#ffffff;
-    border-bottom-color:rgba(8,47,73,.10);
-  }
-  #formCheckout.co-card{
-    background:
-      radial-gradient(circle at 10% 0%,rgba(255,255,255,.28),transparent 24%),
-      linear-gradient(135deg,#2563eb 0%,#7c3aed 50%,#db2777 100%)!important;
-    border:1px solid rgba(255,255,255,.44);
-    box-shadow:0 18px 38px rgba(15,23,42,.20)!important;
-  }
-  #formCheckout.co-card h2,
-  #formCheckout.co-card .co-field label{
-    color:#fff;
-    text-shadow:0 2px 12px rgba(15,23,42,.30);
-  }
-  .co-qr{
-    background:linear-gradient(135deg,#fef3c7 0%,#ccfbf1 100%);
-    border:2px solid rgba(8,47,73,.18);
-    box-shadow:0 0 0 5px rgba(255,255,255,.56),0 18px 38px rgba(8,47,73,.16);
-  }
-  .co-bank-item{
-    background:#ffffff;
-    border:1px solid rgba(8,47,73,.14);
-  }
-  .co-bank-item span{
-    color:#4f6577;
-  }
-  .co-bank-item strong{
-    color:#102a3d;
-  }
-  .co-empty{
-    background:#ffffff;
-    border:2px dashed rgba(8,47,73,.24);
-    color:#536b80;
-  }
-  @keyframes co-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(32px,24px,0) rotate(16deg)}}@keyframes co-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.68}}@keyframes co-spin{to{transform:rotate(360deg)}}@keyframes co-breathe{0%,100%{transform:rotate(14deg) scale(1);border-radius:42px}50%{transform:rotate(22deg) scale(1.06);border-radius:64px}}@keyframes co-drift-a{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(12px,-10px,0)}}@keyframes co-drift-b{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(-10px,12px,0)}}
-  @media(max-width:1080px){.co-hero,.co-pay{grid-template-columns:1fr}.co-room{grid-column:span 6}.co-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.co-summary .co-stat:last-child{grid-column:1/-1}}@media(max-width:760px){.co-shell{padding:20px 12px 42px}.co-hero-main{min-height:auto;padding:24px}.co-hero h1{font-size:42px}.co-row,.co-search-row{grid-template-columns:1fr}.co-search-actions{justify-content:stretch;padding-bottom:0}.co-search-actions .co-button{flex:1;min-width:0}.co-room{grid-column:1/-1}.co-qr{grid-template-columns:1fr}.co-qr img{width:min(100%,280px);height:auto;aspect-ratio:1 / 1;justify-self:center}.co-summary{grid-template-columns:1fr}.co-summary .co-stat:last-child{grid-column:auto}}
-
-  /* Frontdesk UC background standard: static galaxy, no floating legacy blobs. */
-  .co-shell{
-    overflow-x:hidden;
-    overflow-y:visible;
-    background:
-      radial-gradient(ellipse at 16% 12%, rgba(37, 99, 235, .30), transparent 34%),
-      radial-gradient(ellipse at 84% 14%, rgba(168, 85, 247, .20), transparent 30%),
-      radial-gradient(ellipse at 52% 108%, rgba(34, 211, 238, .16), transparent 42%),
-      linear-gradient(180deg, #020617 0%, #071126 46%, #120a2b 78%, #020617 100%);
-  }
-  .co-shell::before,
-  .co-shell::after{
-    display:none;
-    animation:none !important;
-  }
-  .co-dot,
-  .co-orbit-stage::before,
-  .co-orbit-stage::after,
-  .co-word{
-    animation:none !important;
-  }
-
-  /* UC3 final UI/UX pass: clean OTA-style checkout workspace, UI only. */
-  body {
-    background: linear-gradient(180deg, #eaf4ff 0%, #f5f9fe 52%, #edf6ff 100%) !important;
-    color: #243044;
-  }
-
-  .co-shell {
-    --co-ink: #0f172a;
-    --co-muted: #64748b;
-    --co-card: #ffffff;
-    --co-line: #d6e4f2;
-    --co-blue: #006ce4;
-    --co-teal: #00a884;
-    --co-rose: #e11d48;
-    --co-amber: #f59e0b;
-    --co-shadow: 0 10px 28px rgba(15, 36, 66, 0.08);
-    min-height: calc(100vh - 84px);
-    overflow-x: hidden;
-    overflow-y: visible;
-    padding: 18px 18px 34px;
-    color: #243044;
-    background: linear-gradient(180deg, #eaf4ff 0%, #f5f9fe 52%, #edf6ff 100%) !important;
-  }
-
-  .co-wrap {
-    max-width: 1180px;
-  }
-
-  .co-shell::before,
-  .co-shell::after,
-  .co-orbit,
-  .co-eyebrow,
-  .co-lead,
-  .co-hero-main::before,
-  .co-wrap > form#formSearch.co-card > .co-muted,
-  .co-wrap > form#formRoomPicker.co-card > .co-muted {
-    display: none !important;
-  }
-
-  .co-hero {
-    display: block;
-    margin-bottom: 14px;
-  }
-
-  .co-hero-main {
+  .fd-co-pay-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 14px;
-    align-items: center;
-    min-height: 0;
-    padding: 0;
-    overflow: visible;
-    border: 0;
-    border-radius: 0;
-    background: transparent !important;
-    box-shadow: none;
-    backdrop-filter: none;
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
+    gap: 16px;
+    align-items: start;
+    margin-top: 16px;
   }
-
-  .co-hero h1 {
-    margin: 0;
-    max-width: none;
-    color: #0f172a;
-    font-size: 30px;
-    line-height: 1.2;
-    letter-spacing: 0;
-  }
-
-  .co-hero h1 span {
-    color: #0f172a;
-    background: none;
-    -webkit-background-clip: initial;
-    background-clip: initial;
-  }
-
-  .co-hero .co-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 0;
-  }
-
-  .co-card,
-  .co-wrap > form#formSearch.co-card,
-  .co-wrap > section.co-card,
-  .co-wrap > form#formRoomPicker.co-card,
-  #formCheckout.co-card {
-    margin-bottom: 16px;
-    padding: 18px;
-    color: #243044;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: 0 10px 28px rgba(15, 36, 66, 0.08) !important;
-    backdrop-filter: none;
-  }
-
-  .co-card h2,
-  .co-wrap > form#formSearch.co-card h2,
-  .co-wrap > form#formRoomPicker.co-card h2,
-  .co-wrap > section.co-card > h2,
-  #formCheckout.co-card h2 {
-    margin: 0 0 14px;
-    padding-bottom: 10px;
-    color: #0f172a;
-    border-bottom: 1px solid #e5edf6;
-    font-size: 19px;
-    line-height: 1.25;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-
-  .co-muted,
-  .co-wrap > section.co-card > .co-muted,
-  .co-preview .co-muted {
-    color: #64748b;
-    font-size: 13px;
-    line-height: 1.5;
-    text-shadow: none;
-  }
-
-  .co-search-row {
-    grid-template-columns: minmax(0, 1fr) 250px;
-    gap: 12px;
-    align-items: end;
-  }
-
-  .co-search-actions {
+  .fd-co-room-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    padding-bottom: 14px;
-  }
-
-  .co-search-actions .co-button {
-    min-width: 0;
-  }
-
-  .co-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 10px;
-  }
-
-  .co-field {
-    min-width: 0;
-    gap: 5px;
-    margin-top: 0;
-  }
-
-  .co-field label,
-  .co-wrap > form#formSearch.co-card .co-field label,
-  .co-wrap > section.co-card > .co-row .co-field label,
-  #formCheckout.co-card .co-field label,
-  .co-preview .co-field label {
-    color: #243044;
-    font-size: 12px;
-    font-weight: 750;
-    line-height: 1.3;
-    text-shadow: none;
-  }
-
-  .co-field input,
-  .co-field select {
-    min-height: 42px;
-    width: 100%;
-    padding: 10px 12px;
-    color: #0f172a;
-    border: 1px solid #c9d8e8;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: none;
-    font-size: 14px;
-  }
-
-  .co-field input[disabled],
-  .co-field select[disabled] {
-    color: #475569;
-    border-color: #d6e4f2;
-    background: #f8fbff !important;
-  }
-
-  .co-field input:hover,
-  .co-field select:hover {
-    border-color: #9cc7f2;
-    box-shadow: none;
-  }
-
-  .co-field input:focus,
-  .co-field select:focus {
-    border-color: #006ce4;
-    box-shadow: 0 0 0 3px rgba(0, 108, 228, 0.13);
-  }
-
-  .co-error-msg {
-    min-height: 14px;
-    color: #be123c;
-    font-size: 12px;
-  }
-
-  .co-grid {
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: 12px;
   }
-
-  #formRoomPicker .co-grid {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-  }
-
-  .co-stat,
-  .co-wrap > section.co-card .co-stat {
-    padding: 12px;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #f8fbff;
-    box-shadow: none;
-  }
-
-  .co-stat strong,
-  .co-wrap > section.co-card .co-stat strong {
-    color: #0f172a;
-    font-size: 22px;
-    line-height: 1.1;
-    letter-spacing: 0;
-  }
-
-  .co-stat span,
-  .co-wrap > section.co-card .co-stat span {
-    margin-top: 5px;
-    color: #64748b;
-    font-size: 11px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .co-room,
-  .co-room:nth-child(2n),
-  .co-room:nth-child(3n) {
-    grid-column: auto;
-    flex: 1 1 260px;
-    max-width: 360px;
-    padding: 14px;
-    color: #243044;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: none;
-  }
-
-  .co-room.is-selected {
-    border-color: #8cc8ff;
-    outline: 2px solid rgba(0, 108, 228, 0.12);
-    transform: none;
-    background: #eef6ff !important;
-  }
-
-  .co-room h3 {
-    margin: 8px 0 6px;
-    color: #0f172a;
-    font-size: 20px;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-
-  .co-room p,
-  .co-room p strong,
-  .co-room .co-radio {
-    color: #243044;
-    font-size: 13px;
-    text-shadow: none;
-  }
-
-  .co-room p {
-    margin-top: 4px;
-  }
-
-  .co-radio {
-    font-weight: 800;
-  }
-
-  .co-badge,
-  .co-room .co-badge,
-  .co-badge--ai {
-    color: #004cb8;
-    border: 1px solid #cfe4ff;
-    border-radius: 999px;
-    background: #eef6ff;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0;
-  }
-
-  .co-badge--money {
-    color: #047857;
-    border-color: #a7f3d0;
-    background: #ecfdf5;
-  }
-
-  .co-preview {
-    padding: 16px;
-    color: #243044;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: none;
-  }
-
-  .co-preview h3 {
-    color: #0f172a;
-    font-size: 22px;
-    letter-spacing: 0;
-  }
-
-  .co-total {
-    color: #047857 !important;
-  }
-
-  .co-table-wrap {
-    max-width: 100%;
-    overflow-x: auto;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: none;
-  }
-
-  .co-table {
-    min-width: 760px;
-    color: #243044;
-    background: #ffffff;
-    font-size: 13px;
-  }
-
-  .co-table th {
-    padding: 10px 12px;
-    color: #334155;
-    border-bottom: 1px solid #dfeaf5;
-    background: #f1f6fb;
-    font-size: 12px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .co-table td {
-    padding: 11px 12px;
-    color: #243044;
-    border-bottom: 1px solid #e5edf6;
-    background: #ffffff;
-  }
-
-  .co-summary {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 12px;
-  }
-
-  .co-pay {
-    grid-template-columns: minmax(0, 1fr) minmax(360px, 480px);
-    gap: 12px;
-    margin-top: 12px;
-  }
-
-  .co-qr {
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px;
-    border: 1px solid #b7ebd3;
-    border-radius: 8px;
-    background: #ecfdf5 !important;
-    box-shadow: none;
-  }
-
-  .co-qr img {
-    width: 180px;
-    height: 180px;
-    padding: 8px;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    box-shadow: none;
-  }
-
-  .co-bank-grid {
-    gap: 7px;
-  }
-
-  .co-bank-item {
-    padding: 8px 10px;
-    color: #0f172a;
-    border: 1px solid #d6e4f2;
-    border-radius: 8px;
-    background: #ffffff;
-  }
-
-  .co-bank-item span {
-    color: #64748b;
-    font-size: 11px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .co-bank-item strong {
-    color: #0f172a;
-  }
-
-  .co-empty {
-    padding: 16px;
-    color: #64748b;
-    border: 1px dashed #c9d8e8;
-    border-radius: 8px;
-    background: #f8fbff;
-  }
-
-  .co-actions {
-    gap: 8px;
-    margin-top: 14px;
-  }
-
-  .co-button,
-  .co-wrap > form#formSearch.co-card .co-button:not(.co-button--primary),
-  .co-wrap > form#formRoomPicker.co-card .co-button:not(.co-button--primary) {
-    min-height: 42px;
-    padding: 10px 14px;
-    color: #0f2442;
-    border: 1px solid #cbd8e6;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: none;
-    font-size: 13px;
-    font-weight: 800;
-    text-decoration: none;
-  }
-
-  .co-button:hover {
-    transform: none;
-    border-color: #9cc7f2;
-    box-shadow: none;
-  }
-
-  .co-button--primary,
-  .co-wrap > form#formSearch.co-card .co-button--primary,
-  .co-wrap > form#formRoomPicker.co-card .co-button--primary,
-  #formCheckout.co-card .co-button--primary {
-    color: #ffffff;
-    border-color: #006ce4;
-    background: #006ce4;
-    box-shadow: none;
-  }
-
-  .co-button--danger {
-    color: #ffffff;
-    border-color: #e11d48;
-    background: #e11d48;
-    box-shadow: none;
-  }
-
-  .co-alert {
-    border-radius: 8px;
-    box-shadow: none;
-  }
-
-  .input-error {
-    border-color: #e11d48 !important;
-    background: #fff7f8 !important;
-  }
-
   @media (max-width: 1080px) {
-    .co-pay {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .co-room {
-      grid-column: span 6;
-    }
-
-    .co-summary {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 760px) {
-    .co-shell {
-      padding: 12px 10px 28px;
-    }
-
-    .co-hero h1 {
-      font-size: 25px;
-    }
-
-    .co-hero-main {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .co-hero .co-actions {
-      justify-content: stretch;
-      margin-top: 12px;
-    }
-
-    .co-search-row,
-    .co-row,
-    #formCheckout .co-row {
-      grid-template-columns: minmax(0, 1fr) !important;
-    }
-
-    .co-search-actions,
-    .co-actions {
-      flex-direction: column;
-      align-items: stretch;
-      justify-content: stretch;
-      padding-bottom: 0;
-    }
-
-    .co-button,
-    .co-search-actions .co-button {
-      width: 100%;
-      min-width: 0;
-    }
-
-    .co-card,
-    .co-wrap > form#formSearch.co-card,
-    .co-wrap > section.co-card,
-    .co-wrap > form#formRoomPicker.co-card,
-    #formCheckout.co-card {
-      padding: 14px;
-    }
-
-    .co-card h2 {
-      font-size: 18px;
-    }
-
-    .co-room {
-      grid-column: 1 / -1;
-      max-width: none;
-    }
-
-    .co-summary,
-    .co-summary .co-stat:last-child {
-      grid-template-columns: minmax(0, 1fr);
-      grid-column: auto;
-    }
-
-    .co-qr {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .co-qr img {
-      width: min(100%, 240px);
-      height: auto;
-      aspect-ratio: 1 / 1;
-      justify-self: center;
+    .fd-co-pay-grid {
+      grid-template-columns: 1fr;
     }
   }
 </style>
 
-<main class="co-shell">
-  <div class="co-wrap">
-    <% if (notice?.error) { %><div class="co-alert co-alert--error"><%= notice.error %></div><% } %>
-    <% if (notice?.success) { %><div class="co-alert co-alert--success"><%= notice.success %></div><% } %>
+<main class="adm-page adm-page--frontdesk" id="main-content">
+  <div class="adm-shell">
+    <%- include("../partials/frontdesk-uc-sidebar", { activeHref: "/frontdesk/checkout-v2" }) %>
 
-    <section class="co-hero">
-      <div class="co-hero-main">
-        <div class="co-eyebrow"><span class="co-dot"></span> Check-out V2 · Lễ tân</div>
-        <h1>Trả phòng <span>theo từng phòng.</span></h1>
-        <p class="co-lead">Tìm giao dịch, chọn phòng đang ở, kiểm tra chi phí còn lại và hoàn tất trả phòng sau khi đã thu đủ tiền.</p>
-        <div class="co-actions">
-          <a class="co-button co-button--primary" href="/frontdesk">Quay lại dashboard</a>
-          <a class="co-button" href="/service?from=frontdesk">Đặt dịch vụ</a>
-          <a class="co-button" href="/frontdesk/checkin">Xác nhận check-in</a>
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Tất toán &amp; Trả phòng từng phòng</span>
+          <h1>Trả phòng &amp; Thu tiền tất toán</h1>
+          <p>Tra cứu đơn đang lưu trú, chọn từng phòng khách muốn trả, kiểm tra tiền phòng + dịch vụ + tiền cọc đã trừ, cập nhật tình trạng phòng và xác nhận thu tiền.</p>
         </div>
-      </div>
-      <aside class="co-orbit" aria-label="Minh họa check-out">
-        <div class="co-orbit-stage">
-          <span class="co-word">CheckedIn</span>
-          <span class="co-word">Preview</span>
-          <span class="co-word">VietQR</span>
-          <span class="co-word">Paid</span>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn" href="/service?from=frontdesk">Thêm dịch vụ phát sinh</a>
+            <a class="adm-btn" href="/dashboard/letan">Về bảng điều hành</a>
+          </div>
         </div>
-      </aside>
-    </section>
+      </header>
 
-    <form method="post" id="formSearch" class="co-card">
-      <h2>Tìm kiếm giao dịch</h2>
-      <p class="co-muted">Nhập mã giao dịch, mã đặt chỗ, CMND/CCCD hoặc số điện thoại của trưởng đoàn/khách trong phòng.</p>
-      <div class="co-search-row">
-        <div class="co-field">
-          <label for="search_keyword">Mã giao dịch / mã đặt chỗ / CMND/CCCD / SĐT</label>
-          <input id="search_keyword" name="search_keyword" value="<%= keyword || "" %>" placeholder="VD: 168, 012345678901 hoặc 0901234567" />
-          <div class="co-error-msg" id="err_search"></div>
-        </div>
-        <div class="co-search-actions">
-          <button class="co-button" type="submit" name="btn_action" value="cancel">Làm mới</button>
-          <button class="co-button co-button--primary" type="submit" name="btn_action" value="search">Tìm giao dịch</button>
-        </div>
-      </div>
-    </form>
+      <% if (notice?.error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Chưa thể trả phòng:</strong> <%= notice.error %></div>
+      <% } %>
+      <% if (notice?.success) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Hoàn tất:</strong> <%= notice.success %></div>
+      <% } %>
 
-    <% if (tx && checkout) { %>
-      <section class="co-card">
-        <h2>Thông tin giao dịch</h2>
-        <div class="co-row">
-          <div class="co-field"><label>Mã giao dịch</label><input value="<%= tx.maGiaoDich %>" disabled /></div>
-          <div class="co-field"><label>Trạng thái giao dịch</label><input value="<%= tx.trangThai %>" disabled /></div>
-          <div class="co-field"><label>Tổng tiền hiện tại</label><input value="<%= tx.tongTienFormatted %>" disabled /></div>
+      <form method="post" id="formSearch" class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Bước 1 · Tìm đơn đang lưu trú cần trả phòng</h2>
+            <p>Nhập mã đơn, mã đặt chỗ, số CCCD hoặc số điện thoại của người đại diện / khách ở phòng.</p>
+          </div>
+          <span class="adm-badge adm-badge--info">Bước 1 / 3</span>
         </div>
-        <div class="co-row">
-          <div class="co-field"><label>Khách hàng / Trưởng đoàn</label><input value="<%= checkout.leaderName || "Khách vãng lai" %>" disabled /></div>
-          <div class="co-field"><label>CMND/CCCD</label><input value="<%= checkout.leaderCccd || "" %>" disabled /></div>
-          <div class="co-field"><label>Cơ sở</label><input value="<%= checkout.hotelLabel %>" disabled /></div>
-        </div>
-        <div class="co-grid" style="margin-top:14px">
-          <div class="co-stat" style="grid-column:span 4"><strong><%= checkout.counts.checkedIn %></strong><span>Phòng CheckedIn</span></div>
-          <div class="co-stat" style="grid-column:span 4"><strong><%= checkout.counts.checkedOut %></strong><span>Đã check-out</span></div>
-          <div class="co-stat" style="grid-column:span 4"><strong><%= checkout.counts.booked %></strong><span>Còn booked</span></div>
-        </div>
-      </section>
 
-      <form method="post" id="formRoomPicker" class="co-card">
-        <input type="hidden" name="btn_action" value="load_room" />
-        <input type="hidden" name="search_keyword" value="<%= keyword || tx.maGiaoDich %>" />
-        <input type="hidden" name="ma_gd" value="<%= tx.maGiaoDich %>" />
-        <h2>Danh sách phòng đang ở</h2>
-        <p class="co-muted">Chọn phòng cần trả. Chỉ phòng đang ở mới được check-out.</p>
-        <div class="co-grid">
-          <% rooms.forEach((room) => { %>
-            <label class="co-room <%= selectedId === room.maPhong ? "is-selected" : "" %>">
-              <span class="co-radio"><input type="radio" name="selected_room" value="<%= room.maPhong %>" <%= selectedId === room.maPhong ? "checked" : "" %> /> Chọn phòng</span>
-              <h3>P<%= room.soPhong %></h3>
-              <p><strong><%= room.hotelName %></strong> · <%= room.loaiPhong %></p>
-              <p>Ngày nhận: <%= room.ngayCheckInLabel || room.ngayNhanLabel %></p>
-              <p>Ngày trả dự kiến: <%= room.ngayTraLabel %></p>
-              <p>Tiền phòng: <strong><%= room.thanhTienFormatted %></strong></p>
-              <span class="co-badge"><%= room.trangThai %></span>
-            </label>
-          <% }) %>
+        <div class="adm-search-inline">
+          <div class="adm-field" style="grid-column:auto">
+            <label for="search_keyword">Mã đơn / Mã đặt chỗ / Số CCCD / Số điện thoại</label>
+            <input id="search_keyword" name="search_keyword" value="<%= keyword || '' %>" placeholder="VD: 168, 079202001234 hoặc 0901234567" />
+            <div class="adm-field-error" id="err_search"></div>
+          </div>
+          <div class="adm-search-inline__actions">
+            <button class="adm-btn adm-btn--primary" type="submit" name="btn_action" value="search">Tìm đơn đang ở</button>
+            <button class="adm-btn" type="submit" name="btn_action" value="cancel">Làm mới</button>
+          </div>
         </div>
-        <div class="co-actions">
-          <button class="co-button co-button--primary" type="submit">Tải preview phòng</button>
-        </div>
+
+        <% if (!tx && quickStayed.length) { %>
+          <div class="adm-chips">
+            <span style="font-size:12.5px;font-weight:800;color:#475569;align-self:center">Phòng đang có khách lưu trú:</span>
+            <% quickStayed.slice(0, 6).forEach((b) => { %>
+              <a class="adm-chip" href="/frontdesk/checkout-v2?keyword=<%= encodeURIComponent(b.transactionId) %>">
+                #<%= b.transactionId %> · <%= fmtHotel(b.customerName) %> (<%= b.roomSummary %>)
+              </a>
+            <% }) %>
+          </div>
+        <% } %>
       </form>
 
-      <section class="co-card">
-        <h2>Chi tiết phòng & chi phí</h2>
-        <% if (!preview) { %>
-          <div class="co-empty">Chọn một phòng ở danh sách trên để xem chi phí check-out.</div>
-        <% } else { %>
-          <div class="co-preview">
-            <div class="co-preview-head">
-              <div>
-                <span class="co-badge">Phòng CheckedIn</span>
-                <h3>P<%= preview.room.soPhong %> · <%= preview.room.loaiPhong %></h3>
-                <p class="co-muted"><%= preview.room.hotelLabel %> · <%= preview.room.conditionLabel %></p>
-              </div>
-              <div class="co-stat" style="min-width:230px"><strong class="co-total"><%= money.totalFormatted %></strong><span>Tổng phải thu</span></div>
+      <% if (tx && checkout) { %>
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Thông tin tổng quan đơn #<%= tx.maGiaoDich %></h2>
+              <p>Cơ sở: <strong><%= fmtHotel(checkout.hotelLabel) %></strong> · Người đại diện: <strong><%= fmtHotel(checkout.leaderName) || "Khách lẻ" %></strong> (CCCD: <%= checkout.leaderCccd || "Chưa có" %>)</p>
             </div>
+            <span class="adm-badge <%= statusTone(tx.trangThai) %>"><%= translateStatus(tx.trangThai) %></span>
+          </div>
 
-            <div class="co-row" style="margin-top:10px">
-              <div class="co-field"><label>Ngày nhận</label><input value="<%= preview.room.ngayCheckInLabel || preview.room.ngayNhanLabel %>" disabled /></div>
-              <div class="co-field"><label>Ngày trả dự kiến</label><input value="<%= preview.room.ngayTraLabel %>" disabled /></div>
-              <div class="co-field"><label>Số khách</label><input value="<%= preview.room.soNguoi %>" disabled /></div>
+          <div class="adm-summary-strip">
+            <div class="adm-summary-item">
+              <span>Tổng giá trị đơn</span>
+              <strong><%= tx.tongTienFormatted %></strong>
+            </div>
+            <div class="adm-summary-item">
+              <span>Phòng đang ở</span>
+              <strong><%= checkout.counts.checkedIn %> phòng</strong>
+            </div>
+            <div class="adm-summary-item">
+              <span>Phòng đã trả</span>
+              <strong><%= checkout.counts.checkedOut %> phòng</strong>
+            </div>
+            <div class="adm-summary-item">
+              <span>Phòng chờ nhận</span>
+              <strong><%= checkout.counts.booked %> phòng</strong>
+            </div>
+          </div>
+        </section>
+
+        <form method="post" id="formRoomPicker" class="adm-card">
+          <input type="hidden" name="btn_action" value="load_room" />
+          <input type="hidden" name="search_keyword" value="<%= keyword || tx.maGiaoDich %>" />
+          <input type="hidden" name="ma_gd" value="<%= tx.maGiaoDich %>" />
+
+          <div class="adm-card__head">
+            <div>
+              <h2>Bước 2 · Chọn phòng khách muốn trả</h2>
+              <p>Bấm chọn phòng đang lưu trú để xem chi tiết bảng tính tiền và thực hiện tất toán riêng cho phòng đó.</p>
+            </div>
+            <span class="adm-badge adm-badge--info">Bước 2 / 3</span>
+          </div>
+
+          <div class="fd-co-room-grid">
+            <% rooms.forEach((room) => { %>
+              <label class="adm-choice-card <%= selectedId === room.maPhong ? 'is-selected' : '' %>">
+                <input type="radio" name="selected_room" value="<%= room.maPhong %>" <%= selectedId === room.maPhong ? "checked" : "" %> />
+                <div style="width:100%">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                    <strong>Phòng P<%= room.soPhong %></strong>
+                    <span class="adm-badge <%= statusTone(room.trangThai) %>"><%= translateStatus(room.trangThai) %></span>
+                  </div>
+                  <span><%= fmtHotel(room.hotelName) %> · <%= room.loaiPhong %></span>
+                  <span>Nhận: <%= room.ngayCheckInLabel || room.ngayNhanLabel %> → Trả: <%= room.ngayTraLabel %></span>
+                  <span style="margin-top:4px;font-weight:800;color:#0f172a !important">Tiền phòng: <%= room.thanhTienFormatted %></span>
+                </div>
+              </label>
+            <% }) %>
+          </div>
+
+          <div class="adm-row-actions" style="margin-top:14px">
+            <button class="adm-btn adm-btn--primary" type="submit">Xem bảng tính tiền phòng đã chọn</button>
+          </div>
+        </form>
+
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Bước 3 · Đối soát chi phí &amp; Xác nhận thu tiền</h2>
+              <p>Kiểm tra kỹ dịch vụ đã dùng, tiền đặt cọc đã khấu trừ và chọn hình thức thu tiền cuối kỳ.</p>
+            </div>
+            <span class="adm-badge adm-badge--ok">Bước 3 / 3</span>
+          </div>
+
+          <% if (!preview) { %>
+            <div class="adm-empty">Hãy chọn một phòng đang lưu trú ở Bước 2 rồi bấm <strong>Xem bảng tính tiền phòng đã chọn</strong>.</div>
+          <% } else { %>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;padding:14px 16px;border-radius:12px;border:1px solid #dbe4f0;background:#f8fafc;margin-bottom:14px">
+              <div>
+                <span class="adm-badge adm-badge--info">Đang tính tiền phòng P<%= preview.room.soPhong %></span>
+                <h3 style="margin:6px 0 4px !important;font-size:19px !important;font-weight:800 !important;color:#0f172a !important">
+                  Phòng P<%= preview.room.soPhong %> · <%= preview.room.loaiPhong %> (<%= preview.room.soNguoi %> khách)
+                </h3>
+                <div style="font-size:13px;color:#475569">
+                  <%= fmtHotel(preview.room.hotelLabel) %> · Nhận phòng: <strong><%= preview.room.ngayCheckInLabel || preview.room.ngayNhanLabel %></strong> · Hẹn trả: <strong><%= preview.room.ngayTraLabel %></strong>
+                </div>
+              </div>
+              <div class="adm-summary-item adm-summary-item--highlight" style="min-width:220px">
+                <span>Số tiền còn lại cần thu</span>
+                <strong><%= money.totalFormatted %></strong>
+              </div>
             </div>
 
             <% if (preview.services.length) { %>
-              <div class="co-table-wrap">
-                <table class="co-table">
-                  <thead><tr><th>Dịch vụ</th><th>Nguồn</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th><th>Ghi chú</th></tr></thead>
+              <div class="adm-section-label" style="margin-top:0">
+                <span>Dịch vụ phát sinh của phòng P<%= preview.room.soPhong %> (<%= preview.services.length %>)</span>
+              </div>
+              <div class="adm-table-wrap" style="margin-bottom:14px">
+                <table class="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Tên dịch vụ</th>
+                      <th>Nguồn ghi nhận</th>
+                      <th>Số lượng</th>
+                      <th>Đơn giá</th>
+                      <th>Thành tiền</th>
+                      <th>Ghi chú</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     <% preview.services.forEach((service) => { %>
                       <tr>
                         <td><strong><%= service.tenDichVu %></strong></td>
-                        <td><span class="co-badge <%= service.source === "ai_preselect" ? "co-badge--ai" : "" %>"><%= service.sourceLabel %></span></td>
+                        <td><span class="adm-badge adm-badge--neutral"><%= service.source === "ai_preselect" ? "Đặt kèm ban đầu" : "Gọi thêm tại quầy" %></span></td>
                         <td><%= service.soLuong %></td>
                         <td><%= service.giaBanFormatted %></td>
-                        <td><%= service.thanhTienFormatted %></td>
-                        <td><%= service.cleanNote || "" %></td>
+                        <td><strong><%= service.thanhTienFormatted %></strong></td>
+                        <td><%= service.cleanNote || "—" %></td>
                       </tr>
                     <% }) %>
                   </tbody>
                 </table>
               </div>
             <% } else { %>
-              <div class="co-empty" style="margin-top:14px">Phòng này chưa sử dụng dịch vụ nào.</div>
+              <div class="adm-alert" style="background:#f8fafc !important;margin-bottom:14px">Phòng này không phát sinh thêm dịch vụ nào trong thời gian lưu trú.</div>
             <% } %>
 
-            <div class="co-summary">
-              <div class="co-stat"><strong><%= money.roomFeeFormatted %></strong><span>Tiền phòng</span></div>
-              <div class="co-stat"><strong><%= money.serviceFeeFormatted %></strong><span>Dịch vụ</span></div>
-              <div class="co-stat"><strong><%= money.damageFeeFormatted %></strong><span>Bồi thường</span></div>
-              <div class="co-stat"><strong>-<%= money.discountFeeFormatted %></strong><span><%= promotion?.id ? promotion.label : "Khuyến mãi" %></span></div>
+            <div class="adm-summary-strip">
+              <div class="adm-summary-item"><span>Tiền phòng</span><strong><%= money.roomFeeFormatted %></strong></div>
+              <div class="adm-summary-item"><span>Tiền dịch vụ</span><strong><%= money.serviceFeeFormatted %></strong></div>
+              <div class="adm-summary-item"><span>Phụ thu / Bồi thường</span><strong><%= money.damageFeeFormatted %></strong></div>
+              <div class="adm-summary-item"><span><%= promotion?.id ? fmtHotel(promotion.label) : "Giảm giá ưu đãi" %></span><strong>- <%= money.discountFeeFormatted %></strong></div>
               <% if (money.depositCredit > 0) { %>
-                <div class="co-stat"><strong><%= money.totalBeforeDepositFormatted %></strong><span>Tổng hóa đơn checkout</span></div>
-                <div class="co-stat"><strong>-<%= money.depositCreditFormatted %></strong><span>Cọc SePay áp dụng</span></div>
+                <div class="adm-summary-item"><span>Tổng trước trừ cọc</span><strong><%= money.totalBeforeDepositFormatted %></strong></div>
+                <div class="adm-summary-item"><span>Đã trừ tiền đặt cọc</span><strong style="color:#0066cc">- <%= money.depositCreditFormatted %></strong></div>
               <% } %>
-              <div class="co-stat"><strong class="co-total"><%= money.totalFormatted %></strong><span>Còn lại phải thu</span></div>
+              <div class="adm-summary-item adm-summary-item--highlight"><span>Còn lại cần thu khách</span><strong><%= money.totalFormatted %></strong></div>
             </div>
 
-            <div class="co-pay">
-              <form method="post" id="formCheckout" class="co-card" style="box-shadow:none;margin:0;background:rgba(255,255,255,.52)">
+            <div class="fd-co-pay-grid">
+              <form method="post" id="formCheckout" class="adm-card" style="padding:18px;background:#f8fafc !important">
                 <input type="hidden" name="btn_action" value="checkout" />
                 <input type="hidden" name="search_keyword" value="<%= keyword || tx.maGiaoDich %>" />
                 <input type="hidden" name="ma_gd" value="<%= tx.maGiaoDich %>" />
                 <input type="hidden" name="room_id" value="<%= preview.room.maPhong %>" />
-                <h2>Thanh toán</h2>
-                <div class="co-row" style="grid-template-columns:1fr 1fr">
-                  <div class="co-field">
-                    <label>Phương thức thanh toán</label>
+
+                <h3 style="margin:0 0 12px !important;font-size:17px !important;font-weight:800 !important;color:#0f172a !important">Xác nhận thu tiền &amp; Tình trạng phòng</h3>
+
+                <div class="adm-form-grid">
+                  <div class="adm-field adm-field--6">
+                    <label for="payment_method">Hình thức thu tiền <span class="adm-req">*</span></label>
                     <select name="payment_method" id="payment_method">
-                      <option value="">-- Chọn phương thức --</option>
-                      <option value="cash">Tiền mặt</option>
-                      <option value="transfer">Chuyển khoản</option>
-                      <option value="card">Thẻ POS</option>
+                      <option value="">-- Chọn hình thức --</option>
+                      <option value="cash">Tiền mặt tại quầy</option>
+                      <option value="transfer">Quét mã QR chuyển khoản</option>
+                      <option value="card">Quẹt thẻ ngân hàng (POS)</option>
                     </select>
                   </div>
-                  <div class="co-field">
-                    <label>Trạng thái thanh toán</label>
+
+                  <div class="adm-field adm-field--6">
+                    <label for="payment_status">Xác nhận thu tiền <span class="adm-req">*</span></label>
                     <select name="payment_status" id="payment_status">
-                      <option value="unpaid">Chưa thanh toán</option>
-                      <option value="paid">Đã thanh toán</option>
+                      <option value="unpaid">Chưa thu tiền</option>
+                      <option value="paid">Đã thu đủ số tiền còn lại</option>
                     </select>
                   </div>
+
+                  <div class="adm-field adm-field--12">
+                    <label for="room_condition">Tình trạng phòng sau khi khách trả</label>
+                    <select name="room_condition" id="room_condition">
+                      <option value="Tot" <%= currentRoomCondition === "Tot" ? "selected" : "" %>>Phòng tốt — chuyển sang chờ dọn vệ sinh</option>
+                      <option value="CanVeSinh" <%= currentRoomCondition === "CanVeSinh" ? "selected" : "" %>>Cần dọn vệ sinh kỹ</option>
+                      <option value="HuHaiNhe" <%= currentRoomCondition === "HuHaiNhe" ? "selected" : "" %>>Hư hỏng nhẹ (ghi nhận kiểm tra)</option>
+                      <option value="HuHaiNang" <%= currentRoomCondition === "HuHaiNang" ? "selected" : "" %>>Hư hỏng nặng — khóa chờ bảo trì</option>
+                    </select>
+                  </div>
+
+                  <div class="adm-field adm-field--12">
+                    <label for="damage_note">Ghi chú trả phòng / biên bản kiểm phòng</label>
+                    <input id="damage_note" name="damage_note" placeholder="VD: Đã nhận đủ chìa khóa, minibar nguyên vẹn..." />
+                  </div>
                 </div>
-                <div class="co-field">
-                  <label>Ghi chú thêm</label>
-                  <input name="damage_note" placeholder="VD: khách đồng ý bồi thường hư hại nhẹ" />
-                </div>
-                <div class="co-actions">
-                  <button class="co-button co-button--danger" type="submit" name="btn_action" value="cancel" onclick="return confirm('Bạn chắc chắn muốn hủy tiến trình check-out?');">Hủy thao tác</button>
-                  <button class="co-button co-button--primary" type="submit" name="btn_action" value="checkout">Hoàn tất Check-out phòng này</button>
+
+                <div class="adm-row-actions" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
+                  <button class="adm-btn adm-btn--danger" type="submit" name="btn_action" value="cancel" onclick="return confirm('Bạn muốn hủy thao tác trả phòng đang mở?');">Hủy thao tác</button>
+                  <button class="adm-btn adm-btn--ok" type="submit" name="btn_action" value="checkout">✓ Hoàn tất trả phòng này</button>
                 </div>
               </form>
 
               <aside
-                class="co-qr"
+                class="adm-qr-panel"
                 id="bankTransferPanel"
                 data-checkout-transaction-id="<%= tx.maGiaoDich %>"
                 data-checkout-room-id="<%= preview.room.maPhong %>"
-                data-checkout-content="<%= transfer?.content || "" %>"
+                data-checkout-content="<%= transfer?.content || '' %>"
               >
                 <% if (transfer?.qrImageUrl) { %>
-                  <img id="paymentQrImage" src="<%= transfer.qrImageUrl %>" alt="QR thanh toán VietQR" />
+                  <img id="paymentQrImage" src="<%= transfer.qrImageUrl %>" alt="Mã QR thanh toán trả phòng" />
                 <% } %>
-                <div>
-                  <span class="co-badge co-badge--money">VietQR checkout</span>
-                  <div class="co-bank-grid" style="margin-top:10px">
-                    <div class="co-bank-item"><span>Số tiền còn lại</span><strong><%= transfer?.amountFormatted || money.totalFormatted %></strong></div>
-                    <div class="co-bank-item"><span>Ngân hàng</span><strong><%= transfer?.bankName || "MB Bank" %></strong></div>
-                    <div class="co-bank-item"><span>Số tài khoản</span><strong><%= transfer?.accountNo || "" %></strong></div>
-                    <div class="co-bank-item"><span>Chủ tài khoản</span><strong><%= transfer?.accountName || "" %></strong></div>
-                    <div class="co-bank-item"><span>Nội dung CK</span><strong><%= transfer?.content || "" %></strong></div>
-                    <div class="co-bank-item"><span>Trạng thái</span><strong id="checkoutPaymentStatusLine">Đang chờ SePay xác nhận</strong></div>
+                <div style="display:grid;gap:8px">
+                  <span class="adm-badge adm-badge--ok" style="width:max-content">Mã QR chuyển khoản tự động</span>
+                  <div class="adm-qr-kv">
+                    <div><span>Số tiền cần chuyển</span><strong><%= transfer?.amountFormatted || money.totalFormatted %></strong></div>
+                    <div><span>Ngân hàng</span><strong><%= transfer?.bankName || "VietinBank" %></strong></div>
+                    <div><span>Số tài khoản</span><strong><%= transfer?.accountNo || "" %></strong></div>
+                    <div><span>Chủ tài khoản</span><strong><%= transfer?.accountName || "" %></strong></div>
+                    <div style="grid-column:1/-1"><span>Nội dung chuyển khoản</span><strong><code><%= transfer?.content || "" %></code></strong></div>
+                    <div style="grid-column:1/-1"><span>Trạng thái nhận tiền</span><strong id="checkoutPaymentStatusLine">Chọn Quét mã QR chuyển khoản để kích hoạt</strong></div>
                   </div>
-                  <p class="co-muted"><%= transfer?.instructions || "Chọn Chuyển khoản để dùng QR động theo số tiền checkout." %></p>
+                  <div style="font-size:12px;color:#065f46;line-height:1.45">
+                    Khi khách quét đúng mã QR này, hệ thống nhận tiền tự động và tự hoàn tất trả phòng ngay lập tức.
+                  </div>
                 </div>
               </aside>
             </div>
+          <% } %>
+        </section>
+      <% } else { %>
+        <section class="adm-card">
+          <div class="adm-empty">
+            <strong>Chưa chọn đơn đang lưu trú để trả phòng</strong>
+            Nhập mã đơn, CCCD hoặc số điện thoại ở Bước 1 (hoặc chọn nhanh một phòng đang có khách ở thanh gợi ý phía trên).
           </div>
-        <% } %>
-      </section>
-    <% } else { %>
-      <section class="co-card">
-        <h2>Chưa có giao dịch nào được chọn</h2>
-        <div class="co-empty">Vui lòng tìm kiếm mã giao dịch hoặc CMND/CCCD ở bước trên.</div>
-      </section>
-    <% } %>
+        </section>
+      <% } %>
+    </div>
   </div>
 </main>
 
@@ -1053,11 +367,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const value = (searchInput?.value || "").trim();
     clearSearchError();
     if (!value) {
-      if (fromSubmit) setSearchError("Vui lòng nhập mã giao dịch, mã đặt chỗ, CMND/CCCD hoặc số điện thoại.");
+      if (fromSubmit) setSearchError("Vui lòng nhập mã đơn, mã đặt chỗ, số CCCD hoặc số điện thoại.");
       return fromSubmit ? false : true;
     }
     if (!/\d/.test(value)) {
-      setSearchError("Thông tin tìm kiếm cần có ít nhất một chữ số.");
+      setSearchError("Mã tra cứu cần có ít nhất một chữ số.");
       return false;
     }
     return true;
@@ -1066,11 +380,11 @@ document.addEventListener("DOMContentLoaded", function () {
   function updateQrState() {
     if (!qrPanel || !paymentMethod) return;
     const isTransfer = paymentMethod.value === "transfer";
-    qrPanel.style.opacity = isTransfer ? "1" : ".38";
+    qrPanel.style.opacity = isTransfer ? "1" : ".55";
     if (checkoutPaymentStatusLine && !checkoutPaymentHandled) {
       checkoutPaymentStatusLine.textContent = isTransfer
-        ? "Đang chờ SePay xác nhận"
-        : "Chọn chuyển khoản để quét QR SePay";
+        ? "Đang chờ khách quét mã QR chuyển khoản..."
+        : "Chọn 'Quét mã QR chuyển khoản' nếu khách thanh toán qua ngân hàng";
     }
   }
 
@@ -1078,12 +392,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (checkoutPaymentHandled) return;
     checkoutPaymentHandled = true;
     if (checkoutPaymentStatusLine) {
-      checkoutPaymentStatusLine.textContent = `Đã thanh toán. Check-out phòng ${data.roomNumber || ""} thành công.`;
+      checkoutPaymentStatusLine.textContent = `Đã nhận đủ tiền chuyển khoản! Hoàn tất trả phòng ${data.roomNumber || ""} thành công.`;
     }
     if (qrPanel) {
       qrPanel.style.opacity = "1";
-      qrPanel.style.borderColor = "rgba(20,184,166,.42)";
-      qrPanel.style.background = "linear-gradient(135deg,rgba(236,253,245,.92),rgba(255,255,255,.82))";
     }
     const statusSelect = document.getElementById("payment_status");
     const methodSelect = document.getElementById("payment_method");
@@ -1105,7 +417,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const data = payload?.data || {};
       if (data.status === "PAID") renderCheckoutPaid(data);
     } catch (_error) {
-      // Poll im lặng để lễ tân không bị nhiễu nếu mạng chập chờn.
+      // Silent poll
     }
   }
 
@@ -1113,6 +425,13 @@ document.addEventListener("DOMContentLoaded", function () {
   searchInput?.addEventListener("blur", () => validateSearch(false));
   paymentMethod?.addEventListener("change", updateQrState);
   updateQrState();
+
+  // Auto-submit room picker on radio change for instant preview convenience
+  formRoomPicker?.querySelectorAll('input[name="selected_room"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      formRoomPicker.requestSubmit();
+    });
+  });
 
   if (qrPanel && checkoutPaymentStatusLine) {
     const targetContent = qrPanel.getAttribute("data-checkout-content") || "";
@@ -1126,7 +445,7 @@ document.addEventListener("DOMContentLoaded", function () {
             stream.close();
           }
         } catch (_error) {
-          // Polling ben duoi van xu ly neu realtime loi format.
+          // Fallback poll
         }
       });
     }
@@ -1143,7 +462,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const selected = formRoomPicker.querySelector('input[name="selected_room"]:checked');
     if (!selected) {
       event.preventDefault();
-      alert("Vui lòng chọn một phòng để tải preview.");
+      alert("Vui lòng chọn một phòng để xem bảng tính tiền.");
     }
   });
 
@@ -1153,17 +472,17 @@ document.addEventListener("DOMContentLoaded", function () {
     const status = formCheckout.querySelector('[name="payment_status"]');
     if (!method || !method.value) {
       event.preventDefault();
-      alert("Vui lòng chọn phương thức thanh toán.");
+      alert("Vui lòng chọn hình thức thu tiền.");
       return;
     }
     if (method.value === "transfer") {
       event.preventDefault();
-      alert("Chuyển khoản checkout phải chờ SePay xác nhận. Vui lòng quét QR đúng nội dung, hệ thống sẽ tự hoàn tất check-out.");
+      alert("Với hình thức chuyển khoản, vui lòng để khách quét đúng mã QR bên cạnh — hệ thống sẽ tự động xác nhận và hoàn tất trả phòng.");
       return;
     }
     if (!status || status.value !== "paid") {
       event.preventDefault();
-      alert('Vui lòng chọn trạng thái "Đã thanh toán" trước khi hoàn tất.');
+      alert('Vui lòng chọn "Đã thu đủ số tiền còn lại" trước khi hoàn tất trả phòng.');
       return;
     }
     if (!confirm("Xác nhận đã thu đủ tiền và hoàn tất trả phòng này?")) {
@@ -1172,5 +491,4 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 </script>
-
 <%- include("../partials/footer") %>

@@ -1,9 +1,11 @@
 import type { Request, Response } from "express";
 import fs from "node:fs/promises";
 import { ROLE } from "../../../shared/constants/roles";
+import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
 import { ServiceModuleService } from "../services/service.service";
 
 const serviceModuleService = new ServiceModuleService();
+const frontdeskService = new FrontdeskService();
 
 function readText(value: unknown): string {
   return String(value ?? "").trim();
@@ -92,17 +94,30 @@ async function renderServiceState(
     try {
       frontdeskPayload = await serviceModuleService.getFrontdeskServicePayload(keyword);
     } catch (err: any) {
-      error = String(err?.message || "Khong the tai giao dich dat dich vu.");
+      error = String(err?.message || "Không thể tải đơn lưu trú để thêm dịch vụ.");
+    }
+  }
+
+  let recentQuickList: unknown[] = [];
+  if (canOrderService && !frontdeskPayload) {
+    try {
+      const activity = await frontdeskService.getActivityLookupPayload({ keyword: "", days: 30 });
+      recentQuickList = (activity?.recentBookings || [])
+        .filter((item: any) => item.status === "Stayed")
+        .slice(0, 8);
+    } catch {
+      recentQuickList = [];
     }
   }
 
   return res.render("service/index", {
-    title: isFrontdesk ? "Đặt dịch vụ - Lễ tân" : "Đặt dịch vụ",
+    title: isFrontdesk ? "Thêm dịch vụ cho phòng" : "Đặt dịch vụ",
     payload,
     isFrontdesk,
     canOrderService,
     keyword,
     frontdeskPayload,
+    recentQuickList,
     serviceDrafts: options.serviceDrafts || {},
     catalogDraft: options.catalogDraft || {},
     notice: {
