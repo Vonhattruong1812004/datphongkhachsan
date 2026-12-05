@@ -34,7 +34,7 @@ export function errorHandler(
   }
 
   const statusCode = error instanceof HttpError ? error.statusCode : 500;
-  const message = error instanceof Error ? error.message : "Loi he thong khong xac dinh.";
+  const message = error instanceof Error ? error.message : "Hệ thống gặp sự cố tạm thời, vui lòng thử lại sau.";
 
   if (statusCode === 401 && shouldRedirectUnauthenticatedPage(req)) {
     const nextUrl = buildSafeLoginNext(req);
@@ -48,10 +48,19 @@ export function errorHandler(
     });
   }
 
+  const friendlyTitleByStatus: Record<number, string> = {
+    400: "Thông tin yêu cầu chưa hợp lệ",
+    401: "Vui lòng đăng nhập để tiếp tục",
+    403: "Bạn không có quyền truy cập trang này",
+    404: "Không tìm thấy trang hoặc dữ liệu yêu cầu",
+    409: "Thao tác không còn phù hợp với trạng thái hiện tại",
+    422: "Dữ liệu nhập vào chưa đúng định dạng"
+  };
+
   return res.status(statusCode).render("dashboard/error", {
-    title: `Loi ${statusCode}`,
+    title: friendlyTitleByStatus[statusCode] || `Thông báo hệ thống (${statusCode})`,
     message,
-    stack: env.NODE_ENV === "development" && error instanceof Error ? error.stack : ""
+    stack: ""
   });
 }
 

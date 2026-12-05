@@ -1,13 +1,37 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
-<main class="container">
-  <section class="panel">
-    <div class="section-eyebrow">Application Error</div>
-    <h2><%= title %></h2>
-    <p><%= message %></p>
-    <% if (stack) { %>
-      <pre style="white-space:pre-wrap;color:#94a3b8"><%= stack %></pre>
-    <% } %>
-  </section>
+<%
+  const viewerUser = typeof locals !== "undefined" && locals.currentUser ? locals.currentUser : null;
+  const viewerRole = viewerUser ? Number(viewerUser.maVaiTro) : 0;
+  const homeByRole = {
+    1: "/dashboard/admin",
+    2: "/dashboard/letan",
+    3: "/accounting",
+    4: "/dashboard/dichvu",
+    5: "/dashboard/cskh",
+    6: "/dashboard/quanly",
+    7: "/customer/dashboard"
+  };
+  const fallbackHref = homeByRole[viewerRole] || "/";
+  const rawMessage = String(message || "");
+  const cleanMessage = rawMessage
+    .replace(/^Khong tim thay booking thuoc tai khoan hien tai\.?$/i, "Không tìm thấy đơn đặt phòng này trong tài khoản của bạn.")
+    .replace(/^Khong tim thay giao dich\.?$/i, "Không tìm thấy phiếu đặt phòng theo yêu cầu.")
+    .replace(/^Ban khong co quyen truy cap khu vuc nay\.?$/i, "Tài khoản của bạn không có quyền mở trang này.");
+%>
+<main class="adm-page" id="main-content">
+  <div class="adm-shell adm-shell--single" style="max-width:760px">
+    <div class="adm-shell__main">
+      <section class="adm-card" style="padding:28px">
+        <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Thông báo hệ thống</span>
+        <h1 style="margin:10px 0 8px;font-size:26px;font-weight:900;color:#0f172a"><%= title || "Không thể thực hiện thao tác này" %></h1>
+        <p style="margin:0;font-size:15px;line-height:1.6;color:#334155"><%= cleanMessage || "Yêu cầu hiện không thể xử lý. Vui lòng quay lại trang trước hoặc liên hệ tổng đài hỗ trợ 1900 1234 567." %></p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px">
+          <button class="adm-btn adm-btn--primary" type="button" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = '<%= fallbackHref %>'; }">← Quay lại trang trước</button>
+          <a class="adm-btn" href="<%= fallbackHref %>">Về trang chính</a>
+        </div>
+      </section>
+    </div>
+  </div>
 </main>
 <%- include("../partials/footer") %>

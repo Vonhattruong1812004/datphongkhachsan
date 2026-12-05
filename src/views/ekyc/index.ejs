@@ -4,239 +4,223 @@
   const customer = payload.customer || {};
   const verification = payload.verification || null;
   const history = payload.history || [];
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+
   const status = customer.trangThaiEkyc || customer.ekyc_status || "ChuaXacThuc";
-  const statusLabel = customer.ekyc_status_label || ({
-    DaXacThuc: "Khách đã xác thực",
-    ThatBai: "Khách xác thực thất bại",
-    DangXuLy: "Đang xử lý",
-    ChuaXacThuc: "Khách chưa xác thực"
-  }[status] || status);
-  const resultTone = (result) => {
-    if (result === "ThanhCong") return "is-ok";
-    if (result === "ThatBai") return "is-bad";
-    if (result === "DangXuLy") return "is-wait";
-    return "is-idle";
+  const statusLabel = {
+    DaXacThuc: "Đã duyệt hợp lệ",
+    ThatBai: "Cần chụp gửi lại",
+    DangXuLy: "Đang chờ nhân viên duyệt",
+    ChuaXacThuc: "Chưa gửi ảnh giấy tờ"
+  }[status] || customer.ekyc_status_label || status;
+
+  const resultBadge = (result) => {
+    if (result === "ThanhCong") return "adm-badge--ok";
+    if (result === "ThatBai") return "adm-badge--danger";
+    if (result === "DangXuLy") return "adm-badge--warn";
+    return "adm-badge--neutral";
   };
+
   const currentResult = verification?.result || verification?.ketQuaXacThuc || (status === "DaXacThuc" ? "ThanhCong" : status === "DangXuLy" ? "DangXuLy" : status === "ThatBai" ? "ThatBai" : "ChuaXacThuc");
   const ekycLockedReason = currentResult === "ThanhCong"
-    ? "Giấy tờ của bạn đã được duyệt xong, không cần gửi lại nữa. Nếu muốn đổi giấy tờ khác, vui lòng báo lễ tân hoặc tổng đài hỗ trợ."
+    ? "Giấy tờ của bạn đã được nhân viên đối chiếu và duyệt xong — bạn không cần gửi lại ảnh nữa. Đến ngày đi chỉ cần ghé quầy nhận chìa khóa."
     : currentResult === "DangXuLy"
-      ? "Ảnh giấy tờ bạn gửi đang được nhân viên kiểm tra. Vui lòng chờ kết quả trước khi gửi lại nhé."
+      ? "Bộ ảnh bạn gửi đang được nhân viên kiểm tra. Vui lòng chờ kết quả trước khi gửi lại nhé."
       : "";
   const canSubmitEkyc = !ekycLockedReason;
 %>
-<style>
-  body{background:radial-gradient(circle at 8% 8%,rgba(45,212,191,.28),transparent 28%),radial-gradient(circle at 88% 10%,rgba(14,165,233,.24),transparent 30%),radial-gradient(circle at 54% 100%,rgba(251,191,36,.16),transparent 36%),linear-gradient(135deg,#fffef5 0%,#ebfffb 38%,#eef7ff 72%,#fff4f7 100%);color:#123047}
-  .ekyc-home{--ink:#102033;--muted:#5f778f;--line:rgba(18,48,71,.12);--teal:#14b8a6;--blue:#0ea5e9;--lime:#a3e635;--rose:#fb7185;position:relative;overflow:hidden;max-width:1240px;margin:0 auto;padding:34px 18px 70px}
-  .ekyc-home::before,.ekyc-home::after{content:"";position:absolute;border-radius:999px;pointer-events:none;z-index:-1;filter:blur(.2px);animation:ekyc-orbit 14s ease-in-out infinite alternate}
-  .ekyc-home::before{right:-160px;top:-230px;width:520px;height:520px;background:conic-gradient(from 110deg,rgba(14,165,233,.46),rgba(20,184,166,.36),rgba(250,204,21,.24),rgba(251,113,133,.18),rgba(14,165,233,.46))}
-  .ekyc-home::after{left:-200px;bottom:-260px;width:520px;height:520px;background:conic-gradient(from 20deg,rgba(251,113,133,.24),rgba(245,158,11,.22),rgba(45,212,191,.30),rgba(59,130,246,.18),rgba(251,113,133,.24));animation-delay:-5s}
-  .ekyc-hero,.ekyc-card,.ekyc-panel,.ekyc-stat,.ekyc-uploader,.ekyc-history-card{border:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.70));box-shadow:0 26px 72px rgba(12,39,64,.13);backdrop-filter:blur(22px)}
-  .ekyc-hero{position:relative;overflow:hidden;border-radius:36px;padding:32px;margin-bottom:18px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:center}
-  .ekyc-hero::before{content:"";position:absolute;right:40px;top:28px;width:118px;height:118px;border-radius:999px;background:radial-gradient(circle,#ecfeff 0 18%,#67e8f9 35%,#0ea5e9 64%,transparent 70%);box-shadow:0 0 0 24px rgba(14,165,233,.10),0 0 85px rgba(14,165,233,.24);animation:ekyc-sun 7s ease-in-out infinite}
-  .ekyc-kicker{display:inline-flex;position:relative;border-radius:999px;padding:7px 12px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .ekyc-hero h1{position:relative;margin:20px 0 10px;max-width:800px;color:#102033;font-size:clamp(40px,6vw,74px);line-height:.92;letter-spacing:-.07em}
-  .ekyc-hero h1 span{color:transparent;background:linear-gradient(110deg,#0ea5e9,#14b8a6 48%,#84cc16);-webkit-background-clip:text;background-clip:text}
-  .ekyc-muted{color:var(--muted);line-height:1.65;font-size:14px}
-  .ekyc-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-  .ekyc-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border-radius:999px;border:1px solid rgba(18,48,71,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:9px 15px;font-size:13px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 12px 28px rgba(12,39,64,.08);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .ekyc-button:hover{transform:translateY(-2px);border-color:rgba(14,165,233,.30);box-shadow:0 18px 40px rgba(12,39,64,.13)}
-  .ekyc-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 48%,#22c55e)}
-  .ekyc-status-card{position:relative;z-index:1;border-radius:30px;padding:20px;background:rgba(255,255,255,.64);border:1px solid rgba(18,48,71,.10)}
-  .ekyc-fingerprint{width:96px;height:96px;border-radius:32px;background:linear-gradient(135deg,#0ea5e9,#14b8a6,#a3e635);display:grid;place-items:center;color:white;font-size:44px;font-weight:1000;box-shadow:0 20px 48px rgba(20,184,166,.22);animation:ekyc-pulse 3.5s ease-in-out infinite}
-  .ekyc-badge{display:inline-flex;border-radius:999px;padding:7px 10px;font-size:12px;font-weight:1000;border:1px solid rgba(18,48,71,.10);background:rgba(255,255,255,.70);margin-top:12px}
-  .ekyc-badge.is-ok{color:#047857;background:rgba(34,197,94,.11);border-color:rgba(34,197,94,.20)}
-  .ekyc-badge.is-wait{color:#b45309;background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.22)}
-  .ekyc-badge.is-bad{color:#be123c;background:rgba(244,63,94,.10);border-color:rgba(244,63,94,.18)}
-  .ekyc-badge.is-idle{color:#475569;background:rgba(148,163,184,.12)}
-  .ekyc-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:18px 0}
-  .ekyc-stat{border-radius:24px;padding:17px}
-  .ekyc-stat span{display:block;color:var(--muted);font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .ekyc-stat strong{display:block;margin-top:8px;color:#102033;font-size:28px;letter-spacing:-.05em}
-  .ekyc-alert{border-radius:22px;padding:14px 16px;margin:0 0 16px;border:1px solid rgba(18,48,71,.10);font-weight:800}
-  .ekyc-alert--success{background:rgba(16,185,129,.13);color:#047857;border-color:rgba(16,185,129,.22)}
-  .ekyc-alert--error{background:rgba(251,113,133,.14);color:#be123c;border-color:rgba(251,113,133,.24)}
-  .ekyc-layout{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:18px;align-items:start}
-  .ekyc-panel{border-radius:30px;padding:22px;margin-bottom:18px}
-  .ekyc-panel h2{margin:0;color:#102033;font-size:30px;letter-spacing:-.05em}
-  .ekyc-form-grid{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px;margin:18px 0}
-  .ekyc-field{display:grid;gap:7px}
-  .ekyc-field label{font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.07em;color:#173651}
-  .ekyc-field input,.ekyc-field select{width:100%;min-height:48px;border-radius:17px;border:1px solid rgba(18,48,71,.12);background:rgba(255,255,255,.92);color:#102033;padding:10px 13px;font:inherit;outline:none;box-sizing:border-box}
-  .ekyc-field input:focus,.ekyc-field select:focus{border-color:rgba(14,165,233,.46);box-shadow:0 0 0 4px rgba(14,165,233,.12)}
-  .ekyc-upload-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-  .ekyc-uploader{position:relative;overflow:hidden;border-radius:26px;padding:14px}
-  .ekyc-preview{height:190px;border-radius:20px;border:1px dashed rgba(18,48,71,.18);background:linear-gradient(135deg,rgba(236,253,245,.82),rgba(240,249,255,.72));display:grid;place-items:center;overflow:hidden;color:#5f778f;font-weight:900;text-align:center}
-  .ekyc-preview img{width:100%;height:100%;object-fit:cover;display:block}
-  .ekyc-uploader input{margin-top:12px;width:100%;font-size:12px}
-  .ekyc-latest-images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
-  .ekyc-latest-img{height:120px;border-radius:18px;overflow:hidden;background:rgba(148,163,184,.15);border:1px solid rgba(18,48,71,.10);display:grid;place-items:center;text-align:center;color:#64748b;font-size:11px;font-weight:900;line-height:1.35;padding:8px}
-  .ekyc-latest-img img{width:100%;height:100%;object-fit:cover;display:block}
-  .ekyc-side{position:sticky;top:18px;display:grid;gap:14px}
-  .ekyc-card{border-radius:28px;padding:20px}
-  .ekyc-card h3{margin:0 0 10px;color:#102033;font-size:23px;letter-spacing:-.045em}
-  .ekyc-kv{display:grid;gap:10px;margin-top:12px}
-  .ekyc-kv div{border-radius:17px;border:1px solid rgba(18,48,71,.09);background:rgba(255,255,255,.62);padding:11px}
-  .ekyc-kv span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .ekyc-kv strong{display:block;margin-top:6px;color:#102033;font-size:15px}
-  .ekyc-history{display:grid;gap:12px}
-  .ekyc-history-card{border-radius:24px;padding:15px}
-  .ekyc-history-card h3{margin:8px 0;color:#102033;font-size:18px}
-  .ekyc-help{font-size:12px;color:#5f778f;line-height:1.55;margin-top:7px}
-  .ekyc-lock{border-radius:18px;border:1px solid rgba(245,158,11,.22);background:rgba(255,251,235,.82);color:#92400e;padding:12px;margin-top:14px;font-size:13px;font-weight:800;line-height:1.45}
-  @keyframes ekyc-orbit{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,24px,0) rotate(14deg)}}
-  @keyframes ekyc-sun{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-8px) scale(1.04)}}
-  @keyframes ekyc-pulse{0%,100%{transform:rotate(-4deg) scale(1)}50%{transform:rotate(4deg) scale(1.05)}}
-  @media(max-width:1040px){.ekyc-hero,.ekyc-layout{grid-template-columns:1fr}.ekyc-side{position:relative;top:auto}.ekyc-stats,.ekyc-upload-grid,.ekyc-latest-images{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:680px){.ekyc-home{padding:22px 12px 52px}.ekyc-hero,.ekyc-panel,.ekyc-card{border-radius:26px;padding:20px}.ekyc-stats,.ekyc-upload-grid,.ekyc-latest-images,.ekyc-form-grid{grid-template-columns:1fr}.ekyc-hero::before{width:82px;height:82px;right:16px}}
-</style>
 
-<main class="ekyc-home">
-  <section class="ekyc-hero">
-    <div>
-      <span class="ekyc-kicker">Nhận phòng nhanh gọn</span>
-      <h1>Gửi trước ảnh giấy tờ <span>để nhận phòng nhanh hơn</span></h1>
-      <p class="ekyc-muted">Bạn có thể chụp sẵn mặt trước, mặt sau CCCD và 1 ảnh khuôn mặt trên điện thoại. Đến ngày đi chỉ cần ghé quầy lễ tân nhận chìa khóa, không phải đứng chờ lâu.</p>
-      <div class="ekyc-actions">
-        <a class="ekyc-button ekyc-button--primary" href="/customer/profile">Thông tin cá nhân</a>
-        <a class="ekyc-button" href="/customer/dashboard">Về trang của tôi</a>
-        <a class="ekyc-button" href="/customer/bookings">Đơn đặt phòng</a>
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/ekyc" }) %>
+
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Nhận phòng nhanh gọn · Không phải đứng chờ tại quầy</span>
+          <h1>Gửi trước ảnh giấy tờ CCCD</h1>
+          <p>Chụp sẵn mặt trước, mặt sau CCCD và 1 ảnh khuôn mặt ngay trên điện thoại. Nhân viên xác nhận trước để khi tới khách sạn bạn nhận chìa khóa phòng ngay.</p>
+        </div>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/customer/profile">Thông tin cá nhân</a>
+          <a class="adm-btn adm-btn--primary" href="/customer/bookings">Đơn đặt phòng của tôi</a>
+        </div>
+      </header>
+
+      <% if (successMessage) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Đã gửi ảnh thành công</strong><p><%= successMessage %></p></div>
+      <% } %>
+      <% if (errorMessage) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Chưa thể gửi ảnh</strong><p><%= errorMessage %></p></div>
+      <% } %>
+
+      <section class="adm-grid-3" aria-label="Trạng thái giấy tờ nhận phòng">
+        <article class="adm-kpi <%= currentResult === 'ThanhCong' ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
+          <span class="adm-kpi__label">Trạng thái hiện tại</span>
+          <strong class="adm-kpi__value" style="font-size:21px"><%= statusLabel %></strong>
+          <span class="adm-kpi__sub"><%= currentResult === "ThanhCong" ? "Sẵn sàng nhận phòng nhanh" : "Gửi trước 3 ảnh rõ nét" %></span>
+        </article>
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Lần kiểm tra gần nhất</span>
+          <strong class="adm-kpi__value" style="font-size:21px"><%= verification?.result_label || "Chưa gửi hồ sơ" %></strong>
+          <span class="adm-kpi__sub">Ngày gửi: <%= verification?.submitted_at || "—" %></span>
+        </article>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Số lần đã gửi ảnh</span>
+          <strong class="adm-kpi__value"><%= history.length %></strong>
+          <span class="adm-kpi__sub">Bảo mật riêng cho thủ tục nhận phòng</span>
+        </article>
+      </section>
+
+      <div class="adm-grid-sidebar">
+        <div style="display:grid;gap:18px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Tải lên 3 tấm ảnh giấy tờ tùy thân</h2>
+                <p>Hỗ trợ ảnh chụp từ điện thoại (JPG, PNG, WEBP — mỗi tấm dưới 5MB).</p>
+              </div>
+              <span class="adm-badge <%= resultBadge(currentResult) %>"><%= statusLabel %></span>
+            </div>
+
+            <% if (ekycLockedReason) { %>
+              <div class="adm-alert <%= currentResult === 'ThanhCong' ? 'adm-alert--ok' : 'adm-alert--warn' %>" style="margin-bottom:14px">
+                <p><%= ekycLockedReason %></p>
+              </div>
+            <% } %>
+
+            <form method="post" action="/ekyc" enctype="multipart/form-data" id="ekycForm" novalidate>
+              <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+              <div class="adm-form-grid">
+                <div class="adm-field adm-field--4">
+                  <label for="documentType">Loại giấy tờ *</label>
+                  <select name="document_type" id="documentType" <%= canSubmitEkyc ? "" : "disabled" %> required>
+                    <option value="CCCD" <%= (verification?.document_type || "CCCD") === "CCCD" ? "selected" : "" %>>Căn cước công dân (CCCD)</option>
+                    <option value="CMND" <%= verification?.document_type === "CMND" ? "selected" : "" %>>CMND 9 số cũ</option>
+                    <option value="Passport" <%= verification?.document_type === "Passport" ? "selected" : "" %>>Hộ chiếu (Passport)</option>
+                  </select>
+                </div>
+                <div class="adm-field adm-field--8">
+                  <label for="documentNumber">Số giấy tờ *</label>
+                  <input name="document_number" id="documentNumber" <%= canSubmitEkyc ? "" : "disabled" %> required value="<%= customer.cccd || verification?.document_number || "" %>" placeholder="Nhập đúng 12 số CCCD, 9 số CMND hoặc số Hộ chiếu" />
+                  <span class="adm-cell-sub" id="documentHelp">CCCD gồm 12 chữ số, CMND gồm 9 chữ số, Hộ chiếu gồm 6–20 ký tự.</span>
+                </div>
+              </div>
+
+              <div class="adm-grid-3" style="margin-top:14px">
+                <label class="adm-upload-card">
+                  <strong style="font-size:13.5px">1. Ảnh mặt trước *</strong>
+                  <div class="adm-upload-card__preview" data-preview="front">Bấm chọn ảnh mặt trước</div>
+                  <input name="front" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
+                  <span class="adm-cell-sub">Thấy rõ ảnh chân dung và số CCCD.</span>
+                </label>
+
+                <label class="adm-upload-card">
+                  <strong style="font-size:13.5px">2. Ảnh mặt sau *</strong>
+                  <div class="adm-upload-card__preview" data-preview="back">Bấm chọn ảnh mặt sau</div>
+                  <input name="back" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
+                  <span class="adm-cell-sub">Không bị chói đèn hoặc che ngón tay.</span>
+                </label>
+
+                <label class="adm-upload-card">
+                  <strong style="font-size:13.5px">3. Ảnh chụp khuôn mặt *</strong>
+                  <div class="adm-upload-card__preview" data-preview="selfie">Bấm chọn ảnh khuôn mặt</div>
+                  <input name="selfie" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
+                  <span class="adm-cell-sub">Nhìn thẳng, không đội mũ hay khẩu trang.</span>
+                </label>
+              </div>
+
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid #e2e8f0">
+                <button class="adm-btn adm-btn--primary" type="submit" <%= canSubmitEkyc ? "" : "disabled" %>>
+                  <%= currentResult === "ThanhCong" ? "✓ Giấy tờ đã được duyệt" : "Gửi 3 tấm ảnh để duyệt trước" %>
+                </button>
+                <button class="adm-btn" type="reset" <%= canSubmitEkyc ? "" : "disabled" %>>Chọn lại ảnh</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Bộ ảnh giấy tờ đã lưu gần nhất</h2>
+                <p><%= verification?.note || "Chỉ bạn và nhân viên làm thủ tục nhận phòng mới có quyền xem ảnh này." %></p>
+              </div>
+            </div>
+
+            <% if (!verification) { %>
+              <div class="adm-empty">
+                <strong>Bạn chưa gửi ảnh giấy tờ nào</strong>
+                <span>Bạn có thể tải trước ở khung bên trên hoặc đưa trực tiếp CCCD gốc tại quầy Lễ tân khi đến nhận phòng.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-grid-3">
+                <% [
+                  { label: "Ảnh mặt trước CCCD", url: verification.images?.front_url, exists: verification.images?.front_exists },
+                  { label: "Ảnh mặt sau CCCD", url: verification.images?.back_url, exists: verification.images?.back_exists },
+                  { label: "Ảnh khuôn mặt khách", url: verification.images?.selfie_url, exists: verification.images?.selfie_exists }
+                ].forEach((image) => { %>
+                  <div class="adm-upload-card">
+                    <strong style="font-size:13px"><%= image.label %></strong>
+                    <div class="adm-upload-card__preview" style="border-style:solid">
+                      <% if (image.url && image.exists !== false) { %>
+                        <a href="<%= image.url %>" target="_blank" rel="noreferrer" style="width:100%;height:100%;display:block">
+                          <img src="<%= image.url %>" alt="<%= image.label %>" />
+                        </a>
+                      <% } else { %>
+                        <span>Chưa có ảnh lưu</span>
+                      <% } %>
+                    </div>
+                  </div>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+        </div>
+
+        <aside style="display:grid;gap:16px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Thông tin đối chiếu</h2>
+              </div>
+            </div>
+            <div class="adm-dl">
+              <div><dt>Họ và tên</dt><dd><strong><%= customer.tenKh || "—" %></strong></dd></div>
+              <div><dt>Số điện thoại</dt><dd><%= customer.sdt || "—" %></dd></div>
+              <div><dt>Số CCCD đã lưu</dt><dd><strong><%= customer.cccd || "—" %></strong></dd></div>
+              <div><dt>Loại giấy tờ gửi</dt><dd><%= verification?.document_type || "CCCD" %></dd></div>
+              <div><dt>Độ khớp ảnh</dt><dd><strong><%= verification?.confidence_label || "—" %></strong></dd></div>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Lịch sử gửi giấy tờ</h2>
+              </div>
+            </div>
+            <% if (!history.length) { %>
+              <div class="adm-empty">
+                <strong>Chưa có lịch sử gửi</strong>
+              </div>
+            <% } else { %>
+              <div style="display:grid;gap:8px">
+                <% history.forEach((item) => { %>
+                  <article class="adm-tile" style="background:#ffffff">
+                    <div class="adm-tile__top">
+                      <strong><%= item.document_type || "CCCD" %> · <%= item.document_number || "—" %></strong>
+                      <span class="adm-badge <%= resultBadge(item.result) %>"><%= item.result_label %></span>
+                    </div>
+                    <span class="adm-cell-sub">Gửi lúc: <%= item.submitted_at || "—" %> · Khớp ảnh <%= item.confidence_label %></span>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+        </aside>
       </div>
     </div>
-    <aside class="ekyc-status-card">
-      <div class="ekyc-fingerprint">ĐD</div>
-      <h3 style="margin:16px 0 4px"><%= customer.tenKh || "Khách hàng" %></h3>
-      <div class="ekyc-muted"><%= customer.email || "Chưa có email" %></div>
-      <span class="ekyc-badge <%= status === "DaXacThuc" ? "is-ok" : status === "ThatBai" ? "is-bad" : status === "DangXuLy" ? "is-wait" : "is-idle" %>"><%= statusLabel %></span>
-    </aside>
-  </section>
-
-  <% if (successMessage) { %><div class="ekyc-alert ekyc-alert--success"><%= successMessage %></div><% } %>
-  <% if (errorMessage) { %><div class="ekyc-alert ekyc-alert--error"><%= errorMessage %></div><% } %>
-
-  <section class="ekyc-stats">
-    <article class="ekyc-stat"><span>Trạng thái khách</span><strong><%= statusLabel %></strong></article>
-    <article class="ekyc-stat"><span>Hồ sơ gần nhất</span><strong><%= verification?.result_label || "Chưa có" %></strong></article>
-    <article class="ekyc-stat"><span>Lịch sử gửi</span><strong><%= history.length %></strong></article>
-  </section>
-
-  <section class="ekyc-layout">
-    <div>
-      <section class="ekyc-panel">
-        <h2>Tải lên 3 tấm ảnh giấy tờ</h2>
-        <p class="ekyc-muted">Chọn loại giấy tờ, nhập số giấy tờ và tải đủ 3 ảnh rõ chữ: mặt trước, mặt sau và ảnh chụp khuôn mặt của bạn (mỗi ảnh dưới 5MB).</p>
-        <% if (ekycLockedReason) { %>
-          <div class="ekyc-lock"><%= ekycLockedReason %></div>
-        <% } %>
-        <form method="post" action="/ekyc" enctype="multipart/form-data" id="ekycForm" novalidate>
-          <div class="ekyc-form-grid">
-            <div class="ekyc-field">
-              <label>Loại giấy tờ</label>
-              <select name="document_type" id="documentType" <%= canSubmitEkyc ? "" : "disabled" %> required>
-                <option value="CCCD" <%= (verification?.document_type || "CCCD") === "CCCD" ? "selected" : "" %>>CCCD</option>
-                <option value="CMND" <%= verification?.document_type === "CMND" ? "selected" : "" %>>CMND</option>
-                <option value="Passport" <%= verification?.document_type === "Passport" ? "selected" : "" %>>Hộ chiếu</option>
-              </select>
-            </div>
-            <div class="ekyc-field">
-              <label>Số giấy tờ</label>
-              <input name="document_number" id="documentNumber" <%= canSubmitEkyc ? "" : "disabled" %> required value="<%= customer.cccd || verification?.document_number || "" %>" placeholder="CCCD/CMND/Hộ chiếu" />
-              <div class="ekyc-help" id="documentHelp">CCCD 12 số, CMND 9 hoặc 12 số, hộ chiếu 6-20 ký tự chữ/số.</div>
-            </div>
-          </div>
-
-          <div class="ekyc-upload-grid">
-            <label class="ekyc-uploader">
-              <div class="ekyc-preview" data-preview="front">Ảnh mặt trước</div>
-              <input name="front" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
-              <div class="ekyc-help">Mặt trước giấy tờ.</div>
-            </label>
-            <label class="ekyc-uploader">
-              <div class="ekyc-preview" data-preview="back">Ảnh mặt sau</div>
-              <input name="back" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
-              <div class="ekyc-help">Mặt sau giấy tờ.</div>
-            </label>
-            <label class="ekyc-uploader">
-              <div class="ekyc-preview" data-preview="selfie">Ảnh chụp khuôn mặt</div>
-              <input name="selfie" type="file" accept="image/jpeg,image/png,image/webp" <%= canSubmitEkyc ? "required" : "disabled" %> />
-              <div class="ekyc-help">Chụp rõ mặt, không đeo khẩu trang.</div>
-            </label>
-          </div>
-
-          <div class="ekyc-actions">
-            <button class="ekyc-button ekyc-button--primary" type="submit" <%= canSubmitEkyc ? "" : "disabled" %>><%= currentResult === "ThanhCong" ? "Đã duyệt giấy tờ" : "Gửi ảnh giấy tờ" %></button>
-            <button class="ekyc-button" type="reset" <%= canSubmitEkyc ? "" : "disabled" %>>Chọn lại ảnh</button>
-          </div>
-        </form>
-      </section>
-
-      <section class="ekyc-panel">
-        <h2>Ảnh giấy tờ đã gửi</h2>
-        <% if (verification) { %>
-          <p class="ekyc-muted"><%= verification.note || "Đã lưu ảnh giấy tờ của bạn." %></p>
-          <div class="ekyc-latest-images">
-            <% [
-              { label: "Mặt trước", url: verification.images?.front_url, exists: verification.images?.front_exists, file: verification.images?.front_file },
-              { label: "Mặt sau", url: verification.images?.back_url, exists: verification.images?.back_exists, file: verification.images?.back_file },
-              { label: "Khuôn mặt", url: verification.images?.selfie_url, exists: verification.images?.selfie_exists, file: verification.images?.selfie_file }
-            ].forEach((image) => { %>
-              <div class="ekyc-latest-img">
-                <% if (image.url && image.exists !== false) { %>
-                  <a href="<%= image.url %>" target="_blank" rel="noreferrer"><img src="<%= image.url %>" alt="<%= image.label %>" /></a>
-                <% } else if (image.file) { %>
-                  <span><%= image.label %><br>Ảnh cũ không còn lưu</span>
-                <% } else { %>
-                  <span><%= image.label %><br>Chưa có ảnh</span>
-                <% } %>
-              </div>
-            <% }) %>
-          </div>
-        <% } else { %>
-          <p class="ekyc-muted">Bạn chưa gửi ảnh giấy tờ nào. Bạn có thể gửi trước ở trên hoặc xuất trình trực tiếp tại quầy lễ tân khi đến nhận phòng.</p>
-        <% } %>
-      </section>
-    </div>
-
-    <aside class="ekyc-side">
-      <article class="ekyc-card">
-        <h3>Thông tin của bạn</h3>
-        <div class="ekyc-kv">
-          <div><span>Họ và tên</span><strong><%= customer.tenKh || "-" %></strong></div>
-          <div><span>Email</span><strong><%= customer.email || "-" %></strong></div>
-          <div><span>Số điện thoại</span><strong><%= customer.sdt || "-" %></strong></div>
-          <div><span>Số CCCD đã lưu</span><strong><%= customer.cccd || "-" %></strong></div>
-        </div>
-      </article>
-
-      <article class="ekyc-card">
-        <h3>Trạng thái kiểm tra</h3>
-        <span class="ekyc-badge <%= resultTone(currentResult) %>"><%= verification?.result_label || "Chưa có hồ sơ" %></span>
-        <div class="ekyc-kv">
-          <div><span>Loại giấy tờ</span><strong><%= verification?.document_type || "-" %></strong></div>
-          <div><span>Số giấy tờ</span><strong><%= verification?.document_number || "-" %></strong></div>
-          <div><span>Độ tin cậy</span><strong><%= verification?.confidence_label || "0%" %></strong></div>
-          <div><span>Ngày gửi</span><strong><%= verification?.submitted_at || "-" %></strong></div>
-        </div>
-      </article>
-
-      <article class="ekyc-card">
-        <h3>Lịch sử gần đây</h3>
-        <div class="ekyc-history">
-          <% if (history.length) { %>
-            <% history.forEach((item) => { %>
-              <div class="ekyc-history-card">
-                <span class="ekyc-badge <%= resultTone(item.result) %>"><%= item.result_label %></span>
-                <h3><%= item.document_type || "-" %> · <%= item.document_number || "-" %></h3>
-                <div class="ekyc-muted">Gửi: <%= item.submitted_at || "-" %> · Tin cậy <%= item.confidence_label %></div>
-              </div>
-            <% }) %>
-          <% } else { %>
-            <p class="ekyc-muted">Chưa có lịch sử eKYC.</p>
-          <% } %>
-        </div>
-      </article>
-    </aside>
-  </section>
+  </div>
 </main>
 
 <script>
@@ -245,13 +229,13 @@
     const docNumber = document.getElementById("documentNumber");
     const docHelp = document.getElementById("documentHelp");
 
-    document.querySelectorAll(".ekyc-uploader input[type='file']").forEach((input) => {
+    document.querySelectorAll(".adm-upload-card input[type='file']").forEach((input) => {
       input.addEventListener("change", function () {
         const file = input.files && input.files[0];
-        const preview = input.closest(".ekyc-uploader").querySelector(".ekyc-preview");
+        const preview = input.closest(".adm-upload-card")?.querySelector(".adm-upload-card__preview");
         if (!file || !preview) return;
         if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
-          preview.textContent = "Sai định dạng ảnh";
+          preview.textContent = "Chỉ nhận ảnh JPG, PNG, WEBP";
           input.value = "";
           return;
         }
@@ -272,6 +256,7 @@
     });
 
     function validateDocument() {
+      if (!docNumber || !docHelp) return true;
       const type = document.getElementById("documentType")?.value || "CCCD";
       const value = (docNumber.value || "").trim();
       const ok = type === "CCCD"
@@ -280,21 +265,21 @@
           ? (/^\d{9}$/.test(value) || /^\d{12}$/.test(value))
           : /^[A-Za-z0-9]{6,20}$/.test(value);
       const messages = {
-        CCCD: "CCCD phải gồm đúng 12 chữ số.",
-        CMND: "CMND phải gồm 9 hoặc 12 chữ số.",
-        Passport: "Hộ chiếu gồm 6-20 ký tự chữ/số."
+        CCCD: "Số CCCD phải gồm đúng 12 chữ số.",
+        CMND: "Số CMND phải gồm 9 hoặc 12 chữ số.",
+        Passport: "Số hộ chiếu gồm 6–20 ký tự chữ/số."
       };
-      docHelp.textContent = ok ? "Số giấy tờ hợp lệ." : (messages[type] || "Số giấy tờ không hợp lệ.");
+      docHelp.textContent = ok ? "Số giấy tờ hợp lệ." : (messages[type] || "Số giấy tờ chưa hợp lệ.");
       docHelp.style.color = ok ? "#047857" : "#be123c";
       return ok;
     }
 
     document.getElementById("documentType")?.addEventListener("change", validateDocument);
-    docNumber && docNumber.addEventListener("input", validateDocument);
-    form && form.addEventListener("submit", function (event) {
+    docNumber?.addEventListener("input", validateDocument);
+    form?.addEventListener("submit", function (event) {
       if (!validateDocument()) event.preventDefault();
     });
   })();
 </script>
-<%- include("../partials/customer-background") %>
+
 <%- include("../partials/footer") %>

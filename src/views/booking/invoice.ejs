@@ -1,57 +1,229 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
+<%
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtMoney = (val) => String(val || "0 đ").replace(/\s*VND\b/gi, " đ");
+  const rawStatus = String(booking.statusLabel || booking.status || "");
+  const statusViMap = {
+    PendingDeposit: "Chờ thanh toán cọc",
+    Confirmed: "Đã xác nhận giữ phòng",
+    DaDat: "Đã xác nhận giữ phòng",
+    Stayed: "Đang lưu trú",
+    Completed: "Đã trả phòng",
+    Cancelled: "Đã hủy đơn"
+  };
+  const statusText = statusViMap[rawStatus] || rawStatus || "Đã xác nhận";
+%>
 <style>
-  body{background:radial-gradient(circle at 10% 12%,rgba(45,212,191,.24),transparent 24%),radial-gradient(circle at 88% 10%,rgba(251,113,133,.16),transparent 26%),linear-gradient(160deg,#fffef5 0%,#effffd 34%,#eef8ff 68%,#fff4f8 100%);color:#14314b}
-  .invoice-shell{position:relative;max-width:1040px;margin:0 auto;padding:34px 18px 64px}
-  .invoice-card{position:relative;overflow:hidden;border:1px solid rgba(19,48,74,.12);border-radius:34px;background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(255,255,255,.76));box-shadow:0 30px 80px rgba(12,39,64,.15);padding:30px}
-  .invoice-card::before{content:"";position:absolute;width:220px;height:220px;right:-70px;top:-70px;border-radius:999px;background:radial-gradient(circle,rgba(34,197,94,.22),transparent 66%)}
-  .invoice-chip{display:inline-flex;border-radius:999px;padding:7px 12px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.18);color:#047857;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .invoice-card h1{position:relative;margin:18px 0 10px;color:#102033;font-size:clamp(40px,6vw,72px);line-height:.92;letter-spacing:-.07em}
-  .invoice-muted{position:relative;color:#5f778f;line-height:1.65}
-  .invoice-summary{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:22px 0}
-  .invoice-box{border-radius:22px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.72);padding:16px}
-  .invoice-box span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .invoice-box strong{display:block;margin-top:8px;color:#102033;font-size:20px}
-  .invoice-room{position:relative;border-radius:24px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.70);padding:16px;margin-top:12px}
-  .invoice-room h3{margin:0 0 8px;color:#102033}
-  .invoice-room-link{display:inline-flex;margin-top:10px;color:#0f766e;font-weight:1000;text-decoration:none}
-  .invoice-table{position:relative;width:100%;border-collapse:separate;border-spacing:0 10px;margin-top:12px}
-  .invoice-table th{padding:0 10px 4px;color:#5f778f;font-size:11px;text-align:left;text-transform:uppercase;letter-spacing:.07em}
-  .invoice-table td{padding:12px 10px;background:rgba(255,255,255,.70);border-top:1px solid rgba(19,48,74,.08);border-bottom:1px solid rgba(19,48,74,.08);color:#14314b}
-  .invoice-table td:first-child{border-left:1px solid rgba(19,48,74,.08);border-radius:16px 0 0 16px}
-  .invoice-table td:last-child{border-right:1px solid rgba(19,48,74,.08);border-radius:0 16px 16px 0}
-  .invoice-section-title{position:relative;margin:22px 0 8px;color:#102033;font-size:22px;letter-spacing:-.04em}
-  .invoice-actions{position:relative;display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
-  .invoice-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;border:1px solid rgba(19,48,74,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:10px 17px;font-size:14px;font-weight:900;text-decoration:none;box-shadow:0 14px 32px rgba(12,39,64,.08)}
-  .invoice-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e);box-shadow:0 18px 38px rgba(20,184,166,.18)}
-  @media(max-width:760px){.invoice-card{padding:22px;border-radius:28px}.invoice-summary{grid-template-columns:1fr}.invoice-table{display:block;overflow-x:auto;white-space:nowrap}}
+  body { background: #f3f6fa !important; color: #0f172a; }
+  .invoice-shell { max-width: 1060px; margin: 0 auto; padding: 24px 18px 64px; display: grid; gap: 16px; }
+  .invoice-card {
+    background: #ffffff;
+    border: 1px solid #dbe4ef;
+    border-radius: 18px;
+    box-shadow: 0 8px 28px rgba(15, 36, 66, 0.06);
+    padding: 28px;
+  }
+  .invoice-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 20px;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .invoice-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 999px;
+    padding: 6px 13px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #047857;
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+  .invoice-card h1 {
+    margin: 10px 0 6px;
+    color: #0f2442;
+    font-size: clamp(24px, 2.8vw, 32px);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .invoice-muted { margin: 0; color: #475569; font-size: 14.5px; line-height: 1.6; }
+  .invoice-code-box {
+    background: #f8fbff;
+    border: 1px solid #bfdbfe;
+    border-radius: 14px;
+    padding: 12px 18px;
+    text-align: right;
+    min-width: 210px;
+  }
+  .invoice-code-box span { display: block; font-size: 12px; font-weight: 700; color: #0057b8; }
+  .invoice-code-box strong { display: block; margin-top: 4px; font-size: 22px; font-weight: 900; color: #0f2442; letter-spacing: 0.02em; }
+  .invoice-code-box small { display: block; margin-top: 3px; font-size: 12.5px; font-weight: 700; color: #047857; }
+  .invoice-guide {
+    margin-top: 18px;
+    padding: 13px 16px;
+    border-radius: 12px;
+    background: #eff6ff;
+    border: 1px solid #dbeafe;
+    color: #1e3a8a;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .invoice-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 20px 0;
+  }
+  .invoice-box {
+    border-radius: 12px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    padding: 14px 16px;
+  }
+  .invoice-box span { display: block; color: #64748b; font-size: 12px; font-weight: 700; }
+  .invoice-box strong { display: block; margin-top: 5px; color: #0f2442; font-size: 17px; overflow-wrap: anywhere; }
+  .invoice-box--highlight { background: #ecfdf5; border-color: #a7f3d0; }
+  .invoice-box--highlight span { color: #065f46; }
+  .invoice-box--highlight strong { color: #047857; font-size: 20px; }
+  .invoice-section-title { margin: 22px 0 10px; color: #0f2442; font-size: 18px; font-weight: 800; }
+  .invoice-room {
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    padding: 16px 18px;
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .invoice-room h3 { margin: 0 0 5px; color: #0f2442; font-size: 16.5px; }
+  .invoice-room-price { font-size: 18px; font-weight: 900; color: #047857; }
+  .invoice-room-link { display: inline-flex; margin-top: 6px; color: #0057b8; font-size: 13.5px; font-weight: 800; text-decoration: none; }
+  .invoice-room-link:hover { text-decoration: underline; }
+  .invoice-table { width: 100%; border-collapse: collapse; margin-top: 10px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+  .invoice-table th { padding: 11px 14px; background: #f8fafc; color: #475569; font-size: 12.5px; font-weight: 800; text-align: left; border-bottom: 1px solid #e2e8f0; }
+  .invoice-table td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; color: #0f2442; font-size: 14px; }
+  .invoice-table tr:last-child td { border-bottom: 0; }
+  .invoice-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px; padding-top: 18px; border-top: 1px solid #e2e8f0; }
+  .invoice-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f2442;
+    padding: 0 16px;
+    font-size: 14px;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .invoice-button:hover { background: #f8fafc; border-color: #94a3b8; }
+  .invoice-button--primary {
+    border-color: transparent;
+    color: #ffffff;
+    background: #006ce4;
+    box-shadow: 0 6px 16px rgba(0, 108, 228, 0.2);
+  }
+  .invoice-button--primary:hover { background: #0057b8; border-color: transparent; }
+  @media (max-width: 760px) {
+    .invoice-card { padding: 20px; }
+    .invoice-summary { grid-template-columns: 1fr; }
+    .invoice-code-box { text-align: left; width: 100%; }
+    .invoice-table { display: block; overflow-x: auto; white-space: nowrap; }
+  }
+  @media print {
+    header, footer, .floating-assist, .app-bottom-nav, .invoice-actions, .invoice-room-link { display: none !important; }
+    body { background: #ffffff !important; }
+    .invoice-shell { padding: 0; max-width: 100%; }
+    .invoice-card { box-shadow: none; border: 1px solid #cbd5e1; }
+  }
 </style>
 
 <main class="invoice-shell">
   <section class="invoice-card">
-    <span class="invoice-chip">✓ Đã đặt phòng thành công</span>
-    <h1>Phiếu xác nhận đặt phòng của bạn</h1>
-    <p class="invoice-muted">Mã đơn đặt phòng: <strong><%= booking.bookingCode || `GD-${booking.id}` %></strong> · Trạng thái: <strong><%= booking.statusLabel || booking.status %></strong>. Khi đến nhận phòng, bạn chỉ cần đọc Số điện thoại hoặc đưa mã đơn này cho quầy lễ tân.</p>
-    <div class="invoice-summary">
-      <div class="invoice-box"><span>Tổng hóa đơn</span><strong><%= booking.totalFormatted %></strong></div>
-      <div class="invoice-box"><span>Họ tên khách</span><strong><%= booking.customer.name %></strong></div>
-      <div class="invoice-box"><span>Số điện thoại / Email</span><strong><%= booking.customer.phone || booking.customer.email || "-" %></strong></div>
-      <div class="invoice-box"><span>Tiền phòng</span><strong><%= booking.summary?.roomSubtotalFormatted || "-" %></strong></div>
-      <div class="invoice-box"><span>Dịch vụ thêm</span><strong><%= booking.summary?.serviceTotalFormatted || "0 đ" %></strong></div>
-      <div class="invoice-box"><span>Giảm giá đã áp dụng</span><strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong></div>
+    <div class="invoice-banner">
+      <div>
+        <span class="invoice-chip">✓ Đặt phòng thành công</span>
+        <h1>Phiếu xác nhận đặt phòng</h1>
+        <p class="invoice-muted">Cảm ơn bạn đã đặt chỗ qua Bento Booking. Thông tin phòng và hóa đơn của bạn được lưu rõ ràng bên dưới.</p>
+      </div>
+      <div class="invoice-code-box">
+        <span>Mã đặt phòng của bạn</span>
+        <strong><%= booking.bookingCode || `GD-${booking.id}` %></strong>
+        <small><%= statusText %></small>
+      </div>
     </div>
-    <h2 class="invoice-section-title">Phòng đã đặt</h2>
+
+    <div class="invoice-guide">
+      <strong>Hướng dẫn khi đến nhận phòng:</strong> Bạn chỉ cần mang theo CCCD/CMND và đọc <strong>Số điện thoại</strong> hoặc đưa mã đơn <strong><%= booking.bookingCode || `GD-${booking.id}` %></strong> cho nhân viên lễ tân.
+    </div>
+
+    <div class="invoice-summary">
+      <div class="invoice-box invoice-box--highlight">
+        <span>Tổng hóa đơn trọn gói</span>
+        <strong><%= fmtMoney(booking.totalFormatted) %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Họ tên người đặt</span>
+        <strong><%= booking.customer.name %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Số điện thoại / Email</span>
+        <strong><%= booking.customer.phone || booking.customer.email || "—" %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Tiền phòng</span>
+        <strong><%= fmtMoney(booking.summary?.roomSubtotalFormatted || "0 đ") %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Dịch vụ đặt thêm</span>
+        <strong><%= fmtMoney(booking.summary?.serviceTotalFormatted || "0 đ") %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Khuyến mãi áp dụng</span>
+        <strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong>
+      </div>
+    </div>
+
+    <h2 class="invoice-section-title">Danh sách phòng đã giữ (<%= booking.rooms.length %> phòng)</h2>
     <% booking.rooms.forEach((room) => { %>
       <article class="invoice-room">
-        <h3><%= typeof viHotel === "function" ? viHotel(room.hotelName) : room.hotelName %> · Phòng <%= room.roomNumber %></h3>
-        <p class="invoice-muted"><%= typeof viRoomType === "function" ? viRoomType(room.roomType) : room.roomType %> · <%= room.bedType ? (typeof viBed === "function" ? viBed(room.bedType) : room.bedType) : "Giường tiêu chuẩn" %> · <%= room.view ? (typeof viView === "function" ? viView(room.view) : room.view) : "Thoáng mát" %> · <%= typeof viLoc === "function" ? viLoc(room.city) : room.city %></p>
-        <p class="invoice-muted">Ngày ở: <%= room.checkinLabel %> → <%= room.checkoutLabel %> · <%= room.guests || 0 %> người · <strong><%= room.amountFormatted %></strong></p>
-        <% if (room.roomId) { %><a class="invoice-room-link" href="/booking/rooms/<%= room.roomId %>/detail">Xem lại thông tin phòng →</a><% } %>
+        <div>
+          <h3><%= fmtHotel(room.hotelName) %> · Phòng <%= room.roomNumber %></h3>
+          <p class="invoice-muted">
+            <%= fmtRoomType(room.roomType) %>
+            · <%= room.bedType ? fmtBed(room.bedType) : "Giường tiêu chuẩn" %>
+            · <%= room.view ? fmtView(room.view) : "Thoáng mát" %>
+            · <%= fmtLoc(room.city) %>
+          </p>
+          <p class="invoice-muted">Ngày nhận → trả: <strong><%= room.checkinLabel %> → <%= room.checkoutLabel %></strong> · Tối đa <%= room.guests || 2 %> người</p>
+          <% if (room.roomId) { %>
+            <a class="invoice-room-link" href="/booking/rooms/<%= room.roomId %>/detail">Xem lại ảnh &amp; vị trí phòng →</a>
+          <% } %>
+        </div>
+        <div class="invoice-room-price"><%= fmtMoney(room.amountFormatted) %></div>
       </article>
     <% }) %>
-    <h2 class="invoice-section-title">Dịch vụ đặt thêm</h2>
+
+    <h2 class="invoice-section-title">Dịch vụ đi kèm</h2>
     <% if (!booking.services || !booking.services.length) { %>
-      <p class="invoice-muted">Không có dịch vụ đặt thêm.</p>
+      <p class="invoice-muted">Chưa đặt thêm dịch vụ đi kèm (bạn có thể gọi thêm dịch vụ bất kỳ lúc nào tại quầy hoặc trong mục Đơn đã đặt).</p>
     <% } else { %>
       <table class="invoice-table">
         <thead>
@@ -67,18 +239,20 @@
           <% booking.services.forEach((service) => { %>
             <tr>
               <td><strong><%= service.name %></strong></td>
-              <td><%= service.roomNumber || "-" %></td>
+              <td>Phòng <%= service.roomNumber || "—" %></td>
               <td><%= service.quantity %></td>
-              <td><%= service.unitPriceFormatted %></td>
-              <td><strong><%= service.amountFormatted %></strong></td>
+              <td><%= fmtMoney(service.unitPriceFormatted) %></td>
+              <td><strong><%= fmtMoney(service.amountFormatted) %></strong></td>
             </tr>
           <% }) %>
         </tbody>
       </table>
     <% } %>
+
     <div class="invoice-actions">
-      <a class="invoice-button invoice-button--primary" href="/customer/bookings/<%= booking.id %>">Xem chi tiết đơn</a>
-      <a class="invoice-button invoice-button--primary" href="/customer/bookings">Tất cả đơn đã đặt</a>
+      <button type="button" class="invoice-button invoice-button--primary" onclick="window.print()">🖨️ In / Lưu phiếu PDF</button>
+      <a class="invoice-button" href="/customer/bookings/<%= booking.id %>">Xem chi tiết đơn</a>
+      <a class="invoice-button" href="/customer/bookings">Tất cả đơn đã đặt</a>
       <a class="invoice-button" href="/booking/search">Đặt thêm phòng khác</a>
       <a class="invoice-button" href="/customer/dashboard">Về trang của tôi</a>
     </div>

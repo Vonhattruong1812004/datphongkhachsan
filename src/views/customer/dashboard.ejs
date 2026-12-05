@@ -5,1506 +5,254 @@
   const stats = payload.stats || {};
   const recentBookings = payload.recentBookings || [];
   const featuredRooms = payload.featuredRooms || [];
-  const tripHistory = recentBookings.filter((booking) => ["Stayed", "Paid", "Completed"].includes(String(booking.status || ""))).slice(0, 3);
+  const upcomingTrips = recentBookings.filter((b) => ["Booked", "Moi", "Stayed", "CheckedIn"].includes(String(b.status || "")));
+  const completedTrips = recentBookings.filter((b) => ["Stayed", "Paid", "Completed", "CheckedOut"].includes(String(b.status || "")));
+
   const ekycStatus = String(profile.trangThaiEkyc || "ChuaXacThuc");
   const ekycLabel = {
     DaXacThuc: "Đã duyệt giấy tờ",
     ThatBai: "Cần gửi lại ảnh",
-    DangXuLy: "Đang kiểm tra",
-    ChuaXacThuc: "Chưa gửi ảnh"
+    DangXuLy: "Đang chờ nhân viên duyệt",
+    ChuaXacThuc: "Chưa gửi ảnh CCCD"
   }[ekycStatus] || ekycStatus;
+  const ekycBadge = ekycStatus === "DaXacThuc" ? "adm-badge--ok" : ekycStatus === "ThatBai" ? "adm-badge--danger" : "adm-badge--warn";
+
   const displayName = profile.tenKh || user?.displayName || "Quý khách";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+  const formatRoomType = typeof viRoomType === "function" ? viRoomType : (val) => val || "";
+  const formatView = typeof viView === "function" ? viView : (val) => val || "";
+
+  const bookingStatusLabel = (status, fallback) => ({
+    Moi: "Chờ thanh toán cọc",
+    Booked: "Đã giữ phòng",
+    CheckedIn: "Đang ở tại khách sạn",
+    Stayed: "Đã lưu trú",
+    Paid: "Đã thanh toán đủ",
+    Completed: "Đã hoàn tất",
+    CheckedOut: "Đã trả phòng",
+    DaHuy: "Đã hủy đơn",
+    Cancelled: "Đã hủy đơn"
+  }[status] || fallback || status || "Đơn đặt phòng");
+
+  const bookingBadge = (status) => {
+    if (["Booked", "Paid", "Completed", "CheckedOut"].includes(status)) return "adm-badge--ok";
+    if (["CheckedIn", "Stayed"].includes(status)) return "adm-badge--info";
+    if (["DaHuy", "Cancelled"].includes(status)) return "adm-badge--danger";
+    return "adm-badge--warn";
+  };
 %>
 
-<style>
-  .guest-home {
-    --guest-ink: #112233;
-    --guest-muted: #667085;
-    --guest-card: rgba(255, 255, 255, .74);
-    --guest-line: rgba(17, 34, 51, .10);
-    --guest-cyan: #18bff2;
-    --guest-mint: #21cfa6;
-    --guest-lime: #b7ef4a;
-    --guest-pink: #ff6fa3;
-    --guest-violet: #8b6bff;
-    --guest-yellow: #ffd166;
-    --guest-shadow: 0 28px 86px rgba(18, 38, 63, .17);
-    min-height: calc(100vh - 84px);
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    padding: 34px 18px 58px;
-    color: var(--guest-ink);
-    background:
-      radial-gradient(circle at 9% 12%, rgba(33, 207, 166, .32), transparent 27%),
-      radial-gradient(circle at 82% 10%, rgba(255, 111, 163, .22), transparent 30%),
-      radial-gradient(circle at 46% 104%, rgba(183, 239, 74, .24), transparent 38%),
-      linear-gradient(135deg, #fbfffb 0%, #eafcff 39%, #fff7ed 100%);
-  }
-
-  .guest-home::before,
-  .guest-home::after {
-    content: "";
-    position: absolute;
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .guest-home::before {
-    width: 620px;
-    height: 620px;
-    top: -310px;
-    right: -170px;
-    border-radius: 48% 52% 42% 58%;
-    opacity: .46;
-    background: conic-gradient(from 180deg, rgba(24,191,242,.50), rgba(33,207,166,.34), rgba(183,239,74,.34), rgba(255,111,163,.28), rgba(24,191,242,.50));
-    animation: guest-blob 16s ease-in-out infinite alternate;
-  }
-
-  .guest-home::after {
-    width: 520px;
-    height: 520px;
-    left: -230px;
-    bottom: -260px;
-    border-radius: 999px;
-    opacity: .38;
-    background: conic-gradient(from 20deg, rgba(255,159,122,.36), rgba(255,209,102,.32), rgba(24,191,242,.28), rgba(139,107,255,.26), rgba(255,159,122,.36));
-    animation: guest-orb-bg 14s ease-in-out infinite alternate;
-  }
-
-  .guest-wrap { max-width: 1240px; margin: 0 auto; position: relative; }
-  .guest-hero { display: grid; grid-template-columns: minmax(0, 1.08fr) 390px; gap: 22px; align-items: stretch; margin-bottom: 20px; }
-  .guest-panel,
-  .guest-hero-card,
-  .guest-live-card,
-  .guest-uc-card,
-  .guest-focus-card,
-  .guest-booking-card { border: 1px solid var(--guest-line); background: var(--guest-card); box-shadow: var(--guest-shadow); backdrop-filter: blur(26px); }
-
-  .guest-hero-card { min-height: 360px; border-radius: 38px; padding: 36px; position: relative; overflow: hidden; }
-  .guest-hero-card::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    pointer-events: none;
-    background:
-      linear-gradient(120deg, rgba(255, 255, 255, .70), transparent 28%),
-      radial-gradient(circle at 86% 20%, rgba(24, 191, 242, .26), transparent 30%),
-      radial-gradient(circle at 16% 88%, rgba(183, 239, 74, .20), transparent 28%);
-  }
-
-  .guest-chip { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 7px 12px; border: 1px solid rgba(33, 207, 166, .24); background: rgba(33, 207, 166, .12); color: #087763; font-size: 12px; font-weight: 1000; letter-spacing: .09em; text-transform: uppercase; }
-  .guest-pulse { width: 8px; height: 8px; border-radius: 999px; background: var(--guest-mint); box-shadow: 0 0 0 7px rgba(33, 207, 166, .14); animation: guest-pulse 1.8s ease-in-out infinite; }
-  .guest-hero h1 { position: relative; z-index: 1; max-width: 760px; margin: 26px 0 14px; color: var(--guest-ink); font-size: clamp(42px, 6.4vw, 78px); line-height: .90; letter-spacing: -.075em; }
-  .guest-hero h1 span { color: transparent; background: linear-gradient(96deg, #0891b2 0%, #10b981 43%, #f59e0b 72%, #ec4899 100%); -webkit-background-clip: text; background-clip: text; }
-  .guest-lead { position: relative; z-index: 1; max-width: 690px; margin: 0; color: var(--guest-muted); font-size: 16px; line-height: 1.72; }
-  .guest-tags, .guest-hero-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; }
-  .guest-tags { margin-top: 22px; }
-  .guest-tag { display: inline-flex; align-items: center; border-radius: 999px; padding: 8px 11px; color: var(--guest-ink); background: rgba(255, 255, 255, .66); border: 1px solid rgba(17, 34, 51, .08); font-size: 12px; font-weight: 950; }
-  .guest-tag--ekyc { color: #0f766e; background: rgba(33, 207, 166, .11); border-color: rgba(33, 207, 166, .18); }
-  .guest-hero-actions { margin-top: 28px; }
-  .guest-button { display: inline-flex; align-items: center; justify-content: center; min-height: 45px; border-radius: 999px; padding: 10px 18px; border: 1px solid rgba(17, 34, 51, .12); background: rgba(255, 255, 255, .76); color: var(--guest-ink); text-decoration: none; font-size: 14px; font-weight: 950; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
-  .guest-button:hover { transform: translateY(-2px); border-color: rgba(24, 191, 242, .34); box-shadow: 0 18px 44px rgba(24, 191, 242, .16); }
-  .guest-button--primary { color: #fff; border-color: transparent; background: linear-gradient(135deg, #08a5c8, #21cfa6); box-shadow: 0 18px 42px rgba(33, 207, 166, .24); }
-
-  .guest-mini-stats { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 34px; }
-  .guest-mini-stat { border-radius: 23px; padding: 16px; background: rgba(255, 255, 255, .58); border: 1px solid rgba(17, 34, 51, .08); }
-  .guest-mini-stat strong { display: block; color: var(--guest-ink); font-size: 30px; line-height: 1; letter-spacing: -.055em; }
-  .guest-mini-stat span { display: block; margin-top: 8px; color: var(--guest-muted); font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
-
-  .guest-live-card { min-height: 360px; border-radius: 38px; padding: 22px; position: relative; overflow: hidden; background: linear-gradient(160deg, rgba(255, 255, 255, .86), rgba(236, 253, 245, .58)), radial-gradient(circle at 30% 18%, rgba(255, 209, 102, .20), transparent 28%); }
-  .guest-live-card::before { content: ""; position: absolute; inset: 22px; border-radius: 32px; background: linear-gradient(145deg, rgba(14, 38, 58, .90), rgba(12, 86, 110, .74)), radial-gradient(circle at 22% 18%, rgba(183,239,74,.24), transparent 32%); }
-  .guest-live-ring { position: absolute; inset: 48px; border: 1px dashed rgba(255, 255, 255, .25); border-radius: 999px; animation: guest-spin 22s linear infinite; }
-  .guest-live-core { position: absolute; left: 50%; top: 50%; width: 158px; height: 158px; border-radius: 46px; transform: translate(-50%, -50%) rotate(14deg); background: linear-gradient(135deg, rgba(103, 232, 249, .96), rgba(183, 239, 74, .86)); box-shadow: 0 26px 76px rgba(33, 207, 166, .34); animation: guest-core 4.8s ease-in-out infinite; }
-  .guest-live-word { position: absolute; z-index: 2; border-radius: 999px; padding: 9px 12px; color: #f8fbff; background: rgba(15, 23, 42, .48); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(16px); font-size: 12px; font-weight: 1000; }
-  .guest-live-word:nth-child(4) { left: 34px; top: 42px; animation: guest-drift-a 5.5s ease-in-out infinite; }
-  .guest-live-word:nth-child(5) { right: 30px; top: 98px; animation: guest-drift-b 6.2s ease-in-out infinite; }
-  .guest-live-word:nth-child(6) { left: 44px; bottom: 78px; animation: guest-drift-b 5.8s ease-in-out infinite reverse; }
-  .guest-live-word:nth-child(7) { right: 42px; bottom: 44px; animation: guest-drift-a 6.5s ease-in-out infinite reverse; }
-
-  .guest-focus-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; border-radius: 30px; padding: 18px 20px; margin-bottom: 18px; background: rgba(255, 255, 255, .66); }
-  .guest-focus-card strong { display: block; color: var(--guest-ink); font-size: 18px; letter-spacing: -.02em; }
-  .guest-focus-card span { display: block; margin-top: 4px; color: var(--guest-muted); font-size: 13px; }
-  .guest-flow { display: flex; flex-wrap: wrap; gap: 8px; }
-  .guest-flow a { display: inline-flex; align-items: center; border-radius: 999px; padding: 8px 11px; color: #0f766e; background: rgba(33, 207, 166, .11); border: 1px solid rgba(33, 207, 166, .18); text-decoration: none; font-size: 12px; font-weight: 950; }
-
-  .guest-section { margin-top: 20px; }
-  .guest-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 0 0 14px; }
-  .guest-section-head h2 { margin: 0; color: var(--guest-ink); font-size: 26px; letter-spacing: -.05em; }
-  .guest-section-head p { margin: 5px 0 0; color: var(--guest-muted); font-size: 13px; }
-
-  .guest-bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .guest-uc-card { --accent: var(--guest-cyan); --accent-soft: rgba(24, 191, 242, .20); min-height: 238px; position: relative; overflow: hidden; border-radius: 28px; padding: 22px; text-decoration: none; color: var(--guest-ink); background: linear-gradient(180deg, rgba(255, 255, 255, .88), rgba(255, 255, 255, .62)), radial-gradient(circle at 100% 0%, var(--accent-soft), transparent 34%); transform: translateY(20px); opacity: 0; animation: guest-rise .72s cubic-bezier(.22, 1, .36, 1) forwards; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
-  .guest-uc-card:nth-child(1) { animation-delay: .02s; }
-  .guest-uc-card:nth-child(2) { animation-delay: .08s; }
-  .guest-uc-card:nth-child(3) { animation-delay: .14s; }
-  .guest-uc-card:nth-child(4) { animation-delay: .20s; }
-  .guest-uc-card:nth-child(5) { animation-delay: .26s; }
-  .guest-uc-card:nth-child(6) { animation-delay: .32s; }
-  .guest-uc-card:hover { transform: translateY(-7px) rotate(-.24deg); border-color: color-mix(in srgb, var(--accent) 36%, transparent); box-shadow: 0 34px 92px rgba(18, 38, 63, .22); }
-  .guest-uc-card::before { content: ""; position: absolute; width: 190px; height: 190px; right: -64px; top: -64px; border-radius: 999px; background: radial-gradient(circle, var(--accent-soft), transparent 68%); transition: transform .25s ease; }
-  .guest-uc-card:hover::before { transform: scale(1.24); }
-  .guest-uc-card::after { content: ""; position: absolute; left: 22px; right: 22px; bottom: 18px; height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--accent), transparent); opacity: .62; }
-  .guest-uc-top { position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-  .guest-uc-code { display: inline-flex; border-radius: 999px; padding: 6px 10px; background: rgba(255, 255, 255, .74); border: 1px solid rgba(17, 34, 51, .08); color: var(--accent); font-size: 12px; font-weight: 1000; letter-spacing: .06em; }
-  .guest-uc-orb { width: 48px; height: 48px; border-radius: 18px; background: linear-gradient(135deg, var(--accent), rgba(255, 255, 255, .36)); box-shadow: 0 16px 36px var(--accent-soft); transform: rotate(8deg); }
-  .guest-uc-card h3 { position: relative; z-index: 1; margin: 24px 0 10px; max-width: 360px; color: var(--guest-ink); font-size: 24px; line-height: 1.08; letter-spacing: -.05em; }
-  .guest-uc-card p { position: relative; z-index: 1; max-width: 430px; margin: 0; color: var(--guest-muted); font-size: 14px; line-height: 1.58; }
-  .guest-open { position: absolute; z-index: 1; right: 22px; bottom: 25px; color: var(--accent); font-size: 13px; font-weight: 1000; }
-  .guest-search { --accent: var(--guest-mint); --accent-soft: rgba(33,207,166,.22); }
-  .guest-history { --accent: var(--guest-cyan); --accent-soft: rgba(24,191,242,.22); }
-  .guest-profile { --accent: var(--guest-violet); --accent-soft: rgba(139,107,255,.20); }
-  .guest-service { --accent: var(--guest-yellow); --accent-soft: rgba(255,209,102,.24); }
-  .guest-feedback { --accent: #74c61f; --accent-soft: rgba(116,198,31,.19); }
-  .guest-advice { --accent: #0f766e; --accent-soft: rgba(15,118,110,.18); }
-
-  .guest-booking-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .guest-booking-card { border-radius: 28px; padding: 20px; background: rgba(255, 255, 255, .70); }
-  .guest-booking-card h3 { margin: 12px 0 8px; color: var(--guest-ink); font-size: 21px; line-height: 1.1; letter-spacing: -.04em; }
-  .guest-booking-card p { margin: 0 0 6px; color: var(--guest-muted); font-size: 13px; line-height: 1.5; }
-  .guest-booking-card strong { display: block; margin-top: 10px; color: var(--guest-ink); font-size: 21px; }
-  .guest-booking-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .guest-booking-actions .guest-button { min-height: 38px; padding: 8px 12px; font-size: 12px; }
-  .guest-badge { display: inline-flex; border-radius: 999px; padding: 5px 9px; background: rgba(33, 207, 166, .12); color: #0f766e; font-size: 11px; font-weight: 1000; letter-spacing: .04em; }
-  .guest-empty { border: 1px dashed rgba(17, 34, 51, .16); border-radius: 28px; padding: 24px; color: var(--guest-muted); background: rgba(255, 255, 255, .58); }
-
-  @keyframes guest-blob { 0% { transform: translate3d(0, 0, 0) rotate(0deg); border-radius: 48% 52% 42% 58%; } 100% { transform: translate3d(26px, 30px, 0) rotate(18deg); border-radius: 56% 44% 60% 40%; } }
-  @keyframes guest-orb-bg { from { transform: translate3d(0, 0, 0) rotate(0deg); } to { transform: translate3d(34px, -18px, 0) rotate(-14deg); } }
-  @keyframes guest-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.72); opacity: .68; } }
-  @keyframes guest-spin { to { transform: rotate(360deg); } }
-  @keyframes guest-core { 0%, 100% { transform: translate(-50%, -50%) rotate(14deg) scale(1); border-radius: 46px; } 50% { transform: translate(-50%, -50%) rotate(24deg) scale(1.07); border-radius: 72px; } }
-  @keyframes guest-drift-a { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(12px, -10px, 0); } }
-  @keyframes guest-drift-b { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(-10px, 12px, 0); } }
-  @keyframes guest-rise { to { transform: translateY(0); opacity: 1; } }
-
-  @media (max-width: 1080px) { .guest-hero { grid-template-columns: 1fr; } .guest-live-card { min-height: 320px; } .guest-bento, .guest-booking-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 760px) { .guest-home { padding: 20px 12px 42px; } .guest-hero-card { min-height: auto; padding: 24px; border-radius: 30px; } .guest-hero h1 { font-size: 44px; } .guest-mini-stats, .guest-focus-card, .guest-bento, .guest-booking-grid { grid-template-columns: 1fr; } .guest-live-card { min-height: 280px; } .guest-uc-card { min-height: 220px; } .guest-section-head { display: block; } }
-  @media (prefers-reduced-motion: reduce) { .guest-home::before, .guest-home::after, .guest-pulse, .guest-live-ring, .guest-live-core, .guest-live-word, .guest-uc-card { animation: none; } .guest-uc-card { transform: none; opacity: 1; } }
-
-  /* Customer actor home visual pass: align with galaxy dashboards */
-  body {
-    background:
-      radial-gradient(circle at 12% 10%, rgba(45, 212, 191, .18), transparent 28%),
-      radial-gradient(circle at 88% 14%, rgba(139, 92, 246, .22), transparent 30%),
-      radial-gradient(circle at 48% 112%, rgba(251, 191, 36, .12), transparent 36%),
-      linear-gradient(135deg, #020617 0%, #071426 46%, #160b2f 100%);
-  }
-
-  .guest-home {
-    --guest-ink: #0f2d42;
-    --guest-muted: #587083;
-    --guest-line: rgba(125, 211, 252, .24);
-    --guest-shadow: 0 30px 90px rgba(0, 0, 0, .28);
-    background:
-      radial-gradient(circle at 7% 8%, rgba(45, 212, 191, .16), transparent 24%),
-      radial-gradient(circle at 88% 10%, rgba(139, 92, 246, .20), transparent 28%),
-      radial-gradient(circle at 52% 105%, rgba(251, 191, 36, .10), transparent 34%),
-      linear-gradient(135deg, rgba(2, 6, 23, .88) 0%, rgba(8, 20, 38, .90) 46%, rgba(23, 11, 48, .90) 100%);
-  }
-
-  .guest-home::before {
-    inset: 0;
-    width: auto;
-    height: auto;
-    right: auto;
-    top: auto;
-    border-radius: 0;
-    opacity: .58;
-    background:
-      radial-gradient(circle at 12% 20%, rgba(255, 255, 255, .86) 0 1px, transparent 2px),
-      radial-gradient(circle at 36% 13%, rgba(186, 230, 253, .82) 0 1px, transparent 2px),
-      radial-gradient(circle at 70% 28%, rgba(255, 255, 255, .70) 0 1px, transparent 2px),
-      radial-gradient(circle at 86% 72%, rgba(125, 211, 252, .74) 0 1px, transparent 2px),
-      radial-gradient(circle at 24% 80%, rgba(255, 255, 255, .66) 0 1px, transparent 2px);
-    background-size: 240px 190px;
-    animation: none;
-  }
-
-  .guest-home::after {
-    inset: 0;
-    width: auto;
-    height: auto;
-    left: auto;
-    bottom: auto;
-    border-radius: 0;
-    opacity: 1;
-    background:
-      linear-gradient(90deg, transparent, rgba(125, 211, 252, .12), transparent) 0 18% / 100% 1px no-repeat,
-      linear-gradient(90deg, transparent, rgba(251, 113, 133, .10), transparent) 0 68% / 100% 1px no-repeat;
-    animation: none;
-  }
-
-  .guest-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 26px;
-  }
-
-  .guest-hero,
-  .guest-focus-card,
-  .guest-section {
-    margin-bottom: 0;
-    margin-top: 0;
-  }
-
-  .guest-hero {
-    grid-template-columns: minmax(0, 1.08fr) 430px;
-    gap: 24px;
-  }
-
-  .guest-hero-card {
-    border-radius: 28px;
-    padding: 34px;
-    border: 1px solid rgba(125, 211, 252, .28);
-    background:
-      radial-gradient(circle at 12% 0%, rgba(255, 255, 255, .14), transparent 28%),
-      linear-gradient(135deg, rgba(15, 23, 42, .94), rgba(14, 116, 144, .58) 50%, rgba(88, 28, 135, .58));
-    box-shadow: 0 30px 90px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .10);
-  }
-
-  .guest-hero-card::before {
-    background:
-      linear-gradient(120deg, rgba(255, 255, 255, .16), transparent 34%),
-      radial-gradient(circle at 88% 16%, rgba(45, 212, 191, .26), transparent 28%),
-      radial-gradient(circle at 16% 92%, rgba(251, 113, 133, .18), transparent 30%);
-  }
-
-  .guest-chip {
-    color: #ecfeff;
-    border-color: rgba(125, 211, 252, .30);
-    background: rgba(15, 23, 42, .60);
-  }
-
-  .guest-hero h1 {
-    color: #ffffff;
-    letter-spacing: 0;
-    text-shadow: 0 16px 44px rgba(0, 0, 0, .24);
-  }
-
-  .guest-hero h1 span {
-    background: linear-gradient(96deg, #67e8f9 0%, #86efac 34%, #fde68a 66%, #f9a8d4 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-
-  .guest-lead {
-    color: #dbeafe;
-    font-size: 17px;
-  }
-
-  .guest-tag {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .92);
-    color: #0f2d42;
-    box-shadow: 0 12px 26px rgba(0, 0, 0, .16);
-  }
-
-  .guest-tag--ekyc {
-    color: #065f46;
-    background: #ccfbf1;
-  }
-
-  .guest-button {
-    min-height: 50px;
-    border-radius: 18px;
-    padding: 11px 20px;
-    border: 1px solid rgba(255, 255, 255, .62);
-    background: #ffffff;
-    color: #0f2d42;
-    font-size: 15px;
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .16);
-  }
-
-  .guest-button--primary {
-    color: #061826;
-    background: linear-gradient(135deg, #facc15 0%, #fb7185 48%, #8b5cf6 100%);
-    box-shadow: 0 18px 38px rgba(251, 113, 133, .24);
-  }
-
-  .guest-mini-stats {
-    gap: 18px;
-  }
-
-  .guest-mini-stat {
-    border: 2px solid rgba(255, 255, 255, .44);
-    border-radius: 24px;
-    color: #ffffff;
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .18);
-  }
-
-  .guest-mini-stat:nth-child(1) { background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%); }
-  .guest-mini-stat:nth-child(2) { background: linear-gradient(135deg, #facc15 0%, #fb7185 56%, #8b5cf6 100%); }
-  .guest-mini-stat:nth-child(3) { background: linear-gradient(135deg, #34d399 0%, #22d3ee 52%, #3b82f6 100%); }
-
-  .guest-mini-stat strong,
-  .guest-mini-stat span {
-    color: #ffffff;
-    letter-spacing: 0;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, .28);
-  }
-
-  .guest-live-card {
-    min-height: 360px;
-    border: 1px solid rgba(125, 211, 252, .22);
-    background: linear-gradient(160deg, rgba(15, 23, 42, .90), rgba(49, 46, 129, .64));
-    box-shadow: 0 30px 90px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .08);
-  }
-
-  .guest-live-card::before {
-    inset: 24px;
-    border: 1px solid rgba(125, 211, 252, .18);
-    border-radius: 32px;
-    background:
-      radial-gradient(circle at 50% 48%, rgba(14, 165, 233, .24), transparent 28%),
-      radial-gradient(circle at 22% 18%, rgba(255, 255, 255, .92) 0 1px, transparent 2px),
-      radial-gradient(circle at 74% 20%, rgba(186, 230, 253, .82) 0 1px, transparent 2px),
-      radial-gradient(circle at 85% 66%, rgba(255, 255, 255, .76) 0 1px, transparent 2px),
-      radial-gradient(circle at 18% 72%, rgba(125, 211, 252, .82) 0 1px, transparent 2px),
-      linear-gradient(145deg, rgba(2, 6, 23, .96), rgba(15, 23, 42, .86) 48%, rgba(30, 27, 75, .76) 100%);
-  }
-
-  .guest-galaxy-nebula {
-    position: absolute;
-    z-index: 1;
-    inset: 16% 6% auto 8%;
-    height: 50%;
-    border-radius: 999px;
-    background:
-      radial-gradient(ellipse at 30% 50%, rgba(45, 212, 191, .22), transparent 58%),
-      radial-gradient(ellipse at 70% 50%, rgba(139, 92, 246, .20), transparent 60%);
-    filter: blur(14px);
-    opacity: .82;
-    transform: rotate(-16deg);
-    animation: guest-nebula-breathe 9s ease-in-out infinite alternate;
-  }
-
-  .guest-earth-3d {
-    position: absolute;
-    z-index: 3;
-    left: 50%;
-    top: 53%;
-    width: min(72%, 330px);
-    aspect-ratio: 1;
-    transform: translate(-50%, -50%);
-    border-radius: 999px;
-    filter: drop-shadow(0 28px 42px rgba(0, 0, 0, .34));
-    animation: guest-earth-float 8s ease-in-out infinite;
-  }
-
-  .guest-earth-3d::before,
-  .guest-earth-3d::after {
-    content: "";
-    position: absolute;
-    inset: 6%;
-    border-radius: 999px;
-    border: 1px solid rgba(125, 211, 252, .24);
-    transform: rotate(-12deg) scaleX(1.38);
-    pointer-events: none;
-  }
-
-  .guest-earth-3d::after {
-    inset: -6%;
-    border-color: rgba(255, 255, 255, .14);
-    transform: rotate(18deg) scaleX(1.58);
-  }
-
-  .guest-earth-3d canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  .guest-galaxy-moon {
-    position: absolute;
-    right: 14%;
-    top: 30%;
-    width: 42px;
-    height: 42px;
-    border-radius: 999px;
-    z-index: 4;
-    background:
-      radial-gradient(circle at 34% 30%, #fff 0 10%, transparent 11%),
-      radial-gradient(circle at 40% 38%, #f8fafc 0%, #cbd5e1 52%, #64748b 100%);
-    box-shadow: 0 0 28px rgba(226, 232, 240, .42);
-    animation: guest-moon-float 6.8s ease-in-out infinite;
-  }
-
-  .guest-comet {
-    position: absolute;
-    z-index: 4;
-    width: 96px;
-    height: 2px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .96), rgba(125, 211, 252, .70));
-    filter: drop-shadow(0 0 8px rgba(125, 211, 252, .68));
-    opacity: .86;
-  }
-
-  .guest-comet--one { left: -18%; top: 22%; animation: guest-comet-horizontal 7.8s linear infinite; }
-  .guest-comet--two { right: -18%; bottom: 24%; transform: rotate(180deg); animation: guest-comet-horizontal-reverse 8.8s linear infinite 1.2s; }
-  .guest-comet--three { left: 28%; top: -14%; transform: rotate(90deg); animation: guest-comet-fall 9s linear infinite 2s; }
-
-  .guest-focus-card {
-    border: 1px solid rgba(125, 211, 252, .30);
-    background:
-      linear-gradient(135deg, rgba(15, 23, 42, .90), rgba(8, 47, 73, .78)),
-      radial-gradient(circle at 100% 0%, rgba(45, 212, 191, .20), transparent 36%);
-    box-shadow: 0 26px 70px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .08);
-  }
-
-  .guest-focus-card strong,
-  .guest-section-head h2 {
-    color: #ffffff;
-    letter-spacing: 0;
-    text-shadow: 0 2px 14px rgba(15, 23, 42, .30);
-  }
-
-  .guest-focus-card span,
-  .guest-section-head p {
-    color: #dbeafe;
-    font-weight: 800;
-  }
-
-  .guest-flow a {
-    border: 1px solid rgba(255, 255, 255, .72);
-    background: rgba(255, 255, 255, .94);
-    color: #0f2d42;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, .12);
-  }
-
-  .guest-bento,
-  .guest-booking-grid {
-    gap: 18px;
-  }
-
-  .guest-uc-card {
-    min-height: 250px;
-    border: 2px solid rgba(255, 255, 255, .42);
-    color: #ffffff;
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .22);
-  }
-
-  .guest-uc-card:nth-child(1) { background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 52%, #22c55e 100%); }
-  .guest-uc-card:nth-child(2) { background: linear-gradient(135deg, #facc15 0%, #fb7185 56%, #8b5cf6 100%); }
-  .guest-uc-card:nth-child(3) { background: linear-gradient(135deg, #60a5fa 0%, #818cf8 52%, #c084fc 100%); }
-  .guest-uc-card:nth-child(4) { background: linear-gradient(135deg, #34d399 0%, #22d3ee 52%, #3b82f6 100%); }
-  .guest-uc-card:nth-child(5) { background: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #2563eb 100%); }
-  .guest-uc-card:nth-child(6) { background: linear-gradient(135deg, #86efac 0%, #22c55e 46%, #14b8a6 100%); }
-
-  .guest-uc-card::before {
-    background: rgba(255, 255, 255, .20);
-  }
-
-  .guest-uc-card::after {
-    background: rgba(255, 255, 255, .78);
-  }
-
-  .guest-uc-code {
-    background: rgba(255, 255, 255, .88);
-    border-color: rgba(255, 255, 255, .68);
-    color: #0f2d42;
-  }
-
-  .guest-uc-orb {
-    background: rgba(255, 255, 255, .26);
-    box-shadow: 0 20px 42px rgba(0, 0, 0, .16);
-  }
-
-  .guest-uc-card h3,
-  .guest-uc-card p,
-  .guest-open {
-    color: #ffffff;
-    letter-spacing: 0;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, .30);
-  }
-
-  .guest-booking-card,
-  .guest-empty {
-    border: 2px solid rgba(186, 230, 253, .72);
-    background: rgba(255, 255, 255, .94);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, .15);
-  }
-
-  .guest-booking-card h3,
-  .guest-booking-card strong {
-    color: #0f2d42;
-    letter-spacing: 0;
-  }
-
-  .guest-booking-card p,
-  .guest-empty {
-    color: #587083;
-  }
-
-  .guest-badge {
-    background: #ccfbf1;
-    color: #065f46;
-  }
-
-  @keyframes guest-nebula-breathe { from { transform: rotate(-16deg) scale(.96); opacity: .62; } to { transform: rotate(-12deg) scale(1.06); opacity: .92; } }
-  @keyframes guest-earth-float { 0%, 100% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -54%) scale(1.035); } }
-  @keyframes guest-moon-float { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(-12px, 10px, 0); } }
-  @keyframes guest-comet-horizontal { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(620%, 0, 0); } }
-  @keyframes guest-comet-horizontal-reverse { from { transform: translate3d(0, 0, 0) rotate(180deg); } to { transform: translate3d(-620%, 0, 0) rotate(180deg); } }
-  @keyframes guest-comet-fall { from { transform: translate3d(0, 0, 0) rotate(90deg); } to { transform: translate3d(0, 520%, 0) rotate(90deg); } }
-
-  @media (max-width: 1080px) {
-    .guest-hero {
-      grid-template-columns: 1fr;
-    }
-    .guest-wrap {
-      gap: 22px;
-    }
-  }
-
-  @media (max-width: 760px) {
-    .guest-wrap {
-      gap: 20px;
-    }
-    .guest-hero-card,
-    .guest-focus-card,
-    .guest-live-card,
-    .guest-uc-card,
-    .guest-booking-card {
-      border-radius: 22px;
-      padding: 20px;
-    }
-    .guest-live-card {
-      min-height: 330px;
-    }
-    .guest-uc-card {
-      min-height: 230px;
-    }
-  }
-
-  /* Customer dashboard UC: compact white/blue app layout. */
-  body {
-    background: #f5f9ff;
-  }
-  .guest-home {
-    --guest-ink: #102033;
-    --guest-muted: #64748b;
-    --guest-line: #cfe5ff;
-    --guest-shadow: 0 10px 24px rgba(0, 59, 149, .08);
-    max-width: 1380px;
-    min-height: calc(100vh - 69px);
-    margin: 0 auto;
-    overflow: visible;
-    padding: 12px 18px 42px;
-    color: #102033;
-    background:
-      linear-gradient(180deg, #eaf4ff 0%, #f8fbff 220px, #ffffff 100%) !important;
-  }
-  .guest-home::before,
-  .guest-home::after {
-    display: none;
-    content: none;
-    animation: none;
-  }
-  .guest-wrap {
-    max-width: none;
-    display: grid;
-    grid-template-columns: 250px minmax(0, 1fr);
-    gap: 10px;
-    align-items: start;
-  }
-  .guest-hero {
-    grid-column: 2;
-    grid-row: 1;
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .guest-live-card,
-  .guest-chip,
-  .guest-lead {
-    display: none;
-  }
-  .guest-hero-card,
-  .guest-focus-card,
-  .guest-uc-card,
-  .guest-booking-card,
-  .guest-empty {
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: 0 10px 24px rgba(0, 59, 149, .08);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .guest-hero-card {
-    min-height: 0;
-    padding: 0;
-    overflow: visible;
-    display: grid;
-    gap: 8px;
-  }
-  .guest-hero-card::before {
-    display: none;
-    content: none;
-  }
-  .guest-hero h1 {
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: 13px 16px 13px 27px;
-    border: 1px solid #bfdcff;
-    border-left: 0;
-    border-radius: 8px;
-    color: #ffffff;
-    font-size: 25px;
-    line-height: 1.14;
-    letter-spacing: 0;
-    background: linear-gradient(135deg, #006ce4 0%, #0b78ea 52%, #003b95 100%);
-    box-shadow: 0 14px 34px rgba(0, 59, 149, .16);
-    text-shadow: none;
-    position: relative;
-  }
-  .guest-hero h1::before {
-    content: "";
-    position: absolute;
-    left: 16px;
-    top: 13px;
-    bottom: 13px;
-    width: 5px;
-    border-radius: 999px;
-    background: #ffffff;
-  }
-  .guest-hero h1 span {
-    color: #ffffff;
-    background: none;
-    -webkit-background-clip: initial;
-    background-clip: initial;
-  }
-  .guest-tags {
-    display: none;
-  }
-  .guest-tag,
-  .guest-tag--ekyc {
-    border: 1px solid #bfdbfe;
-    border-radius: 999px;
-    padding: 6px 10px;
-    color: #075eb8;
-    background: #eff6ff;
-    box-shadow: none;
-    font-size: 12px;
-  }
-  .guest-hero-actions {
-    display: none;
-  }
-  .guest-button {
-    min-height: 36px;
-    border-radius: 8px;
-    border-color: #bfdbfe;
-    padding: 8px 12px;
-    color: #075eb8;
-    background: #ffffff;
-    box-shadow: none;
-    font-size: 13px;
-  }
-  .guest-button:hover {
-    transform: none;
-    box-shadow: 0 8px 18px rgba(0, 108, 228, .10);
-  }
-  .guest-button--primary {
-    color: #ffffff;
-    border-color: #006ce4;
-    background: #006ce4;
-    box-shadow: 0 10px 22px rgba(0, 108, 228, .18);
-  }
-  .guest-button--browse {
-    border-color: #a7f3d0;
-    color: #047857;
-    background: #f0fdf4;
-  }
-  .guest-button--history,
-  .guest-button--detail {
-    border-color: #bfdbfe;
-    color: #003b95;
-    background: #eff6ff;
-  }
-  .guest-button--edit {
-    border-color: #fde68a;
-    color: #a16207;
-    background: #fffbeb;
-  }
-  .guest-button--browse:hover {
-    border-color: #34d399;
-    box-shadow: 0 8px 18px rgba(4, 120, 87, .12);
-  }
-  .guest-button--history:hover,
-  .guest-button--detail:hover {
-    border-color: #006ce4;
-    box-shadow: 0 8px 18px rgba(0, 108, 228, .12);
-  }
-  .guest-button--edit:hover {
-    border-color: #f59e0b;
-    box-shadow: 0 8px 18px rgba(245, 158, 11, .14);
-  }
-  .guest-mini-stats {
-    order: 1;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-    margin: 0;
-  }
-  .guest-mini-stat,
-  .guest-mini-stat:nth-child(n) {
-    min-height: 68px;
-    padding: 11px 13px;
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    color: #003b95;
-    background: #ffffff;
-    box-shadow: 0 8px 18px rgba(0, 59, 149, .06);
-  }
-  .guest-mini-stat strong,
-  .guest-mini-stat span {
-    color: inherit;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-  .guest-mini-stat strong {
-    font-size: 24px;
-  }
-  .guest-mini-stat span {
-    margin-top: 6px;
-    color: #64748b;
-    font-size: 11px;
-    text-transform: none;
-  }
-  .guest-section {
-    margin: 0;
-  }
-  .guest-section-head {
-    align-items: center;
-    margin: 0 0 8px;
-  }
-  .guest-section-head h2 {
-    color: #102033;
-    font-size: 18px;
-    line-height: 1.2;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-  .guest-section-head p {
-    display: none;
-  }
-  .guest-bento {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .guest-uc-card,
-  .guest-uc-card:nth-child(n) {
-    min-height: 72px;
-    padding: 13px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: #102033;
-    background: #ffffff !important;
-    transform: none;
-    opacity: 1;
-    animation: none;
-    transition: border-color .16s ease, box-shadow .16s ease;
-  }
-  .guest-uc-card:hover {
-    transform: none;
-    border-color: #006ce4;
-    box-shadow: 0 12px 28px rgba(0, 108, 228, .12);
-  }
-  .guest-uc-card::before,
-  .guest-uc-card::after,
-  .guest-uc-code,
-  .guest-uc-orb,
-  .guest-uc-card p {
-    display: none;
-    content: none;
-  }
-  .guest-uc-top {
-    display: none;
-  }
-  .guest-uc-card h3 {
-    margin: 0;
-    color: #003b95;
-    font-size: 17px;
-    line-height: 1.2;
-    letter-spacing: 0;
-    text-shadow: none;
-  }
-  .guest-open {
-    position: static;
-    flex: 0 0 auto;
-    color: #075eb8;
-    font-size: 12px;
-    text-shadow: none;
-  }
-  .guest-dashboard-layout {
-    display: contents;
-  }
-  .guest-side-tabs {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    position: sticky;
-    top: 82px;
-    display: grid;
-    gap: 8px;
-  }
-  .guest-side-tabs .guest-section-head {
-    display: none;
-  }
-  .guest-side-tabs .guest-bento {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .guest-side-tabs .guest-uc-card,
-  .guest-side-tabs .guest-uc-card:nth-child(n) {
-    min-height: 48px;
-    padding: 0 12px;
-    border-left: 4px solid transparent;
-  }
-  .guest-side-tabs .guest-uc-card:hover {
-    z-index: 2;
-    border-color: #006ce4;
-    border-left-color: #006ce4;
-    background: #eff6ff !important;
-    transform: translateX(8px) scale(1.04);
-    box-shadow: 0 14px 32px rgba(0, 108, 228, .18);
-  }
-  .guest-side-tabs .guest-uc-card h3 {
-    font-size: 15px;
-  }
-  .guest-side-tabs .guest-search h3 {
-    color: #003b95;
-  }
-  .guest-side-tabs .guest-history h3 {
-    color: #075eb8;
-  }
-  .guest-side-tabs .guest-profile h3 {
-    color: #047857;
-  }
-  .guest-side-tabs .guest-service h3 {
-    color: #a16207;
-  }
-  .guest-side-tabs .guest-feedback h3 {
-    color: #7c3aed;
-  }
-  .guest-side-tabs .guest-advice h3 {
-    color: #0f766e;
-  }
-  .guest-side-tabs .guest-search:hover {
-    background: #eff6ff !important;
-  }
-  .guest-side-tabs .guest-history:hover {
-    background: #f0f9ff !important;
-  }
-  .guest-side-tabs .guest-profile:hover {
-    background: #ecfdf5 !important;
-  }
-  .guest-side-tabs .guest-service:hover {
-    background: #fffbeb !important;
-  }
-  .guest-side-tabs .guest-feedback:hover {
-    background: #f5f3ff !important;
-  }
-  .guest-side-tabs .guest-advice:hover {
-    background: #f0fdfa !important;
-  }
-  .guest-side-tabs .guest-open {
-    display: none;
-  }
-  .guest-overview {
-    grid-column: 2;
-    grid-row: 2;
-    display: grid;
-    gap: 10px;
-  }
-  .guest-overview-grid {
-    display: grid;
-    grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
-    gap: 10px;
-  }
-  .guest-overview-card {
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    padding: 13px;
-    background: #ffffff;
-    box-shadow: 0 10px 24px rgba(0, 59, 149, .08);
-  }
-  .guest-overview-card h2 {
-    margin: 0 0 10px;
-    color: #102033;
-    font-size: 18px;
-    line-height: 1.2;
-  }
-  .guest-profile-list {
-    display: grid;
-    gap: 8px;
-  }
-  .guest-profile-item {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: 10px;
-    padding: 9px 10px;
-    border: 1px solid #e0efff;
-    border-radius: 8px;
-    background: #f7fbff;
-  }
-  .guest-profile-item span {
-    color: #64748b;
-    font-size: 12px;
-    font-weight: 850;
-  }
-  .guest-profile-item strong {
-    color: #102033;
-    overflow-wrap: anywhere;
-  }
-  .guest-featured-rooms {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .guest-room-card {
-    overflow: hidden;
-    border: 1px solid #cfe5ff;
-    border-radius: 8px;
-    background: #ffffff;
-    text-decoration: none;
-    color: #102033;
-  }
-  .guest-room-card:hover {
-    border-color: #006ce4;
-    box-shadow: 0 12px 28px rgba(0, 108, 228, .12);
-  }
-  .guest-room-card img {
-    display: block;
-    width: 100%;
-    height: 118px;
-    object-fit: cover;
-    background: #eaf4ff;
-  }
-  .guest-room-card__body {
-    padding: 10px;
-  }
-  .guest-room-card h3 {
-    margin: 0 0 5px;
-    color: #003b95;
-    font-size: 15px;
-    line-height: 1.25;
-  }
-  .guest-room-card p {
-    margin: 0;
-    color: #64748b;
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .guest-room-price {
-    display: block;
-    margin-top: 8px;
-    color: #007a52;
-    font-weight: 950;
-  }
-  .guest-history-list {
-    display: grid;
-    gap: 8px;
-  }
-  .guest-history-item {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px;
-    align-items: center;
-    padding: 10px;
-    border: 1px solid #e0efff;
-    border-radius: 8px;
-    background: #ffffff;
-  }
-  .guest-history-item h3 {
-    margin: 0 0 4px;
-    color: #003b95;
-    font-size: 15px;
-  }
-  .guest-history-item p {
-    margin: 0;
-    color: #64748b;
-    font-size: 12px;
-  }
-  .guest-booking-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .guest-booking-card {
-    padding: 13px;
-  }
-  .guest-booking-card h3,
-  .guest-booking-card strong {
-    color: #003b95;
-    font-size: 18px;
-    letter-spacing: 0;
-  }
-  .guest-booking-card p,
-  .guest-empty {
-    color: #64748b;
-  }
-  .guest-empty {
-    padding: 14px;
-    background: #f7fbff !important;
-  }
-  .guest-badge {
-    border: 1px solid #bfdbfe;
-    background: #eff6ff;
-    color: #075eb8;
-  }
-  @media (max-width: 1080px) {
-    .guest-wrap,
-    .guest-overview-grid {
-      grid-template-columns: 1fr;
-    }
-    .guest-hero,
-    .guest-side-tabs,
-    .guest-overview {
-      grid-column: auto;
-      grid-row: auto;
-    }
-    .guest-side-tabs {
-      position: static;
-    }
-    .guest-side-tabs .guest-bento {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .guest-bento,
-    .guest-booking-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 760px) {
-    .guest-home {
-      padding-left: 12px;
-      padding-right: 12px;
-    }
-    .guest-mini-stats,
-    .guest-bento,
-    .guest-booking-grid,
-    .guest-featured-rooms,
-    .guest-side-tabs .guest-bento {
-      grid-template-columns: 1fr;
-    }
-    .guest-profile-item,
-    .guest-history-item {
-      grid-template-columns: 1fr;
-    }
-    .guest-section-head {
-      display: flex;
-    }
-  }
-  .guest-home .guest-tags,
-  .guest-home .guest-hero-actions {
-    display: none !important;
-  }
-
-  /* Customer dashboard final: align with manager white/blue operating layout. */
-  .guest-home {
-    max-width: none;
-    padding: 14px 20px 34px;
-    background:
-      linear-gradient(180deg, #eaf4ff 0, #f7fbff 148px, #ffffff 100%) !important;
-  }
-  .guest-wrap {
-    max-width: 1480px;
-    grid-template-columns: 236px minmax(0, 1fr);
-    gap: 12px;
-  }
-  .guest-hero {
-    margin: 0;
-  }
-  .guest-hero-card {
-    gap: 10px;
-    background: transparent !important;
-    border: 0;
-    box-shadow: none;
-  }
-  .guest-hero h1 {
-    min-height: 58px;
-    display: flex;
-    align-items: center;
-    padding: 13px 18px 13px 30px;
-    border: 1px solid #b8d7fb;
-    border-left: 0;
-    border-radius: 8px;
-    color: #ffffff !important;
-    font-size: 25px;
-    font-weight: 950;
-    background: linear-gradient(135deg, #0071e8 0%, #006ce4 52%, #003b95 100%);
-  }
-  .guest-mini-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .guest-mini-stat,
-  .guest-overview-card,
-  .guest-booking-card,
-  .guest-empty {
-    border-color: #c9e0fb;
-    border-radius: 8px;
-    box-shadow: 0 8px 22px rgba(0, 59, 149, .07);
-  }
-  .guest-mini-stat {
-    min-height: 76px;
-    padding: 13px 15px;
-  }
-  .guest-mini-stat strong {
-    color: #003b95;
-    font-size: 28px;
-  }
-  .guest-mini-stat span {
-    color: #526985;
-    font-size: 12px;
-    font-weight: 900;
-  }
-  .guest-side-tabs {
-    top: 92px;
-    gap: 10px;
-  }
-  .guest-side-card {
-    padding: 14px;
-    border: 1px solid #c9e0fb;
-    border-radius: 8px;
-    background: #ffffff;
-    box-shadow: 0 8px 22px rgba(0, 59, 149, .07);
-  }
-  .guest-side-card__label {
-    margin: 0 0 5px;
-    color: #64748b;
-    font-size: 12px;
-    font-weight: 900;
-  }
-  .guest-side-card__name {
-    margin: 0;
-    color: #102033;
-    background: transparent !important;
-    font-size: 18px;
-    font-weight: 950;
-    line-height: 1.2;
-    overflow-wrap: anywhere;
-  }
-  .guest-side-card__status {
-    display: inline-flex;
-    align-items: center;
-    min-height: 28px;
-    margin-top: 12px;
-    padding: 5px 9px;
-    border: 1px solid #bfdbfe;
-    border-radius: 999px;
-    color: #075eb8;
-    background: #eff6ff;
-    font-size: 12px;
-    font-weight: 950;
-  }
-  .guest-side-tabs .guest-bento {
-    gap: 8px;
-  }
-  .guest-side-tabs .guest-uc-card,
-  .guest-side-tabs .guest-uc-card:nth-child(n) {
-    min-height: 46px;
-    padding: 0 13px;
-    border: 1px solid #d5e6fa;
-    border-left: 4px solid transparent;
-    border-radius: 8px;
-    background: #ffffff !important;
-    box-shadow: none;
-  }
-  .guest-side-tabs .guest-uc-card:first-child,
-  .guest-side-tabs .guest-uc-card:first-child:nth-child(n) {
-    border-color: #b7d7ff;
-    border-left-color: #003b95;
-    background: #f8fbff !important;
-    box-shadow: none;
-  }
-  .guest-side-tabs .guest-uc-card:first-child h3 {
-    color: #003b95 !important;
-  }
-  .guest-side-tabs .guest-uc-card h3 {
-    font-size: 14px;
-    font-weight: 950;
-    color: #003b95;
-  }
-  .guest-side-tabs .guest-uc-card:hover {
-    border-color: #006ce4;
-    border-left-color: #006ce4;
-    background: #eff6ff !important;
-    transform: translateX(6px) scale(1.025);
-    box-shadow: 0 12px 28px rgba(0, 108, 228, .14);
-  }
-  .guest-side-tabs .guest-uc-card:first-child:hover {
-    background: #eff6ff !important;
-  }
-  .guest-overview {
-    gap: 12px;
-  }
-  .guest-overview-grid {
-    grid-template-columns: minmax(280px, .74fr) minmax(0, 1.26fr);
-    gap: 12px;
-  }
-  .guest-overview-card {
-    padding: 16px;
-  }
-  .guest-section-head {
-    min-height: 38px;
-  }
-  .guest-section-head h2,
-  .guest-overview-card h2 {
-    margin: 0;
-    color: #102033;
-    font-size: 19px;
-    font-weight: 950;
-  }
-  .guest-profile-item {
-    grid-template-columns: 104px minmax(0, 1fr);
-    padding: 10px 11px;
-  }
-  .guest-featured-rooms {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .guest-room-card img {
-    height: 126px;
-  }
-  .guest-history-item {
-    text-decoration: none;
-  }
-  .guest-history-item:hover,
-  .guest-room-card:hover {
-    transform: translateY(-1px);
-  }
-  .guest-booking-card {
-    padding: 15px;
-  }
-  @media (max-width: 1180px) {
-    .guest-wrap {
-      grid-template-columns: 220px minmax(0, 1fr);
-    }
-    .guest-featured-rooms {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 900px) {
-    .guest-wrap,
-    .guest-overview-grid {
-      grid-template-columns: 1fr;
-    }
-    .guest-side-tabs {
-      position: static;
-    }
-    .guest-side-tabs .guest-bento {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 640px) {
-    .guest-home {
-      padding: 10px 12px 28px;
-    }
-    .guest-hero h1 {
-      font-size: 22px;
-    }
-    .guest-mini-stats,
-    .guest-side-tabs .guest-bento,
-    .guest-featured-rooms,
-    .guest-booking-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-  body .guest-home .guest-hero h1 {
-    color: #ffffff !important;
-  }
-  body .guest-home .guest-side-tabs .guest-uc-card:first-child h3 {
-    color: #003b95 !important;
-  }
-</style>
-
-<main class="guest-home">
-  <div class="guest-wrap">
-    <section class="guest-hero" aria-label="Dashboard khách hàng">
-      <div class="guest-hero-card">
-        <div class="guest-chip"><span class="guest-pulse"></span> Guest journey center</div>
-        <h1>Trang cá nhân của bạn</h1>
-        <p class="guest-lead">
-          Xem nhanh đơn đặt phòng, hóa đơn, thêm dịch vụ ăn sáng/đưa đón hoặc nhắn tin nhờ hỗ trợ.
-        </p>
-
-        <div class="guest-tags" aria-label="Thông tin nhanh">
-          <span class="guest-tag guest-tag--ekyc">Giấy tờ CCCD: <%= ekycLabel %></span>
-          <% if (profile.email) { %><span class="guest-tag"><%= profile.email %></span><% } %>
-          <% if (profile.sdt) { %><span class="guest-tag"><%= profile.sdt %></span><% } %>
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/dashboard" }) %>
+
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Xin chào · <%= displayName %></span>
+          <h1>Trang cá nhân của bạn</h1>
+          <p>Xem nhanh các chuyến đi sắp tới, mở phiếu xác nhận &amp; hóa đơn, đặt thêm bữa sáng / xe đưa đón hoặc gửi trước ảnh CCCD để nhận phòng nhanh không phải chờ.</p>
         </div>
-
-        <div class="guest-hero-actions">
-          <a class="guest-button guest-button--primary" href="/booking/multi">Đặt phòng mới</a>
-          <a class="guest-button" href="/customer/bookings">Xem đơn đã đặt</a>
-          <a class="guest-button" href="/customer/advisory">Nhờ hỗ trợ</a>
-          <a class="guest-button" href="/customer/profile#ekyc-section">Thông tin cá nhân</a>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/ekyc">Ảnh CCCD: <%= ekycLabel %></a>
+          <a class="adm-btn" href="/customer/bookings">Xem đơn đã đặt</a>
+          <a class="adm-btn adm-btn--primary" href="/booking/search">+ Tìm &amp; Đặt phòng mới</a>
         </div>
+      </header>
 
-        <div class="guest-mini-stats" aria-label="Tóm tắt tài khoản">
-          <div class="guest-mini-stat"><strong><%= stats.totalBookings || 0 %></strong><span>Tổng số đơn đã đặt</span></div>
-          <div class="guest-mini-stat"><strong><%= stats.bookedCount || 0 %></strong><span>Đơn sắp đi</span></div>
-          <div class="guest-mini-stat"><strong><%= stats.paidCount || 0 %></strong><span>Đơn đã thanh toán đủ</span></div>
-        </div>
-      </div>
+      <section class="adm-kpis" aria-label="Tóm tắt tài khoản của bạn">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Tổng số đơn đã đặt</span>
+          <strong class="adm-kpi__value"><%= stats.totalBookings || 0 %></strong>
+          <span class="adm-kpi__sub">Tất cả các lần đặt phòng của bạn</span>
+        </article>
 
-      <aside class="guest-live-card" aria-label="Minh họa vũ trụ khách hàng">
-        <span class="guest-galaxy-nebula"></span>
-        <span class="guest-comet guest-comet--one"></span>
-        <span class="guest-comet guest-comet--two"></span>
-        <span class="guest-comet guest-comet--three"></span>
-        <div class="guest-earth-3d" data-earth-3d>
-          <canvas aria-label="Trái Đất 3D xoay"></canvas>
-        </div>
-        <span class="guest-galaxy-moon"></span>
-      </aside>
-    </section>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Chuyến đi sắp tới</span>
+          <strong class="adm-kpi__value"><%= stats.bookedCount || 0 %></strong>
+          <span class="adm-kpi__sub">Đơn đang giữ chỗ sẵn sàng đón tiếp</span>
+        </article>
 
-    <section class="guest-dashboard-layout" aria-label="Tổng quan khách hàng">
-      <aside class="guest-side-tabs" aria-label="Menu cá nhân">
-        <div class="guest-side-card">
-          <p class="guest-side-card__label">Xin chào</p>
-          <p class="guest-side-card__name"><%= displayName %></p>
-          <span class="guest-side-card__status">Giấy tờ: <%= ekycLabel %></span>
-        </div>
-        <section class="guest-section">
-          <div class="guest-section-head"><h2>Chọn nhanh</h2></div>
-          <div class="guest-bento">
-            <a class="guest-uc-card guest-search" href="/booking/multi">
-              <div class="guest-uc-top"><span class="guest-uc-code">01</span><span class="guest-uc-orb"></span></div>
-              <h3>Tìm &amp; đặt phòng mới</h3>
-              <p>Chọn thành phố, ngày đi – ngày về để xem phòng còn trống.</p>
-              <span class="guest-open">Mở</span>
-            </a>
-            <a class="guest-uc-card guest-history" href="/customer/bookings">
-              <div class="guest-uc-top"><span class="guest-uc-code">02</span><span class="guest-uc-orb"></span></div>
-              <h3>Xem đơn đã đặt</h3>
-              <p>Xem lại phiếu đặt phòng, hóa đơn hoặc đổi/hủy đơn khi cần.</p>
-              <span class="guest-open">Mở</span>
-            </a>
-            <a class="guest-uc-card guest-profile" href="/customer/profile">
-              <div class="guest-uc-top"><span class="guest-uc-code">03</span><span class="guest-uc-orb"></span></div>
-              <h3>Thông tin &amp; ảnh CCCD</h3>
-              <p>Sửa số điện thoại, email hoặc gửi trước ảnh CCCD nhận phòng nhanh.</p>
-              <span class="guest-open">Mở</span>
-            </a>
-            <a class="guest-uc-card guest-service" href="/customer/services">
-              <div class="guest-uc-top"><span class="guest-uc-code">04</span><span class="guest-uc-orb"></span></div>
-              <h3>Đặt thêm ăn sáng / xe đón</h3>
-              <p>Chọn thêm bữa sáng, giặt ủi hoặc xe đưa đón cho phòng đã đặt.</p>
-              <span class="guest-open">Mở</span>
-            </a>
-            <a class="guest-uc-card guest-feedback" href="/feedback/new">
-              <div class="guest-uc-top"><span class="guest-uc-code">05</span><span class="guest-uc-orb"></span></div>
-              <h3>Góp ý &amp; đánh giá</h3>
-              <p>Gửi nhận xét về phòng nghỉ hoặc nhờ bộ phận hỗ trợ giải quyết.</p>
-              <span class="guest-open">Mở</span>
-            </a>
-            <a class="guest-uc-card guest-advice" href="/customer/advisory">
-              <div class="guest-uc-top"><span class="guest-uc-code">06</span><span class="guest-uc-orb"></span></div>
-              <h3>Nhắn tin hỏi hỗ trợ</h3>
-              <p>Hỏi nhanh về phòng trống, dịch vụ đi kèm hoặc kết nối nhân viên.</p>
-              <span class="guest-open">Mở</span>
-            </a>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Đơn đã thanh toán đủ</span>
+          <strong class="adm-kpi__value"><%= stats.paidCount || 0 %></strong>
+          <span class="adm-kpi__sub">Có thể mở xem hóa đơn bất cứ lúc nào</span>
+        </article>
+
+        <article class="adm-kpi <%= ekycStatus === 'DaXacThuc' ? 'adm-kpi--emerald' : 'adm-kpi--amber' %>">
+          <span class="adm-kpi__label">Nhận phòng nhanh (CCCD)</span>
+          <strong class="adm-kpi__value" style="font-size:19px"><%= ekycLabel %></strong>
+          <span class="adm-kpi__sub"><a href="/ekyc" style="color:#0066cc;font-weight:800;text-decoration:none"><%= ekycStatus === "DaXacThuc" ? "Xem lại ảnh đã duyệt →" : "Gửi trước ảnh CCCD →" %></a></span>
+        </article>
+      </section>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Đơn đặt phòng gần đây của bạn</h2>
+            <p>Bấm <strong>Xem chi tiết</strong> để mở phiếu nhận phòng, hóa đơn, gọi thêm dịch vụ hoặc đổi/hủy lịch trình.</p>
           </div>
-        </section>
-      </aside>
-
-      <section class="guest-overview">
-        <div class="guest-overview-grid">
-          <article class="guest-overview-card">
-            <h2>Thông tin của bạn</h2>
-            <div class="guest-profile-list">
-              <div class="guest-profile-item"><span>Họ tên</span><strong><%= displayName %></strong></div>
-              <div class="guest-profile-item"><span>Email</span><strong><%= profile.email || "Chưa cập nhật" %></strong></div>
-              <div class="guest-profile-item"><span>Số điện thoại</span><strong><%= profile.sdt || "Chưa cập nhật" %></strong></div>
-              <div class="guest-profile-item"><span>Ảnh CCCD</span><strong><%= ekycLabel %></strong></div>
-            </div>
-          </article>
-
-          <article class="guest-overview-card">
-            <div class="guest-section-head">
-              <h2>Gợi ý phòng đẹp</h2>
-              <a class="guest-button guest-button--browse" href="/booking/multi">Xem thêm phòng</a>
-            </div>
-            <% if (!featuredRooms.length) { %>
-              <div class="guest-empty">Hiện chưa có phòng gợi ý mới.</div>
-            <% } else { %>
-              <div class="guest-featured-rooms">
-                <% featuredRooms.forEach((room) => { %>
-                  <a class="guest-room-card" href="/booking/rooms/<%= room.id %>/detail">
-                    <img src="<%= room.imageUrl || "/uploads/phong/1.png" %>" alt="<%= room.loaiPhong %> · phòng <%= room.soPhong %>" />
-                    <div class="guest-room-card__body">
-                      <h3><%= typeof viRoomType === "function" ? viRoomType(room.loaiPhong) : room.loaiPhong %> · P.<%= room.soPhong %></h3>
-                      <p><%= typeof viHotel === "function" ? viHotel(room.khachSan) : room.khachSan %></p>
-                      <p><%= room.viewPhong ? (typeof viView === "function" ? viView(room.viewPhong) : room.viewPhong) : "Thoáng mát" %> · tối đa <%= room.soKhachToiDa %> người</p>
-                      <strong class="guest-room-price"><%= room.priceFormatted %></strong>
-                    </div>
-                  </a>
-                <% }) %>
-              </div>
-            <% } %>
-          </article>
+          <a class="adm-btn adm-btn--sm" href="/customer/bookings">Xem tất cả (<%= stats.totalBookings || recentBookings.length %>)</a>
         </div>
 
-        <article class="guest-overview-card">
-          <div class="guest-section-head">
-            <h2>Các chuyến đã đi</h2>
-            <a class="guest-button guest-button--history" href="/customer/bookings">Xem tất cả</a>
+        <% if (!recentBookings.length) { %>
+          <div class="adm-empty">
+            <strong>Bạn chưa có đơn đặt phòng nào</strong>
+            <span>Bấm <a href="/booking/search" style="color:#0066cc;font-weight:800">Tìm &amp; Đặt phòng mới</a> để chọn khách sạn, khu nghỉ dưỡng hoặc homestay cho chuyến đi tiếp theo.</span>
           </div>
-          <% if (!tripHistory.length && !recentBookings.length) { %>
-            <div class="guest-empty">Bạn chưa có đơn đặt phòng nào.</div>
+        <% } else { %>
+          <div class="adm-grid-3">
+            <% recentBookings.slice(0, 3).forEach((booking) => { %>
+              <article class="adm-tile" style="background:#ffffff">
+                <div class="adm-tile__top">
+                  <span class="adm-badge <%= bookingBadge(booking.status) %>"><%= bookingStatusLabel(booking.status, booking.statusLabel) %></span>
+                  <strong class="adm-money"><%= String(booking.totalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                </div>
+                <h3>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h3>
+                <p><strong><%= formatHotel(booking.hotelNames || "Cơ sở lưu trú Bento") %></strong></p>
+                <p>Ngày ở: <strong><%= booking.checkinLabel || "—" %> → <%= booking.checkoutLabel || "—" %></strong></p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                  <a class="adm-btn adm-btn--primary adm-btn--sm" href="/customer/bookings/<%= booking.id %>">Xem chi tiết</a>
+                  <% if (booking.editable) { %>
+                    <a class="adm-btn adm-btn--sm" href="/customer/bookings/<%= booking.id %>/edit">Đổi ngày / Sửa</a>
+                  <% } %>
+                </div>
+              </article>
+            <% }) %>
+          </div>
+        <% } %>
+      </section>
+
+      <div class="adm-grid-sidebar">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Gợi ý phòng nghỉ đẹp đang mở đặt</h2>
+              <p>Chọn phòng ưng ý để xem ảnh thực tế và bảng tính tiền rõ ràng trước khi đặt cọc.</p>
+            </div>
+            <a class="adm-btn adm-btn--sm" href="/booking/search">Tìm thêm phòng →</a>
+          </div>
+
+          <% if (!featuredRooms.length) { %>
+            <div class="adm-empty">
+              <strong>Đang cập nhật phòng gợi ý mới</strong>
+              <span>Bạn có thể vào trang Tìm phòng để tra cứu toàn bộ cơ sở lưu trú trên toàn quốc.</span>
+            </div>
           <% } else { %>
-            <div class="guest-history-list">
-              <% (tripHistory.length ? tripHistory : recentBookings.slice(0, 3)).forEach((booking) => { %>
-                <a class="guest-history-item" href="/customer/bookings/<%= booking.id %>">
-                  <div>
-                    <h3>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h3>
-                    <p><%= booking.hotelNames || "Khách sạn đối tác" %> · <%= booking.checkinLabel || "-" %> → <%= booking.checkoutLabel || "-" %></p>
+            <div class="adm-cust-room-grid">
+              <% featuredRooms.slice(0, 3).forEach((room) => { %>
+                <a class="adm-cust-room-card" href="/booking/rooms/<%= room.id %>/detail">
+                  <div class="adm-cust-room-card__media">
+                    <img src="<%= room.imageUrl || '/uploads/phong/1.png' %>" alt="<%= room.loaiPhong %> · Phòng <%= room.soPhong %>" />
                   </div>
-                  <span class="guest-badge"><%= booking.statusLabel || booking.status %></span>
+                  <div class="adm-cust-room-card__body">
+                    <h3><%= formatRoomType(room.loaiPhong) %> · P.<%= room.soPhong %></h3>
+                    <p><%= formatHotel(room.khachSan) %></p>
+                    <p><%= room.viewPhong ? formatView(room.viewPhong) : "Thoáng mát" %> · Tối đa <%= room.soKhachToiDa %> người</p>
+                    <strong class="adm-money" style="margin-top:auto;padding-top:6px;font-size:16px"><%= String(room.priceFormatted || "0 đ").replace(/\s*VND$/i, " đ") %> / đêm</strong>
+                  </div>
                 </a>
               <% }) %>
             </div>
           <% } %>
-        </article>
-
-        <section class="guest-section" aria-label="Đơn đặt phòng gần đây">
-          <div class="guest-section-head">
-            <h2>Đơn đặt phòng gần đây</h2>
-            <a class="guest-button guest-button--history" href="/customer/bookings">Xem tất cả</a>
-          </div>
-
-          <% if (!recentBookings.length) { %>
-            <div class="guest-empty">Bạn chưa có đơn đặt phòng nào.</div>
-          <% } else { %>
-            <div class="guest-booking-grid">
-              <% recentBookings.slice(0, 3).forEach((booking) => { %>
-                <article class="guest-booking-card">
-                  <span class="guest-badge"><%= booking.statusLabel || booking.status %></span>
-                  <h3>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h3>
-                  <p><%= booking.hotelNames || "Khách sạn đối tác" %></p>
-                  <p><%= booking.checkinLabel || "-" %> → <%= booking.checkoutLabel || "-" %></p>
-                  <strong><%= booking.totalFormatted %></strong>
-                  <div class="guest-booking-actions">
-                    <a class="guest-button guest-button--detail" href="/customer/bookings/<%= booking.id %>">Xem đơn</a>
-                    <% if (booking.editable) { %>
-                      <a class="guest-button guest-button--edit" href="/customer/bookings/<%= booking.id %>/edit">Đổi thông tin</a>
-                    <% } %>
-                  </div>
-                </article>
-              <% }) %>
-            </div>
-          <% } %>
         </section>
+
+        <aside style="display:grid;gap:16px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Thông tin của bạn</h2>
+              </div>
+              <a class="adm-btn adm-btn--sm" href="/customer/profile">Sửa</a>
+            </div>
+            <div class="adm-dl">
+              <div><dt>Họ và tên</dt><dd><strong><%= displayName %></strong></dd></div>
+              <div><dt>Số điện thoại</dt><dd><%= profile.sdt || "Chưa cập nhật" %></dd></div>
+              <div><dt>Hộp thư Email</dt><dd style="overflow-wrap:anywhere"><%= profile.email || "Chưa cập nhật" %></dd></div>
+              <div><dt>Giấy tờ CCCD</dt><dd><span class="adm-badge <%= ekycBadge %>"><%= ekycLabel %></span></dd></div>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Cần nhân viên hỗ trợ?</h2>
+              </div>
+            </div>
+            <p style="margin:0 0 12px;font-size:13.5px;line-height:1.55;color:#475569">Bạn có thể hỏi nhanh bằng tiếng Việt để tìm phòng theo ngân sách hoặc gửi câu hỏi trực tiếp cho bộ phận chăm sóc khách hàng.</p>
+            <div style="display:grid;gap:8px">
+              <a class="adm-btn adm-btn--primary adm-btn--block" href="/customer/advisory">Nhắn hỏi nhân viên &amp; Tư vấn</a>
+              <a class="adm-btn adm-btn--block" href="/customer/services">Đặt thêm ăn sáng &amp; xe đón</a>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Thao tác nhanh cho chuyến đi</h2>
+            <p>Mọi tiện ích dành cho bạn đều được sắp xếp gọn gàng, dễ bấm trên cả máy tính lẫn điện thoại.</p>
+          </div>
+        </div>
+        <div class="adm-uc-grid">
+          <a class="adm-uc-tile" href="/booking/search">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info">Đặt phòng lẻ &amp; đoàn</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Tìm &amp; Đặt phòng mới</h3>
+            <p>Chọn tỉnh thành, ngày nhận – ngày trả phòng để xem giá trọn gói và quét QR giữ chỗ ngay.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/customer/bookings">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--ok"><%= stats.totalBookings || 0 %> đơn</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Đơn đặt phòng &amp; Hóa đơn</h3>
+            <p>Tra cứu mã đặt phòng, tải hóa đơn thanh toán, đổi ngày lưu trú hoặc gửi yêu cầu hủy phòng hoàn cọc.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/customer/services">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info">Tiện ích tại phòng</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Đặt thêm ăn sáng, giặt ủi, xe đón</h3>
+            <p>Chọn sẵn xe đưa đón sân bay, bữa sáng hoặc spa cho phòng đã đặt — tự cộng rõ ràng vào hóa đơn.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/ekyc">
+            <div class="adm-tile__top">
+              <span class="adm-badge <%= ekycBadge %>"><%= ekycLabel %></span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Gửi trước ảnh CCCD</h3>
+            <p>Chụp sẵn mặt trước, mặt sau CCCD và khuôn mặt trên điện thoại để đến nơi nhận chìa khóa ngay.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/feedback/new">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--neutral">Chấm sao &amp; Góp ý</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Gửi đánh giá sau kỳ nghỉ</h3>
+            <p>Chia sẻ cảm nhận về phòng ốc, món ăn, thái độ phục vụ và xem phản hồi từ khách sạn.</p>
+          </a>
+
+          <a class="adm-uc-tile" href="/tours">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info">Có xe đón tận nơi</span>
+              <span class="adm-tile__cta">Mở ngay →</span>
+            </div>
+            <h3>Tour tham quan trong ngày</h3>
+            <p>Khám phá các gói đi chơi Bà Nà, Chợ nổi Cái Răng, Phú Quốc gọn nhẹ cho gia đình.</p>
+          </a>
+        </div>
       </section>
-    </section>
+    </div>
   </div>
 </main>
 
-<%- include("../partials/customer-background") %>
 <%- include("../partials/footer") %>

@@ -162,21 +162,28 @@ export async function renderCustomerBookingDetail(req: Request, res: Response) {
   const booking = await customerService.getBooking(maKhachHang, Number(req.params.id));
 
   return res.render("customer/booking-detail", {
-    title: `Booking ${booking.bookingCode || booking.id}`,
-    booking
+    title: `Chi tiết đơn đặt phòng ${booking.bookingCode || booking.id}`,
+    booking,
+    errorMessage: readText(req.query.error),
+    successMessage: readText(req.query.success)
   });
 }
 
 export async function renderCustomerBookingEdit(req: Request, res: Response) {
   const maKhachHang = Number(req.session.user?.maKhachHang || 0);
-  const payload = await bookingService.getEditableBookingForCustomer(Number(req.params.id), maKhachHang);
+  const bookingId = Number(req.params.id);
+  try {
+    const payload = await bookingService.getEditableBookingForCustomer(bookingId, maKhachHang);
 
-  return res.render("customer/booking-edit", {
-    title: `Sua booking ${payload.booking.bookingCode || payload.booking.id}`,
-    payload,
-    formValues: payload.formValues,
-    errorMessage: ""
-  });
+    return res.render("customer/booking-edit", {
+      title: `Cập nhật đơn đặt phòng ${payload.booking.bookingCode || payload.booking.id}`,
+      payload,
+      formValues: payload.formValues,
+      errorMessage: ""
+    });
+  } catch (error) {
+    return res.redirect(`/customer/bookings/${bookingId}?error=${encodeURIComponent(formatCustomerBookingError(error))}`);
+  }
 }
 
 export async function updateCustomerBookingAction(req: Request, res: Response) {

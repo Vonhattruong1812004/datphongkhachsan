@@ -2,744 +2,250 @@
 <%- include("../partials/header") %>
 <%
   const money = (value) => Number(value || 0).toLocaleString("vi-VN") + " đ";
-  const statusClass = (status) => {
-    const value = String(status || "");
-    if (["DaHuy", "Cancelled"].includes(value)) return "is-cancelled";
-    if (["Paid", "CheckedOut"].includes(value)) return "is-paid";
-    if (["Stayed", "CheckedIn"].includes(value)) return "is-stay";
-    if (["Booked", "Moi"].includes(value)) return "is-booked";
-    return "is-muted";
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+
+  const formatHotelList = (raw) => {
+    const text = String(raw || "").trim();
+    if (!text) return "Cơ sở lưu trú Bento";
+    return text.split(",").map((part) => formatHotel(part.trim())).filter(Boolean).join(", ");
   };
+
+  const statusBadge = (status) => {
+    const value = String(status || "");
+    if (["DaHuy", "Cancelled"].includes(value)) return "adm-badge--danger";
+    if (["Paid", "CheckedOut", "Completed"].includes(value)) return "adm-badge--ok";
+    if (["Stayed", "CheckedIn"].includes(value)) return "adm-badge--info";
+    if (["Booked", "Moi"].includes(value)) return "adm-badge--ok";
+    return "adm-badge--neutral";
+  };
+
+  const cleanStatusLabel = (status, fallback) => ({
+    Moi: "Chờ thanh toán cọc",
+    Booked: "Đã giữ phòng",
+    CheckedIn: "Đang ở tại khách sạn",
+    Stayed: "Đang lưu trú",
+    Paid: "Đã thanh toán đủ",
+    Completed: "Đã hoàn tất",
+    CheckedOut: "Đã trả phòng",
+    DaHuy: "Đã hủy đơn",
+    Cancelled: "Đã hủy đơn"
+  }[status] || fallback || status || "Đơn đặt phòng");
 %>
-<style>
-  body{background:radial-gradient(circle at 9% 8%,rgba(20,184,166,.26),transparent 28%),radial-gradient(circle at 87% 12%,rgba(14,165,233,.22),transparent 32%),radial-gradient(circle at 50% 100%,rgba(251,191,36,.16),transparent 34%),linear-gradient(135deg,#fffef8 0%,#edfffb 38%,#f3f9ff 100%);color:#123047}
-  .history-shell{position:relative;overflow:hidden;max-width:1220px;margin:0 auto;padding:34px 18px 64px}
-  .history-shell::before,.history-shell::after{content:"";position:absolute;width:500px;height:500px;border-radius:999px;pointer-events:none;z-index:-1;opacity:.43;animation:history-float 13s ease-in-out infinite alternate}
-  .history-shell::before{right:-160px;top:-230px;background:conic-gradient(from 120deg,rgba(14,165,233,.44),rgba(20,184,166,.35),rgba(250,204,21,.28),rgba(251,113,133,.22),rgba(14,165,233,.44))}
-  .history-shell::after{left:-190px;bottom:-250px;background:conic-gradient(from 30deg,rgba(251,113,133,.25),rgba(245,158,11,.25),rgba(45,212,191,.28),rgba(59,130,246,.20),rgba(251,113,133,.25));animation-delay:-5s}
-  .history-hero,.history-panel,.history-card{border:1px solid rgba(18,48,71,.12);background:linear-gradient(180deg,rgba(255,255,255,.90),rgba(255,255,255,.70));box-shadow:0 26px 72px rgba(12,39,64,.13);backdrop-filter:blur(22px)}
-  .history-hero{position:relative;overflow:hidden;border-radius:34px;padding:32px;margin-bottom:20px}
-  .history-hero::before{content:"";position:absolute;right:36px;top:28px;width:120px;height:120px;border-radius:999px;background:radial-gradient(circle,#fff7d6 0 18%,#fde68a 35%,#f59e0b 64%,transparent 70%);box-shadow:0 0 0 22px rgba(253,224,71,.12),0 0 80px rgba(251,191,36,.26);animation:history-sun 7s ease-in-out infinite}
-  .history-kicker{display:inline-flex;border-radius:999px;padding:7px 12px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .history-hero h1{position:relative;margin:20px 0 10px;color:#102033;font-size:clamp(40px,6vw,72px);line-height:.92;letter-spacing:-.07em}
-  .history-hero h1 span{color:transparent;background:linear-gradient(110deg,#0ea5e9,#14b8a6 50%,#65a30d);-webkit-background-clip:text;background-clip:text}
-  .history-muted{color:#5f778f;line-height:1.65;font-size:14px}
-  .history-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-  .history-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border-radius:999px;border:1px solid rgba(18,48,71,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:9px 15px;font-size:13px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 12px 28px rgba(12,39,64,.08)}
-  .history-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e)}
-  .history-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin:18px 0 20px}
-  .history-stat{border-radius:24px;border:1px solid rgba(18,48,71,.10);background:rgba(255,255,255,.72);padding:17px;box-shadow:0 18px 44px rgba(12,39,64,.09)}
-  .history-stat span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .history-stat strong{display:block;margin-top:8px;color:#102033;font-size:28px;letter-spacing:-.05em}
-  .history-panel{border-radius:28px;padding:18px;margin-bottom:18px}
-  .history-filter{display:grid;grid-template-columns:minmax(220px,1fr) 180px 180px auto;gap:12px;align-items:end}
-  .history-field{display:grid;gap:7px}
-  .history-field label{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em;color:#173651}
-  .history-field input,.history-field select{min-height:46px;border-radius:16px;border:1px solid rgba(18,48,71,.12);background:rgba(255,255,255,.92);color:#102033;padding:10px 13px;font:inherit;outline:none}
-  .history-alert{border-radius:20px;padding:14px 16px;margin:0 0 18px;border:1px solid rgba(18,48,71,.10);background:rgba(255,255,255,.76);font-weight:900}
-  .history-alert--success{color:#047857;border-color:rgba(34,197,94,.22);background:rgba(236,253,245,.82)}
-  .history-alert--error{color:#be123c;border-color:rgba(244,63,94,.22);background:rgba(255,241,242,.82)}
-  .history-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-  .history-card{position:relative;overflow:hidden;border-radius:30px;padding:20px;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .history-card:hover{transform:translateY(-5px);border-color:rgba(14,165,233,.32);box-shadow:0 30px 82px rgba(12,39,64,.17)}
-  .history-card::before{content:"";position:absolute;width:180px;height:180px;right:-70px;top:-80px;border-radius:999px;background:radial-gradient(circle,rgba(14,165,233,.15),transparent 68%)}
-  .history-card-head{position:relative;display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
-  .history-code{margin:10px 0 7px;color:#102033;font-size:25px;letter-spacing:-.045em}
-  .history-meta{display:flex;gap:8px;flex-wrap:wrap;color:#5f778f;font-size:13px}
-  .history-badge{display:inline-flex;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:1000;border:1px solid rgba(18,48,71,.10);background:rgba(255,255,255,.70)}
-  .history-badge.is-booked{color:#0369a1;background:rgba(14,165,233,.10);border-color:rgba(14,165,233,.20)}
-  .history-badge.is-paid{color:#047857;background:rgba(34,197,94,.11);border-color:rgba(34,197,94,.20)}
-  .history-badge.is-stay{color:#b45309;background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.22)}
-  .history-badge.is-cancelled{color:#be123c;background:rgba(244,63,94,.10);border-color:rgba(244,63,94,.18)}
-  .history-badge.is-muted{color:#475569;background:rgba(148,163,184,.12)}
-  .history-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
-  .history-line{border-radius:18px;border:1px solid rgba(18,48,71,.09);background:rgba(255,255,255,.62);padding:12px}
-  .history-line span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .history-line strong{display:block;margin-top:6px;color:#102033;font-size:16px}
-  .history-total{color:#0f766e!important;font-size:22px!important}
-  .history-empty{border:1px dashed rgba(18,48,71,.18);border-radius:26px;padding:24px;background:rgba(255,255,255,.58);color:#5f778f}
-  .history-cancel{margin-top:14px;border-radius:22px;border:1px solid rgba(244,63,94,.16);background:rgba(255,255,255,.62);padding:13px}
-  .history-cancel summary{cursor:pointer;color:#be123c;font-weight:1000;list-style:none}
-  .history-cancel summary::-webkit-details-marker{display:none}
-  .history-cancel-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
-  .history-cancel-field{display:grid;gap:6px}
-  .history-cancel-field label{font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em;color:#173651}
-  .history-cancel-field input,.history-cancel-field textarea,.history-cancel-field select{width:100%;box-sizing:border-box;min-height:42px;border-radius:14px;border:1px solid rgba(18,48,71,.12);background:rgba(255,255,255,.92);padding:9px 12px;color:#102033;font:inherit}
-  .history-cancel-field textarea{min-height:76px;resize:vertical}
-  @keyframes history-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,24px,0) rotate(14deg)}}
-  @keyframes history-sun{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-8px) scale(1.04)}}
-  @media(max-width:980px){.history-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.history-filter{grid-template-columns:1fr 1fr}.history-grid{grid-template-columns:1fr}.history-cancel-grid{grid-template-columns:1fr}}
-  @media(max-width:640px){.history-shell{padding:22px 12px 48px}.history-hero,.history-panel,.history-card{border-radius:26px;padding:20px}.history-summary,.history-filter,.history-lines{grid-template-columns:1fr}.history-hero::before{width:82px;height:82px;right:18px}}
 
-  /* Customer UC2 color pass only: galaxy theme with stronger content separation */
-  body{
-    background:
-      radial-gradient(circle at 10% 8%,rgba(45,212,191,.18),transparent 28%),
-      radial-gradient(circle at 88% 12%,rgba(139,92,246,.24),transparent 32%),
-      radial-gradient(circle at 48% 112%,rgba(251,191,36,.12),transparent 36%),
-      linear-gradient(135deg,#020617 0%,#071426 48%,#160b2f 100%);
-    color:#f8fafc;
-  }
-  .history-shell{
-    isolation:isolate;
-    max-width:1280px;
-    display:flex;
-    flex-direction:column;
-    gap:22px;
-  }
-  .history-shell::before,
-  .history-shell::after{
-    width:auto;
-    height:auto;
-    border-radius:0;
-    inset:0;
-    animation:none;
-    opacity:1;
-    background:
-      radial-gradient(circle at 12% 20%,rgba(255,255,255,.78) 0 1px,transparent 2px),
-      radial-gradient(circle at 38% 12%,rgba(186,230,253,.74) 0 1px,transparent 2px),
-      radial-gradient(circle at 74% 24%,rgba(255,255,255,.66) 0 1px,transparent 2px),
-      radial-gradient(circle at 84% 76%,rgba(125,211,252,.70) 0 1px,transparent 2px),
-      radial-gradient(circle at 22% 84%,rgba(255,255,255,.60) 0 1px,transparent 2px);
-    background-size:250px 190px;
-    z-index:-2;
-  }
-  .history-shell::after{
-    z-index:-1;
-    opacity:.9;
-    background:
-      radial-gradient(circle at 85% 10%,rgba(251,191,36,.20),transparent 16%),
-      radial-gradient(circle at 8% 72%,rgba(14,165,233,.16),transparent 24%),
-      linear-gradient(90deg,transparent,rgba(125,211,252,.13),transparent) 0 22% / 100% 1px no-repeat,
-      linear-gradient(90deg,transparent,rgba(251,113,133,.10),transparent) 0 70% / 100% 1px no-repeat;
-  }
-  .history-hero,
-  .history-panel{
-    margin-bottom:0;
-    border:1px solid rgba(125,211,252,.32);
-    background:
-      linear-gradient(135deg,rgba(15,23,42,.92),rgba(8,47,73,.78)),
-      radial-gradient(circle at 100% 0%,rgba(45,212,191,.22),transparent 36%);
-    box-shadow:0 26px 70px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .history-hero{
-    border-radius:28px;
-    padding:34px;
-    background:
-      radial-gradient(circle at 12% 0%,rgba(255,255,255,.14),transparent 28%),
-      linear-gradient(135deg,rgba(15,23,42,.94),rgba(14,116,144,.58) 50%,rgba(88,28,135,.58));
-  }
-  .history-hero::before{
-    right:-72px;
-    top:-92px;
-    width:260px;
-    height:260px;
-    background:conic-gradient(from 140deg,#38bdf8,#2dd4bf,#facc15,#fb7185,#8b5cf6,#38bdf8);
-    opacity:.34;
-    box-shadow:none;
-    filter:blur(1px);
-  }
-  .history-kicker{
-    border:1px solid rgba(125,211,252,.32);
-    background:rgba(15,23,42,.62);
-    color:#ecfeff;
-    letter-spacing:.07em;
-  }
-  .history-hero h1{
-    color:#ffffff;
-    letter-spacing:0;
-    text-shadow:0 16px 44px rgba(0,0,0,.24);
-  }
-  .history-hero h1 span{
-    background:linear-gradient(96deg,#67e8f9 0%,#86efac 34%,#fde68a 66%,#f9a8d4 100%);
-    -webkit-background-clip:text;
-    background-clip:text;
-  }
-  .history-muted{
-    color:#dbeafe;
-    font-size:15px;
-    font-weight:800;
-  }
-  .history-button{
-    min-height:48px;
-    border-radius:18px;
-    border:1px solid rgba(255,255,255,.64);
-    background:#ffffff;
-    color:#0f2d42;
-    font-size:14px;
-    box-shadow:0 14px 30px rgba(0,0,0,.16);
-  }
-  .history-button--primary{
-    color:#061826;
-    background:linear-gradient(135deg,#facc15 0%,#fb7185 50%,#8b5cf6 100%);
-    box-shadow:0 18px 38px rgba(251,113,133,.24);
-  }
-  .history-summary{
-    gap:18px;
-    margin:0;
-  }
-  .history-stat{
-    border:2px solid rgba(255,255,255,.42);
-    border-radius:22px;
-    color:#ffffff;
-    box-shadow:0 18px 38px rgba(0,0,0,.20);
-  }
-  .history-stat:nth-child(1){background:linear-gradient(135deg,#38bdf8 0%,#2dd4bf 52%,#22c55e 100%)}
-  .history-stat:nth-child(2){background:linear-gradient(135deg,#facc15 0%,#fb7185 56%,#8b5cf6 100%)}
-  .history-stat:nth-child(3){background:linear-gradient(135deg,#34d399 0%,#22d3ee 52%,#3b82f6 100%)}
-  .history-stat:nth-child(4){background:linear-gradient(135deg,#fb7185 0%,#f97316 54%,#facc15 100%)}
-  .history-stat:nth-child(5){background:linear-gradient(135deg,#60a5fa 0%,#818cf8 52%,#c084fc 100%)}
-  .history-stat span,
-  .history-stat strong{
-    color:#ffffff;
-    text-shadow:0 2px 12px rgba(15,23,42,.28);
-  }
-  .history-panel{
-    border-radius:26px;
-    padding:22px;
-  }
-  .history-field label{
-    color:#e0f2fe;
-    letter-spacing:0;
-  }
-  .history-field input,
-  .history-field select,
-  .history-cancel-field input,
-  .history-cancel-field textarea,
-  .history-cancel-field select{
-    min-height:54px;
-    border:2px solid rgba(186,230,253,.90);
-    border-radius:18px;
-    background:#ffffff;
-    color:#0f2d42;
-    font-weight:900;
-    box-shadow:0 16px 34px rgba(0,0,0,.18),inset 0 0 0 1px rgba(255,255,255,.90);
-  }
-  .history-field input:focus,
-  .history-field select:focus,
-  .history-cancel-field input:focus,
-  .history-cancel-field textarea:focus,
-  .history-cancel-field select:focus{
-    border-color:#67e8f9;
-    box-shadow:0 0 0 4px rgba(103,232,249,.18),0 16px 34px rgba(0,0,0,.18);
-    outline:none;
-  }
-  .history-grid{
-    gap:20px;
-  }
-  .history-card{
-    border:2px solid rgba(186,230,253,.72);
-    border-radius:26px;
-    background:linear-gradient(135deg,#ffffff 0%,#f0fdff 54%,#f8fafc 100%);
-    box-shadow:0 20px 50px rgba(0,0,0,.18);
-  }
-  .history-card:hover{
-    border-color:#2dd4bf;
-    box-shadow:0 0 0 5px rgba(45,212,191,.18),0 28px 60px rgba(0,0,0,.22);
-  }
-  .history-card::before{
-    background:radial-gradient(circle,rgba(14,165,233,.18),transparent 68%);
-  }
-  .history-code,
-  .history-line strong{
-    color:#0f2d42;
-    letter-spacing:0;
-  }
-  .history-meta,
-  .history-line span{
-    color:#587083;
-  }
-  .history-total{
-    color:#047857!important;
-    text-shadow:none;
-  }
-  .history-badge{
-    border:1px solid rgba(14,165,233,.22);
-    background:#ecfeff;
-  }
-  .history-lines{
-    gap:12px;
-  }
-  .history-line{
-    border:2px solid rgba(186,230,253,.72);
-    border-radius:18px;
-    background:#ffffff;
-    box-shadow:0 12px 26px rgba(12,39,64,.09);
-  }
-  .history-cancel{
-    border:2px solid rgba(251,113,133,.32);
-    background:linear-gradient(135deg,#fff1f2,#ffffff);
-    box-shadow:0 14px 30px rgba(0,0,0,.12);
-  }
-  .history-cancel summary{
-    color:#9f1239;
-  }
-  .history-cancel .history-muted{
-    color:#475569;
-  }
-  .history-cancel-field label{
-    color:#0f2d42;
-    letter-spacing:0;
-  }
-  .history-alert,
-  .history-empty{
-    border:2px solid rgba(186,230,253,.72);
-    border-radius:22px;
-    background:rgba(255,255,255,.94);
-    color:#0f2d42;
-    box-shadow:0 16px 34px rgba(0,0,0,.16);
-  }
-  .history-alert--success{
-    color:#047857;
-    border-color:rgba(45,212,191,.50);
-  }
-  .history-alert--error{
-    color:#9f1239;
-    border-color:rgba(251,113,133,.46);
-  }
-  @media(max-width:980px){
-    .history-shell{gap:20px}
-    .history-hero,
-    .history-panel,
-    .history-card{
-      border-radius:22px;
-      padding:20px;
-    }
-  }
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/bookings" }) %>
 
-  /* Clean white-blue booking management pass */
-  body{
-    background:#f3f8ff !important;
-    color:#102033 !important;
-  }
-  .history-shell{
-    max-width:1240px;
-    padding:24px 18px 56px;
-    gap:14px;
-  }
-  .history-shell::before,
-  .history-shell::after,
-  .history-hero::before,
-  .history-card::before{
-    display:none !important;
-  }
-  .history-hero,
-  .history-panel,
-  .history-card,
-  .history-stat,
-  .history-alert,
-  .history-empty{
-    border:1px solid #cfe0f3 !important;
-    background:#ffffff !important;
-    box-shadow:0 14px 34px rgba(15,36,66,.08) !important;
-    backdrop-filter:none !important;
-  }
-  .history-hero{
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:18px;
-    min-height:auto;
-    border-radius:8px;
-    padding:18px 20px;
-  }
-  .history-kicker{
-    display:none;
-  }
-  .history-hero h1{
-    margin:0;
-    color:#003b95;
-    font-size:32px;
-    line-height:1.15;
-    letter-spacing:0;
-    text-shadow:none;
-  }
-  .history-hero h1 span{
-    color:#003b95;
-    background:none;
-    -webkit-background-clip:initial;
-    background-clip:initial;
-  }
-  .history-hero .history-muted{
-    display:none;
-  }
-  .history-hero .history-actions{
-    margin:0;
-    justify-content:flex-end;
-    flex:0 0 auto;
-  }
-  .history-button{
-    min-height:42px;
-    border-radius:8px;
-    border:1px solid #b8d4f6;
-    background:#ffffff;
-    color:#003b95;
-    padding:9px 14px;
-    font-size:14px;
-    font-weight:900;
-    box-shadow:none;
-  }
-  .history-button--primary{
-    border-color:#006ce4;
-    background:#006ce4;
-    color:#ffffff;
-    box-shadow:0 10px 24px rgba(0,108,228,.18);
-  }
-  .history-summary{
-    grid-template-columns:repeat(5,minmax(0,1fr));
-    gap:10px;
-  }
-  .history-stat{
-    border-radius:8px;
-    padding:14px 16px;
-    color:#102033;
-  }
-  .history-stat span{
-    color:#60748d;
-    font-size:12px;
-    letter-spacing:0;
-    text-transform:none;
-    text-shadow:none;
-  }
-  .history-stat strong{
-    margin-top:6px;
-    color:#003b95;
-    font-size:24px;
-    line-height:1.2;
-    letter-spacing:0;
-    text-shadow:none;
-  }
-  .history-panel{
-    border-radius:8px;
-    padding:14px;
-  }
-  .history-filter{
-    grid-template-columns:minmax(260px,1fr) 180px 180px auto;
-    gap:10px;
-  }
-  .history-field label,
-  .history-cancel-field label{
-    color:#102033;
-    font-size:12px;
-    letter-spacing:0;
-    text-transform:none;
-  }
-  .history-field input,
-  .history-field select,
-  .history-cancel-field input,
-  .history-cancel-field textarea,
-  .history-cancel-field select{
-    min-height:42px;
-    border:1px solid #cfe0f3;
-    border-radius:8px;
-    background:#ffffff;
-    color:#102033;
-    font-weight:700;
-    box-shadow:none;
-  }
-  .history-grid{
-    grid-template-columns:1fr;
-    gap:10px;
-  }
-  .history-card{
-    display:grid;
-    grid-template-columns:minmax(270px,.9fr) minmax(0,1.35fr) auto;
-    gap:14px;
-    align-items:center;
-    border-radius:8px;
-    padding:16px;
-  }
-  .history-card:hover{
-    transform:none;
-    border-color:#8fc1ff !important;
-    box-shadow:0 16px 38px rgba(15,36,66,.11) !important;
-  }
-  .history-card-head{
-    display:block;
-    min-width:0;
-  }
-  .history-code{
-    margin:8px 0 5px;
-    color:#003b95;
-    font-size:22px;
-    line-height:1.2;
-    letter-spacing:0;
-    overflow-wrap:anywhere;
-  }
-  .history-meta{
-    display:grid;
-    gap:3px;
-    color:#60748d;
-    font-size:13px;
-  }
-  .history-total{
-    display:block;
-    margin-top:8px;
-    color:#047857 !important;
-    font-size:20px !important;
-    text-shadow:none;
-  }
-  .history-badge{
-    border-radius:999px;
-    padding:5px 10px;
-    font-size:12px;
-    border:1px solid #cfe0f3;
-    background:#eef6ff;
-  }
-  .history-lines{
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:8px;
-    margin:0;
-  }
-  .history-line{
-    min-width:0;
-    border:1px solid #e0ebf8;
-    border-radius:8px;
-    background:#f8fbff;
-    padding:10px 12px;
-    box-shadow:none;
-  }
-  .history-line span{
-    color:#60748d;
-    font-size:11px;
-    letter-spacing:0;
-    text-transform:none;
-  }
-  .history-line strong{
-    margin-top:4px;
-    color:#102033;
-    font-size:14px;
-    line-height:1.3;
-    overflow-wrap:anywhere;
-  }
-  .history-card > .history-actions{
-    width:150px;
-    margin:0;
-    justify-content:flex-end;
-  }
-  .history-card > .history-actions .history-button{
-    width:100%;
-  }
-  .history-card > .history-actions a[href^="#cancel-"]{
-    border-color:#fecdd3;
-    background:#fff1f2;
-    color:#be123c;
-  }
-  .history-cancel{
-    grid-column:1/-1;
-    margin-top:2px;
-    border:1px solid #fecdd3;
-    border-radius:8px;
-    background:#fff7f7;
-    box-shadow:none;
-  }
-  .history-cancel summary{
-    color:#be123c;
-  }
-  .history-cancel .history-muted{
-    color:#60748d;
-  }
-  .history-alert,
-  .history-empty{
-    border-radius:8px;
-    color:#102033;
-    padding:14px 16px;
-  }
-  .history-alert--success{
-    color:#047857;
-    border-color:#b7ebd3 !important;
-    background:#f0fdf7 !important;
-  }
-  .history-alert--error{
-    color:#be123c;
-    border-color:#fecdd3 !important;
-    background:#fff1f2 !important;
-  }
-  @media(max-width:1080px){
-    .history-card{
-      grid-template-columns:1fr;
-      align-items:stretch;
-    }
-    .history-card > .history-actions{
-      width:auto;
-      justify-content:flex-start;
-    }
-    .history-card > .history-actions .history-button{
-      width:auto;
-    }
-    .history-lines{
-      grid-template-columns:repeat(2,minmax(0,1fr));
-    }
-  }
-  @media(max-width:760px){
-    .history-hero{
-      display:grid;
-      padding:16px;
-    }
-    .history-hero .history-actions{
-      justify-content:flex-start;
-    }
-    .history-summary,
-    .history-filter,
-    .history-lines{
-      grid-template-columns:1fr;
-    }
-    .history-button{
-      width:100%;
-    }
-  }
-</style>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tài khoản của bạn · Chuyến đi &amp; Hóa đơn</span>
+          <h1>Đơn đặt phòng của tôi</h1>
+          <p>Tra cứu lại toàn bộ các đơn đặt phòng, mở phiếu xác nhận &amp; hóa đơn, gọi thêm dịch vụ cho phòng đang ở hoặc đổi/hủy lịch trình theo quy định.</p>
+        </div>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/customer/services">Đặt thêm ăn sáng &amp; xe đón</a>
+          <a class="adm-btn adm-btn--primary" href="/booking/search">+ Đặt phòng mới</a>
+        </div>
+      </header>
 
-<main class="history-shell">
-  <section class="history-hero">
-    <span class="history-kicker">Quản lý đặt phòng</span>
-    <h1>Quản lý đặt phòng</h1>
-    <p class="history-muted">Theo dõi đặt phòng, hóa đơn, thanh toán, dịch vụ và thao tác sửa hoặc hủy theo chính sách.</p>
-    <div class="history-actions">
-      <a class="history-button history-button--primary" href="/booking/multi">Đặt phòng mới</a>
-      <a class="history-button" href="/customer/dashboard">Về trang khách hàng</a>
-      <a class="history-button" href="/customer/services">Đặt dịch vụ bổ sung</a>
-    </div>
-  </section>
+      <% if (successMessage) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Thành công</strong><p><%= successMessage %></p></div>
+      <% } %>
+      <% if (errorMessage) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Không thể thực hiện</strong><p><%= errorMessage %></p></div>
+      <% } %>
 
-  <section class="history-summary">
-    <div class="history-stat"><span>Tổng đặt phòng</span><strong><%= summary.total %></strong></div>
-    <div class="history-stat"><span>Đang đặt</span><strong><%= summary.booked %></strong></div>
-    <div class="history-stat"><span>Đã thanh toán</span><strong><%= summary.paid %></strong></div>
-    <div class="history-stat"><span>Đã hủy</span><strong><%= summary.cancelled %></strong></div>
-    <div class="history-stat"><span>Tổng chi tiêu</span><strong><%= money(summary.spend) %></strong></div>
-  </section>
+      <section class="adm-grid-5" aria-label="Tổng hợp đơn đặt phòng">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Tổng đơn đã đặt</span>
+          <strong class="adm-kpi__value"><%= summary.total %></strong>
+          <span class="adm-kpi__sub">Toàn bộ lịch sử đặt phòng</span>
+        </article>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Đang giữ phòng</span>
+          <strong class="adm-kpi__value"><%= summary.booked %></strong>
+          <span class="adm-kpi__sub">Chuyến đi sắp tới</span>
+        </article>
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Đã thanh toán đủ</span>
+          <strong class="adm-kpi__value"><%= summary.paid %></strong>
+          <span class="adm-kpi__sub">Đã tất toán hóa đơn</span>
+        </article>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Đơn đã hủy</span>
+          <strong class="adm-kpi__value"><%= summary.cancelled %></strong>
+          <span class="adm-kpi__sub">Theo yêu cầu hủy lịch</span>
+        </article>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Tổng chi tiêu</span>
+          <strong class="adm-kpi__value" style="font-size:20px"><%= money(summary.spend) %></strong>
+          <span class="adm-kpi__sub"><%= summary.services || 0 %> dịch vụ đi kèm</span>
+        </article>
+      </section>
 
-  <% if (successMessage) { %>
-    <div class="history-alert history-alert--success"><%= successMessage %></div>
-  <% } %>
-  <% if (errorMessage) { %>
-    <div class="history-alert history-alert--error"><%= errorMessage %></div>
-  <% } %>
-
-  <section class="history-panel">
-    <div class="history-filter">
-      <div class="history-field">
-        <label for="historyKeyword">Tìm nhanh</label>
-        <input id="historyKeyword" type="search" placeholder="Mã đặt phòng, khách sạn, trạng thái..." />
-      </div>
-      <div class="history-field">
-        <label for="historyStatus">Trạng thái</label>
-        <select id="historyStatus">
-          <option value="">Tất cả</option>
-          <option value="Booked">Đã đặt</option>
-          <option value="Paid">Đã thanh toán</option>
-          <option value="Stayed">Đang ở</option>
-          <option value="Cancelled">Đã hủy</option>
-        </select>
-      </div>
-      <div class="history-field">
-        <label for="historySort">Sắp xếp</label>
-        <select id="historySort">
-          <option value="newest">Mới nhất</option>
-          <option value="amount_desc">Giá trị cao</option>
-          <option value="amount_asc">Giá trị thấp</option>
-        </select>
-      </div>
-      <button class="history-button" type="button" id="historyReset">Làm mới lọc</button>
-    </div>
-  </section>
-
-  <% if (!bookings.length) { %>
-    <div class="history-empty">Bạn chưa có đặt phòng nào. Khi đặt phòng thành công, toàn bộ hóa đơn và lịch sử sẽ xuất hiện tại đây.</div>
-  <% } else { %>
-    <section class="history-grid" id="historyGrid">
-      <% bookings.forEach((booking) => { %>
-        <article
-          class="history-card"
-          data-status="<%= booking.status %>"
-          data-amount="<%= booking.total %>"
-          data-search="<%= [booking.bookingCode, booking.hotelNames, booking.statusLabel, booking.paymentMethodLabel, booking.promotion?.name].filter(Boolean).join(' ').toLowerCase() %>"
-        >
-          <div class="history-card-head">
-            <div>
-              <span class="history-badge <%= statusClass(booking.status) %>"><%= booking.statusLabel %></span>
-              <h2 class="history-code"><%= booking.bookingCode || `GD-${booking.id}` %></h2>
-              <div class="history-meta">
-                <span>Tạo lúc <%= booking.createdAtLabel %></span>
-                <span><%= booking.roomCount %> phòng</span>
-                <span><%= booking.serviceCount %> dịch vụ</span>
-              </div>
-            </div>
-            <strong class="history-total"><%= booking.totalFormatted %></strong>
+      <section class="adm-card">
+        <div class="adm-form-grid">
+          <div class="adm-field adm-field--5">
+            <label for="historyKeyword">Tìm theo mã đơn hoặc tên khách sạn</label>
+            <input id="historyKeyword" type="search" placeholder="VD: BENTO-..., Đà Nẵng, Phú Quốc, Đã giữ phòng..." />
           </div>
-          <div class="history-lines">
-            <div class="history-line"><span>Cơ sở</span><strong><%= booking.hotelNames || "Chưa có tên cơ sở" %></strong></div>
-            <div class="history-line"><span>Thời gian</span><strong><%= booking.checkinLabel || "-" %> → <%= booking.checkoutLabel || "-" %></strong></div>
-            <div class="history-line"><span>Thanh toán</span><strong><%= booking.paymentMethodLabel %></strong></div>
-            <div class="history-line"><span>Khuyến mãi</span><strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong></div>
-            <div class="history-line"><span>Tiền phòng</span><strong><%= booking.roomTotalFormatted %></strong></div>
-            <div class="history-line"><span>Dịch vụ</span><strong><%= booking.serviceTotalFormatted %></strong></div>
+          <div class="adm-field adm-field--3">
+            <label for="historyStatus">Trạng thái đơn</label>
+            <select id="historyStatus">
+              <option value="">Tất cả trạng thái</option>
+              <option value="Booked">Đang giữ phòng / Sắp đi</option>
+              <option value="Stayed">Đang ở / Đã lưu trú</option>
+              <option value="Paid">Đã thanh toán đủ</option>
+              <option value="Cancelled">Đã hủy đơn</option>
+            </select>
           </div>
-          <div class="history-actions">
-            <a class="history-button history-button--primary" href="/customer/bookings/<%= booking.id %>">Xem chi tiết</a>
-            <a class="history-button" href="<%= booking.invoiceUrl %>">Hóa đơn</a>
-            <% if (["Booked", "Stayed"].includes(String(booking.status))) { %>
-              <a class="history-button" href="/customer/services?booking=<%= booking.id %>">Đặt dịch vụ bổ sung</a>
-            <% } %>
-            <% if (booking.editable) { %>
-              <a class="history-button" href="/customer/bookings/<%= booking.id %>/edit">Sửa đặt phòng</a>
-            <% } %>
-            <% if (booking.cancelable) { %>
-              <a class="history-button" href="#cancel-<%= booking.id %>">Hủy đặt phòng</a>
-            <% } %>
+          <div class="adm-field adm-field--2">
+            <label for="historySort">Sắp xếp theo</label>
+            <select id="historySort">
+              <option value="newest">Mới đặt gần nhất</option>
+              <option value="amount_desc">Tổng tiền cao nhất</option>
+              <option value="amount_asc">Tổng tiền thấp nhất</option>
+            </select>
           </div>
-          <% if (booking.cancelable) { const cancel = booking.cancelPreview || {}; %>
-            <details class="history-cancel" id="cancel-<%= booking.id %>">
-              <summary>Chính sách hủy: <%= cancel.policy?.label || "Đang tính" %> · dự kiến hoàn <%= cancel.refundAmountFormatted || "0 đ" %></summary>
-              <p class="history-muted"><%= cancel.policy?.note || "" %> <%= cancel.statusText || "" %> Luồng xử lý: khách nhập tài khoản nhận hoàn → quản lý duyệt → kế toán chuyển khoản hoàn tiền.</p>
-              <form method="post" action="/customer/bookings/<%= booking.id %>/cancel" onsubmit="return confirm('Bạn xác nhận hủy đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %>?');">
-                <div class="history-cancel-grid">
-                  <div class="history-cancel-field" style="grid-column:1/-1">
-                    <label>Lý do hủy *</label>
-                    <textarea name="reason" required minlength="6" placeholder="Ví dụ: thay đổi lịch trình, đặt nhầm ngày, không thể đến resort..."></textarea>
+          <div class="adm-field adm-field--2" style="justify-content:flex-end">
+            <button class="adm-btn" type="button" id="historyReset">Xóa bộ lọc</button>
+          </div>
+        </div>
+      </section>
+
+      <% if (!bookings.length) { %>
+        <section class="adm-card">
+          <div class="adm-empty">
+            <strong>Bạn chưa có đơn đặt phòng nào</strong>
+            <span>Khi bạn đặt phòng thành công, toàn bộ mã giữ chỗ, lịch nhận – trả phòng và hóa đơn sẽ lưu tại đây.</span>
+          </div>
+        </section>
+      <% } else { %>
+        <div style="display:grid;gap:14px" id="historyGrid">
+          <% bookings.forEach((booking) => {
+            const hotelDisplay = formatHotelList(booking.hotelNames);
+            const dateRangeLabel = (booking.checkinLabel && booking.checkinLabel !== "-")
+              ? `${booking.checkinLabel} → ${booking.checkoutLabel || "—"}`
+              : "Theo lịch ghi trên phiếu phòng";
+          %>
+            <article
+              class="adm-card history-card"
+              data-status="<%= booking.status %>"
+              data-amount="<%= booking.total %>"
+              data-search="<%= [booking.bookingCode, booking.hotelNames, hotelDisplay, booking.statusLabel, booking.paymentMethodLabel, booking.promotion?.name].filter(Boolean).join(' ').toLowerCase() %>"
+            >
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid #eef2f7">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                    <span class="adm-badge <%= statusBadge(booking.status) %>"><%= cleanStatusLabel(booking.status, booking.statusLabel) %></span>
+                    <span class="adm-cell-sub">Đặt lúc <%= booking.createdAtLabel %> · <%= booking.roomCount %> phòng<% if (booking.serviceCount) { %> · <%= booking.serviceCount %> dịch vụ thêm<% } %></span>
                   </div>
-                  <% if (cancel.needsBankInfo) { %>
-                    <div class="history-cancel-field">
-                      <label>Ngân hàng nhận hoàn *</label>
-                      <select name="refund_bank_name" required>
-                        <option value="">Chọn ngân hàng</option>
-                        <option value="Vietcombank">Vietcombank</option>
-                        <option value="VietinBank">VietinBank</option>
-                        <option value="BIDV">BIDV</option>
-                        <option value="Agribank">Agribank</option>
-                        <option value="Techcombank">Techcombank</option>
-                        <option value="MB Bank">MB Bank</option>
-                        <option value="ACB">ACB</option>
-                        <option value="Sacombank">Sacombank</option>
-                        <option value="VPBank">VPBank</option>
-                        <option value="TPBank">TPBank</option>
-                      </select>
-                    </div>
-                    <div class="history-cancel-field">
-                      <label>Số tài khoản *</label>
-                      <input name="refund_account_no" required inputmode="numeric" pattern="[0-9]{4,32}" placeholder="Chỉ nhập số" />
-                    </div>
-                    <div class="history-cancel-field">
-                      <label>Chủ tài khoản *</label>
-                      <input name="refund_account_name" required placeholder="Tên đúng trên ngân hàng" />
-                    </div>
-                    <div class="history-cancel-field" style="grid-column:1/-1">
-                      <label>Ghi chú hoàn tiền</label>
-                      <input name="refund_note" placeholder="Thông tin bổ sung cho quản lý/kế toán nếu có" />
-                    </div>
+                  <h2 style="margin:0;font-size:19px;font-weight:900;color:#0f172a">Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h2>
+                  <p style="margin:4px 0 0;font-size:14px;font-weight:700;color:#1e40af"><%= hotelDisplay %></p>
+                </div>
+                <div style="text-align:right">
+                  <span class="adm-cell-sub" style="display:block">Tổng thanh toán</span>
+                  <strong class="adm-money" style="font-size:21px"><%= String(booking.totalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                </div>
+              </div>
+
+              <div class="adm-grid-4" style="margin-top:12px">
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0">
+                  <span class="adm-cell-sub">Ngày nhận → Ngày trả</span>
+                  <strong style="display:block;margin-top:3px;font-size:13.5px"><%= dateRangeLabel %></strong>
+                </div>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0">
+                  <span class="adm-cell-sub">Hình thức thanh toán</span>
+                  <strong style="display:block;margin-top:3px;font-size:13.5px"><%= booking.paymentMethodLabel || "Chuyển khoản QR" %></strong>
+                </div>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0">
+                  <span class="adm-cell-sub">Tiền phòng &amp; Dịch vụ</span>
+                  <strong style="display:block;margin-top:3px;font-size:13.5px"><%= String(booking.roomTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %> + <%= String(booking.serviceTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                </div>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0">
+                  <span class="adm-cell-sub">Ưu đãi giảm giá</span>
+                  <strong style="display:block;margin-top:3px;font-size:13.5px"><%= booking.promotion ? booking.promotion.name : "Giá niêm yết" %></strong>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px">
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <a class="adm-btn adm-btn--primary adm-btn--sm" href="/customer/bookings/<%= booking.id %>">Xem chi tiết đơn</a>
+                  <a class="adm-btn adm-btn--sm" href="<%= booking.invoiceUrl %>">Mở hóa đơn</a>
+                  <% if (["Booked", "Stayed", "CheckedIn"].includes(String(booking.status))) { %>
+                    <a class="adm-btn adm-btn--sm" href="/customer/services?booking=<%= booking.id %>">+ Đặt thêm ăn sáng / xe đón</a>
+                  <% } %>
+                  <% if (booking.editable) { %>
+                    <a class="adm-btn adm-btn--sm" href="/customer/bookings/<%= booking.id %>/edit">Đổi ngày / Sửa thông tin</a>
                   <% } %>
                 </div>
-                <div class="history-actions">
-                  <button class="history-button" type="submit">Xác nhận hủy đặt phòng</button>
-                </div>
-              </form>
-            </details>
-          <% } %>
-        </article>
-      <% }) %>
-    </section>
-  <% } %>
+                <% if (booking.cancelable) { %>
+                  <a class="adm-btn adm-btn--danger adm-btn--sm" href="#cancel-<%= booking.id %>">Yêu cầu hủy đơn</a>
+                <% } %>
+              </div>
+
+              <% if (booking.cancelable) { const cancel = booking.cancelPreview || {}; %>
+                <details id="cancel-<%= booking.id %>" style="margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid #fecaca;background:#fff1f2">
+                  <summary style="cursor:pointer;font-weight:800;color:#9f1239;font-size:13.5px">
+                    Quy định hủy đơn: <%= cancel.policy?.label || "Theo thời điểm báo hủy" %> · Dự kiến hoàn lại: <%= String(cancel.refundAmountFormatted || "0 đ").replace(/\s*VND$/i, " đ") %> (Bấm để mở phiếu hủy)
+                  </summary>
+                  <p style="margin:8px 0 12px;font-size:13px;line-height:1.55;color:#881337">
+                    <%= String(cancel.policy?.note || "").replace(/SePay/gi, "ngân hàng") %>
+                    <%= String(cancel.statusText || "").replace(/SePay/gi, "ngân hàng") %>
+                    Nếu đơn có tiền cọc được hoàn, bạn chỉ cần điền số tài khoản ngân hàng bên dưới để Quản lý duyệt và Kế toán chuyển khoản trả lại.
+                  </p>
+                  <form method="post" action="/customer/bookings/<%= booking.id %>/cancel" onsubmit="return confirm('Bạn chắc chắn muốn hủy đơn đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %>?');">
+                    <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+                    <div class="adm-form-grid">
+                      <div class="adm-field adm-field--12">
+                        <label>Lý do hủy phòng *</label>
+                        <textarea name="reason" rows="2" required minlength="6" placeholder="VD: Gia đình bận việc đột xuất cần dời lịch chuyến đi..."></textarea>
+                      </div>
+                      <% if (cancel.needsBankInfo) { %>
+                        <div class="adm-field adm-field--4">
+                          <label>Ngân hàng nhận tiền hoàn *</label>
+                          <select name="refund_bank_name" required>
+                            <option value="">— Chọn ngân hàng —</option>
+                            <option value="Vietcombank">Vietcombank</option>
+                            <option value="VietinBank">VietinBank</option>
+                            <option value="BIDV">BIDV</option>
+                            <option value="Agribank">Agribank</option>
+                            <option value="Techcombank">Techcombank</option>
+                            <option value="MB Bank">MB Bank</option>
+                            <option value="ACB">ACB</option>
+                            <option value="Sacombank">Sacombank</option>
+                            <option value="VPBank">VPBank</option>
+                            <option value="TPBank">TPBank</option>
+                          </select>
+                        </div>
+                        <div class="adm-field adm-field--4">
+                          <label>Số tài khoản nhận tiền *</label>
+                          <input name="refund_account_no" required inputmode="numeric" pattern="[0-9]{4,32}" placeholder="Chỉ nhập chữ số" />
+                        </div>
+                        <div class="adm-field adm-field--4">
+                          <label>Họ tên chủ tài khoản *</label>
+                          <input name="refund_account_name" required placeholder="VD: NGUYEN VAN AN" />
+                        </div>
+                        <div class="adm-field adm-field--12">
+                          <label>Ghi chú thêm (không bắt buộc)</label>
+                          <input name="refund_note" placeholder="Ghi chú thêm về tài khoản nhận tiền nếu có..." />
+                        </div>
+                      <% } %>
+                    </div>
+                    <div style="margin-top:12px">
+                      <button class="adm-btn adm-btn--danger-solid adm-btn--sm" type="submit">Xác nhận hủy đơn đặt phòng này</button>
+                    </div>
+                  </form>
+                </details>
+              <% } %>
+            </article>
+          <% }) %>
+        </div>
+      <% } %>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -751,6 +257,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const grid = document.getElementById("historyGrid");
   if (!grid) return;
   const cards = Array.from(grid.querySelectorAll(".history-card"));
+
   document.querySelectorAll('a[href^="#cancel-"]').forEach((link) => {
     link.addEventListener("click", () => {
       const target = document.querySelector(link.getAttribute("href"));
@@ -775,6 +282,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const rawStatus = String(card.dataset.status || "");
       const matchStatus = !statusValue
         || rawStatus === statusValue
+        || (statusValue === "Booked" && ["Booked", "Moi"].includes(rawStatus))
         || (statusValue === "Cancelled" && ["DaHuy", "Cancelled"].includes(rawStatus))
         || (statusValue === "Stayed" && ["Stayed", "CheckedIn", "CheckedOut"].includes(rawStatus));
       card.style.display = matchText && matchStatus ? "" : "none";
@@ -792,5 +300,5 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 </script>
-<%- include("../partials/customer-background") %>
+
 <%- include("../partials/footer") %>

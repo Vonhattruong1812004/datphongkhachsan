@@ -5,1119 +5,221 @@
   const stats = payload.stats || {};
   const quickTopics = payload.quickTopics || [];
   const recentBookings = payload.recentBookings || [];
-  const advisoryMoments = payload.advisoryMoments || [];
   const channels = payload.channels || [];
-  const favoriteHotels = payload.favoriteHotels || [];
-  const supportState = payload.supportState || {};
-  const journeyActions = payload.journeyActions || [];
-  const supportPlaybooks = payload.supportPlaybooks || [];
   const advisoryTickets = payload.advisoryTickets || [];
   const displayName = profile.tenKh || user?.displayName || "Quý khách";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+
+  const topicBadgeLabel = (key) => ({
+    room: "Chọn phòng",
+    booking: "Đơn đặt phòng",
+    stay: "Trước ngày đi",
+    service: "Dịch vụ đi kèm",
+    support: "Nhân viên hỗ trợ",
+    ai: "Trợ lý trả lời ngay",
+    feedback: "Hộp tin nhân viên",
+    zalo: "Nhắn Zalo 24/7"
+  }[String(key || "").toLowerCase()] || "Tư vấn");
+
+  const cleanCopy = (text) => String(text || "")
+    .replace(/CSKH tiếp nhận theo SLA/gi, "Nhân viên phản hồi trong giờ trực")
+    .replace(/ticket/gi, "câu hỏi")
+    .replace(/check-in/gi, "nhận phòng")
+    .replace(/eKYC/gi, "ảnh CCCD")
+    .replace(/booking/gi, "đơn đặt phòng")
+    .replace(/CSKH/g, "nhân viên hỗ trợ")
+    .replace(/hỗ trợ\s+hỗ trợ/gi, "hỗ trợ trực tiếp");
+
+  const bookingStatusInfo = (booking) => {
+    const raw = String(booking.status || booking.statusLabel || "");
+    if (raw === "Moi" || raw === "Mới" || raw === "PendingDeposit") return { cls: "adm-badge--warn", label: "Chờ thanh toán cọc" };
+    if (raw === "Booked" || raw === "Confirmed" || raw === "DaDat" || raw === "Đã đặt") return { cls: "adm-badge--ok", label: "Đã giữ phòng" };
+    if (raw === "Stayed" || raw === "DangO") return { cls: "adm-badge--info", label: "Đang lưu trú" };
+    if (raw === "Cancelled" || raw === "DaHuy") return { cls: "adm-badge--danger", label: "Đã hủy đơn" };
+    return { cls: "adm-badge--ok", label: booking.statusLabel || "Đã giữ phòng" };
+  };
 %>
-<style>
-  body{background:radial-gradient(circle at 8% 8%,rgba(14,165,233,.24),transparent 30%),radial-gradient(circle at 88% 10%,rgba(20,184,166,.22),transparent 32%),radial-gradient(circle at 52% 100%,rgba(251,113,133,.16),transparent 38%),linear-gradient(135deg,#f8fffe 0%,#eefbff 44%,#fff8f1 100%);color:#102033}
-  .adv-shell{position:relative;overflow:hidden;max-width:1260px;margin:0 auto;padding:34px 18px 64px}
-  .adv-shell::before,.adv-shell::after{content:"";position:absolute;pointer-events:none;border-radius:999px;z-index:-1;opacity:.42;animation:adv-orbit 14s ease-in-out infinite alternate}
-  .adv-shell::before{right:-180px;top:-240px;width:520px;height:520px;background:conic-gradient(from 120deg,rgba(14,165,233,.42),rgba(20,184,166,.36),rgba(250,204,21,.28),rgba(251,113,133,.20),rgba(14,165,233,.42))}
-  .adv-shell::after{left:-210px;bottom:-260px;width:520px;height:520px;background:conic-gradient(from 30deg,rgba(251,113,133,.22),rgba(245,158,11,.20),rgba(45,212,191,.28),rgba(14,165,233,.20),rgba(251,113,133,.22));animation-delay:-4s}
-  .adv-hero,.adv-stat,.adv-panel,.adv-card,.adv-channel,.adv-booking,.adv-status,.adv-ticket,.adv-step{border:1px solid rgba(16,32,51,.10);background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.72));box-shadow:0 26px 72px rgba(12,39,64,.12);backdrop-filter:blur(22px)}
-  .adv-hero{position:relative;overflow:hidden;border-radius:38px;padding:32px;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;align-items:center}
-  .adv-hero::before{content:"";position:absolute;right:46px;top:30px;width:132px;height:132px;border-radius:42px;background:linear-gradient(135deg,rgba(14,165,233,.24),rgba(20,184,166,.18),rgba(251,113,133,.15));transform:rotate(18deg);animation:adv-breathe 5.5s ease-in-out infinite}
-  .adv-kicker{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:7px 12px;border:1px solid rgba(20,184,166,.18);background:rgba(20,184,166,.12);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .adv-dot{width:8px;height:8px;border-radius:999px;background:#14b8a6;box-shadow:0 0 0 7px rgba(20,184,166,.12);animation:adv-pulse 1.8s ease-in-out infinite}
-  .adv-hero h1{position:relative;margin:20px 0 12px;color:#102033;font-size:clamp(40px,6vw,74px);line-height:.92;letter-spacing:-.07em}
-  .adv-hero h1 span{color:transparent;background:linear-gradient(100deg,#0284c7,#0f766e 46%,#fb7185);-webkit-background-clip:text;background-clip:text}
-  .adv-muted{color:#5f778f;font-size:14px;line-height:1.65}
-  .adv-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
-  .adv-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border-radius:999px;border:1px solid rgba(18,48,71,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:9px 15px;font-size:13px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 12px 28px rgba(12,39,64,.08);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .adv-button:hover{transform:translateY(-2px);border-color:rgba(14,165,233,.28);box-shadow:0 18px 40px rgba(12,39,64,.12)}
-  .adv-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e)}
-  .adv-button--support{border-color:rgba(251,113,133,.18);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(255,241,242,.88));color:#be123c}
-  .adv-focus{position:relative;z-index:1;border-radius:28px;padding:20px;background:rgba(255,255,255,.62);border:1px solid rgba(16,32,51,.08)}
-  .adv-focus strong{display:block;color:#102033;font-size:28px;letter-spacing:-.05em}
-  .adv-focus span{display:block;margin-top:8px;color:#5f778f;font-size:13px;line-height:1.6}
-  .adv-status{border-radius:28px;padding:18px;margin:18px 0 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
-  .adv-status h2{margin:0;color:#102033;font-size:24px;letter-spacing:-.04em}
-  .adv-status p{margin:6px 0 0;color:#5f778f;font-size:14px;line-height:1.55}
-  .adv-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}
-  .adv-stat{border-radius:24px;padding:17px}
-  .adv-stat span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .adv-stat strong{display:block;margin-top:8px;color:#102033;font-size:28px;letter-spacing:-.05em}
-  .adv-layout{display:grid;grid-template-columns:minmax(0,1.1fr) .9fr;gap:18px;align-items:start}
-  .adv-panel{border-radius:30px;padding:22px}
-  .adv-panel-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:16px}
-  .adv-panel h2{margin:0;color:#102033;font-size:30px;letter-spacing:-.05em}
-  .adv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-  .adv-card{position:relative;overflow:hidden;border-radius:28px;padding:18px}
-  .adv-card::before{content:"";position:absolute;right:-34px;top:-34px;width:120px;height:120px;border-radius:999px;background:radial-gradient(circle,rgba(14,165,233,.14),transparent 70%)}
-  .adv-badge{display:inline-flex;border-radius:999px;padding:6px 10px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.06em;text-transform:uppercase}
-  .adv-card h3,.adv-channel h3,.adv-booking h3{margin:12px 0 8px;color:#102033;font-size:24px;letter-spacing:-.045em}
-  .adv-card p,.adv-channel p,.adv-booking p{margin:0;color:#5f778f;font-size:14px;line-height:1.6}
-  .adv-meta-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-  .adv-mini{display:inline-flex;align-items:center;min-height:28px;border-radius:999px;padding:5px 9px;background:rgba(14,165,233,.10);border:1px solid rgba(14,165,233,.14);color:#0369a1;font-size:11px;font-weight:950}
-  .adv-card-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-  .adv-chip-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-  .adv-chip{display:inline-flex;align-items:center;border-radius:999px;padding:8px 11px;border:1px solid rgba(16,32,51,.08);background:rgba(255,255,255,.72);color:#14314b;font-size:12px;font-weight:900}
-  .adv-moments{display:grid;gap:12px}
-  .adv-line{border-radius:22px;padding:16px;border:1px solid rgba(16,32,51,.08);background:rgba(255,255,255,.62)}
-  .adv-line span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .adv-line strong{display:block;margin-top:7px;color:#102033;font-size:18px}
-  .adv-line p{margin:8px 0 0;color:#5f778f;font-size:13px;line-height:1.55}
-  .adv-step-list,.adv-ticket-list{display:grid;gap:12px}
-  .adv-step,.adv-ticket{border-radius:24px;padding:16px}
-  .adv-step-head,.adv-ticket-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
-  .adv-step h3,.adv-ticket h3{margin:0;color:#102033;font-size:18px;letter-spacing:-.035em}
-  .adv-step p,.adv-ticket p{margin:9px 0 0;color:#5f778f;font-size:13px;line-height:1.55}
-  .adv-step .adv-button{margin-top:12px}
-  .adv-tone{display:inline-flex;border-radius:999px;padding:6px 9px;font-size:11px;font-weight:1000;border:1px solid rgba(16,32,51,.08);background:rgba(148,163,184,.12);color:#475569;white-space:nowrap}
-  .adv-tone.is-done{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.16);color:#047857}
-  .adv-tone.is-active{background:rgba(14,165,233,.12);border-color:rgba(14,165,233,.16);color:#0369a1}
-  .adv-tone.is-warn{background:rgba(245,158,11,.13);border-color:rgba(245,158,11,.18);color:#b45309}
-  .adv-channel-list,.adv-booking-list{display:grid;gap:12px}
-  .adv-channel,.adv-booking{border-radius:24px;padding:18px}
-  .adv-channel .adv-button,.adv-booking .adv-button{margin-top:14px}
-  .adv-empty{border:1px dashed rgba(16,32,51,.14);border-radius:24px;padding:22px;background:rgba(255,255,255,.58);color:#5f778f}
-  @keyframes adv-orbit{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,24px,0) rotate(14deg)}}
-  @keyframes adv-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.68}}
-  @keyframes adv-breathe{0%,100%{transform:rotate(18deg) scale(1)}50%{transform:rotate(25deg) scale(1.04)}}
-  @media(max-width:1080px){.adv-hero,.adv-layout{grid-template-columns:1fr}.adv-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.adv-status{grid-template-columns:1fr}}
-  @media(max-width:700px){.adv-shell{padding:22px 12px 48px}.adv-hero,.adv-panel,.adv-stat,.adv-card,.adv-channel,.adv-booking,.adv-status,.adv-step,.adv-ticket{border-radius:26px;padding:20px}.adv-stats,.adv-grid{grid-template-columns:1fr}.adv-focus{display:none}}
 
-  /* Customer UC6 visual pass only: galaxy support hub with clear card separation. */
-  body{
-    background:
-      radial-gradient(circle at 12% 13%,rgba(34,211,238,.18),transparent 28%),
-      radial-gradient(circle at 78% 7%,rgba(168,85,247,.22),transparent 32%),
-      radial-gradient(circle at 86% 88%,rgba(250,204,21,.12),transparent 32%),
-      linear-gradient(135deg,#04111f 0%,#11153c 48%,#210c35 100%);
-    color:#f8fafc;
-  }
-  .adv-shell{
-    max-width:1280px;
-    display:flex;
-    flex-direction:column;
-    gap:22px;
-    color:#f8fafc;
-    isolation:isolate;
-  }
-  .adv-shell::before{
-    inset:0;
-    right:auto;
-    top:auto;
-    width:auto;
-    height:auto;
-    border-radius:0;
-    opacity:.60;
-    background:
-      radial-gradient(circle at 8% 22%,rgba(255,255,255,.72) 0 1px,transparent 2px),
-      radial-gradient(circle at 28% 62%,rgba(125,211,252,.74) 0 1px,transparent 2px),
-      radial-gradient(circle at 52% 18%,rgba(255,255,255,.68) 0 1px,transparent 2px),
-      radial-gradient(circle at 74% 36%,rgba(253,230,138,.72) 0 1px,transparent 2px),
-      radial-gradient(circle at 92% 76%,rgba(255,255,255,.66) 0 1px,transparent 2px);
-    animation:none;
-  }
-  .adv-shell::after{
-    width:780px;
-    height:780px;
-    left:auto;
-    right:-270px;
-    bottom:-350px;
-    border-radius:999px;
-    opacity:.42;
-    background:
-      radial-gradient(circle at 42% 45%,rgba(103,232,249,.28),transparent 0 24%,rgba(167,139,250,.20) 25% 42%,transparent 43%),
-      conic-gradient(from 140deg,rgba(34,211,238,.24),rgba(251,113,133,.18),rgba(250,204,21,.15),rgba(34,211,238,.24));
-    animation:adv-orbit 18s ease-in-out infinite alternate;
-  }
-  .adv-hero,
-  .adv-status,
-  .adv-panel{
-    border:1px solid rgba(125,211,252,.34);
-    background:
-      radial-gradient(circle at 12% 18%,rgba(34,211,238,.16),transparent 30%),
-      radial-gradient(circle at 90% 6%,rgba(168,85,247,.18),transparent 34%),
-      linear-gradient(145deg,rgba(8,18,36,.94),rgba(14,24,52,.88));
-    box-shadow:0 24px 70px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.08);
-    backdrop-filter:blur(22px);
-  }
-  .adv-hero{
-    border-radius:28px;
-    padding:34px;
-    gap:26px;
-  }
-  .adv-hero::before{
-    width:180px;
-    height:180px;
-    right:70px;
-    top:52px;
-    border-radius:999px;
-    background:
-      radial-gradient(circle at 40% 35%,rgba(255,255,255,.95) 0 8%,rgba(253,230,138,.90) 9% 15%,rgba(34,211,238,.48) 16% 32%,rgba(139,92,246,.28) 33% 48%,transparent 49%),
-      conic-gradient(from 80deg,rgba(34,211,238,.30),rgba(251,113,133,.20),rgba(250,204,21,.20),rgba(34,211,238,.30));
-    box-shadow:0 0 90px rgba(34,211,238,.30);
-    opacity:.75;
-  }
-  .adv-kicker{
-    border:1px solid rgba(125,211,252,.38);
-    background:rgba(8,18,36,.72);
-    color:#a7f3d0;
-    letter-spacing:0;
-    box-shadow:0 16px 34px rgba(8,145,178,.16);
-  }
-  .adv-dot{background:#5eead4;box-shadow:0 0 0 7px rgba(94,234,212,.16)}
-  .adv-hero h1,
-  .adv-status h2,
-  .adv-panel h2{
-    color:#ffffff;
-    letter-spacing:0;
-    text-shadow:0 12px 34px rgba(0,0,0,.38);
-  }
-  .adv-hero h1{
-    max-width:770px;
-    font-size:clamp(44px,5.8vw,76px);
-    line-height:.96;
-  }
-  .adv-hero h1 span{
-    background:linear-gradient(96deg,#67e8f9 0%,#86efac 34%,#fde68a 66%,#f9a8d4 100%);
-    -webkit-background-clip:text;
-    background-clip:text;
-  }
-  .adv-muted,
-  .adv-status p,
-  .adv-panel > .adv-muted,
-  .adv-panel-head .adv-muted{
-    color:#dbeafe;
-    font-weight:800;
-  }
-  .adv-actions{gap:12px;margin-top:22px}
-  .adv-button{
-    min-height:48px;
-    border:1px solid rgba(186,230,253,.42);
-    background:rgba(255,255,255,.94);
-    color:#071626;
-    font-size:14px;
-    font-weight:1000;
-    box-shadow:0 14px 36px rgba(0,0,0,.18);
-  }
-  .adv-button:hover{
-    border-color:rgba(253,230,138,.72);
-    box-shadow:0 18px 48px rgba(34,211,238,.20);
-  }
-  .adv-button--primary{
-    color:#061826;
-    border-color:rgba(255,255,255,.38);
-    background:linear-gradient(135deg,#facc15 0%,#fb7185 50%,#8b5cf6 100%);
-    box-shadow:0 20px 54px rgba(251,113,133,.26);
-  }
-  .adv-button--support{
-    color:#061826;
-    border-color:rgba(255,255,255,.36);
-    background:linear-gradient(135deg,#67e8f9 0%,#a7f3d0 52%,#fde68a 100%);
-  }
-  .adv-focus{
-    border:2px solid rgba(186,230,253,.72);
-    background:rgba(255,255,255,.95);
-    color:#0f2d42;
-    box-shadow:0 18px 46px rgba(0,0,0,.18);
-  }
-  .adv-focus strong,
-  .adv-focus span{color:#0f2d42}
-  .adv-focus span{font-weight:800}
-  .adv-status{
-    margin:0;
-    border-radius:26px;
-    padding:22px;
-  }
-  .adv-stats{
-    gap:18px;
-    margin:0;
-  }
-  .adv-stat{
-    min-height:116px;
-    border:2px solid rgba(255,255,255,.36);
-    border-radius:23px;
-    color:#ffffff;
-    box-shadow:0 20px 48px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.24);
-  }
-  .adv-stat:nth-child(1){background:linear-gradient(135deg,#20dfc0 0%,#2da9ff 100%)}
-  .adv-stat:nth-child(2){background:linear-gradient(135deg,#ffd166 0%,#fb7185 100%)}
-  .adv-stat:nth-child(3){background:linear-gradient(135deg,#84f68b 0%,#16c7d6 100%)}
-  .adv-stat:nth-child(4){background:linear-gradient(135deg,#a78bfa 0%,#f472b6 100%)}
-  .adv-stat span,
-  .adv-stat strong{
-    color:#ffffff;
-    letter-spacing:0;
-    text-shadow:0 2px 12px rgba(0,0,0,.30);
-  }
-  .adv-stat span{font-size:13px}
-  .adv-stat strong{font-size:34px}
-  .adv-layout{
-    gap:22px;
-  }
-  .adv-panel{
-    border-radius:26px;
-    padding:24px;
-  }
-  .adv-panel-head{gap:16px;margin-bottom:18px}
-  .adv-panel h2{font-size:34px}
-  .adv-grid{gap:16px}
-  .adv-card{
-    min-height:258px;
-    border:2px solid rgba(255,255,255,.36);
-    border-radius:24px;
-    color:#ffffff;
-    box-shadow:0 20px 48px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.22);
-  }
-  .adv-card:nth-child(1){background:linear-gradient(135deg,#38bdf8 0%,#2dd4bf 52%,#22c55e 100%)}
-  .adv-card:nth-child(2){background:linear-gradient(135deg,#facc15 0%,#fb7185 56%,#8b5cf6 100%)}
-  .adv-card:nth-child(3){background:linear-gradient(135deg,#60a5fa 0%,#818cf8 52%,#c084fc 100%)}
-  .adv-card:nth-child(4){background:linear-gradient(135deg,#34d399 0%,#22d3ee 52%,#3b82f6 100%)}
-  .adv-card:nth-child(5){background:linear-gradient(135deg,#fb7185 0%,#f59e0b 48%,#a78bfa 100%)}
-  .adv-card:nth-child(6){background:linear-gradient(135deg,#2dd4bf 0%,#38bdf8 52%,#2563eb 100%)}
-  .adv-card::before{
-    width:170px;
-    height:170px;
-    background:radial-gradient(circle,rgba(255,255,255,.28),transparent 70%);
-  }
-  .adv-card h3,
-  .adv-card p{
-    color:#ffffff;
-    text-shadow:0 2px 14px rgba(0,0,0,.26);
-  }
-  .adv-card h3,
-  .adv-channel h3,
-  .adv-booking h3{
-    letter-spacing:0;
-  }
-  .adv-card p{font-weight:850}
-  .adv-badge,
-  .adv-mini,
-  .adv-chip,
-  .adv-tone{
-    letter-spacing:0;
-  }
-  .adv-card .adv-badge{
-    background:rgba(8,18,36,.72);
-    border-color:rgba(255,255,255,.28);
-    color:#ffffff;
-  }
-  .adv-card .adv-mini{
-    background:rgba(255,255,255,.92);
-    border-color:rgba(255,255,255,.34);
-    color:#0f2d42;
-  }
-  .adv-card .adv-button{
-    background:rgba(255,255,255,.96);
-    color:#071626;
-  }
-  .adv-step,
-  .adv-ticket,
-  .adv-channel,
-  .adv-booking,
-  .adv-line,
-  .adv-empty{
-    border:2px solid rgba(186,230,253,.70);
-    border-radius:20px;
-    background:rgba(255,255,255,.95);
-    color:#0f2d42;
-    box-shadow:0 14px 36px rgba(0,0,0,.13);
-  }
-  .adv-step,
-  .adv-ticket,
-  .adv-channel,
-  .adv-booking{padding:18px}
-  .adv-step h3,
-  .adv-ticket h3,
-  .adv-channel h3,
-  .adv-booking h3,
-  .adv-line strong{
-    color:#0f2d42;
-  }
-  .adv-step p,
-  .adv-ticket p,
-  .adv-channel p,
-  .adv-booking p,
-  .adv-line p,
-  .adv-line span,
-  .adv-empty{
-    color:#5b7184;
-    font-weight:800;
-  }
-  .adv-step-list,
-  .adv-ticket-list,
-  .adv-channel-list,
-  .adv-booking-list,
-  .adv-moments{
-    gap:14px;
-  }
-  .adv-badge{
-    background:rgba(14,165,233,.13);
-    border-color:rgba(14,165,233,.22);
-    color:#075985;
-  }
-  .adv-mini{
-    background:rgba(14,165,233,.13);
-    border-color:rgba(14,165,233,.22);
-    color:#075985;
-  }
-  .adv-chip{
-    border:2px solid rgba(186,230,253,.70);
-    background:#ffffff;
-    color:#0f2d42;
-    box-shadow:0 8px 20px rgba(0,0,0,.10);
-  }
-  .adv-tone{
-    border-color:rgba(100,116,139,.18);
-    background:rgba(100,116,139,.12);
-    color:#334155;
-  }
-  .adv-tone.is-done{background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.22);color:#047857}
-  .adv-tone.is-active{background:rgba(14,165,233,.15);border-color:rgba(14,165,233,.22);color:#0369a1}
-  .adv-tone.is-warn{background:rgba(245,158,11,.17);border-color:rgba(245,158,11,.24);color:#92400e}
-  .adv-step-head,
-  .adv-ticket-head{
-    align-items:flex-start;
-  }
-  @media(max-width:1080px){
-    .adv-hero,
-    .adv-layout{grid-template-columns:1fr}
-    .adv-status{grid-template-columns:1fr}
-  }
-  @media(max-width:700px){
-    .adv-shell{padding:20px 12px 46px;gap:18px}
-    .adv-hero,
-    .adv-status,
-    .adv-panel{border-radius:22px;padding:18px}
-    .adv-hero h1{font-size:42px}
-    .adv-hero::before{right:-44px;top:112px;opacity:.32}
-    .adv-stats,
-    .adv-grid{grid-template-columns:1fr;gap:12px}
-    .adv-layout{gap:18px}
-    .adv-card{min-height:auto}
-    .adv-button{width:100%}
-    .adv-step-head,
-    .adv-ticket-head{display:grid}
-  }
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/advisory" }) %>
 
-  /* Final customer advisory UI: clean white-blue support workspace. */
-  body{
-    background:#f4f8ff!important;
-    color:#102033!important;
-  }
-  body:has(.adv-shell) .floating-assist{
-    display:none!important;
-  }
-  .adv-shell{
-    width:min(1420px, calc(100vw - 36px));
-    max-width:1420px;
-    margin:0 auto;
-    padding:10px 18px 32px!important;
-    gap:12px!important;
-    display:flex;
-    flex-direction:column;
-    overflow:hidden!important;
-    background:linear-gradient(180deg,#eaf4ff 0,#f7fbff 138px,#ffffff 100%);
-    color:#102033!important;
-  }
-  .adv-shell::before,
-  .adv-shell::after,
-  .adv-hero::before,
-  .adv-card::before{
-    display:none!important;
-    content:none!important;
-    width:0!important;
-    height:0!important;
-    animation:none!important;
-    opacity:0!important;
-  }
-  .adv-shell,
-  .adv-shell *,
-  .adv-shell *::before,
-  .adv-shell *::after{
-    box-sizing:border-box!important;
-    max-width:100%;
-  }
-  .adv-hero,
-  .adv-status,
-  .adv-panel,
-  .adv-card,
-  .adv-step,
-  .adv-ticket,
-  .adv-channel,
-  .adv-booking,
-  .adv-line,
-  .adv-empty{
-    border:1px solid #c9e0fb!important;
-    border-radius:14px!important;
-    background:#ffffff!important;
-    color:#102033!important;
-    box-shadow:0 8px 22px rgba(0,59,149,.07)!important;
-    -webkit-backdrop-filter:none!important;
-    backdrop-filter:none!important;
-  }
-  .adv-hero{
-    min-height:70px!important;
-    padding:14px 18px 14px 30px!important;
-    display:grid!important;
-    grid-template-columns:minmax(0,1fr) auto!important;
-    gap:12px!important;
-    align-items:center!important;
-    overflow:hidden!important;
-    background:linear-gradient(135deg,#0071e8 0%,#006ce4 52%,#003b95 100%)!important;
-    position:relative!important;
-  }
-  .adv-hero::after{
-    content:""!important;
-    display:block!important;
-    position:absolute;
-    left:16px;
-    top:13px;
-    bottom:13px;
-    width:5px;
-    border-radius:999px;
-    background:#ffffff;
-  }
-  .adv-hero > div{
-    position:relative;
-    z-index:2;
-    min-width:0;
-  }
-  .adv-hero .adv-kicker,
-  .adv-hero .adv-muted,
-  .adv-dot,
-  .adv-focus{
-    display:none!important;
-  }
-  .adv-hero h1{
-    margin:0!important;
-    max-width:none!important;
-    color:#ffffff!important;
-    -webkit-text-fill-color:#ffffff!important;
-    background:none!important;
-    font-size:32px!important;
-    line-height:1.1!important;
-    letter-spacing:0!important;
-    text-shadow:none!important;
-  }
-  .adv-hero h1 span{
-    color:#ffffff!important;
-    -webkit-text-fill-color:#ffffff!important;
-    background:none!important;
-    -webkit-background-clip:initial!important;
-    background-clip:initial!important;
-  }
-  .adv-hero .adv-actions{
-    margin:0!important;
-    position:relative;
-    z-index:2;
-    justify-content:flex-end;
-  }
-  .adv-hero .adv-button{
-    min-height:34px!important;
-    padding:7px 11px!important;
-    border-color:rgba(255,255,255,.58)!important;
-    background:#ffffff!important;
-    color:#003b95!important;
-    font-size:12px!important;
-    box-shadow:0 10px 22px rgba(0,59,149,.14)!important;
-  }
-  .adv-hero .adv-button:not(:last-child){
-    display:none!important;
-  }
-  .adv-status{
-    margin:0!important;
-    padding:14px 16px!important;
-    display:grid!important;
-    grid-template-columns:minmax(0,1fr) auto!important;
-    gap:12px!important;
-    align-items:center!important;
-    background:#ffffff!important;
-  }
-  .adv-status h2{
-    color:#102033!important;
-    font-size:22px!important;
-    line-height:1.15!important;
-    margin:0!important;
-    letter-spacing:0!important;
-    text-shadow:none!important;
-  }
-  .adv-status p,
-  .adv-muted,
-  .adv-card p,
-  .adv-channel p,
-  .adv-booking p,
-  .adv-step p,
-  .adv-ticket p,
-  .adv-line p,
-  .adv-line span,
-  .adv-empty{
-    color:#64748b!important;
-    font-size:13px!important;
-    font-weight:750!important;
-    line-height:1.5!important;
-    text-shadow:none!important;
-  }
-  .adv-status .adv-actions{
-    margin:0!important;
-  }
-  .adv-stats{
-    display:none!important;
-  }
-  .adv-layout{
-    grid-template-columns:minmax(0,1fr) 390px!important;
-    gap:14px!important;
-    align-items:start!important;
-  }
-  .adv-panel{
-    padding:16px!important;
-  }
-  .adv-panel + .adv-panel{
-    margin-top:14px!important;
-  }
-  .adv-panel-head{
-    margin-bottom:12px!important;
-    padding-bottom:10px!important;
-    border-bottom:1px solid #dbeafe!important;
-    align-items:center!important;
-  }
-  .adv-panel h2{
-    color:#102033!important;
-    font-size:24px!important;
-    line-height:1.18!important;
-    letter-spacing:0!important;
-    text-shadow:none!important;
-  }
-  .adv-panel-head .adv-muted{
-    display:none!important;
-  }
-  .adv-grid{
-    grid-template-columns:repeat(2,minmax(0,1fr))!important;
-    gap:12px!important;
-  }
-  .adv-card{
-    min-height:0!important;
-    padding:14px!important;
-    display:flex!important;
-    flex-direction:column!important;
-    overflow:hidden!important;
-  }
-  .adv-card h3,
-  .adv-channel h3,
-  .adv-booking h3,
-  .adv-step h3,
-  .adv-ticket h3,
-  .adv-line strong{
-    color:#102033!important;
-    font-size:18px!important;
-    line-height:1.22!important;
-    letter-spacing:0!important;
-    text-shadow:none!important;
-    overflow-wrap:anywhere;
-  }
-  .adv-card .adv-card-actions{
-    margin-top:auto!important;
-    padding-top:12px!important;
-  }
-  .adv-card .adv-button{
-    flex:1;
-  }
-  .adv-badge,
-  .adv-mini,
-  .adv-chip,
-  .adv-tone{
-    min-height:28px!important;
-    border:1px solid #bfdbfe!important;
-    border-radius:999px!important;
-    background:#eff6ff!important;
-    color:#003b95!important;
-    padding:5px 9px!important;
-    font-size:11px!important;
-    font-weight:950!important;
-    letter-spacing:0!important;
-    text-transform:none!important;
-    box-shadow:none!important;
-    text-shadow:none!important;
-  }
-  .adv-tone.is-done{border-color:#bbf7d0!important;background:#dcfce7!important;color:#047857!important}
-  .adv-tone.is-active{border-color:#bae6fd!important;background:#e0f2fe!important;color:#0369a1!important}
-  .adv-tone.is-warn{border-color:#fde68a!important;background:#fef3c7!important;color:#92400e!important}
-  .adv-actions,
-  .adv-card-actions,
-  .adv-meta-row,
-  .adv-chip-grid{
-    display:flex!important;
-    flex-wrap:wrap!important;
-    gap:8px!important;
-  }
-  .adv-button{
-    min-height:40px!important;
-    border:1px solid #bfdbfe!important;
-    border-radius:8px!important;
-    background:#ffffff!important;
-    color:#003b95!important;
-    padding:8px 13px!important;
-    font-size:13px!important;
-    font-weight:950!important;
-    box-shadow:0 8px 18px rgba(0,59,149,.08)!important;
-    transform:none!important;
-  }
-  .adv-button:hover{
-    border-color:#006ce4!important;
-    background:#eff6ff!important;
-    box-shadow:0 12px 24px rgba(0,108,228,.12)!important;
-  }
-  .adv-button--primary{
-    border-color:#006ce4!important;
-    background:#006ce4!important;
-    color:#ffffff!important;
-  }
-  .adv-button--support{
-    border-color:#13c2c2!important;
-    background:#ecfeff!important;
-    color:#075985!important;
-  }
-  .adv-step-list,
-  .adv-ticket-list,
-  .adv-channel-list,
-  .adv-booking-list,
-  .adv-moments{
-    gap:10px!important;
-  }
-  .adv-step,
-  .adv-ticket,
-  .adv-channel,
-  .adv-booking,
-  .adv-line{
-    padding:12px!important;
-  }
-  .adv-step-head,
-  .adv-ticket-head{
-    align-items:flex-start!important;
-  }
-  .adv-line{
-    box-shadow:none!important;
-    background:#f8fbff!important;
-  }
-  .adv-channel .adv-button,
-  .adv-booking .adv-button,
-  .adv-step .adv-button{
-    margin-top:10px!important;
-  }
-  .adv-empty{
-    padding:16px!important;
-    background:#f8fbff!important;
-    border-style:dashed!important;
-  }
-  @media(max-width:1080px){
-    .adv-layout{
-      grid-template-columns:1fr!important;
-    }
-  }
-  @media(max-width:760px){
-    .adv-shell{
-      width:min(100%, calc(100vw - 24px));
-      padding:10px 12px 28px!important;
-    }
-    .adv-hero{
-      grid-template-columns:1fr!important;
-      min-height:58px!important;
-      gap:10px!important;
-      padding:13px 16px 13px 28px!important;
-    }
-    .adv-hero h1{
-      font-size:28px!important;
-    }
-    .adv-hero .adv-actions{
-      justify-content:flex-start!important;
-    }
-    .adv-status{
-      grid-template-columns:1fr!important;
-    }
-    .adv-grid{
-      grid-template-columns:1fr!important;
-    }
-    .adv-button{
-      width:100%!important;
-    }
-  }
-
-  /* Customer advisory final layout: compact, white-blue, action focused. */
-  body:has(.adv-shell) .floating-assist{
-    display:block!important;
-  }
-  .adv-status,
-  .adv-hidden-panel{
-    display:none!important;
-  }
-  .adv-shell{
-    width:min(1360px, calc(100vw - 32px));
-    max-width:1360px;
-    padding:14px 16px 36px!important;
-    background:linear-gradient(180deg,#edf6ff 0,#f8fbff 170px,#ffffff 100%)!important;
-  }
-  .adv-hero{
-    min-height:64px!important;
-    border-radius:8px!important;
-    padding:13px 16px 13px 28px!important;
-    background:linear-gradient(135deg,#0071e8 0%,#006ce4 54%,#003b95 100%)!important;
-  }
-  .adv-hero h1{
-    font-size:28px!important;
-    font-weight:1000!important;
-  }
-  .adv-hero .adv-button{
-    width:auto!important;
-    min-height:34px!important;
-    border-radius:8px!important;
-    padding:7px 12px!important;
-  }
-  .adv-layout{
-    grid-template-columns:minmax(0,1fr) 360px!important;
-    gap:14px!important;
-  }
-  .adv-panel{
-    border-radius:8px!important;
-    padding:14px!important;
-  }
-  .adv-panel + .adv-panel{
-    margin-top:12px!important;
-  }
-  .adv-panel-head{
-    margin-bottom:10px!important;
-    padding-bottom:10px!important;
-  }
-  .adv-panel h2{
-    font-size:22px!important;
-    font-weight:1000!important;
-  }
-  .adv-grid{
-    grid-template-columns:repeat(2,minmax(0,1fr))!important;
-    gap:10px!important;
-  }
-  .adv-card{
-    min-height:190px!important;
-    padding:12px!important;
-    border-radius:8px!important;
-  }
-  .adv-card:last-child:nth-child(odd){
-    grid-column:1 / -1!important;
-    min-height:150px!important;
-  }
-  .adv-card h3,
-  .adv-channel h3,
-  .adv-booking h3,
-  .adv-step h3,
-  .adv-ticket h3{
-    margin:9px 0 6px!important;
-    font-size:17px!important;
-  }
-  .adv-card p,
-  .adv-channel p,
-  .adv-booking p,
-  .adv-ticket p{
-    display:-webkit-box;
-    -webkit-line-clamp:2;
-    -webkit-box-orient:vertical;
-    overflow:hidden;
-  }
-  .adv-booking p{
-    -webkit-line-clamp:1;
-  }
-  .adv-badge,
-  .adv-mini,
-  .adv-chip,
-  .adv-tone{
-    width:max-content!important;
-    min-height:24px!important;
-    padding:4px 8px!important;
-    font-size:11px!important;
-  }
-  .adv-button{
-    min-height:36px!important;
-    border-radius:8px!important;
-    padding:7px 11px!important;
-    font-size:12px!important;
-  }
-  .adv-button--primary{
-    background:#006ce4!important;
-  }
-  .adv-step,
-  .adv-ticket,
-  .adv-channel,
-  .adv-booking{
-    border-radius:8px!important;
-    padding:12px!important;
-  }
-  .adv-channel-list,
-  .adv-booking-list,
-  .adv-ticket-list{
-    gap:9px!important;
-  }
-  #advisoryTickets{
-    margin-top:12px!important;
-  }
-  @media(max-width:1080px){
-    .adv-layout{
-      grid-template-columns:1fr!important;
-    }
-  }
-  @media(max-width:760px){
-    .adv-shell{
-      width:min(100%, calc(100vw - 20px));
-      padding:10px 10px 28px!important;
-    }
-    .adv-hero{
-      grid-template-columns:1fr!important;
-    }
-    .adv-hero h1{
-      font-size:24px!important;
-    }
-    .adv-grid{
-      grid-template-columns:1fr!important;
-    }
-    .adv-hero .adv-button,
-    .adv-button{
-      width:100%!important;
-    }
-  }
-</style>
-
-<main class="adv-shell">
-  <section class="adv-hero">
-    <div>
-      <span class="adv-kicker"><span class="adv-dot"></span> Khách hàng</span>
-      <h1>Nhận tư vấn và hỗ trợ</h1>
-      <p class="adv-muted">Hỏi nhanh bằng AI, gửi yêu cầu CSKH hoặc chọn đúng kênh hỗ trợ theo đặt phòng của bạn.</p>
-      <div class="adv-actions">
-        <a class="adv-button" href="/customer/dashboard">Quay về dashboard</a>
-      </div>
-    </div>
-    <aside class="adv-focus">
-      <strong><%= displayName %></strong>
-      <span><%= payload.activeStay ? "Bạn đang có lưu trú mở, có thể hỏi thêm về dịch vụ, trả phòng hoặc hỗ trợ tại chỗ." : (payload.nextStay ? "Bạn đang có đặt phòng sắp tới, có thể hỏi về nhận phòng, eKYC và chuẩn bị chuyến đi." : "Chưa có đặt phòng mở, nhưng bạn vẫn có thể hỏi AI để được tư vấn phòng và hành trình phù hợp.") %></span>
-      <div class="adv-chip-grid">
-        <% if (profile.email) { %><span class="adv-chip"><%= profile.email %></span><% } %>
-        <% if (profile.sdt) { %><span class="adv-chip"><%= profile.sdt %></span><% } %>
-        <% if (!profile.email && !profile.sdt) { %><span class="adv-chip">Chưa có thông tin liên hệ</span><% } %>
-      </div>
-    </aside>
-  </section>
-
-  <section class="adv-status" aria-label="Trạng thái hỗ trợ">
-    <div>
-      <h2><%= supportState.headline || "Trung tâm tư vấn khách hàng" %></h2>
-      <p><%= supportState.detail || "Chọn AI, CSKH hoặc Zalo theo mức độ cần hỗ trợ." %></p>
-    </div>
-    <div class="adv-actions" style="margin-top:0;">
-      <% if (!supportState.hasContact) { %><a class="adv-button adv-button--support" href="/customer/profile">Bổ sung liên hệ</a><% } %>
-      <% if (supportState.openTicketCount) { %><a class="adv-button" href="#advisoryTickets">Xem ticket mở</a><% } %>
-    </div>
-  </section>
-
-  <section class="adv-stats">
-    <article class="adv-stat"><span>Tổng đặt phòng</span><strong><%= stats.totalBookings || 0 %></strong></article>
-    <article class="adv-stat"><span>Đặt phòng sắp tới</span><strong><%= stats.bookedCount || 0 %></strong></article>
-    <article class="adv-stat"><span>Ticket tư vấn mở</span><strong><%= stats.openAdvisoryCount || 0 %></strong></article>
-    <article class="adv-stat"><span>Dịch vụ đã dùng</span><strong><%= stats.serviceLineCount || 0 %></strong></article>
-  </section>
-
-  <section class="adv-layout">
-    <div>
-      <section class="adv-panel">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Bắt đầu cuộc tư vấn</h2>
-            <p class="adv-muted">Chọn một chủ đề có sẵn để mở chat với câu hỏi đúng ngữ cảnh, hoặc chuyển thẳng sang CSKH nếu cần hỗ trợ thủ công.</p>
-          </div>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tài khoản của bạn · Hỗ trợ khách hàng</span>
+          <h1>Nhắn hỏi nhân viên &amp; Tư vấn chọn phòng</h1>
+          <p>Bạn có thể bấm chọn một câu hỏi mẫu để nhận trả lời ngay tức thì, gửi yêu cầu riêng cho nhân viên chăm sóc khách hàng hoặc nhắn Zalo trực tiếp.</p>
         </div>
+        <div class="adm-header__actions">
+          <button class="adm-btn" type="button" data-open-ai>Mở hộp chat hỏi ngay</button>
+          <a class="adm-btn adm-btn--primary" href="/feedback/advisory/new">+ Gửi câu hỏi cho nhân viên</a>
+        </div>
+      </header>
 
-        <div class="adv-grid">
-          <% quickTopics.forEach((topic) => { %>
-            <article class="adv-card">
-              <span class="adv-badge"><%= topic.key.toUpperCase() %></span>
-              <h3><%= topic.title %></h3>
-              <p><%= topic.description %></p>
-              <div class="adv-meta-row">
-                <span class="adv-mini"><%= topic.channel || "AI" %></span>
-                <span class="adv-mini"><%= topic.responseTarget || "Tư vấn nhanh" %></span>
+      <section class="adm-kpis" aria-label="Tóm tắt hỗ trợ">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Tổng đơn đặt phòng</span>
+          <strong class="adm-kpi__value"><%= stats.totalBookings || 0 %></strong>
+          <span class="adm-kpi__sub">Lịch sử chuyến đi của <%= displayName %></span>
+        </article>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Chuyến đi sắp tới</span>
+          <strong class="adm-kpi__value"><%= stats.bookedCount || 0 %></strong>
+          <span class="adm-kpi__sub">Hỏi giờ nhận phòng, xe đón</span>
+        </article>
+        <article class="adm-kpi <%= Number(stats.openAdvisoryCount || 0) > 0 ? 'adm-kpi--amber' : 'adm-kpi--emerald' %>">
+          <span class="adm-kpi__label">Câu hỏi đang chờ trả lời</span>
+          <strong class="adm-kpi__value"><%= stats.openAdvisoryCount || 0 %></strong>
+          <span class="adm-kpi__sub">Nhân viên phản hồi trực tiếp</span>
+        </article>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Tổng đài khẩn cấp 24/7</span>
+          <strong class="adm-kpi__value" style="font-size:20px">1900 1234 567</strong>
+          <span class="adm-kpi__sub">Zalo: <strong>0333 204 860</strong></span>
+        </article>
+      </section>
+
+      <div class="adm-grid-sidebar">
+        <div style="display:grid;gap:18px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Chọn chủ đề bạn đang muốn hỏi</h2>
+                <p>Chỉ cần bấm <strong>Hỏi ngay</strong>, hộp trò chuyện sẽ tự điền sẵn câu hỏi để bạn không phải gõ dài.</p>
               </div>
-              <div class="adv-card-actions">
-                <button class="adv-button adv-button--primary" type="button" data-open-ai data-ai-prompt="<%= topic.prompt %>">Mở chat</button>
-                <% if (topic.key === "support") { %>
-                  <a class="adv-button adv-button--support" href="/feedback/advisory/new">Sang CSKH</a>
-                <% } %>
-              </div>
-            </article>
-          <% }) %>
-        </div>
-      </section>
+            </div>
 
-      <section class="adv-panel adv-hidden-panel" style="margin-top:18px;">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Checklist hỗ trợ</h2>
-            <p class="adv-muted">Các mục cần sẵn sàng để CSKH xử lý nhanh, không phải hỏi lại nhiều lần.</p>
-          </div>
-        </div>
-        <div class="adv-step-list">
-          <% journeyActions.forEach((item) => { %>
-            <article class="adv-step">
-              <div class="adv-step-head">
-                <h3><%= item.label %></h3>
-                <span class="adv-tone is-<%= item.tone || "neutral" %>"><%= item.value %></span>
-              </div>
-              <p><%= item.detail %></p>
-              <a class="adv-button" href="<%= item.href %>"><%= item.action %></a>
-            </article>
-          <% }) %>
-        </div>
-      </section>
-
-      <section class="adv-panel" style="margin-top:18px;">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Hỏi theo đặt phòng</h2>
-            <p class="adv-muted">AI và CSKH sẽ hỗ trợ nhanh hơn nếu bạn bám vào đặt phòng gần nhất hoặc lịch lưu trú sắp tới.</p>
-          </div>
-        </div>
-
-        <% if (!recentBookings.length) { %>
-          <div class="adv-empty">Chưa có đặt phòng nào để gắn ngữ cảnh. Bạn vẫn có thể hỏi về chọn phòng, báo giá và chuẩn bị chuyến đi.</div>
-        <% } else { %>
-          <div class="adv-booking-list">
-            <% recentBookings.forEach((booking) => { %>
-              <article class="adv-booking">
-                <span class="adv-badge"><%= booking.statusLabel || "Đặt phòng" %></span>
-                <h3><%= booking.bookingCode || `GD-${booking.id}` %></h3>
-                <p><%= booking.hotelNames || "Chưa có tên cơ sở" %></p>
-                <p><%= booking.checkinLabel || "-" %> -> <%= booking.checkoutLabel || "-" %> · <%= booking.totalFormatted || "-" %></p>
-                <button
-                  class="adv-button"
-                  type="button"
-                  data-open-ai
-                  data-ai-prompt="Tôi muốn được tư vấn thêm cho đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %> tại <%= booking.hotelNames || 'resort' %>, vui lòng giải thích các bước tiếp theo."
-                >
-                  Hỏi theo đặt phòng này
-                </button>
-              </article>
-            <% }) %>
-          </div>
-        <% } %>
-      </section>
-    </div>
-
-    <div>
-      <section class="adv-panel adv-hidden-panel">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Chọn đúng kênh</h2>
-            <p class="adv-muted">Phân luồng theo mức độ: hỏi thông tin, cần xác minh dữ liệu hoặc cần hỗ trợ gấp.</p>
-          </div>
-        </div>
-        <div class="adv-step-list">
-          <% supportPlaybooks.forEach((item) => { %>
-            <article class="adv-step">
-              <div class="adv-step-head">
-                <h3><%= item.label %></h3>
-                <span class="adv-tone is-active"><%= item.channel %></span>
-              </div>
-              <p><%= item.detail %></p>
-              <div class="adv-meta-row"><span class="adv-mini"><%= item.target %></span></div>
-              <button class="adv-button" type="button" data-open-ai data-ai-prompt="<%= item.prompt %>">Soạn câu hỏi</button>
-            </article>
-          <% }) %>
-        </div>
-      </section>
-
-      <section class="adv-panel adv-hidden-panel" style="margin-top:18px;">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Tình huống nổi bật</h2>
-            <p class="adv-muted">Các mốc này giúp AI và CSKH hiểu bạn đang ở giai đoạn nào trong hành trình.</p>
-          </div>
-        </div>
-        <div class="adv-moments">
-          <% advisoryMoments.forEach((item) => { %>
-            <article class="adv-line">
-              <span><%= item.label %></span>
-              <strong><%= item.value %></strong>
-              <p><%= item.detail %></p>
-            </article>
-          <% }) %>
-        </div>
-        <% if (favoriteHotels.length) { %>
-          <div class="adv-chip-grid">
-            <% favoriteHotels.forEach((hotel) => { %>
-              <span class="adv-chip"><%= hotel.hotelName %><%= hotel.city ? ` · ${hotel.city}` : "" %></span>
-            <% }) %>
-          </div>
-        <% } %>
-      </section>
-
-      <section class="adv-panel" style="margin-top:18px;">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Chọn kênh hỗ trợ</h2>
-            <p class="adv-muted">Chọn đúng kênh theo mức độ cần hỗ trợ: AI trước, CSKH khi cần theo dõi trực tiếp.</p>
-          </div>
-        </div>
-        <div class="adv-channel-list">
-          <% channels.forEach((channel) => { %>
-            <article class="adv-channel">
-              <span class="adv-badge"><%= channel.key.toUpperCase() %></span>
-              <h3><%= channel.label %></h3>
-              <p><%= channel.description %></p>
-              <% if (channel.key === "ai") { %>
-                <button class="adv-button adv-button--primary" type="button" data-open-ai>Mở trợ lý đặt phòng</button>
-              <% } else if (channel.key === "zalo") { %>
-                <a class="adv-button" href="<%= channel.href %>" target="_blank" rel="noreferrer">Mở Zalo hỗ trợ</a>
-              <% } else { %>
-                <a class="adv-button adv-button--support" href="<%= channel.href %>">Tạo yêu cầu</a>
-              <% } %>
-            </article>
-          <% }) %>
-        </div>
-      </section>
-
-      <section class="adv-panel" id="advisoryTickets" style="margin-top:18px;">
-        <div class="adv-panel-head">
-          <div>
-            <h2>Theo dõi yêu cầu gần đây</h2>
-            <p class="adv-muted">Theo dõi các câu hỏi đã gửi CSKH để tránh tạo trùng ticket.</p>
-          </div>
-        </div>
-        <% if (!advisoryTickets.length) { %>
-          <div class="adv-empty">Chưa có yêu cầu tư vấn nào. Khi cần người thật xử lý, hãy tạo yêu cầu CSKH.</div>
-        <% } else { %>
-          <div class="adv-ticket-list">
-            <% advisoryTickets.forEach((ticket) => { %>
-              <article class="adv-ticket">
-                <div class="adv-ticket-head">
-                  <h3>#<%= ticket.id %> · <%= ticket.createdLabel %></h3>
-                  <span class="adv-tone is-<%= ticket.statusTone || "neutral" %>"><%= ticket.statusLabel %></span>
-                </div>
-                <p><%= ticket.preview %></p>
-                <% if (ticket.lastReplyPreview) { %>
-                  <div class="adv-line" style="margin-top:12px;box-shadow:none;">
-                    <span>CSKH phản hồi <%= ticket.lastReplyLabel || "" %></span>
-                    <p><%= ticket.lastReplyPreview %></p>
+            <div class="adm-grid-2">
+              <% quickTopics.forEach((topic) => { %>
+                <article class="adm-tile" style="background:#ffffff">
+                  <div class="adm-tile__top">
+                    <span class="adm-badge adm-badge--info"><%= topicBadgeLabel(topic.key) %></span>
+                    <span class="adm-cell-sub"><%= cleanCopy(topic.responseTarget || "Trả lời nhanh") %></span>
                   </div>
-                <% } %>
-                <div class="adv-meta-row"><span class="adv-mini"><%= ticket.replyCount || 0 %> trả lời</span></div>
-              </article>
-            <% }) %>
-          </div>
-        <% } %>
-      </section>
+                  <h3><%= cleanCopy(topic.title) %></h3>
+                  <p><%= cleanCopy(topic.description) %></p>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+                    <button class="adm-btn adm-btn--primary adm-btn--sm" type="button" data-open-ai data-ai-prompt="<%= topic.prompt %>">Hỏi ngay</button>
+                    <% if (topic.key === "support") { %>
+                      <a class="adm-btn adm-btn--sm" href="/feedback/advisory/new">Gửi cho nhân viên</a>
+                    <% } %>
+                  </div>
+                </article>
+              <% }) %>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Hỏi riêng cho từng đơn đặt phòng của bạn</h2>
+                <p>Gắn sẵn mã đặt phòng để nhân viên hoặc trợ lý kiểm tra chính xác lịch trình của bạn.</p>
+              </div>
+            </div>
+
+            <% if (!recentBookings.length) { %>
+              <div class="adm-empty">
+                <strong>Bạn chưa có đơn đặt phòng nào đang mở</strong>
+                <span>Bạn vẫn có thể bấm <strong>Hỏi ngay</strong> ở trên để nhờ gợi ý phòng trống theo số người và ngân sách.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-grid-2">
+                <% recentBookings.slice(0, 4).forEach((booking) => { const st = bookingStatusInfo(booking); %>
+                  <article class="adm-tile" style="background:#ffffff">
+                    <div class="adm-tile__top">
+                      <span class="adm-badge <%= st.cls %>"><%= st.label %></span>
+                      <strong class="adm-money"><%= String(booking.totalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                    </div>
+                    <h3><%= booking.bookingCode || `GD-${booking.id}` %></h3>
+                    <p><strong><%= formatHotel(booking.hotelNames || "Cơ sở lưu trú Bento") %></strong></p>
+                    <p><%= booking.checkinLabel || "—" %> → <%= booking.checkoutLabel || "—" %></p>
+                    <div style="display:flex;gap:8px;margin-top:8px">
+                      <button
+                        class="adm-btn adm-btn--sm adm-btn--primary"
+                        type="button"
+                        data-open-ai
+                        data-ai-prompt="Tôi muốn hỏi thêm về đơn đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %> tại <%= formatHotel(booking.hotelNames || 'khách sạn') %>, vui lòng hướng dẫn thủ tục nhận phòng và dịch vụ đi kèm."
+                      >Hỏi về đơn này</button>
+                      <a class="adm-btn adm-btn--sm" href="/customer/bookings/<%= booking.id %>">Xem đơn</a>
+                    </div>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+        </div>
+
+        <aside style="display:grid;gap:16px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>3 cách liên hệ thuận tiện</h2>
+              </div>
+            </div>
+            <div style="display:grid;gap:10px">
+              <% channels.forEach((channel) => { %>
+                <article class="adm-tile" style="background:#ffffff">
+                  <div class="adm-tile__top">
+                    <span class="adm-badge adm-badge--info"><%= topicBadgeLabel(channel.key) %></span>
+                  </div>
+                  <h3><%= cleanCopy(channel.label) %></h3>
+                  <p><%= cleanCopy(channel.description) %></p>
+                  <div style="margin-top:8px">
+                    <% if (channel.key === "ai") { %>
+                      <button class="adm-btn adm-btn--primary adm-btn--sm adm-btn--block" type="button" data-open-ai>Mở hộp chat trả lời ngay</button>
+                    <% } else if (channel.key === "zalo") { %>
+                      <a class="adm-btn adm-btn--sm adm-btn--block" href="<%= channel.href %>" target="_blank" rel="noreferrer">Nhắn Zalo 0333 204 860 ↗</a>
+                    <% } else { %>
+                      <a class="adm-btn adm-btn--sm adm-btn--block" href="<%= channel.href %>">Gửi câu hỏi cho nhân viên</a>
+                    <% } %>
+                  </div>
+                </article>
+              <% }) %>
+            </div>
+          </section>
+
+          <section class="adm-card" id="advisoryTickets">
+            <div class="adm-card__head">
+              <div>
+                <h2>Câu hỏi bạn đã gửi gần đây</h2>
+              </div>
+            </div>
+            <% if (!advisoryTickets.length) { %>
+              <div class="adm-empty">
+                <strong>Chưa có câu hỏi nào đang gửi</strong>
+                <span>Khi cần nhân viên kiểm tra hóa đơn hoặc đổi lịch đặc biệt, hãy bấm <a href="/feedback/advisory/new" style="color:#0066cc;font-weight:800">Gửi câu hỏi cho nhân viên</a>.</span>
+              </div>
+            <% } else { %>
+              <div style="display:grid;gap:10px">
+                <% advisoryTickets.forEach((ticket) => { %>
+                  <article class="adm-tile" style="background:#ffffff">
+                    <div class="adm-tile__top">
+                      <strong>Mã #<%= ticket.id %></strong>
+                      <span class="adm-badge <%= ticket.statusTone === 'active' ? 'adm-badge--ok' : 'adm-badge--warn' %>"><%= ticket.statusLabel %></span>
+                    </div>
+                    <p><%= ticket.preview %></p>
+                    <% if (ticket.lastReplyPreview) { %>
+                      <div style="padding:8px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:12.5px;color:#065f46">
+                        <strong>Nhân viên trả lời:</strong> <%= ticket.lastReplyPreview %>
+                      </div>
+                    <% } %>
+                    <span class="adm-cell-sub"><%= ticket.createdLabel %> · <%= ticket.replyCount || 0 %> phản hồi</span>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+        </aside>
+      </div>
     </div>
-  </section>
+  </div>
 </main>
 
 <script>
   (function () {
     function openAi(prompt) {
       window.dispatchEvent(new CustomEvent("abc:ai-widget-open"));
-
       window.setTimeout(function () {
         const input = document.getElementById("floatingAiInput");
         if (!input) return;
@@ -1137,5 +239,4 @@
   })();
 </script>
 
-<%- include("../partials/customer-background") %>
 <%- include("../partials/footer") %>

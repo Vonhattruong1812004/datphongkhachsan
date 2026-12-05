@@ -1,227 +1,316 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
 <%
-  const statusClass = (status) => {
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+  const errText = typeof errorMessage !== "undefined" ? errorMessage : "";
+  const okText = typeof successMessage !== "undefined" ? successMessage : "";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+  const formatLoc = typeof viLoc === "function" ? viLoc : (val) => val || "";
+  const formatRoomType = typeof viRoomType === "function" ? viRoomType : (val) => val || "";
+  const formatBed = typeof viBed === "function" ? viBed : (val) => val || "";
+  const formatView = typeof viView === "function" ? viView : (val) => val || "";
+
+  const statusBadge = (status) => {
     const value = String(status || "");
-    if (["DaHuy", "Cancelled"].includes(value)) return "is-cancelled";
-    if (["Paid", "CheckedOut"].includes(value)) return "is-paid";
-    if (["Stayed", "CheckedIn"].includes(value)) return "is-stay";
-    if (["Booked", "Moi"].includes(value)) return "is-booked";
-    return "is-muted";
+    if (["DaHuy", "Cancelled"].includes(value)) return "adm-badge--danger";
+    if (["Paid", "CheckedOut", "Completed"].includes(value)) return "adm-badge--ok";
+    if (["Stayed", "CheckedIn"].includes(value)) return "adm-badge--info";
+    if (["Booked", "Moi"].includes(value)) return "adm-badge--ok";
+    return "adm-badge--neutral";
   };
+
+  const cleanStatusLabel = (status, fallback) => ({
+    Moi: "Chờ thanh toán cọc",
+    Booked: "Đã giữ phòng",
+    CheckedIn: "Đang ở tại khách sạn",
+    Stayed: "Đang lưu trú",
+    Paid: "Đã thanh toán đủ",
+    Completed: "Đã hoàn tất",
+    CheckedOut: "Đã trả phòng",
+    DaHuy: "Đã hủy đơn",
+    Cancelled: "Đã hủy đơn"
+  }[status] || fallback || status || "Đơn đặt phòng");
 %>
-<style>
-  body{background:radial-gradient(circle at 10% 12%,rgba(45,212,191,.24),transparent 24%),radial-gradient(circle at 88% 10%,rgba(251,113,133,.16),transparent 26%),linear-gradient(160deg,#fffef5 0%,#effffd 34%,#eef8ff 68%,#fff4f8 100%);color:#14314b}
-  .detail-shell{position:relative;overflow:hidden;max-width:1180px;margin:0 auto;padding:34px 18px 64px}
-  .detail-shell::before,.detail-shell::after{content:"";position:absolute;width:470px;height:470px;border-radius:999px;pointer-events:none;z-index:-1;opacity:.44;animation:detail-float 12s ease-in-out infinite alternate}
-  .detail-shell::before{right:-150px;top:-230px;background:conic-gradient(from 140deg,rgba(14,165,233,.44),rgba(20,184,166,.34),rgba(250,204,21,.28),rgba(251,113,133,.24),rgba(14,165,233,.44))}
-  .detail-shell::after{left:-180px;bottom:-230px;background:conic-gradient(from 20deg,rgba(251,113,133,.26),rgba(245,158,11,.22),rgba(45,212,191,.24),rgba(59,130,246,.22),rgba(251,113,133,.26));animation-delay:-4s}
-  .detail-card,.detail-hero{border:1px solid rgba(19,48,74,.12);border-radius:30px;background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.72));box-shadow:0 26px 72px rgba(12,39,64,.14);backdrop-filter:blur(22px)}
-  .detail-hero{position:relative;overflow:hidden;padding:28px;margin-bottom:18px}
-  .detail-hero::before{content:"";position:absolute;right:34px;top:24px;width:110px;height:110px;border-radius:999px;background:radial-gradient(circle,#fff7d6 0 18%,#fde68a 35%,#f59e0b 64%,transparent 70%);box-shadow:0 0 0 22px rgba(253,224,71,.12),0 0 76px rgba(251,191,36,.24)}
-  .detail-chip{display:inline-flex;border-radius:999px;padding:7px 12px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .detail-chip.is-booked{color:#0369a1;background:rgba(14,165,233,.10);border-color:rgba(14,165,233,.20)}
-  .detail-chip.is-paid{color:#047857;background:rgba(34,197,94,.11);border-color:rgba(34,197,94,.20)}
-  .detail-chip.is-stay{color:#b45309;background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.22)}
-  .detail-chip.is-cancelled{color:#be123c;background:rgba(244,63,94,.10);border-color:rgba(244,63,94,.18)}
-  .detail-hero h1{position:relative;margin:18px 0 10px;color:#102033;font-size:clamp(38px,5.6vw,66px);line-height:.94;letter-spacing:-.065em}
-  .detail-muted{color:#5f778f;line-height:1.65;font-size:14px}
-  .detail-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-  .detail-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border-radius:999px;border:1px solid rgba(19,48,74,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:9px 15px;font-size:13px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 12px 28px rgba(12,39,64,.08)}
-  .detail-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 50%,#22c55e)}
-  .detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
-  .detail-card{padding:22px;margin-bottom:18px}
-  .detail-card h2{margin:0 0 14px;color:#102033;font-size:25px;letter-spacing:-.045em}
-  .detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  .detail-box{border-radius:20px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.68);padding:14px}
-  .detail-box span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .detail-box strong{display:block;margin-top:7px;color:#102033;font-size:17px;word-break:break-word}
-  .room-detail{border-radius:22px;border:1px solid rgba(19,48,74,.10);background:rgba(255,255,255,.66);padding:16px;margin-bottom:12px}
-  .room-detail h3{margin:0 0 8px;color:#102033;font-size:21px}
-  .room-detail-link{display:inline-flex;margin:10px 0 0;color:#0f766e;font-weight:1000;text-decoration:none}
-  .service-table{width:100%;border-collapse:separate;border-spacing:0 10px}
-  .service-table th{padding:0 10px 4px;color:#5f778f;font-size:11px;text-align:left;text-transform:uppercase;letter-spacing:.07em}
-  .service-table td{padding:12px 10px;background:rgba(255,255,255,.68);border-top:1px solid rgba(19,48,74,.08);border-bottom:1px solid rgba(19,48,74,.08);color:#14314b}
-  .service-table td:first-child{border-left:1px solid rgba(19,48,74,.08);border-radius:16px 0 0 16px}
-  .service-table td:last-child{border-right:1px solid rgba(19,48,74,.08);border-radius:0 16px 16px 0}
-  .detail-total{font-size:24px!important;color:#0f766e!important}
-  .detail-empty{border:1px dashed rgba(19,48,74,.16);border-radius:22px;padding:18px;background:rgba(255,255,255,.56);color:#5f778f}
-  .detail-cancel{border-color:rgba(244,63,94,.18);background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,241,242,.62))}
-  .detail-cancel h2{color:#be123c}
-  .detail-cancel-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
-  .detail-cancel-field{display:grid;gap:6px}
-  .detail-cancel-field label{font-size:11px;font-weight:1000;text-transform:uppercase;letter-spacing:.06em;color:#173651}
-  .detail-cancel-field input,.detail-cancel-field textarea,.detail-cancel-field select{width:100%;box-sizing:border-box;min-height:43px;border-radius:14px;border:1px solid rgba(19,48,74,.12);background:rgba(255,255,255,.92);padding:9px 12px;color:#102033;font:inherit}
-  .detail-cancel-field textarea{min-height:82px;resize:vertical}
-  @keyframes detail-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,20px,0) rotate(14deg)}}
-  @media(max-width:980px){.detail-layout{grid-template-columns:1fr}.detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detail-cancel-grid{grid-template-columns:1fr}}
-  @media(max-width:640px){.detail-shell{padding:22px 12px 48px}.detail-hero,.detail-card{border-radius:26px;padding:20px}.detail-grid{grid-template-columns:1fr}.service-table{display:block;overflow-x:auto;white-space:nowrap}.detail-hero::before{width:80px;height:80px;right:18px}}
-</style>
 
-<main class="detail-shell">
-  <section class="detail-hero">
-    <span class="detail-chip <%= statusClass(booking.status) %>"><%= booking.statusLabel %></span>
-    <h1><%= booking.bookingCode || `GD-${booking.id}` %></h1>
-    <p class="detail-muted">Chi tiết giao dịch tạo lúc <strong><%= booking.createdAtLabel %></strong>. Bạn có thể xem phòng, dịch vụ bổ sung, khuyến mãi, thanh toán và mở hóa đơn từ màn này.</p>
-    <div class="detail-actions">
-      <a class="detail-button detail-button--primary" href="/booking/invoice/<%= booking.id %>">Mở hóa đơn</a>
-      <% if (booking.editable) { %>
-        <a class="detail-button" href="/customer/bookings/<%= booking.id %>/edit">Sửa thông tin đặt phòng</a>
-      <% } %>
-      <% if (booking.cancelable) { %>
-        <a class="detail-button" href="#cancelBooking">Hủy đặt phòng</a>
-      <% } %>
-      <a class="detail-button" href="/customer/bookings">Quay lại quản lý đặt phòng</a>
-    </div>
-  </section>
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/bookings" }) %>
 
-  <div class="detail-layout">
-    <div>
-      <section class="detail-card">
-        <h2>Thông tin khách và thanh toán</h2>
-        <div class="detail-grid">
-          <div class="detail-box"><span>Khách</span><strong><%= booking.customer.name || "-" %></strong></div>
-          <div class="detail-box"><span>Số điện thoại</span><strong><%= booking.customer.phone || "-" %></strong></div>
-          <div class="detail-box"><span>Email</span><strong><%= booking.customer.email || "-" %></strong></div>
-          <div class="detail-box"><span>CCCD/CMND</span><strong><%= booking.customer.cccd || "-" %></strong></div>
-          <div class="detail-box"><span>Thanh toán</span><strong><%= booking.paymentMethodLabel %></strong></div>
-          <div class="detail-box"><span>Khuyến mãi</span><strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong></div>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Chi tiết đơn đặt phòng · Tạo lúc <%= booking.createdAtLabel %></span>
+          <h1>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h1>
+          <p>Xem đầy đủ danh sách phòng đã đặt, bảng chi tiết tiền phòng &amp; dịch vụ đi kèm, tải hóa đơn thanh toán hoặc gửi yêu cầu hủy phòng hoàn cọc.</p>
         </div>
-      </section>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/customer/bookings">← Danh sách đơn đặt</a>
+          <% if (booking.editable) { %>
+            <a class="adm-btn" href="/customer/bookings/<%= booking.id %>/edit">Đổi ngày / Sửa thông tin</a>
+          <% } %>
+          <% if (booking.cancelable) { %>
+            <a class="adm-btn adm-btn--danger" href="#cancelBooking">Hủy đặt phòng</a>
+          <% } %>
+          <a class="adm-btn adm-btn--primary" href="/booking/invoice/<%= booking.id %>">Mở xem hóa đơn</a>
+        </div>
+      </header>
 
-      <section class="detail-card">
-        <h2>Danh sách phòng</h2>
-        <% if (!booking.rooms.length) { %>
-          <div class="detail-empty">Không có thông tin phòng trong giao dịch này.</div>
-        <% } else { %>
-          <% booking.rooms.forEach((room) => { %>
-            <article class="room-detail">
-              <span class="detail-chip <%= statusClass(room.status) %>"><%= room.statusLabel %></span>
-              <h3><%= room.hotelName %> · Phòng <%= room.roomNumber %></h3>
-              <p class="detail-muted"><%= room.roomType %> · <%= room.bedType || "Giường tiêu chuẩn" %> · <%= room.view || "View nội khu" %> · <%= room.city %></p>
-              <% if (room.roomId) { %><a class="room-detail-link" href="/booking/rooms/<%= room.roomId %>/detail">Xem chi tiết phòng</a><% } %>
-              <div class="detail-grid">
-                <div class="detail-box"><span>Ngày ở</span><strong><%= room.checkinLabel %> → <%= room.checkoutLabel %></strong></div>
-                <div class="detail-box"><span>Số khách</span><strong><%= room.guests %> khách</strong></div>
-                <div class="detail-box"><span>Đơn giá</span><strong><%= room.unitPriceFormatted %></strong></div>
-                <div class="detail-box"><span>Tiền phòng</span><strong><%= room.amountFormatted %></strong></div>
-                <div class="detail-box"><span>Phụ thu</span><strong><%= room.surchargeFormatted %></strong></div>
-                <div class="detail-box"><span>Bồi thường</span><strong><%= room.damageFormatted %></strong></div>
+      <% if (errText) { %>
+        <div class="adm-alert adm-alert--warn" role="alert"><strong>Lưu ý về đơn đặt phòng</strong><p><%= String(errText).replace(/\bBooking\b/gi, "Đơn đặt phòng").replace(/\bonline\b/gi, "trực tuyến") %></p></div>
+      <% } %>
+      <% if (okText) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Thành công</strong><p><%= okText %></p></div>
+      <% } %>
+
+      <div class="adm-grid-sidebar">
+        <div style="display:grid;gap:18px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Thông tin người nhận phòng &amp; Thanh toán</h2>
+                <p>Xuất trình CCCD trùng khớp thông tin bên dưới khi nhận chìa khóa tại quầy Lễ tân.</p>
               </div>
-              <% if (room.note) { %><p class="detail-muted" style="margin-top:10px">Ghi chú: <%= room.note %></p><% } %>
-            </article>
-          <% }) %>
-        <% } %>
-      </section>
+              <span class="adm-badge <%= statusBadge(booking.status) %>"><%= cleanStatusLabel(booking.status, booking.statusLabel) %></span>
+            </div>
 
-      <section class="detail-card">
-        <h2>Dịch vụ bổ sung</h2>
-        <% if (!booking.services.length) { %>
-          <div class="detail-empty">Đặt phòng này chưa có dịch vụ bổ sung.</div>
-          <div class="detail-actions"><a class="detail-button" href="/customer/services">Đặt dịch vụ bổ sung</a></div>
-        <% } else { %>
-          <table class="service-table">
-            <thead>
-              <tr>
-                <th>Dịch vụ</th>
-                <th>Phòng</th>
-                <th>SL</th>
-                <th>Đơn giá</th>
-                <th>Thành tiền</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              <% booking.services.forEach((service) => { %>
-                <tr>
-                  <td><strong><%= service.name %></strong><% if (service.note) { %><div class="detail-muted"><%= service.note %></div><% } %></td>
-                  <td><%= service.roomNumber || "-" %></td>
-                  <td><%= service.quantity %></td>
-                  <td><%= service.unitPriceFormatted %></td>
-                  <td><strong><%= service.amountFormatted %></strong></td>
-                  <td><span class="detail-chip"><%= service.statusLabel %></span></td>
-                </tr>
-              <% }) %>
-            </tbody>
-          </table>
-        <% } %>
-      </section>
-
-      <% if (booking.cancelable) { const cancel = booking.cancelPreview || {}; %>
-        <section class="detail-card detail-cancel" id="cancelBooking">
-          <h2>Hủy đặt phòng và hoàn cọc</h2>
-          <div class="detail-grid">
-            <div class="detail-box"><span>Chính sách</span><strong><%= cancel.policy?.label || "Đang tính" %></strong></div>
-            <div class="detail-box"><span>Cọc đã ghi nhận</span><strong><%= cancel.paidDepositFormatted || "0 đ" %></strong></div>
-            <div class="detail-box"><span>Dự kiến hoàn</span><strong><%= cancel.refundAmountFormatted || "0 đ" %></strong></div>
-          </div>
-          <p class="detail-muted"><%= cancel.policy?.note || "" %> <%= cancel.statusText || "" %> Luồng xử lý: khách nhập tài khoản nhận hoàn → quản lý duyệt → kế toán chuyển khoản hoàn tiền.</p>
-          <form method="post" action="/customer/bookings/<%= booking.id %>/cancel" onsubmit="return confirm('Bạn xác nhận hủy đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %>?');">
-            <div class="detail-cancel-grid">
-              <div class="detail-cancel-field" style="grid-column:1/-1">
-                <label>Lý do hủy *</label>
-                <textarea name="reason" required minlength="6" placeholder="Nhập lý do hủy để resort ghi nhận và xử lý hoàn tiền nếu có."></textarea>
+            <div class="adm-form-grid">
+              <div class="adm-field adm-field--4">
+                <label>Người nhận phòng</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:800"><%= booking.customer.name || "—" %></div>
               </div>
-              <% if (cancel.needsBankInfo) { %>
-                <div class="detail-cancel-field">
-                  <label>Ngân hàng nhận hoàn *</label>
-                  <select name="refund_bank_name" required>
-                    <option value="">Chọn ngân hàng</option>
-                    <option value="Vietcombank">Vietcombank</option>
-                    <option value="VietinBank">VietinBank</option>
-                    <option value="BIDV">BIDV</option>
-                    <option value="Agribank">Agribank</option>
-                    <option value="Techcombank">Techcombank</option>
-                    <option value="MB Bank">MB Bank</option>
-                    <option value="ACB">ACB</option>
-                    <option value="Sacombank">Sacombank</option>
-                    <option value="VPBank">VPBank</option>
-                    <option value="TPBank">TPBank</option>
-                  </select>
-                </div>
-                <div class="detail-cancel-field">
-                  <label>Số tài khoản *</label>
-                  <input name="refund_account_no" required inputmode="numeric" pattern="[0-9]{4,32}" placeholder="Chỉ nhập số" />
-                </div>
-                <div class="detail-cancel-field">
-                  <label>Chủ tài khoản *</label>
-                  <input name="refund_account_name" required placeholder="Tên đúng trên ngân hàng" />
-                </div>
-                <div class="detail-cancel-field" style="grid-column:1/-1">
-                  <label>Ghi chú hoàn tiền</label>
-                  <input name="refund_note" placeholder="Thông tin bổ sung cho quản lý/kế toán nếu có" />
-                </div>
+              <div class="adm-field adm-field--4">
+                <label>Số điện thoại</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:800"><%= booking.customer.phone || "—" %></div>
+              </div>
+              <div class="adm-field adm-field--4">
+                <label>Số CCCD / CMND</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:800"><%= booking.customer.cccd || "—" %></div>
+              </div>
+              <div class="adm-field adm-field--4">
+                <label>Hộp thư Email</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:700;overflow-wrap:anywhere"><%= booking.customer.email || "—" %></div>
+              </div>
+              <div class="adm-field adm-field--4">
+                <label>Hình thức thanh toán</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:700"><%= booking.paymentMethodLabel || "Chuyển khoản QR" %></div>
+              </div>
+              <div class="adm-field adm-field--4">
+                <label>Chương trình ưu đãi</label>
+                <div style="padding:10px 12px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-weight:700"><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Danh sách phòng trong đơn (<%= booking.rooms.length %>)</h2>
+                <p>Chi tiết thời gian nhận – trả phòng và đơn giá niêm yết từng phòng.</p>
+              </div>
+            </div>
+
+            <% if (!booking.rooms.length) { %>
+              <div class="adm-empty">
+                <strong>Chưa có dữ liệu chi tiết phòng</strong>
+                <span>Vui lòng liên hệ quầy Lễ tân nếu bạn cần kiểm tra lại thông tin phòng.</span>
+              </div>
+            <% } else { %>
+              <div style="display:grid;gap:12px">
+                <% booking.rooms.forEach((room) => { %>
+                  <article style="padding:16px;border-radius:12px;border:1px solid #dbe4f0;background:#f8fafc">
+                    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                      <div>
+                        <span class="adm-badge <%= statusBadge(room.status) %>"><%= cleanStatusLabel(room.status, room.statusLabel) %></span>
+                        <h3 style="margin:8px 0 4px;font-size:17px;font-weight:900;color:#0f172a"><%= formatHotel(room.hotelName) %> · Phòng <%= room.roomNumber %></h3>
+                        <p style="margin:0;font-size:13.5px;color:#475569">
+                          <%= formatRoomType(room.roomType) %> · <%= room.bedType ? formatBed(room.bedType) : "Giường tiêu chuẩn" %> · <%= room.view ? formatView(room.view) : "Thoáng mát" %><%= room.city ? ` · ${formatLoc(room.city)}` : "" %>
+                        </p>
+                      </div>
+                      <% if (room.roomId) { %>
+                        <a class="adm-btn adm-btn--sm" href="/booking/rooms/<%= room.roomId %>/detail">Xem thông tin phòng</a>
+                      <% } %>
+                    </div>
+
+                    <div class="adm-grid-3" style="margin-top:12px">
+                      <div style="padding:10px 12px;border-radius:8px;background:#ffffff;border:1px solid #e2e8f0">
+                        <span class="adm-cell-sub">Ngày nhận → Ngày trả</span>
+                        <strong style="display:block;margin-top:3px"><%= room.checkinLabel %> → <%= room.checkoutLabel %></strong>
+                      </div>
+                      <div style="padding:10px 12px;border-radius:8px;background:#ffffff;border:1px solid #e2e8f0">
+                        <span class="adm-cell-sub">Số khách &amp; Đơn giá</span>
+                        <strong style="display:block;margin-top:3px"><%= room.guests %> khách · <%= String(room.unitPriceFormatted || "0 đ").replace(/\s*VND$/i, " đ") %>/đêm</strong>
+                      </div>
+                      <div style="padding:10px 12px;border-radius:8px;background:#ffffff;border:1px solid #e2e8f0">
+                        <span class="adm-cell-sub">Thành tiền phòng</span>
+                        <strong class="adm-money" style="display:block;margin-top:3px"><%= String(room.amountFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                      </div>
+                    </div>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Dịch vụ ăn sáng, xe đón &amp; tiện ích đi kèm (<%= booking.services.length %>)</h2>
+                <p>Các dịch vụ bổ sung bạn đã đặt kèm cho kỳ nghỉ này.</p>
+              </div>
+              <% if (["Booked", "Stayed", "CheckedIn"].includes(String(booking.status))) { %>
+                <a class="adm-btn adm-btn--primary adm-btn--sm" href="/customer/services?booking=<%= booking.id %>">+ Đặt thêm dịch vụ</a>
               <% } %>
             </div>
-            <div class="detail-actions">
-              <button class="detail-button" type="submit">Xác nhận hủy đặt phòng</button>
-            </div>
-          </form>
-        </section>
-      <% } %>
-    </div>
 
-    <aside>
-      <section class="detail-card">
-        <h2>Tổng hợp hóa đơn</h2>
-        <div class="detail-grid" style="grid-template-columns:1fr">
-          <div class="detail-box"><span>Tiền phòng</span><strong><%= booking.summary.roomSubtotalFormatted %></strong></div>
-          <div class="detail-box"><span>Dịch vụ</span><strong><%= booking.summary.serviceTotalFormatted %></strong></div>
-          <div class="detail-box"><span>Phụ thu</span><strong><%= booking.summary.surchargeTotalFormatted %></strong></div>
-          <div class="detail-box"><span>Bồi thường</span><strong><%= booking.summary.damageTotalFormatted %></strong></div>
-          <div class="detail-box"><span>Tổng giao dịch</span><strong class="detail-total"><%= booking.summary.grandTotalFormatted %></strong></div>
+            <% if (!booking.services.length) { %>
+              <div class="adm-empty">
+                <strong>Đơn đặt phòng này chưa gọi thêm dịch vụ đi kèm</strong>
+                <span>Bạn có thể đặt trước bữa sáng, xe đưa đón sân bay hoặc giặt ủi tại mục <a href="/customer/services?booking=<%= booking.id %>" style="color:#0066cc;font-weight:800">Đặt thêm ăn sáng &amp; xe đón</a>.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-table-wrap">
+                <table class="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Tên dịch vụ</th>
+                      <th>Phòng</th>
+                      <th>Số lượng</th>
+                      <th>Đơn giá</th>
+                      <th>Thành tiền</th>
+                      <th>Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% booking.services.forEach((service) => { %>
+                      <tr>
+                        <td>
+                          <strong><%= service.name %></strong>
+                          <% if (service.note) { %><div class="adm-cell-sub"><%= service.note %></div><% } %>
+                        </td>
+                        <td>Phòng <%= service.roomNumber || "—" %></td>
+                        <td><%= service.quantity %></td>
+                        <td><%= String(service.unitPriceFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></td>
+                        <td><strong class="adm-money"><%= String(service.amountFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></td>
+                        <td><span class="adm-badge adm-badge--info"><%= service.statusLabel %></span></td>
+                      </tr>
+                    <% }) %>
+                  </tbody>
+                </table>
+              </div>
+            <% } %>
+          </section>
+
+          <% if (booking.cancelable) { const cancel = booking.cancelPreview || {}; %>
+            <section class="adm-card" id="cancelBooking" style="border-color:#fda4af;background:#fff1f2">
+              <div class="adm-card__head">
+                <div>
+                  <h2 style="color:#9f1239">Yêu cầu hủy đặt phòng &amp; Hoàn tiền cọc</h2>
+                  <p style="color:#be123c">Kiểm tra mức hoàn dự kiến theo quy định hủy phòng trước khi gửi xác nhận.</p>
+                </div>
+              </div>
+
+              <div class="adm-grid-3" style="margin-bottom:12px">
+                <div style="padding:12px;border-radius:10px;background:#ffffff;border:1px solid #fecdd3">
+                  <span class="adm-cell-sub">Quy định áp dụng</span>
+                  <strong style="display:block;margin-top:4px;color:#0f172a"><%= cancel.policy?.label || "Theo thời điểm báo hủy" %></strong>
+                </div>
+                <div style="padding:12px;border-radius:10px;background:#ffffff;border:1px solid #fecdd3">
+                  <span class="adm-cell-sub">Tiền cọc đã ghi nhận</span>
+                  <strong style="display:block;margin-top:4px;color:#0f172a"><%= String(cancel.paidDepositFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                </div>
+                <div style="padding:12px;border-radius:10px;background:#ffffff;border:1px solid #fecdd3">
+                  <span class="adm-cell-sub">Số tiền dự kiến hoàn lại</span>
+                  <strong class="adm-money" style="display:block;margin-top:4px;font-size:17px"><%= String(cancel.refundAmountFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                </div>
+              </div>
+
+              <p style="margin:0 0 12px;font-size:13px;line-height:1.55;color:#881337">
+                <%= String(cancel.policy?.note || "").replace(/SePay/gi, "ngân hàng") %>
+                <%= String(cancel.statusText || "").replace(/SePay/gi, "ngân hàng") %>
+              </p>
+
+              <form method="post" action="/customer/bookings/<%= booking.id %>/cancel" onsubmit="return confirm('Bạn xác nhận hủy đơn đặt phòng <%= booking.bookingCode || `GD-${booking.id}` %>?');">
+                <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+                <div class="adm-form-grid">
+                  <div class="adm-field adm-field--12">
+                    <label>Lý do hủy đặt phòng *</label>
+                    <textarea name="reason" rows="2" required minlength="6" placeholder="Nhập lý do hủy đơn (VD: thay đổi lịch công tác, đổi ngày đi...)"></textarea>
+                  </div>
+                  <% if (cancel.needsBankInfo) { %>
+                    <div class="adm-field adm-field--4">
+                      <label>Ngân hàng nhận hoàn *</label>
+                      <select name="refund_bank_name" required>
+                        <option value="">— Chọn ngân hàng —</option>
+                        <option value="Vietcombank">Vietcombank</option>
+                        <option value="VietinBank">VietinBank</option>
+                        <option value="BIDV">BIDV</option>
+                        <option value="Agribank">Agribank</option>
+                        <option value="Techcombank">Techcombank</option>
+                        <option value="MB Bank">MB Bank</option>
+                        <option value="ACB">ACB</option>
+                        <option value="Sacombank">Sacombank</option>
+                        <option value="VPBank">VPBank</option>
+                        <option value="TPBank">TPBank</option>
+                      </select>
+                    </div>
+                    <div class="adm-field adm-field--4">
+                      <label>Số tài khoản nhận tiền *</label>
+                      <input name="refund_account_no" required inputmode="numeric" pattern="[0-9]{4,32}" placeholder="Chỉ nhập chữ số" />
+                    </div>
+                    <div class="adm-field adm-field--4">
+                      <label>Họ tên chủ tài khoản *</label>
+                      <input name="refund_account_name" required placeholder="VD: NGUYEN VAN AN" />
+                    </div>
+                    <div class="adm-field adm-field--12">
+                      <label>Ghi chú hoàn tiền (không bắt buộc)</label>
+                      <input name="refund_note" placeholder="Thông tin bổ sung cho bộ phận Kế toán nếu có..." />
+                    </div>
+                  <% } %>
+                </div>
+                <div style="margin-top:14px">
+                  <button class="adm-btn adm-btn--danger-solid" type="submit">Xác nhận hủy đặt phòng</button>
+                </div>
+              </form>
+            </section>
+          <% } %>
         </div>
-      </section>
-      <section class="detail-card">
-        <h2>Ghi chú</h2>
-        <p class="detail-muted"><%= booking.note || "Không có ghi chú." %></p>
-        <div class="detail-actions">
-          <a class="detail-button" href="/feedback/new">Gửi phản hồi</a>
-          <a class="detail-button" href="/booking/search">Đặt phòng mới</a>
-        </div>
-      </section>
-    </aside>
+
+        <aside style="display:grid;gap:16px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Tổng hợp chi phí</h2>
+              </div>
+            </div>
+            <div class="adm-dl">
+              <div><dt>Tiền phòng</dt><dd><strong><%= String(booking.summary.roomSubtotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
+              <div><dt>Dịch vụ bổ sung</dt><dd><strong><%= String(booking.summary.serviceTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
+              <div><dt>Phụ thu phát sinh</dt><dd><%= String(booking.summary.surchargeTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
+              <div><dt>Bồi thường hư hỏng</dt><dd><%= String(booking.summary.damageTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
+              <div style="padding-top:10px;border-top:2px solid #e2e8f0"><dt><strong style="color:#0f172a">Tổng cộng</strong></dt><dd><strong class="adm-money" style="font-size:20px"><%= String(booking.summary.grandTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
+            </div>
+            <div style="display:grid;gap:8px;margin-top:16px">
+              <a class="adm-btn adm-btn--primary adm-btn--block" href="/booking/invoice/<%= booking.id %>">Mở xem &amp; In hóa đơn</a>
+              <a class="adm-btn adm-btn--block" href="/ekyc">Gửi trước ảnh CCCD nhận phòng</a>
+            </div>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Hỗ trợ &amp; Đánh giá</h2>
+              </div>
+            </div>
+            <p style="margin:0 0 12px;font-size:13.5px;line-height:1.55;color:#475569">Cần hỏi đường đi, giờ nhận phòng hoặc chia sẻ cảm nhận sau kỳ nghỉ?</p>
+            <div style="display:grid;gap:8px">
+              <a class="adm-btn adm-btn--block" href="/customer/advisory">Nhắn hỏi nhân viên hỗ trợ</a>
+              <a class="adm-btn adm-btn--block" href="/feedback/new">Gửi đánh giá kỳ nghỉ</a>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
   </div>
 </main>
-<%- include("../partials/customer-background") %>
+
 <%- include("../partials/footer") %>

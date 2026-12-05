@@ -1,702 +1,303 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
-
-<style>
-  .mh-shell {
-    width: min(1120px, calc(100vw - 24px));
-    margin: 0 auto;
-    padding: 18px 0 42px;
-    display: grid;
-    gap: 18px;
-  }
-
-  .mh-hero {
-    position: relative;
-    overflow: hidden;
-    border-radius: 26px;
-    padding: 22px;
-    background: linear-gradient(135deg, #071e3d 0%, #0d3b75 55%, #0ea5e9 100%);
-    color: #ffffff;
-    box-shadow: 0 22px 54px rgba(7, 30, 61, 0.24);
-  }
-
-  .mh-hero h1,
-  .mh-hero h2,
-  .mh-hero h3,
-  .mh-hero strong {
-    color: #ffffff !important;
-  }
-
-  .mh-hero p {
-    color: rgba(255, 255, 255, 0.86) !important;
-  }
-
-  .mh-hero__top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-
-  .mh-user {
-    display: flex;
-    align-items: center;
-    gap: 13px;
-  }
-
-  .mh-avatar {
-    width: 48px;
-    height: 48px;
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.18);
-    border: 1.5px solid rgba(255, 255, 255, 0.34);
-    display: grid;
-    place-items: center;
-    font-size: 20px;
-    font-weight: 900;
-    color: #ffffff;
-    flex-shrink: 0;
-  }
-
-  .mh-eyebrow {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: #bae6fd;
-  }
-
-  .mh-title {
-    margin: 2px 0 0;
-    font-size: clamp(20px, 4vw, 26px);
-    line-height: 1.2;
-  }
-
-  .mh-status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 7px 12px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.34);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    font-size: 12px;
-    font-weight: 800;
-    color: #e0f2fe;
-  }
-
-  .mh-status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: #34d399;
-    box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.24);
-  }
-
-  .mh-metrics {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 18px;
-  }
-
-  .mh-metric {
-    border-radius: 16px;
-    padding: 12px 14px;
-    background: rgba(255, 255, 255, 0.13);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-  }
-
-  .mh-metric strong {
-    display: block;
-    font-size: 20px;
-    line-height: 1.15;
-    margin-bottom: 3px;
-  }
-
-  .mh-metric span {
-    font-size: 12px;
-    color: rgba(224, 242, 254, 0.9);
-    font-weight: 600;
-  }
-
-  .mh-pwa-bar {
-    margin-top: 16px;
-    border-radius: 18px;
-    padding: 14px 16px;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .mh-pwa-copy {
-    flex: 1 1 240px;
-    font-size: 13.5px;
-    line-height: 1.5;
-  }
-
-  .mh-pwa-copy strong {
-    display: block;
-    margin-bottom: 2px;
-  }
-
-  .mh-pwa-actions {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .mh-pwa-btn {
-    border: 0;
-    border-radius: 12px;
-    padding: 10px 15px;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 800;
-    cursor: pointer;
-    background: #ffffff;
-    color: #003b95;
-  }
-
-  .mh-pwa-btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .mh-pwa-btn--ghost {
-    background: rgba(255, 255, 255, 0.16);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.28);
-  }
-
-  .mh-section {
-    border-radius: 24px;
-    background: #ffffff;
-    border: 1px solid #d8e1ec;
-    padding: 18px;
-    box-shadow: 0 12px 32px rgba(15, 36, 66, 0.06);
-  }
-
-  .mh-section__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 14px;
-  }
-
-  .mh-section__title {
-    margin: 0;
-    font-size: 17px;
-    color: #0f2442;
-    font-weight: 900;
-  }
-
-  .mh-section__sub {
-    font-size: 12.5px;
-    color: #64748b;
-  }
-
-  .mh-shortcuts {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .mh-tile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    gap: 8px;
-    padding: 14px 8px;
-    border-radius: 18px;
-    border: 1px solid #e2e8f0;
-    background: #f8fafc;
-    color: #0f2442;
-    text-decoration: none;
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 800;
-    cursor: pointer;
-    transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
-  }
-
-  .mh-tile:hover {
-    transform: translateY(-2px);
-    border-color: #93c5fd;
-    background: #eff6ff;
-  }
-
-  .mh-tile__icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 14px;
-    display: grid;
-    place-items: center;
-    color: #ffffff;
-  }
-
-  .mh-tile__icon--blue   { background: linear-gradient(135deg, #0057b8, #0ea5e9); }
-  .mh-tile__icon--teal   { background: linear-gradient(135deg, #0d9488, #14b8a6); }
-  .mh-tile__icon--coral  { background: linear-gradient(135deg, #ea580c, #f97316); }
-  .mh-tile__icon--purple { background: linear-gradient(135deg, #6d28d9, #8b5cf6); }
-  .mh-tile__icon--green  { background: linear-gradient(135deg, #059669, #10b981); }
-  .mh-tile__icon--amber  { background: linear-gradient(135deg, #d97706, #f59e0b); }
-  .mh-tile__icon--navy   { background: linear-gradient(135deg, #0f2942, #1e40af); }
-  .mh-tile__icon--rose   { background: linear-gradient(135deg, #e11d48, #fb7185); }
-
-  .mh-trips {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .mh-trip-card {
-    border-radius: 18px;
-    border: 1px solid #e2e8f0;
-    background: #f8fafc;
-    padding: 16px;
-    display: grid;
-    gap: 6px;
-    align-content: start;
-  }
-
-  .mh-trip-card--active {
-    border-color: #6ee7b7;
-    background: #ecfdf5;
-  }
-
-  .mh-trip-badge {
-    display: inline-flex;
-    width: fit-content;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 850;
-    background: #dbeafe;
-    color: #1d4ed8;
-  }
-
-  .mh-trip-badge--ok {
-    background: #d1fae5;
-    color: #047857;
-  }
-
-  .mh-trip-badge--warn {
-    background: #fef3c7;
-    color: #b45309;
-  }
-
-  .mh-trip-badge--bad {
-    background: #fee2e2;
-    color: #b91c1c;
-  }
-
-  .mh-trip-card h3 {
-    margin: 2px 0 0;
-    font-size: 15.5px;
-    color: #0f2442;
-  }
-
-  .mh-trip-card p {
-    margin: 0;
-    font-size: 13px;
-    color: #475569;
-    line-height: 1.5;
-  }
-
-  .mh-trip-card strong {
-    font-size: 15px;
-    color: #0057b8;
-  }
-
-  .mh-booking-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .mh-booking-item {
-    border-radius: 16px;
-    border: 1px solid #e2e8f0;
-    background: #ffffff;
-    padding: 14px;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .mh-booking-item h4 {
-    margin: 6px 0 3px;
-    font-size: 14.5px;
-    color: #0f2442;
-  }
-
-  .mh-booking-item p {
-    margin: 0;
-    font-size: 12.5px;
-    color: #64748b;
-  }
-
-  .mh-booking-price {
-    text-align: right;
-    flex-shrink: 0;
-  }
-
-  .mh-booking-price strong {
-    display: block;
-    color: #003b95;
-    font-size: 14.5px;
-  }
-
-  @media (max-width: 820px) {
-    .mh-trips {
-      grid-template-columns: 1fr;
-    }
-
-    .mh-booking-list {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  @media (max-width: 600px) {
-    .mh-hero {
-      padding: 18px;
-      border-radius: 22px;
-    }
-
-    .mh-shortcuts {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    .mh-tile {
-      padding: 11px 4px;
-      font-size: 11.5px;
-      border-radius: 14px;
-    }
-
-    .mh-tile__icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 12px;
-    }
-
-    .mh-metric {
-      padding: 10px 8px;
-    }
-
-    .mh-metric strong {
-      font-size: 17px;
-    }
-  }
-</style>
-
 <%
-  const guestName = payload.profile.tenKh || user?.displayName || "Khách hàng";
-  const avatarLetter = String(guestName).trim().charAt(0).toUpperCase() || "B";
+  const guestName = payload.profile.tenKh || user?.displayName || "Quý khách";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+
   const mhEkycLabel = {
-    DaXacThuc: "Đã duyệt",
-    DangXuLy: "Đang duyệt",
-    ThatBai: "Gửi lại",
-    ChuaXacThuc: "Chưa gửi"
-  }[String(payload.profile.trangThaiEkyc || "ChuaXacThuc")] || "Chưa gửi";
-  const statusTone = (status) => {
-    const s = String(status || "").toLowerCase();
-    if (s.includes("checkedin") || s.includes("booked") || s.includes("xacnhan")) return "mh-trip-badge--ok";
-    if (s.includes("huy") || s.includes("cancel")) return "mh-trip-badge--bad";
-    return "mh-trip-badge--warn";
+    DaXacThuc: "Đã duyệt hợp lệ",
+    DangXuLy: "Đang chờ duyệt",
+    ThatBai: "Cần chụp gửi lại",
+    ChuaXacThuc: "Chưa gửi ảnh"
+  }[String(payload.profile.trangThaiEkyc || "ChuaXacThuc")] || "Chưa gửi ảnh";
+
+  const statusLabel = (status) => ({
+    Moi: "Chờ thanh toán cọc",
+    Booked: "Đã giữ phòng",
+    CheckedIn: "Đang ở tại khách sạn",
+    Stayed: "Đã lưu trú",
+    Paid: "Đã thanh toán đủ",
+    Completed: "Đã hoàn tất",
+    CheckedOut: "Đã trả phòng",
+    DaHuy: "Đã hủy đơn",
+    Cancelled: "Đã hủy đơn"
+  }[status] || status || "Đơn đặt phòng");
+
+  const statusBadge = (status) => {
+    const s = String(status || "");
+    if (["Booked", "Paid", "Completed", "CheckedOut"].includes(s)) return "adm-badge--ok";
+    if (["CheckedIn", "Stayed"].includes(s)) return "adm-badge--info";
+    if (["DaHuy", "Cancelled"].includes(s)) return "adm-badge--danger";
+    return "adm-badge--warn";
   };
 %>
 
-<main class="mh-shell customer-mobile-bg">
-  <section class="mh-hero">
-    <div class="mh-hero__top">
-      <div class="mh-user">
-        <div class="mh-avatar"><%= avatarLetter %></div>
-        <div>
-          <div class="mh-eyebrow">Tiện ích trên điện thoại</div>
-          <h1 class="mh-title">Xin chào, <%= guestName %></h1>
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/mobile-hub" }) %>
+
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tiện ích trên điện thoại · Xem được cả khi mất sóng</span>
+          <h1>Xin chào, <%= guestName %></h1>
+          <p>Gắn biểu tượng Bento Booking ra màn hình chính điện thoại để mở 1 chạm như ứng dụng và xem lại mã đặt phòng ngay cả khi đi máy bay hoặc khu vực sóng yếu.</p>
         </div>
-      </div>
-      <div class="mh-status-pill" id="mh-online-pill">
-        <span class="mh-status-dot"></span>
-        <span id="mh-online-label">Đang có mạng</span>
-      </div>
-    </div>
+        <div class="adm-header__actions">
+          <span class="adm-badge adm-badge--ok" id="mh-online-pill"><span id="mh-online-label">Đang kết nối mạng</span></span>
+          <button class="adm-btn adm-btn--primary" id="mobile-install-btn" type="button">+ Thêm ra màn hình điện thoại</button>
+          <button class="adm-btn" id="mobile-update-btn" type="button">Làm mới ứng dụng</button>
+        </div>
+      </header>
 
-    <div class="mh-metrics">
-      <div class="mh-metric">
-        <strong><%= payload.stats.totalBookings %></strong>
-        <span>Đơn đặt phòng</span>
+      <div class="adm-alert adm-alert--ok" style="background:#eff6ff !important;border-color:#bfdbfe !important;color:#1e3a8a !important">
+        <strong style="color:#1e3a8a !important">Cách đặt biểu tượng ra màn hình chính điện thoại</strong>
+        <p id="mobile-pwa-note" style="color:#1e40af !important">Đang kiểm tra trình duyệt trên thiết bị của bạn...</p>
       </div>
-      <div class="mh-metric">
-        <strong><%= payload.stats.serviceLineCount %></strong>
-        <span>Dịch vụ thêm</span>
-      </div>
-      <div class="mh-metric">
-        <strong><%= mhEkycLabel %></strong>
-        <span>Ảnh CCCD</span>
-      </div>
-    </div>
 
-    <div class="mh-pwa-bar">
-      <div class="mh-pwa-copy">
-        <strong>Đặt biểu tượng ra màn hình điện thoại</strong>
-        <span id="mobile-pwa-note">Đang kiểm tra trên điện thoại của bạn...</span>
-      </div>
-      <div class="mh-pwa-actions">
-        <button class="mh-pwa-btn" id="mobile-install-btn" type="button">Thêm ra màn hình</button>
-        <button class="mh-pwa-btn mh-pwa-btn--ghost" id="mobile-update-btn" type="button">Làm mới</button>
-      </div>
-    </div>
-  </section>
+      <section class="adm-grid-3" aria-label="Tóm tắt chuyến đi trên điện thoại">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Đơn đặt phòng đã lưu</span>
+          <strong class="adm-kpi__value"><%= payload.stats.totalBookings || 0 %></strong>
+          <span class="adm-kpi__sub">Tự động lưu bản ngoại tuyến</span>
+        </article>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Dịch vụ đi kèm đã đặt</span>
+          <strong class="adm-kpi__value"><%= payload.stats.serviceLineCount || 0 %></strong>
+          <span class="adm-kpi__sub">Ăn sáng, xe đón, giặt ủi</span>
+        </article>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Giấy tờ CCCD nhận phòng</span>
+          <strong class="adm-kpi__value" style="font-size:21px"><%= mhEkycLabel %></strong>
+          <span class="adm-kpi__sub"><a href="/ekyc" style="color:#0066cc;font-weight:800;text-decoration:none">Mở trang gửi ảnh CCCD →</a></span>
+        </article>
+      </section>
 
-  <section class="mh-section">
-    <div class="mh-section__head">
-      <h2 class="mh-section__title">Chọn nhanh</h2>
-      <span class="mh-section__sub">Chạm vào ô cần dùng</span>
-    </div>
-    <div class="mh-shortcuts">
-      <a class="mh-tile" href="/booking/search">
-        <span class="mh-tile__icon mh-tile__icon--blue">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2"/><path d="M16 16L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </span>
-        <span>Tìm phòng</span>
-      </a>
-      <button class="mh-tile" type="button" data-open-ai-assistant>
-        <span class="mh-tile__icon mh-tile__icon--purple">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.4-4.1-1L4 20.5l1.2-3.9A8.4 8.4 0 0 1 4 12a8.5 8.5 0 1 1 17 0Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-        </span>
-        <span>Tư vấn phòng</span>
-      </button>
-      <a class="mh-tile" href="/customer/bookings">
-        <span class="mh-tile__icon mh-tile__icon--teal">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><rect x="4" y="5" width="16" height="15" rx="3" stroke="currentColor" stroke-width="2"/><path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </span>
-        <span>Đơn đã đặt</span>
-      </a>
-      <a class="mh-tile" href="/customer/services">
-        <span class="mh-tile__icon mh-tile__icon--amber">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><path d="M4 17h16M6 17a6 6 0 0 1 12 0M12 8v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </span>
-        <span>Ăn sáng/Xe</span>
-      </a>
-      <a class="mh-tile" href="/ekyc">
-        <span class="mh-tile__icon mh-tile__icon--green">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2" stroke="currentColor" stroke-width="2"/><path d="M14 10h4M14 14h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </span>
-        <span>Gửi CCCD</span>
-      </a>
-      <a class="mh-tile" href="/customer/advisory">
-        <span class="mh-tile__icon mh-tile__icon--coral">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><path d="M4 6h16v10H8l-4 4V6Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-        </span>
-        <span>Hỏi nhân viên</span>
-      </a>
-      <a class="mh-tile" href="/tours">
-        <span class="mh-tile__icon mh-tile__icon--rose">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M15 9l-2 5-5 2 2-5 5-2Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-        </span>
-        <span>Đi tour</span>
-      </a>
-      <a class="mh-tile" href="/customer/profile">
-        <span class="mh-tile__icon mh-tile__icon--navy">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none"><circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2"/><path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </span>
-        <span>Cá nhân</span>
-      </a>
-    </div>
-  </section>
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Hành trình lưu trú của bạn</h2>
+            <p>Theo dõi nhanh phòng đang ở, chuyến đi sắp tới và các cơ sở bạn từng yêu thích.</p>
+          </div>
+          <a class="adm-btn adm-btn--sm" href="/customer/bookings">Xem tất cả đơn</a>
+        </div>
 
-  <section class="mh-section">
-    <div class="mh-section__head">
-      <h2 class="mh-section__title">Chuyến đi của bạn</h2>
-      <a class="chip" href="/customer/bookings">Xem tất cả</a>
-    </div>
-    <div class="mh-trips">
-      <article class="mh-trip-card <%= payload.journey.activeStay ? 'mh-trip-card--active' : '' %>">
-        <span class="mh-trip-badge <%= payload.journey.activeStay ? 'mh-trip-badge--ok' : '' %>">Đang ở tại khách sạn</span>
-        <% if (payload.journey.activeStay) { %>
-          <h3><%= payload.journey.activeStay.hotelNames || payload.journey.activeStay.bookingCode %></h3>
-          <p>Ngày trả phòng: <%= payload.journey.activeStay.checkoutLabel %> · <%= payload.journey.activeStay.roomCount %> phòng</p>
-        <% } else { %>
-          <h3>Hiện chưa có phòng đang ở</h3>
-          <p>Khi bạn đến nhận phòng, thông tin phòng sẽ hiện ngay tại đây.</p>
-        <% } %>
-      </article>
-
-      <article class="mh-trip-card">
-        <span class="mh-trip-badge">Chuyến sắp đi</span>
-        <% if (payload.journey.nextStay) { %>
-          <h3><%= payload.journey.nextStay.hotelNames || payload.journey.nextStay.bookingCode %></h3>
-          <p><%= payload.journey.nextStay.checkinLabel %> → <%= payload.journey.nextStay.checkoutLabel %></p>
-          <strong><%= payload.journey.nextStay.totalFormatted %></strong>
-        <% } else { %>
-          <h3>Chưa có chuyến đi sắp tới</h3>
-          <p>Bấm Tìm phòng ở trên để chọn chỗ nghỉ cho chuyến đi tiếp theo.</p>
-        <% } %>
-      </article>
-
-      <article class="mh-trip-card">
-        <span class="mh-trip-badge">Từng ghé thăm</span>
-        <h3>Chỗ nghỉ quen thuộc</h3>
-        <p><%= payload.journey.favoriteHotels.length ? payload.journey.favoriteHotels.map((item) => `${item.hotelName} (${item.total} lần)`).join(" · ") : "Các khách sạn bạn từng đặt sẽ được lưu lại ở đây để đặt lại nhanh hơn." %></p>
-      </article>
-    </div>
-  </section>
-
-  <section class="mh-section">
-    <div class="mh-section__head">
-      <h2 class="mh-section__title">Đơn đã đặt (xem được cả khi mất mạng)</h2>
-      <span id="offline-snapshot-status" class="mh-section__sub">Đang tải danh sách...</span>
-    </div>
-    <div id="mobile-bookings-grid" class="mh-booking-list">
-      <% if (!payload.bookings.length) { %>
-        <div class="empty-state">Chưa có đặt phòng nào trong lịch sử.</div>
-      <% } else { %>
-        <% payload.bookings.slice(0, 6).forEach((booking) => { %>
-          <article class="mh-booking-item">
-            <div>
-              <span class="mh-trip-badge <%= statusTone(booking.status) %>"><%= booking.status %></span>
-              <h4><%= booking.bookingCode || `GD-${booking.id}` %></h4>
-              <p><%= booking.hotelNames || "Cơ sở lưu trú Bento" %></p>
-              <p><%= booking.checkinLabel %> → <%= booking.checkoutLabel %></p>
+        <div class="adm-grid-3">
+          <article class="adm-tile" style="background:#ffffff">
+            <div class="adm-tile__top">
+              <span class="adm-badge <%= payload.journey.activeStay ? 'adm-badge--ok' : 'adm-badge--neutral' %>">Đang ở tại khách sạn</span>
             </div>
-            <div class="mh-booking-price">
-              <strong><%= booking.totalFormatted %></strong>
-            </div>
+            <% if (payload.journey.activeStay) { %>
+              <h3><%= formatHotel(payload.journey.activeStay.hotelNames || payload.journey.activeStay.bookingCode) %></h3>
+              <p>Ngày trả phòng: <strong><%= payload.journey.activeStay.checkoutLabel %></strong> · <%= payload.journey.activeStay.roomCount %> phòng</p>
+            <% } else { %>
+              <h3>Hiện chưa có phòng đang ở</h3>
+              <p>Khi bạn làm thủ tục nhận phòng tại quầy, số phòng sẽ hiện ngay tại đây.</p>
+            <% } %>
           </article>
-        <% }) %>
-      <% } %>
+
+          <article class="adm-tile" style="background:#ffffff">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--info">Chuyến đi sắp tới</span>
+            </div>
+            <% if (payload.journey.nextStay) { %>
+              <h3><%= formatHotel(payload.journey.nextStay.hotelNames || payload.journey.nextStay.bookingCode) %></h3>
+              <p><%= payload.journey.nextStay.checkinLabel %> → <%= payload.journey.nextStay.checkoutLabel %></p>
+              <strong class="adm-money"><%= String(payload.journey.nextStay.totalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+            <% } else { %>
+              <h3>Chưa có lịch sắp đi</h3>
+              <p>Bấm <a href="/booking/search" style="color:#0066cc;font-weight:800">Tìm phòng</a> để chọn chỗ nghỉ cho kỳ nghỉ kế tiếp.</p>
+            <% } %>
+          </article>
+
+          <article class="adm-tile" style="background:#ffffff">
+            <div class="adm-tile__top">
+              <span class="adm-badge adm-badge--neutral">Điểm đến quen thuộc</span>
+            </div>
+            <h3>Chỗ nghỉ bạn từng đặt</h3>
+            <p><%= payload.journey.favoriteHotels.length ? payload.journey.favoriteHotels.map((item) => `${formatHotel(item.hotelName)} (${item.total} lần)`).join(" · ") : "Các khách sạn bạn từng ghé sẽ lưu lại tại đây để đặt lại nhanh hơn." %></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Bản lưu đơn đặt phòng (Xem được cả khi mất mạng)</h2>
+            <p id="offline-snapshot-status">Đang đồng bộ danh sách mới nhất...</p>
+          </div>
+        </div>
+
+        <div id="mobile-bookings-grid" class="adm-grid-2">
+          <% if (!payload.bookings.length) { %>
+            <div class="adm-empty" style="grid-column:1 / -1">
+              <strong>Chưa có đơn đặt phòng nào trong lịch sử</strong>
+              <span>Khi bạn đặt phòng xong, mã giữ chỗ sẽ tự lưu vào bộ nhớ điện thoại để mở xem mọi lúc.</span>
+            </div>
+          <% } else { %>
+            <% payload.bookings.slice(0, 6).forEach((booking) => { %>
+              <a class="adm-tile" href="/customer/bookings/<%= booking.id %>" style="background:#ffffff">
+                <div class="adm-tile__top">
+                  <span class="adm-badge <%= statusBadge(booking.status) %>"><%= statusLabel(booking.status) %></span>
+                  <strong class="adm-money"><%= String(booking.totalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                </div>
+                <h3>Mã đơn: <%= booking.bookingCode || `GD-${booking.id}` %></h3>
+                <p><strong><%= formatHotel(booking.hotelNames || "Cơ sở lưu trú Bento") %></strong></p>
+                <p><%= booking.checkinLabel %> → <%= booking.checkoutLabel %></p>
+              </a>
+            <% }) %>
+          <% } %>
+        </div>
+      </section>
     </div>
-  </section>
+  </div>
 </main>
 
 <script>
-  const pwaNote = document.getElementById("mobile-pwa-note");
-  const installBtn = document.getElementById("mobile-install-btn");
-  const updateBtn = document.getElementById("mobile-update-btn");
-  const onlineLabel = document.getElementById("mh-online-label");
-  const snapshotStatus = document.getElementById("offline-snapshot-status");
-  const mobileGrid = document.getElementById("mobile-bookings-grid");
-  const snapshotKey = "bento-mobile-snapshot-v1";
-  const escapeHtml = (value) => String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+  (() => {
+    const pwaNote = document.getElementById("mobile-pwa-note");
+    const installBtn = document.getElementById("mobile-install-btn");
+    const updateBtn = document.getElementById("mobile-update-btn");
+    const onlineLabel = document.getElementById("mh-online-label");
+    const snapshotStatus = document.getElementById("offline-snapshot-status");
+    const mobileGrid = document.getElementById("mobile-bookings-grid");
+    const snapshotKey = "bento-mobile-snapshot-v1";
 
-  const badgeClassForStatus = (status) => {
-    const s = String(status || "").toLowerCase();
-    if (s.includes("checkedin") || s.includes("booked") || s.includes("xacnhan")) return "mh-trip-badge--ok";
-    if (s.includes("huy") || s.includes("cancel")) return "mh-trip-badge--bad";
-    return "mh-trip-badge--warn";
-  };
+    const escapeHtml = (value) => String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
 
-  function renderPwaState() {
-    const state = window.__abcPwaState || {};
-    if (onlineLabel) {
-      onlineLabel.textContent = state.online === false ? "Đang ngoại tuyến (Offline)" : (state.installed ? "Chế độ App · Trực tuyến" : "Đang trực tuyến");
-    }
-    if (state.hasWaitingUpdate) {
-      pwaNote.textContent = "Đã có phiên bản mới cho ứng dụng. Bấm Cập nhật để áp dụng ngay.";
-      installBtn.disabled = true;
-      updateBtn.disabled = false;
-    } else if (state.installAvailable) {
-      pwaNote.textContent = "Thiết bị đã sẵn sàng cài Bento Booking ra màn hình chính.";
-      installBtn.disabled = false;
-      updateBtn.disabled = true;
-    } else if (state.installed) {
-      pwaNote.textContent = "Bạn đang dùng Bento Booking trong chế độ ứng dụng độc lập.";
-      installBtn.disabled = true;
-      updateBtn.disabled = true;
-    } else {
-      pwaNote.textContent = state.online === false
-        ? "Đang mất mạng — bạn vẫn xem được bản lưu đặt phòng gần nhất."
-        : "Trên Android/Chrome chọn Menu ⋮ → Cài đặt ứng dụng; trên iPhone chọn Chia sẻ → Thêm vào Màn hình chính.";
-      installBtn.disabled = false;
-      updateBtn.disabled = true;
-    }
-  }
+    const statusViMap = {
+      Moi: "Chờ thanh toán cọc",
+      Booked: "Đã giữ phòng",
+      CheckedIn: "Đang ở tại khách sạn",
+      Stayed: "Đã lưu trú",
+      Paid: "Đã thanh toán đủ",
+      Completed: "Đã hoàn tất",
+      CheckedOut: "Đã trả phòng",
+      DaHuy: "Đã hủy đơn",
+      Cancelled: "Đã hủy đơn"
+    };
 
-  installBtn?.addEventListener("click", async () => {
-    const state = window.__abcPwaState || {};
-    if (state.installAvailable && window.__abcPwaInstall) {
-      await window.__abcPwaInstall();
-      renderPwaState();
-      return;
-    }
-    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-    pwaNote.textContent = isIos
-      ? "iPhone/iPad: mở bằng Safari → bấm Chia sẻ (hộp mũi tên lên) → Thêm vào Màn hình chính."
-      : "Android/Chrome: bấm menu ⋮ góc trên phải trình duyệt → chọn Cài đặt ứng dụng / Thêm vào màn hình chính.";
-  });
+    const badgeClassForStatus = (status) => {
+      const s = String(status || "");
+      if (["Booked", "Paid", "Completed", "CheckedOut"].includes(s)) return "adm-badge--ok";
+      if (["CheckedIn", "Stayed"].includes(s)) return "adm-badge--info";
+      if (["DaHuy", "Cancelled"].includes(s)) return "adm-badge--danger";
+      return "adm-badge--warn";
+    };
 
-  updateBtn?.addEventListener("click", () => {
-    if (window.__abcPwaApplyUpdate) {
-      window.__abcPwaApplyUpdate();
-    }
-  });
+    const viHotelClient = (raw) => String(raw || "Cơ sở lưu trú Bento")
+      .replace(/\bVung Tau\b/gi, "Vũng Tàu")
+      .replace(/\bLong Hai\b/gi, "Long Hải")
+      .replace(/\bDa Lat\b/gi, "Đà Lạt")
+      .replace(/\bDa Nang\b/gi, "Đà Nẵng")
+      .replace(/\bPhu Quoc\b/gi, "Phú Quốc")
+      .replace(/\bHoi An\b/gi, "Hội An")
+      .replace(/\bHa Long\b/gi, "Hạ Long")
+      .replace(/\bSai Gon\b/gi, "Sài Gòn");
 
-  window.addEventListener("abc:pwa-state", renderPwaState);
-  window.addEventListener("abc:pwa-install-available", renderPwaState);
-  renderPwaState();
+    function renderPwaState() {
+      const state = window.__abcPwaState || {};
+      if (onlineLabel) {
+        onlineLabel.textContent = state.online === false ? "Đang ngoại tuyến (Xem bản lưu)" : (state.installed ? "Đang mở dạng ứng dụng" : "Đang kết nối mạng");
+      }
+      if (!pwaNote || !installBtn || !updateBtn) return;
 
-  function renderSnapshot(data, sourceLabel) {
-    snapshotStatus.textContent = sourceLabel;
-    const bookings = Array.isArray(data?.bookings) ? data.bookings.slice(0, 6) : [];
-    if (!bookings.length) {
-      mobileGrid.innerHTML = '<div class="empty-state">Chưa có đặt phòng nào trong bản lưu.</div>';
-      return;
+      if (state.hasWaitingUpdate) {
+        pwaNote.textContent = "Đã có bản cập nhật mới. Bấm nút Làm mới ứng dụng để tải ngay.";
+        installBtn.disabled = true;
+        updateBtn.disabled = false;
+      } else if (state.installAvailable) {
+        pwaNote.textContent = "Điện thoại hoặc máy tính của bạn đã sẵn sàng — bấm nút + Thêm ra màn hình điện thoại ở góc phải.";
+        installBtn.disabled = false;
+        updateBtn.disabled = true;
+      } else if (state.installed) {
+        pwaNote.textContent = "Bạn đang sử dụng Bento Booking trực tiếp từ biểu tượng màn hình chính.";
+        installBtn.disabled = true;
+        updateBtn.disabled = true;
+      } else {
+        pwaNote.textContent = state.online === false
+          ? "Hiện đang mất mạng — bạn vẫn tra cứu được mã đặt phòng đã lưu bên dưới."
+          : "Trên điện thoại Android bấm Menu (⋮) → Cài đặt ứng dụng; trên iPhone mở Safari bấm nút Chia sẻ → Thêm vào Màn hình chính.";
+        installBtn.disabled = false;
+        updateBtn.disabled = true;
+      }
     }
 
-    mobileGrid.innerHTML = bookings.map((booking) => `
-      <article class="mh-booking-item">
-        <div>
-          <span class="mh-trip-badge ${badgeClassForStatus(booking.status)}">${escapeHtml(booking.status || "")}</span>
-          <h4>${escapeHtml(booking.bookingCode || `GD-${booking.id || ""}`)}</h4>
-          <p>${escapeHtml(booking.hotelNames || "Cơ sở lưu trú Bento")}</p>
-          <p>${escapeHtml(booking.checkinLabel || "")} → ${escapeHtml(booking.checkoutLabel || "")}</p>
-        </div>
-        <div class="mh-booking-price">
-          <strong>${escapeHtml(booking.totalFormatted || booking.amountLabel || "")}</strong>
-        </div>
-      </article>
-    `).join("");
-  }
+    installBtn?.addEventListener("click", async () => {
+      const state = window.__abcPwaState || {};
+      if (state.installAvailable && window.__abcPwaInstall) {
+        await window.__abcPwaInstall();
+        renderPwaState();
+        return;
+      }
+      const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+      if (pwaNote) {
+        pwaNote.textContent = isIos
+          ? "Trên iPhone/iPad: mở bằng Safari → bấm nút Chia sẻ ở cạnh dưới → chọn Thêm vào Màn hình chính."
+          : "Trên Android/Chrome: bấm biểu tượng ⋮ góc trên phải trình duyệt → chọn Thêm vào màn hình chính.";
+      }
+    });
 
-  (async function hydrateMobileHub() {
-    const cached = localStorage.getItem(snapshotKey);
-    if (cached) {
+    updateBtn?.addEventListener("click", () => {
+      if (window.__abcPwaApplyUpdate) window.__abcPwaApplyUpdate();
+    });
+
+    window.addEventListener("abc:pwa-state", renderPwaState);
+    window.addEventListener("abc:pwa-install-available", renderPwaState);
+    renderPwaState();
+
+    function renderSnapshot(data, sourceLabel) {
+      if (snapshotStatus) snapshotStatus.textContent = sourceLabel;
+      if (!mobileGrid) return;
+      const bookings = Array.isArray(data?.bookings) ? data.bookings.slice(0, 6) : [];
+      if (!bookings.length) {
+        mobileGrid.innerHTML = '<div class="adm-empty" style="grid-column:1 / -1"><strong>Chưa có đơn đặt phòng nào trong bản lưu</strong></div>';
+        return;
+      }
+
+      mobileGrid.innerHTML = bookings.map((booking) => {
+        const label = statusViMap[booking.status] || booking.status || "Đơn đặt phòng";
+        const moneyStr = String(booking.totalFormatted || booking.amountLabel || "0 đ").replace(/\s*VND$/i, " đ");
+        return `
+          <a class="adm-tile" href="/customer/bookings/${Number(booking.id || 0)}" style="background:#ffffff">
+            <div class="adm-tile__top">
+              <span class="adm-badge ${badgeClassForStatus(booking.status)}">${escapeHtml(label)}</span>
+              <strong class="adm-money">${escapeHtml(moneyStr)}</strong>
+            </div>
+            <h3>Mã đơn: ${escapeHtml(booking.bookingCode || `GD-${booking.id || ""}`)}</h3>
+            <p><strong>${escapeHtml(viHotelClient(booking.hotelNames))}</strong></p>
+            <p>${escapeHtml(booking.checkinLabel || "—")} → ${escapeHtml(booking.checkoutLabel || "—")}</p>
+          </a>
+        `;
+      }).join("");
+    }
+
+    (async function hydrateMobileHub() {
+      const cached = localStorage.getItem(snapshotKey);
+      if (cached) {
+        try {
+          renderSnapshot(JSON.parse(cached), "Đang hiển thị bản lưu sẵn trên máy.");
+        } catch (_error) {}
+      }
+
       try {
-        renderSnapshot(JSON.parse(cached), "Đang hiển thị bản lưu ngoại tuyến.");
+        const response = await fetch("/api/customer/mobile-home", { credentials: "same-origin" });
+        const json = await response.json();
+        if (!json.ok) throw new Error(json.message || "Không thể đồng bộ.");
+        localStorage.setItem(snapshotKey, JSON.stringify(json.data));
+        renderSnapshot(json.data, "Đã đồng bộ dữ liệu mới nhất — sẵn sàng xem cả khi mất sóng.");
       } catch (_error) {
-        // ignore bad cache
+        if (!cached && snapshotStatus) {
+          snapshotStatus.textContent = "Đang ngoại tuyến, chưa có bản lưu trước đó.";
+        }
       }
-    }
-
-    try {
-      const response = await fetch("/api/customer/mobile-home", { credentials: "same-origin" });
-      const json = await response.json();
-      if (!json.ok) throw new Error(json.message || "Không thể tải bản lưu di động.");
-      localStorage.setItem(snapshotKey, JSON.stringify(json.data));
-      renderSnapshot(json.data, "Đã đồng bộ trực tiếp từ máy chủ.");
-    } catch (_error) {
-      if (!cached) {
-        snapshotStatus.textContent = "Không thể tải bản lưu mới. Hãy kiểm tra kết nối mạng.";
-      }
-    }
+    })();
   })();
 </script>
-<%- include("../partials/customer-background") %>
+
 <%- include("../partials/footer") %>

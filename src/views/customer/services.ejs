@@ -1,1420 +1,300 @@
 <%- include("../partials/head") %>
 <%- include("../partials/header") %>
 <%
-  const money = (value) => Number(value || 0).toLocaleString("vi-VN") + " đ";
-  const statusClass = (status) => {
+  const csrfTokenValue = typeof csrfToken !== "undefined" ? csrfToken : "";
+  const formatHotel = typeof viHotel === "function" ? viHotel : (val) => val || "";
+  const formatLoc = typeof viLoc === "function" ? viLoc : (val) => val || "";
+
+  const statusBadge = (status) => {
     const value = String(status || "");
-    if (value === "ChuaSuDung") return "is-fresh";
-    if (value === "DangSuDung") return "is-active";
-    if (value === "DaSuDung") return "is-done";
-    return "is-muted";
+    if (value === "ChuaSuDung") return "adm-badge--info";
+    if (value === "DangSuDung") return "adm-badge--warn";
+    if (value === "DaSuDung") return "adm-badge--ok";
+    return "adm-badge--neutral";
   };
+
+  const cleanText = (raw) => String(raw || "")
+    .replace(/Wellness/gi, "Thư giãn & Spa")
+    .replace(/Floating breakfast/gi, "Bữa sáng nổi")
+    .replace(/honeymoon/gi, "kỷ niệm lãng mạn")
+    .replace(/CheckedIn/gi, "đang ở tại khách sạn")
+    .replace(/CSKH/g, "nhân viên hỗ trợ");
 %>
-<style>
-  body{background:radial-gradient(circle at 8% 8%,rgba(45,212,191,.28),transparent 28%),radial-gradient(circle at 88% 10%,rgba(251,191,36,.22),transparent 30%),radial-gradient(circle at 54% 100%,rgba(14,165,233,.18),transparent 36%),linear-gradient(135deg,#fffef5 0%,#ebfffb 38%,#eef7ff 72%,#fff4f7 100%);color:#123047}
-  .svc-shell{position:relative;overflow:hidden;max-width:1240px;margin:0 auto;padding:34px 18px 70px}
-  .svc-shell::before,.svc-shell::after{content:"";position:absolute;border-radius:999px;pointer-events:none;z-index:-1;filter:blur(.2px);animation:svc-orbit 14s ease-in-out infinite alternate}
-  .svc-shell::before{right:-160px;top:-230px;width:520px;height:520px;background:conic-gradient(from 110deg,rgba(14,165,233,.46),rgba(20,184,166,.36),rgba(250,204,21,.30),rgba(251,113,133,.23),rgba(14,165,233,.46))}
-  .svc-shell::after{left:-200px;bottom:-260px;width:520px;height:520px;background:conic-gradient(from 20deg,rgba(251,113,133,.25),rgba(245,158,11,.24),rgba(45,212,191,.30),rgba(59,130,246,.22),rgba(251,113,133,.25));animation-delay:-5s}
-  .svc-hero,.svc-panel,.svc-card,.svc-order,.svc-booking,.svc-order-card{border:1px solid rgba(18,48,71,.12);background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.70));box-shadow:0 26px 72px rgba(12,39,64,.13);backdrop-filter:blur(22px)}
-  .svc-hero{position:relative;overflow:hidden;border-radius:36px;padding:32px;margin-bottom:18px}
-  .svc-hero::before{content:"";position:absolute;right:42px;top:26px;width:118px;height:118px;border-radius:999px;background:radial-gradient(circle,#fff9d8 0 18%,#fde68a 36%,#f59e0b 64%,transparent 70%);box-shadow:0 0 0 24px rgba(253,224,71,.13),0 0 85px rgba(251,191,36,.28);animation:svc-sun 7s ease-in-out infinite}
-  .svc-hero::after{content:"";position:absolute;left:42%;bottom:-3px;width:260px;height:52px;border-radius:999px 999px 0 0;background:repeating-radial-gradient(ellipse at center,rgba(14,165,233,.18) 0 8px,rgba(20,184,166,.10) 9px 18px);opacity:.78;animation:svc-wave 5s ease-in-out infinite}
-  .svc-cloud{position:absolute;border-radius:999px;background:rgba(255,255,255,.72);box-shadow:24px 4px 0 rgba(255,255,255,.68),48px 0 0 rgba(255,255,255,.58);height:24px;width:58px;animation:svc-cloud 18s linear infinite}
-  .svc-cloud.one{left:24px;top:34px}.svc-cloud.two{right:240px;top:86px;animation-delay:-7s;transform:scale(.8)}
-  .svc-kicker{display:inline-flex;position:relative;border-radius:999px;padding:7px 12px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.18);color:#0f766e;font-size:12px;font-weight:1000;letter-spacing:.08em;text-transform:uppercase}
-  .svc-hero h1{position:relative;margin:20px 0 10px;max-width:800px;color:#102033;font-size:clamp(40px,6vw,74px);line-height:.92;letter-spacing:-.07em}
-  .svc-hero h1 span{color:transparent;background:linear-gradient(110deg,#0ea5e9,#14b8a6 48%,#84cc16);-webkit-background-clip:text;background-clip:text}
-  .svc-muted{color:#5f778f;line-height:1.65;font-size:14px}
-  .svc-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-  .svc-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;border-radius:999px;border:1px solid rgba(18,48,71,.12);background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(242,251,255,.86));color:#14314b;padding:9px 15px;font-size:13px;font-weight:900;text-decoration:none;cursor:pointer;box-shadow:0 12px 28px rgba(12,39,64,.08);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .svc-button:hover{transform:translateY(-2px);border-color:rgba(14,165,233,.30);box-shadow:0 18px 40px rgba(12,39,64,.13)}
-  .svc-button--primary{border-color:transparent;color:#fff;background:linear-gradient(135deg,#0ea5e9,#14b8a6 48%,#22c55e)}
-  .svc-button--danger{color:#be123c;background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(255,241,242,.88))}
-  .svc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}
-  .svc-stat{border-radius:24px;border:1px solid rgba(18,48,71,.10);background:rgba(255,255,255,.72);padding:17px;box-shadow:0 18px 44px rgba(12,39,64,.09)}
-  .svc-stat span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .svc-stat strong{display:block;margin-top:8px;color:#102033;font-size:28px;letter-spacing:-.05em}
-  .svc-alert{border-radius:22px;padding:14px 16px;margin:0 0 16px;border:1px solid rgba(18,48,71,.10);font-weight:800}
-  .svc-alert--success{background:rgba(16,185,129,.13);color:#047857;border-color:rgba(16,185,129,.22)}
-  .svc-alert--error{background:rgba(251,113,133,.14);color:#be123c;border-color:rgba(251,113,133,.24)}
-  .svc-layout{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:18px;align-items:start}
-  .svc-panel{border-radius:30px;padding:20px;margin-bottom:18px}
-  .svc-panel-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;margin-bottom:16px}
-  .svc-panel h2{margin:0;color:#102033;font-size:27px;letter-spacing:-.05em}
-  .svc-tools{display:grid;grid-template-columns:minmax(220px,1fr) 170px 170px 170px;gap:10px;margin-bottom:14px}
-  .svc-field{display:grid;gap:7px}
-  .svc-field label{font-size:12px;font-weight:1000;text-transform:uppercase;letter-spacing:.07em;color:#173651}
-  .svc-field input,.svc-field select,.svc-field textarea{width:100%;min-height:46px;border-radius:16px;border:1px solid rgba(18,48,71,.12);background:rgba(255,255,255,.92);color:#102033;padding:10px 13px;font:inherit;outline:none;box-sizing:border-box}
-  .svc-field textarea{min-height:88px;resize:vertical}
-  .svc-field input:focus,.svc-field select:focus,.svc-field textarea:focus{border-color:rgba(14,165,233,.46);box-shadow:0 0 0 4px rgba(14,165,233,.12)}
-  .svc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-  .svc-card{position:relative;overflow:hidden;border-radius:28px;padding:0;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-  .svc-card:hover,.svc-card.is-selected{transform:translateY(-5px);border-color:rgba(20,184,166,.35);box-shadow:0 30px 82px rgba(12,39,64,.17)}
-  .svc-art{position:relative;height:142px;overflow:hidden;background:var(--svc-gradient)}
-  .svc-art img{position:relative;z-index:3;width:100%;height:100%;object-fit:cover;display:block}
-  .svc-art::before{content:"";position:absolute;z-index:1;left:16px;bottom:14px;width:86px;height:34px;border-radius:999px 999px 16px 16px;background:rgba(255,255,255,.70);box-shadow:24px -12px 0 rgba(255,255,255,.52),54px -3px 0 rgba(255,255,255,.40);animation:svc-bob 4s ease-in-out infinite}
-  .svc-art::after{content:"";position:absolute;z-index:1;right:-30px;bottom:-18px;width:160px;height:70px;border-radius:999px 999px 0 0;background:repeating-radial-gradient(ellipse at center,rgba(255,255,255,.35) 0 7px,rgba(255,255,255,.12) 8px 16px)}
-  .svc-visual-fallback{position:absolute;inset:0;z-index:2;display:grid;place-items:center;text-align:center;color:#fff;padding:18px;background:radial-gradient(circle at 24% 20%,rgba(255,255,255,.30),transparent 28%),linear-gradient(135deg,rgba(15,118,110,.20),rgba(14,165,233,.18))}
-  .svc-visual-fallback span{display:inline-grid;place-items:center;width:54px;height:54px;border-radius:18px;background:rgba(255,255,255,.24);font-size:26px;font-weight:1000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
-  .svc-visual-fallback strong{display:block;margin-top:10px;font-size:16px;letter-spacing:0;text-shadow:0 8px 24px rgba(15,32,51,.22)}
-  .svc-visual-fallback small{display:block;margin-top:4px;font-size:12px;font-weight:900;opacity:.86}
-  .svc-card-body{padding:17px}
-  .svc-chip{display:inline-flex;align-items:center;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:1000;border:1px solid rgba(18,48,71,.10);background:rgba(255,255,255,.70);color:#0f766e}
-  .svc-chip.is-fresh{color:#0369a1;background:rgba(14,165,233,.10);border-color:rgba(14,165,233,.20)}
-  .svc-chip.is-active{color:#b45309;background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.22)}
-  .svc-chip.is-done{color:#047857;background:rgba(34,197,94,.11);border-color:rgba(34,197,94,.20)}
-  .svc-chip.is-muted{color:#475569;background:rgba(148,163,184,.12)}
-  .svc-chip-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  .svc-card h3,.svc-order-card h3{margin:12px 0 8px;color:#102033;font-size:22px;letter-spacing:-.045em}
-  .svc-price{display:block;margin:12px 0;color:#0f766e;font-size:22px;font-weight:1000;letter-spacing:-.04em}
-  .svc-order{position:sticky;top:18px;border-radius:30px;padding:20px}
-  .svc-total-box{border-radius:22px;border:1px solid rgba(18,48,71,.10);background:linear-gradient(135deg,rgba(236,253,245,.80),rgba(240,249,255,.78));padding:16px;margin:14px 0}
-  .svc-total-box span{display:block;color:#5f778f;font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.07em}
-  .svc-total-box strong{display:block;margin-top:7px;color:#0f766e;font-size:28px;letter-spacing:-.05em}
-  .svc-context{border-radius:18px;border:1px solid rgba(18,48,71,.09);background:rgba(255,255,255,.62);padding:12px;margin-top:12px;color:#38546b;font-size:13px;font-weight:800;line-height:1.5}
-  .svc-bookings{display:grid;gap:10px}
-  .svc-booking{border-radius:22px;padding:14px;box-shadow:0 16px 40px rgba(12,39,64,.09)}
-  .svc-booking button{width:100%;text-align:left;border:0;background:transparent;padding:0;color:inherit;cursor:pointer}
-  .svc-booking strong{display:block;color:#102033;font-size:16px}
-  .svc-room-link{display:inline-flex;margin-top:10px;color:#0f766e;font-size:13px;font-weight:1000;text-decoration:none}
-  .svc-empty{border:1px dashed rgba(18,48,71,.18);border-radius:24px;padding:18px;background:rgba(255,255,255,.58);color:#5f778f}
-  .svc-orders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-  .svc-order-card{border-radius:28px;padding:18px;position:relative;overflow:hidden}
-  .svc-order-card::before{content:"";position:absolute;right:-70px;top:-85px;width:180px;height:180px;border-radius:999px;background:radial-gradient(circle,rgba(14,165,233,.16),transparent 68%)}
-  .svc-order-thumb{position:relative;overflow:hidden;margin:-18px -18px 16px;height:148px;background:linear-gradient(135deg,rgba(14,165,233,.24),rgba(20,184,166,.20),rgba(250,204,21,.18))}
-  .svc-order-thumb img{position:relative;z-index:3;width:100%;height:100%;object-fit:cover;display:block}
-  .svc-order-thumb::after{content:"";position:absolute;z-index:4;inset:auto 0 0;height:70px;background:linear-gradient(180deg,transparent,rgba(255,255,255,.80))}
-  .svc-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
-  .svc-line{border-radius:17px;border:1px solid rgba(18,48,71,.09);background:rgba(255,255,255,.62);padding:11px}
-  .svc-line span{display:block;color:#5f778f;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
-  .svc-line strong{display:block;margin-top:6px;color:#102033;font-size:15px}
-  .svc-help{font-size:12px;color:#5f778f;line-height:1.55;margin-top:6px}
-  @keyframes svc-orbit{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,24px,0) rotate(14deg)}}
-  @keyframes svc-sun{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-8px) scale(1.04)}}
-  @keyframes svc-wave{0%,100%{transform:translateX(0)}50%{transform:translateX(18px)}}
-  @keyframes svc-cloud{from{transform:translateX(-20px)}to{transform:translateX(70px)}}
-  @keyframes svc-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
-  @media(max-width:1040px){.svc-layout{grid-template-columns:1fr}.svc-order{position:relative;top:auto}.svc-stats,.svc-grid,.svc-orders{grid-template-columns:repeat(2,minmax(0,1fr))}.svc-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:680px){.svc-shell{padding:22px 12px 52px}.svc-hero,.svc-panel,.svc-order{border-radius:26px;padding:20px}.svc-stats,.svc-grid,.svc-orders,.svc-lines,.svc-tools{grid-template-columns:1fr}.svc-hero::before{width:82px;height:82px;right:16px}.svc-cloud.two{display:none}}
 
-  /* Customer UC4 color pass only: service portal visual separation */
-  body{
-    background:
-      radial-gradient(circle at 10% 8%,rgba(45,212,191,.18),transparent 28%),
-      radial-gradient(circle at 88% 12%,rgba(139,92,246,.24),transparent 32%),
-      radial-gradient(circle at 48% 112%,rgba(251,191,36,.12),transparent 36%),
-      linear-gradient(135deg,#020617 0%,#071426 48%,#160b2f 100%);
-    color:#f8fafc;
-  }
-  .svc-shell{
-    isolation:isolate;
-    max-width:1280px;
-    display:flex;
-    flex-direction:column;
-    gap:22px;
-  }
-  .svc-shell::before,
-  .svc-shell::after{
-    width:auto;
-    height:auto;
-    border-radius:0;
-    inset:0;
-    animation:none;
-    opacity:1;
-    filter:none;
-    background:
-      radial-gradient(circle at 12% 20%,rgba(255,255,255,.78) 0 1px,transparent 2px),
-      radial-gradient(circle at 38% 12%,rgba(186,230,253,.74) 0 1px,transparent 2px),
-      radial-gradient(circle at 74% 24%,rgba(255,255,255,.66) 0 1px,transparent 2px),
-      radial-gradient(circle at 84% 76%,rgba(125,211,252,.70) 0 1px,transparent 2px),
-      radial-gradient(circle at 22% 84%,rgba(255,255,255,.60) 0 1px,transparent 2px);
-    background-size:250px 190px;
-    z-index:-2;
-  }
-  .svc-shell::after{
-    z-index:-1;
-    opacity:.9;
-    background:
-      radial-gradient(circle at 86% 12%,rgba(251,191,36,.20),transparent 16%),
-      radial-gradient(circle at 8% 74%,rgba(14,165,233,.16),transparent 24%),
-      linear-gradient(90deg,transparent,rgba(125,211,252,.13),transparent) 0 22% / 100% 1px no-repeat,
-      linear-gradient(90deg,transparent,rgba(251,113,133,.10),transparent) 0 70% / 100% 1px no-repeat;
-  }
-  .svc-hero,
-  .svc-panel,
-  .svc-order{
-    margin-bottom:0;
-    border:1px solid rgba(125,211,252,.32);
-    background:
-      linear-gradient(135deg,rgba(15,23,42,.92),rgba(8,47,73,.78)),
-      radial-gradient(circle at 100% 0%,rgba(45,212,191,.22),transparent 36%);
-    box-shadow:0 26px 70px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .svc-hero{
-    border-radius:28px;
-    padding:34px;
-    background:
-      radial-gradient(circle at 12% 0%,rgba(255,255,255,.14),transparent 28%),
-      linear-gradient(135deg,rgba(15,23,42,.94),rgba(14,116,144,.58) 50%,rgba(88,28,135,.58));
-  }
-  .svc-hero::before{
-    right:-72px;
-    top:-92px;
-    width:260px;
-    height:260px;
-    background:conic-gradient(from 140deg,#38bdf8,#2dd4bf,#facc15,#fb7185,#8b5cf6,#38bdf8);
-    opacity:.34;
-    box-shadow:none;
-    filter:blur(1px);
-  }
-  .svc-hero::after{
-    left:auto;
-    right:-84px;
-    bottom:-82px;
-    width:260px;
-    height:260px;
-    border-radius:999px;
-    background:radial-gradient(circle,rgba(255,255,255,.16),transparent 58%);
-    animation:none;
-  }
-  .svc-cloud{
-    display:none;
-  }
-  .svc-kicker{
-    border:1px solid rgba(125,211,252,.32);
-    background:rgba(15,23,42,.62);
-    color:#ecfeff;
-    letter-spacing:.07em;
-  }
-  .svc-hero h1,
-  .svc-panel h2,
-  .svc-order h2{
-    color:#ffffff!important;
-    letter-spacing:0!important;
-    text-shadow:0 2px 14px rgba(15,23,42,.30);
-  }
-  .svc-hero h1{
-    text-shadow:0 16px 44px rgba(0,0,0,.24);
-  }
-  .svc-hero h1 span{
-    background:linear-gradient(96deg,#67e8f9 0%,#86efac 34%,#fde68a 66%,#f9a8d4 100%);
-    -webkit-background-clip:text;
-    background-clip:text;
-  }
-  .svc-muted{
-    color:#dbeafe;
-    font-size:15px;
-    font-weight:800;
-  }
-  .svc-button{
-    min-height:48px;
-    border-radius:18px;
-    border:1px solid rgba(255,255,255,.64);
-    background:#ffffff;
-    color:#0f2d42;
-    font-size:14px;
-    box-shadow:0 14px 30px rgba(0,0,0,.16);
-  }
-  .svc-button--primary{
-    color:#061826;
-    background:linear-gradient(135deg,#facc15 0%,#fb7185 50%,#8b5cf6 100%);
-    box-shadow:0 18px 38px rgba(251,113,133,.24);
-  }
-  .svc-button--danger{
-    color:#9f1239;
-    background:linear-gradient(135deg,#ffffff,#ffe4e6);
-    border-color:rgba(251,113,133,.42);
-  }
-  .svc-stats{
-    gap:18px;
-    margin:0;
-  }
-  .svc-stat{
-    border:2px solid rgba(255,255,255,.42);
-    border-radius:22px;
-    color:#ffffff;
-    box-shadow:0 18px 38px rgba(0,0,0,.20);
-  }
-  .svc-stat:nth-child(1){background:linear-gradient(135deg,#38bdf8 0%,#2dd4bf 52%,#22c55e 100%)}
-  .svc-stat:nth-child(2){background:linear-gradient(135deg,#facc15 0%,#fb7185 56%,#8b5cf6 100%)}
-  .svc-stat:nth-child(3){background:linear-gradient(135deg,#34d399 0%,#22d3ee 52%,#3b82f6 100%)}
-  .svc-stat:nth-child(4){background:linear-gradient(135deg,#60a5fa 0%,#818cf8 52%,#c084fc 100%)}
-  .svc-stat span,
-  .svc-stat strong{
-    color:#ffffff;
-    text-shadow:0 2px 12px rgba(15,23,42,.28);
-  }
-  .svc-panel,
-  .svc-order{
-    border-radius:26px;
-    padding:22px;
-  }
-  .svc-field label{
-    color:#e0f2fe;
-    letter-spacing:0;
-  }
-  .svc-field input,
-  .svc-field select,
-  .svc-field textarea{
-    min-height:54px;
-    border:2px solid rgba(186,230,253,.90);
-    border-radius:18px;
-    background:#ffffff;
-    color:#0f2d42;
-    font-weight:900;
-    box-shadow:0 16px 34px rgba(0,0,0,.18),inset 0 0 0 1px rgba(255,255,255,.90);
-  }
-  .svc-field textarea{
-    min-height:96px;
-  }
-  .svc-field input:focus,
-  .svc-field select:focus,
-  .svc-field textarea:focus{
-    border-color:#67e8f9;
-    box-shadow:0 0 0 4px rgba(103,232,249,.18),0 16px 34px rgba(0,0,0,.18);
-    outline:none;
-  }
-  .svc-field input:disabled,
-  .svc-field select:disabled,
-  .svc-field textarea:disabled{
-    background:#e2e8f0;
-    color:#475569;
-  }
-  .svc-card,
-  .svc-booking,
-  .svc-order-card{
-    border:2px solid rgba(186,230,253,.72);
-    background:linear-gradient(135deg,#ffffff 0%,#f0fdff 54%,#f8fafc 100%);
-    box-shadow:0 20px 50px rgba(0,0,0,.18);
-  }
-  .svc-card:hover,
-  .svc-card.is-selected,
-  .svc-booking:hover,
-  .svc-order-card:hover{
-    border-color:#2dd4bf;
-    box-shadow:0 0 0 5px rgba(45,212,191,.18),0 28px 60px rgba(0,0,0,.22);
-  }
-  .svc-card h3,
-  .svc-order-card h3,
-  .svc-booking strong,
-  .svc-line strong{
-    color:#0f2d42;
-    letter-spacing:0;
-  }
-  .svc-card .svc-muted,
-  .svc-card .svc-help,
-  .svc-booking .svc-muted,
-  .svc-booking .svc-help,
-  .svc-order-card .svc-muted,
-  .svc-order-card .svc-help,
-  .svc-line span{
-    color:#587083;
-  }
-  .svc-card .svc-help,
-  .svc-booking .svc-help,
-  .svc-order-card .svc-help{
-    font-weight:800;
-  }
-  .svc-price,
-  .svc-room-link{
-    color:#047857;
-  }
-  .svc-chip{
-    border:1px solid rgba(14,165,233,.22);
-    background:#ecfeff;
-    color:#075985;
-  }
-  .svc-chip.is-fresh{color:#0369a1;background:#e0f2fe;border-color:rgba(14,165,233,.24)}
-  .svc-chip.is-active{color:#92400e;background:#fef3c7;border-color:rgba(245,158,11,.32)}
-  .svc-chip.is-done{color:#047857;background:#dcfce7;border-color:rgba(34,197,94,.28)}
-  .svc-chip.is-muted{color:#475569;background:#e2e8f0;border-color:rgba(148,163,184,.30)}
-  .svc-art,
-  .svc-order-thumb{
-    border-bottom:2px solid rgba(186,230,253,.54);
-  }
-  .svc-total-box,
-  .svc-context,
-  .svc-line,
-  .svc-empty{
-    border:2px solid rgba(186,230,253,.72);
-    border-radius:20px;
-    background:rgba(255,255,255,.94);
-    color:#0f2d42;
-    box-shadow:0 14px 30px rgba(0,0,0,.14);
-  }
-  .svc-total-box span,
-  .svc-total-box .svc-help,
-  .svc-context{
-    color:#587083;
-  }
-  .svc-total-box strong{
-    color:#047857;
-  }
-  .svc-order .svc-help{
-    color:#dbeafe;
-  }
-  .svc-order .svc-total-box .svc-help,
-  .svc-order .svc-context{
-    color:#587083;
-  }
-  .svc-alert{
-    margin:0;
-    border:2px solid rgba(186,230,253,.72);
-    border-radius:22px;
-    background:rgba(255,255,255,.94);
-    color:#0f2d42;
-    box-shadow:0 16px 34px rgba(0,0,0,.16);
-  }
-  .svc-alert--success{
-    color:#047857;
-    border-color:rgba(45,212,191,.50);
-  }
-  .svc-alert--error{
-    color:#9f1239;
-    border-color:rgba(251,113,133,.46);
-  }
-  @media(max-width:1040px){
-    .svc-shell{gap:20px}
-    .svc-hero,
-    .svc-panel,
-    .svc-order{
-      border-radius:22px;
-      padding:20px;
-    }
-  }
+<main class="adm-page adm-page--customer" id="main-content">
+  <div class="adm-shell adm-shell--with-sidebar">
+    <%- include("../partials/customer-uc-sidebar", { activeHref: "/customer/services" }) %>
 
-  /* Customer service final: align with manager/customer white-blue operating UI. */
-  body{
-    background:#f4f8ff!important;
-    color:#102033!important;
-  }
-  body:has(.svc-shell) .floating-assist{
-    display:none!important;
-  }
-  .svc-shell{
-    max-width:1480px;
-    padding:14px 20px 34px;
-    gap:14px;
-    overflow:visible;
-    background:linear-gradient(180deg,#eaf4ff 0,#f7fbff 150px,#ffffff 100%);
-    color:#102033;
-  }
-  .svc-shell::before,
-  .svc-shell::after,
-  .svc-hero::before,
-  .svc-hero::after,
-  .svc-art::before,
-  .svc-art::after,
-  .svc-order-card::before{
-    display:none!important;
-    content:none!important;
-    animation:none!important;
-  }
-  .svc-hero,
-  .svc-panel,
-  .svc-order{
-    border:1px solid #c9e0fb;
-    border-radius:8px;
-    background:#ffffff;
-    box-shadow:0 8px 22px rgba(0,59,149,.07);
-    -webkit-backdrop-filter:none;
-    backdrop-filter:none;
-  }
-  .svc-hero{
-    min-height:58px;
-    margin:0;
-    padding:13px 18px 13px 30px;
-    display:grid;
-    grid-template-columns:minmax(0,1fr) auto;
-    gap:12px;
-    align-items:center;
-    position:relative;
-    overflow:visible;
-    background:linear-gradient(135deg,#0071e8 0%,#006ce4 52%,#003b95 100%);
-    color:#ffffff;
-    box-shadow:0 14px 34px rgba(0,59,149,.16);
-  }
-  .svc-hero::marker{
-    display:none;
-  }
-  .svc-hero > .svc-cloud,
-  .svc-hero .svc-muted{
-    display:none!important;
-  }
-  .svc-hero::before{
-    display:block!important;
-    content:""!important;
-    position:absolute;
-    left:16px;
-    top:13px;
-    bottom:13px;
-    width:5px;
-    border-radius:999px;
-    background:#ffffff;
-  }
-  .svc-kicker{
-    width:max-content;
-    border:1px solid rgba(255,255,255,.36);
-    border-radius:999px;
-    background:rgba(255,255,255,.12);
-    color:#ffffff;
-    padding:5px 10px;
-    font-size:12px;
-    font-weight:950;
-    letter-spacing:0;
-    text-transform:none;
-  }
-  .svc-hero h1{
-    margin:6px 0 0;
-    max-width:none;
-    color:#ffffff!important;
-    font-size:34px;
-    line-height:1.12;
-    letter-spacing:0!important;
-    text-shadow:none;
-  }
-  .svc-hero h1 span{
-    color:#ffffff;
-    background:none;
-    -webkit-background-clip:initial;
-    background-clip:initial;
-  }
-  .svc-actions{
-    margin:0;
-    justify-content:flex-end;
-    align-items:center;
-  }
-  .svc-button{
-    min-height:42px;
-    border:1px solid #bfdbfe;
-    border-radius:8px;
-    background:#ffffff;
-    color:#003b95;
-    padding:9px 15px;
-    font-size:14px;
-    font-weight:950;
-    box-shadow:0 8px 18px rgba(0,59,149,.08);
-  }
-  .svc-button:hover{
-    transform:none;
-    border-color:#006ce4;
-    background:#eff6ff;
-    box-shadow:0 12px 24px rgba(0,108,228,.12);
-  }
-  .svc-button--primary{
-    border-color:#006ce4;
-    background:#006ce4;
-    color:#ffffff;
-    box-shadow:0 14px 26px rgba(0,108,228,.18);
-  }
-  .svc-button--danger{
-    border-color:#fecdd3;
-    background:#fff1f2;
-    color:#be123c;
-  }
-  .svc-stats{
-    display:none;
-  }
-  .svc-layout{
-    grid-template-columns:minmax(0,1fr) 360px;
-    gap:14px;
-  }
-  .svc-panel,
-  .svc-order{
-    padding:18px;
-  }
-  .svc-panel-head{
-    align-items:center;
-    margin-bottom:14px;
-    padding-bottom:12px;
-    border-bottom:1px solid #dbeafe;
-  }
-  .svc-panel h2,
-  .svc-order h2{
-    color:#102033!important;
-    font-size:24px;
-    line-height:1.2;
-    letter-spacing:0!important;
-    text-shadow:none;
-  }
-  .svc-panel .svc-muted,
-  .svc-order .svc-muted,
-  .svc-help{
-    color:#64748b;
-    font-size:14px;
-    font-weight:750;
-    line-height:1.5;
-  }
-  .svc-tools{
-    grid-template-columns:minmax(260px,1.2fr) repeat(3,minmax(150px,.75fr));
-    gap:10px;
-    padding:12px;
-    border:1px solid #dbeafe;
-    border-radius:8px;
-    background:#f8fbff;
-  }
-  .svc-field label{
-    color:#102033;
-    font-size:12px;
-    letter-spacing:0;
-  }
-  .svc-field input,
-  .svc-field select,
-  .svc-field textarea{
-    min-height:44px;
-    border:1px solid #cbdcf2;
-    border-radius:8px;
-    background:#ffffff;
-    color:#102033;
-    font-size:14px;
-    font-weight:750;
-    box-shadow:none;
-  }
-  .svc-field textarea{
-    min-height:82px;
-  }
-  .svc-field input:focus,
-  .svc-field select:focus,
-  .svc-field textarea:focus{
-    border-color:#006ce4;
-    box-shadow:0 0 0 3px rgba(0,108,228,.12);
-  }
-  .svc-grid{
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:12px;
-    margin-top:14px;
-  }
-  .svc-card,
-  .svc-booking,
-  .svc-order-card{
-    border:1px solid #dbeafe;
-    border-radius:8px;
-    background:#ffffff;
-    box-shadow:0 8px 18px rgba(0,59,149,.06);
-  }
-  .svc-card:hover,
-  .svc-card.is-selected,
-  .svc-booking:hover,
-  .svc-order-card:hover{
-    transform:none;
-    border-color:#006ce4;
-    box-shadow:0 12px 26px rgba(0,108,228,.12);
-  }
-  .svc-art{
-    height:132px;
-    border-bottom:1px solid #dbeafe;
-    background:#eff6ff;
-  }
-  .svc-art img,
-  .svc-order-thumb img{
-    position:relative;
-    z-index:3;
-    width:100%;
-    height:100%;
-    object-fit:cover;
-    display:block;
-  }
-  .svc-art img + .svc-visual-fallback,
-  .svc-order-thumb img + .svc-visual-fallback{
-    display:none;
-  }
-  .svc-visual-fallback{
-    background:linear-gradient(135deg,#e0f2fe,#ccfbf1);
-    color:#003b95;
-  }
-  .svc-visual-fallback span{
-    background:#ffffff;
-    color:#006ce4;
-    box-shadow:inset 0 0 0 1px #bfdbfe;
-  }
-  .svc-visual-fallback strong,
-  .svc-visual-fallback small{
-    color:#003b95;
-    text-shadow:none;
-  }
-  .svc-card-body{
-    padding:14px;
-  }
-  .svc-card h3,
-  .svc-order-card h3,
-  .svc-booking strong,
-  .svc-line strong{
-    color:#102033;
-    font-size:18px;
-    line-height:1.22;
-    letter-spacing:0;
-    overflow-wrap:anywhere;
-  }
-  .svc-card .svc-muted{
-    display:-webkit-box;
-    -webkit-line-clamp:2;
-    -webkit-box-orient:vertical;
-    overflow:hidden;
-  }
-  .svc-price{
-    color:#047857;
-    font-size:18px;
-    letter-spacing:0;
-  }
-  .svc-chip{
-    border:1px solid #bfdbfe;
-    background:#eff6ff;
-    color:#003b95;
-    border-radius:999px;
-  }
-  .svc-chip.is-fresh{color:#075985;background:#e0f2fe;border-color:#bae6fd}
-  .svc-chip.is-active{color:#92400e;background:#fef3c7;border-color:#fde68a}
-  .svc-chip.is-done{color:#047857;background:#dcfce7;border-color:#bbf7d0}
-  .svc-chip.is-muted{color:#475569;background:#f1f5f9;border-color:#cbd5e1}
-  .svc-order{
-    position:sticky;
-    top:14px;
-  }
-  .svc-order .svc-kicker{
-    border-color:#bfdbfe;
-    background:#eff6ff;
-    color:#003b95;
-  }
-  .svc-total-box,
-  .svc-context,
-  .svc-line,
-  .svc-empty{
-    border:1px solid #dbeafe;
-    border-radius:8px;
-    background:#f8fbff;
-    color:#102033;
-    box-shadow:none;
-  }
-  .svc-total-box span,
-  .svc-total-box .svc-help,
-  .svc-context{
-    color:#64748b;
-  }
-  .svc-total-box strong{
-    color:#047857;
-    font-size:26px;
-  }
-  .svc-bookings{
-    grid-template-columns:repeat(2,minmax(0,1fr));
-  }
-  .svc-booking{
-    padding:13px;
-  }
-  .svc-room-link{
-    color:#006ce4;
-  }
-  .svc-orders{
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:12px;
-  }
-  .svc-order-thumb{
-    height:126px;
-    margin:-18px -18px 14px;
-    border-bottom:1px solid #dbeafe;
-    background:#eff6ff;
-  }
-  .svc-lines{
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:8px;
-  }
-  .svc-alert{
-    border:1px solid #dbeafe;
-    border-radius:8px;
-    background:#ffffff;
-    box-shadow:0 8px 18px rgba(0,59,149,.06);
-  }
-  .svc-alert--success{
-    border-color:#bbf7d0;
-    color:#047857;
-    background:#f0fdf4;
-  }
-  .svc-alert--error{
-    border-color:#fecdd3;
-    color:#be123c;
-    background:#fff1f2;
-  }
-  @media(max-width:1180px){
-    .svc-layout,
-    .svc-grid,
-    .svc-orders,
-    .svc-bookings{
-      grid-template-columns:repeat(2,minmax(0,1fr));
-    }
-    .svc-order{
-      grid-column:1/-1;
-      position:relative;
-      top:auto;
-    }
-    .svc-tools{
-      grid-template-columns:repeat(2,minmax(0,1fr));
-    }
-  }
-  @media(max-width:760px){
-    .svc-shell{
-      padding:12px;
-    }
-    .svc-hero{
-      grid-template-columns:1fr;
-      padding:14px 16px 14px 28px;
-    }
-    .svc-actions{
-      justify-content:flex-start;
-    }
-    .svc-hero h1{
-      font-size:28px;
-    }
-    .svc-layout,
-    .svc-grid,
-    .svc-orders,
-    .svc-bookings,
-    .svc-lines,
-    .svc-tools{
-      grid-template-columns:1fr;
-    }
-  }
-
-  /* Premium polish: crisp travel marketplace feel without changing behavior. */
-  body{
-    background:
-      radial-gradient(circle at 18% 0,rgba(0,108,228,.10),transparent 30%),
-      radial-gradient(circle at 88% 12%,rgba(20,184,166,.10),transparent 26%),
-      linear-gradient(180deg,#f6fbff 0%,#eef6ff 42%,#ffffff 100%)!important;
-  }
-  .svc-shell{
-    max-width:1420px;
-    padding:10px 18px 28px;
-    background:transparent;
-    gap:12px;
-  }
-  .svc-hero{
-    min-height:70px;
-    padding:14px 22px 14px 28px;
-    grid-template-columns:minmax(0,1fr);
-    overflow:hidden;
-    border:1px solid rgba(191,219,254,.95);
-    border-radius:18px;
-    background:linear-gradient(135deg,#0071e8 0%,#006ce4 52%,#003b95 100%);
-    color:#102033;
-    box-shadow:0 14px 32px rgba(0,59,149,.14);
-  }
-  .svc-hero::before{
-    display:block!important;
-    content:""!important;
-    position:absolute;
-    inset:0 auto 0 0;
-    width:8px;
-    height:auto;
-    border-radius:18px 0 0 18px;
-    background:#ffffff;
-  }
-  .svc-hero::after{
-    display:none!important;
-    content:none!important;
-  }
-  .svc-hero-copy{
-    position:relative;
-    z-index:2;
-    min-width:0;
-    max-width:980px;
-  }
-  .svc-hero .svc-kicker{
-    display:none;
-  }
-  .svc-hero h1{
-    margin:0;
-    color:#ffffff!important;
-    font-size:32px;
-    font-weight:950;
-  }
-  .svc-hero h1::after{
-    display:none;
-  }
-  .svc-hero .svc-muted{
-    display:none!important;
-  }
-  .svc-panel,
-  .svc-order{
-    border-radius:14px;
-  }
-  .svc-panel{
-    padding:16px;
-  }
-  .svc-panel-head{
-    padding-bottom:10px;
-    margin-bottom:12px;
-  }
-  .svc-panel h2,
-  .svc-order h2{
-    font-size:24px;
-  }
-  .svc-tools{
-    padding:8px;
-  }
-  .svc-grid{
-    margin-top:12px;
-  }
-  .svc-art{
-    height:158px;
-  }
-  .svc-card{
-    min-height:430px;
-  }
-  .svc-card h3{
-    min-height:0;
-  }
-  .svc-card .svc-muted{
-    min-height:0;
-  }
-  .svc-card .svc-help{
-    min-height:0;
-  }
-  .svc-order h2{
-    margin-top:14px!important;
-  }
-  .svc-order > .svc-kicker{
-    padding:12px 18px;
-  }
-  .svc-order form{
-    margin-bottom:14px;
-  }
-  @media(max-width:760px){
-    .svc-shell{
-      padding:10px 12px 28px;
-    }
-    .svc-hero{
-      min-height:58px;
-      padding:13px 16px 13px 28px;
-    }
-    .svc-hero h1{
-      font-size:28px;
-    }
-  }
-
-  /* Compact override after premium polish. */
-  .svc-hero .svc-kicker{
-    display:none!important;
-  }
-  .svc-hero h1{
-    margin:0!important;
-    color:#ffffff!important;
-    font-size:32px!important;
-    line-height:1.1!important;
-  }
-  .svc-hero h1::after,
-  .svc-hero .svc-muted{
-    display:none!important;
-  }
-  .svc-hero{
-    min-height:70px!important;
-    background:linear-gradient(135deg,#0071e8 0%,#006ce4 52%,#003b95 100%)!important;
-  }
-  .svc-shell{
-    gap:12px!important;
-  }
-  .svc-panel{
-    padding:16px!important;
-  }
-  .svc-art{
-    height:158px!important;
-  }
-  .svc-card{
-    min-height:430px!important;
-  }
-  .svc-actions{
-    position:relative;
-    z-index:2;
-    align-self:center;
-    padding:6px;
-    border:1px solid rgba(191,219,254,.84);
-    border-radius:14px;
-    background:rgba(255,255,255,.78);
-    box-shadow:0 14px 30px rgba(0,59,149,.08);
-  }
-  .svc-button{
-    border-radius:10px;
-    min-height:44px;
-    box-shadow:none;
-  }
-  .svc-button--primary{
-    background:linear-gradient(135deg,#006ce4,#004fb8);
-    box-shadow:0 12px 22px rgba(0,108,228,.18);
-  }
-  .svc-layout{
-    grid-template-columns:minmax(0,1fr) 382px;
-    align-items:start;
-  }
-  .svc-panel,
-  .svc-order{
-    border-radius:16px;
-    border-color:#cfe3fb;
-    box-shadow:0 18px 44px rgba(0,59,149,.08);
-  }
-  .svc-panel{
-    padding:18px;
-  }
-  .svc-panel-head{
-    padding-bottom:14px;
-    margin-bottom:14px;
-  }
-  .svc-panel h2,
-  .svc-order h2{
-    font-size:25px;
-    font-weight:950;
-  }
-  .svc-tools{
-    grid-template-columns:minmax(280px,1fr) 152px 152px 152px;
-    padding:10px;
-    border-color:#d8e9fc;
-    border-radius:14px;
-    background:linear-gradient(180deg,#f8fbff,#ffffff);
-  }
-  .svc-field{
-    gap:6px;
-  }
-  .svc-field input,
-  .svc-field select,
-  .svc-field textarea{
-    border-radius:11px;
-  }
-  .svc-grid{
-    gap:14px;
-  }
-  .svc-card{
-    display:flex;
-    flex-direction:column;
-    min-height:472px;
-    overflow:hidden;
-    border-radius:16px;
-    transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
-  }
-  .svc-card:hover,
-  .svc-card.is-selected{
-    transform:translateY(-4px);
-    box-shadow:0 20px 44px rgba(0,108,228,.16);
-  }
-  .svc-art{
-    height:176px;
-    background:linear-gradient(135deg,#e0f2fe,#eff6ff);
-  }
-  .svc-art::after{
-    display:block!important;
-    content:""!important;
-    position:absolute;
-    inset:auto 0 0;
-    height:72px;
-    z-index:4;
-    background:linear-gradient(180deg,transparent,rgba(15,32,51,.30));
-  }
-  .svc-card-body{
-    flex:1;
-    display:flex;
-    flex-direction:column;
-    padding:16px;
-  }
-  .svc-chip-row{
-    gap:7px;
-  }
-  .svc-chip{
-    min-height:28px;
-    padding:5px 10px;
-    font-size:12px;
-    font-weight:950;
-  }
-  .svc-card h3{
-    margin-top:12px;
-    min-height:44px;
-    font-size:20px;
-  }
-  .svc-card .svc-muted{
-    min-height:42px;
-  }
-  .svc-card .svc-help{
-    min-height:42px;
-    margin-bottom:0;
-  }
-  .svc-price{
-    margin:14px 0 12px;
-    font-size:21px;
-    color:#006b46;
-  }
-  .svc-card .svc-button{
-    width:100%;
-    min-height:46px;
-    margin-top:auto;
-  }
-  .svc-order{
-    padding:0;
-    overflow:hidden;
-    border-color:#b7d7ff;
-  }
-  .svc-order > .svc-kicker{
-    display:block;
-    width:auto;
-    margin:0;
-    padding:14px 18px;
-    border:0;
-    border-radius:0;
-    background:linear-gradient(135deg,#003b95,#006ce4);
-    color:#ffffff;
-  }
-  .svc-order h2,
-  .svc-order > p,
-  .svc-order form{
-    margin-left:18px!important;
-    margin-right:18px!important;
-  }
-  .svc-order h2{
-    margin-top:18px!important;
-  }
-  .svc-order form{
-    margin-bottom:18px;
-  }
-  .svc-total-box{
-    background:linear-gradient(135deg,#ecfdf5,#eff6ff);
-    border-color:#b7d7ff;
-  }
-  .svc-total-box strong{
-    font-size:30px;
-  }
-  .svc-context{
-    background:#f8fbff;
-  }
-  .svc-bookings{
-    display:grid;
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:12px;
-  }
-  .svc-booking{
-    border-radius:14px;
-  }
-  .svc-orders{
-    grid-template-columns:repeat(3,minmax(0,1fr));
-  }
-  .svc-order-card{
-    border-radius:16px;
-  }
-  .svc-order-thumb{
-    height:150px;
-  }
-  @media(max-width:1180px){
-    .svc-layout{
-      grid-template-columns:1fr;
-    }
-    .svc-grid,
-    .svc-orders,
-    .svc-bookings{
-      grid-template-columns:repeat(2,minmax(0,1fr));
-    }
-    .svc-tools{
-      grid-template-columns:repeat(2,minmax(0,1fr));
-    }
-  }
-  @media(max-width:760px){
-    .svc-hero{
-      min-height:auto;
-      padding:20px;
-      grid-template-columns:1fr;
-    }
-    .svc-hero h1{
-      font-size:30px;
-    }
-    .svc-actions{
-      justify-content:stretch;
-      padding:0;
-      background:transparent;
-      border:0;
-      box-shadow:none;
-    }
-    .svc-actions .svc-button{
-      flex:1;
-    }
-    .svc-grid,
-    .svc-orders,
-    .svc-bookings,
-    .svc-tools{
-      grid-template-columns:1fr;
-    }
-  }
-
-  /* Final compact lock for service UC header. */
-  .svc-shell{
-    padding:10px 18px 28px!important;
-    gap:12px!important;
-  }
-  .svc-hero{
-    min-height:70px!important;
-    padding:14px 22px 14px 30px!important;
-    grid-template-columns:minmax(0,1fr)!important;
-    background:linear-gradient(135deg,#0071e8 0%,#006ce4 52%,#003b95 100%)!important;
-  }
-  .svc-hero h1{
-    margin:0!important;
-    color:#ffffff!important;
-    font-size:32px!important;
-    line-height:1.1!important;
-    text-shadow:none!important;
-  }
-  .svc-hero .svc-title-compact{
-    margin:0!important;
-    color:#ffffff!important;
-    -webkit-text-fill-color:#ffffff!important;
-    background:none!important;
-    font-size:32px!important;
-    line-height:1.1!important;
-    text-shadow:none!important;
-  }
-  .svc-hero .svc-kicker,
-  .svc-hero .svc-muted,
-  .svc-hero h1::after{
-    display:none!important;
-  }
-  .svc-panel{
-    padding:16px!important;
-  }
-  .svc-art{
-    height:158px!important;
-  }
-  .svc-card{
-    min-height:430px!important;
-  }
-</style>
-
-<main class="svc-shell">
-  <section class="svc-hero">
-    <span class="svc-cloud one"></span>
-    <span class="svc-cloud two"></span>
-    <div class="svc-hero-copy">
-      <span class="svc-kicker">Khách hàng</span>
-      <h1 class="svc-title-compact">Đặt dịch vụ bổ sung</h1>
-      <p class="svc-muted">Chọn tiện ích theo phòng, theo thời điểm lưu trú và theo dõi các dịch vụ có thể hủy.</p>
-    </div>
-  </section>
-
-  <section class="svc-stats">
-    <div class="svc-stat"><span>Dịch vụ khả dụng</span><strong><%= payload.stats.activeServiceCount %></strong></div>
-    <div class="svc-stat"><span>Phòng sẵn sàng</span><strong><%= payload.stats.eligibleBookingCount %></strong></div>
-    <div class="svc-stat"><span>Đang ở / sắp đến</span><strong><%= payload.stats.inStayBookingCount %>/<%= payload.stats.preArrivalBookingCount %></strong></div>
-    <div class="svc-stat"><span>Tổng dịch vụ</span><strong><%= payload.stats.orderedTotalFormatted %></strong></div>
-  </section>
-
-  <% if (successMessage) { %>
-    <div class="svc-alert svc-alert--success"><%= successMessage %></div>
-  <% } %>
-  <% if (errorMessage) { %>
-    <div class="svc-alert svc-alert--error"><%= errorMessage %></div>
-  <% } %>
-
-  <div class="svc-layout">
-    <div>
-      <section class="svc-panel">
-        <div class="svc-panel-head">
-          <div>
-            <h2>Danh mục dịch vụ</h2>
-          </div>
+    <div class="adm-shell__main">
+      <header class="adm-header">
+        <div class="adm-header__lead">
+          <span class="adm-eyebrow"><span class="adm-eyebrow__dot"></span> Tài khoản của bạn · Tiện ích tại phòng</span>
+          <h1>Đặt thêm ăn sáng, xe đón &amp; dịch vụ phòng</h1>
+          <p>Chọn trước bữa sáng, xe đưa đón sân bay, giặt ủi hoặc spa cho phòng bạn đã đặt — tiền dịch vụ được cộng minh bạch vào hóa đơn của phòng.</p>
         </div>
-        <div class="svc-tools">
-          <div class="svc-field">
-            <label for="svcKeyword">Tìm dịch vụ</label>
-            <input id="svcKeyword" type="search" placeholder="Spa, đưa đón, khăn tắm, nước uống..." />
-          </div>
-          <div class="svc-field">
-            <label for="svcSort">Sắp xếp</label>
-            <select id="svcSort">
-              <option value="featured">Gợi ý trước</option>
-              <option value="price_asc">Giá thấp trước</option>
-              <option value="price_desc">Giá cao trước</option>
-              <option value="name">Tên A-Z</option>
-            </select>
-          </div>
-          <div class="svc-field">
-            <label for="svcCategory">Nhóm</label>
-            <select id="svcCategory">
-              <option value="">Tất cả nhóm</option>
-              <% (payload.categorySummary || []).forEach((group) => { %>
-                <option value="<%= group.key %>"><%= group.label %> (<%= group.total %>)</option>
-              <% }) %>
-            </select>
-          </div>
-          <div class="svc-field">
-            <label for="svcTiming">Thời điểm</label>
-            <select id="svcTiming">
-              <option value="">Tất cả</option>
-              <option value="pre_arrival">Nên đặt trước</option>
-              <option value="in_stay">Dùng khi đang ở</option>
-              <option value="flexible">Linh hoạt</option>
-            </select>
-          </div>
+        <div class="adm-header__actions">
+          <a class="adm-btn" href="/customer/bookings">Xem đơn đặt phòng</a>
+          <a class="adm-btn adm-btn--primary" href="#svcOrderForm">Đi tới phiếu đặt nhanh</a>
         </div>
+      </header>
 
-        <% if (!payload.catalog.length) { %>
-          <div class="svc-empty">Hiện chưa có dịch vụ nào khả dụng để đặt thêm.</div>
-        <% } else { %>
-          <div class="svc-grid" id="svcCatalogGrid">
-            <% payload.catalog.forEach((item, index) => { %>
-              <article
-                class="svc-card"
-                style="--svc-gradient:<%= item.visual.gradient %>"
-                data-service-card
-                data-service-id="<%= item.id %>"
-                data-name="<%= item.tenDichVu.toLowerCase() %>"
-                data-price="<%= item.giaDichVu %>"
-                data-index="<%= index %>"
-                data-category="<%= item.category.key %>"
-                data-fit="<%= item.bookingFit.timing %>"
-                data-hotel-id="<%= item.hotelId || "" %>"
-              >
-                <div class="svc-art">
-                  <% if (item.imageUrl) { %>
-                    <img src="<%= item.imageUrl %>" alt="<%= item.tenDichVu %>" onerror="this.remove()" />
-                  <% } %>
-                  <div class="svc-visual-fallback" aria-hidden="true">
-                    <div>
-                      <span><%= item.category.label.slice(0, 2).toUpperCase() %></span>
-                      <strong><%= item.tenDichVu %></strong>
-                      <small><%= item.bookingFit.label %></small>
-                    </div>
-                  </div>
-                </div>
-                <div class="svc-card-body">
-                  <div class="svc-chip-row">
-                    <span class="svc-chip"><%= item.category.label %></span>
-                    <span class="svc-chip is-fresh"><%= item.bookingFit.label %></span>
-                  </div>
-                  <h3><%= item.tenDichVu %></h3>
-                  <p class="svc-muted"><%= item.moTa || "Dịch vụ tiện ích giúp kỳ nghỉ của bạn thoải mái hơn." %></p>
-                  <p class="svc-help"><%= item.bookingFit.hint %></p>
-                  <strong class="svc-price"><%= item.giaDichVuFormatted %></strong>
-                  <button class="svc-button svc-button--primary" type="button" data-pick-service="<%= item.id %>">Chọn dịch vụ</button>
-                </div>
-              </article>
-            <% }) %>
-          </div>
-        <% } %>
+      <% if (successMessage) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Đã đặt dịch vụ thành công</strong><p><%= cleanText(successMessage) %></p></div>
+      <% } %>
+      <% if (errorMessage) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Không thể thực hiện</strong><p><%= cleanText(errorMessage) %></p></div>
+      <% } %>
+
+      <section class="adm-kpis" aria-label="Tóm tắt dịch vụ bổ sung">
+        <article class="adm-kpi adm-kpi--blue">
+          <span class="adm-kpi__label">Dịch vụ đang phục vụ</span>
+          <strong class="adm-kpi__value"><%= payload.stats.activeServiceCount %></strong>
+          <span class="adm-kpi__sub">Ăn uống, xe đón, giặt ủi, spa</span>
+        </article>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Phòng đủ điều kiện gọi thêm</span>
+          <strong class="adm-kpi__value"><%= payload.stats.eligibleBookingCount %></strong>
+          <span class="adm-kpi__sub"><%= payload.stats.inStayBookingCount %> đang ở · <%= payload.stats.preArrivalBookingCount %> sắp đến</span>
+        </article>
+        <article class="adm-kpi adm-kpi--slate">
+          <span class="adm-kpi__label">Dịch vụ còn hạn hủy</span>
+          <strong class="adm-kpi__value"><%= payload.stats.cancellableCount %></strong>
+          <span class="adm-kpi__sub">Hủy miễn phí khi chưa sử dụng</span>
+        </article>
+        <article class="adm-kpi adm-kpi--emerald">
+          <span class="adm-kpi__label">Tổng dịch vụ đã đặt</span>
+          <strong class="adm-kpi__value" style="font-size:20px"><%= String(payload.stats.orderedTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+          <span class="adm-kpi__sub">Tính trên các đơn đang mở</span>
+        </article>
       </section>
 
-      <section class="svc-panel">
-        <div class="svc-panel-head">
-          <div>
-            <h2>Phòng có thể đặt thêm</h2>
-            <p class="svc-muted">Có thể đặt trước cho phòng đã giữ chỗ hoặc gọi dịch vụ cho phòng đang CheckedIn.</p>
-          </div>
-        </div>
-        <% if (!payload.bookingOptions.length) { %>
-          <div class="svc-empty">Bạn chưa có phòng nào đủ điều kiện đặt thêm dịch vụ. Hãy kiểm tra lịch sử đặt phòng hoặc tạo đặt phòng mới.</div>
-        <% } else { %>
-          <div class="svc-bookings">
-            <% payload.bookingOptions.forEach((item) => { %>
-              <article class="svc-booking">
-                <button type="button" data-pick-booking="<%= item.optionKey %>">
-                  <span class="svc-chip <%= item.timing === "in_stay" ? "is-active" : "is-fresh" %>"><%= item.timingLabel %></span>
-                  <strong><%= item.bookingCode || `GD-${item.transactionId}` %> · Phòng <%= item.roomNumber %></strong>
-                  <span class="svc-muted"><%= item.hotelName %><%= item.hotelCity ? ` · ${item.hotelCity}` : "" %> · <%= item.checkinLabel %> đến <%= item.checkoutLabel %></span>
-                  <span class="svc-help"><%= item.roomStatusLabel %> · <%= item.eligibilityHint %></span>
-                </button>
-                <a class="svc-room-link" href="/booking/rooms/<%= item.roomId %>/detail">Xem chi tiết phòng</a>
-              </article>
-            <% }) %>
-          </div>
-        <% } %>
-      </section>
-    </div>
-
-    <aside class="svc-order">
-      <span class="svc-kicker">Phiếu đặt nhanh</span>
-      <h2 style="margin:14px 0 8px;color:#102033;font-size:28px;letter-spacing:-.05em">Đặt dịch vụ</h2>
-      <p class="svc-muted">Chọn đúng phòng và dịch vụ, hệ thống sẽ tự tính tiền rồi cộng vào tổng giao dịch.</p>
-      <form method="post" action="/customer/services" id="svcOrderForm">
-        <div class="svc-field">
-          <label for="svcBooking">Đặt phòng và phòng</label>
-          <select id="svcBooking" name="booking_key" required <%= !payload.bookingOptions.length ? "disabled" : "" %>>
-            <option value="">Chọn đặt phòng đủ điều kiện</option>
-            <% payload.bookingOptions.forEach((item) => { %>
-              <option value="<%= item.optionKey %>" data-hotel-id="<%= item.hotelId || "" %>" data-timing="<%= item.timing %>" data-room="<%= item.roomNumber %>" data-hotel="<%= item.hotelName %>">
-                <%= item.bookingCode || `GD-${item.transactionId}` %> · Phòng <%= item.roomNumber %> · <%= item.hotelName %> · nhận <%= item.checkinLabel %>
-              </option>
-            <% }) %>
-          </select>
-        </div>
-        <div class="svc-field" style="margin-top:12px">
-          <label for="svcService">Dịch vụ</label>
-          <select id="svcService" name="service_id" required <%= !payload.catalog.length ? "disabled" : "" %>>
-            <option value="">Chọn dịch vụ</option>
-            <% payload.catalog.forEach((item) => { %>
-              <option value="<%= item.id %>" data-price="<%= item.giaDichVu %>" data-name="<%= item.tenDichVu %>" data-hotel-id="<%= item.hotelId || "" %>" data-category="<%= item.category.key %>" data-fit="<%= item.bookingFit.timing %>"><%= item.tenDichVu %> · <%= item.giaDichVuFormatted %></option>
-            <% }) %>
-          </select>
-        </div>
-        <div class="svc-field" style="margin-top:12px">
-          <label for="svcQty">Số lượng</label>
-          <input id="svcQty" name="quantity" type="number" min="1" max="20" value="1" required />
-          <div class="svc-help" id="svcQtyHelp">Số lượng từ 1 đến 20 cho mỗi lần đặt.</div>
-        </div>
-        <div class="svc-field" style="margin-top:12px">
-          <label for="svcNote">Ghi chú</label>
-          <textarea id="svcNote" name="note" maxlength="300" placeholder="Ví dụ: chuẩn bị sau 15:00, cần xe 7 chỗ..."></textarea>
-        </div>
-        <div class="svc-total-box">
-          <span>Tạm tính</span>
-          <strong id="svcTotal">0 đ</strong>
-          <p class="svc-help" id="svcPreview">Chọn dịch vụ để xem tạm tính.</p>
-        </div>
-        <div class="svc-context" id="svcContext">Chọn đặt phòng để hệ thống lọc dịch vụ phù hợp với phòng và thời điểm lưu trú.</div>
-        <button class="svc-button svc-button--primary" type="submit" <%= !payload.bookingOptions.length || !payload.catalog.length ? "disabled" : "" %>>Xác nhận đặt dịch vụ</button>
-      </form>
-    </aside>
-  </div>
-
-  <section class="svc-panel">
-    <div class="svc-panel-head">
-      <div>
-        <h2>Dịch vụ đã đặt</h2>
-        <p class="svc-muted">Có thể hủy dịch vụ khi chưa sử dụng và chưa qua hạn tự hủy của kỳ lưu trú.</p>
-      </div>
-      <span class="svc-chip"><%= payload.stats.cancellableCount %> có thể hủy</span>
-    </div>
-    <% if (!payload.serviceOrders.length) { %>
-      <div class="svc-empty">Bạn chưa đặt dịch vụ bổ sung nào cho các đặt phòng đang mở.</div>
-    <% } else { %>
-      <div class="svc-orders">
-        <% payload.serviceOrders.forEach((item) => { %>
-          <article class="svc-order-card">
-            <div class="svc-order-thumb">
-              <% if (item.imageUrl) { %>
-                <img src="<%= item.imageUrl %>" alt="<%= item.serviceName %>" onerror="this.remove()" />
-              <% } %>
-              <div class="svc-visual-fallback" aria-hidden="true">
-                <div>
-                  <span>DV</span>
-                  <strong><%= item.serviceName %></strong>
-                  <small><%= item.timingLabel %></small>
-                </div>
+      <div class="adm-grid-sidebar">
+        <div style="display:grid;gap:18px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Danh mục dịch vụ đi kèm</h2>
+                <p>Bấm nút <strong>Chọn dịch vụ này</strong> để đưa thẳng sang phiếu đặt bên phải.</p>
               </div>
             </div>
-            <span class="svc-chip <%= statusClass(item.status) %>"><%= item.statusLabel %></span>
-            <span class="svc-chip <%= item.timing === "in_stay" ? "is-active" : "is-fresh" %>"><%= item.timingLabel %></span>
-            <h3><%= item.serviceName %></h3>
-            <p class="svc-muted"><%= item.bookingCode || `GD-${item.transactionId}` %> · Phòng <%= item.roomNumber || "chưa gán" %><%= item.hotelName ? ` · ${item.hotelName}` : "" %></p>
-            <% if (item.roomId) { %><a class="svc-room-link" href="/booking/rooms/<%= item.roomId %>/detail">Xem chi tiết phòng</a><% } %>
-            <div class="svc-lines">
-              <div class="svc-line"><span>Số lượng</span><strong><%= item.quantity %></strong></div>
-              <div class="svc-line"><span>Đơn giá</span><strong><%= item.unitPriceFormatted %></strong></div>
-              <div class="svc-line"><span>Ngày đặt</span><strong><%= item.createdAtLabel %></strong></div>
-              <div class="svc-line"><span>Hạn hủy</span><strong><%= item.checkoutLabel %></strong></div>
+
+            <div class="adm-form-grid" style="margin-bottom:16px">
+              <div class="adm-field adm-field--4">
+                <label for="svcKeyword">Tìm tên dịch vụ</label>
+                <input id="svcKeyword" type="search" placeholder="VD: Đưa đón, khăn tắm, spa..." />
+              </div>
+              <div class="adm-field adm-field--3">
+                <label for="svcCategory">Nhóm dịch vụ</label>
+                <select id="svcCategory">
+                  <option value="">Tất cả nhóm</option>
+                  <% (payload.categorySummary || []).forEach((group) => { %>
+                    <option value="<%= group.key %>"><%= cleanText(group.label) %> (<%= group.total %>)</option>
+                  <% }) %>
+                </select>
+              </div>
+              <div class="adm-field adm-field--3">
+                <label for="svcTiming">Thời điểm dùng</label>
+                <select id="svcTiming">
+                  <option value="">Mọi thời điểm</option>
+                  <option value="pre_arrival">Nên đặt trước ngày đến</option>
+                  <option value="in_stay">Gọi khi đang ở phòng</option>
+                  <option value="flexible">Linh hoạt</option>
+                </select>
+              </div>
+              <div class="adm-field adm-field--2">
+                <label for="svcSort">Sắp xếp</label>
+                <select id="svcSort">
+                  <option value="featured">Phổ biến</option>
+                  <option value="price_asc">Giá tăng dần</option>
+                  <option value="price_desc">Giá giảm dần</option>
+                  <option value="name">Tên A–Z</option>
+                </select>
+              </div>
             </div>
-            <% if (item.note) { %><p class="svc-muted">Ghi chú: <%= item.note %></p><% } %>
-            <strong class="svc-price"><%= item.amountFormatted %></strong>
-            <p class="svc-help"><%= item.cancelHint %></p>
-            <% if (item.cancelable) { %>
-              <form method="post" action="/customer/service-orders/<%= item.id %>/cancel" onsubmit="return confirm('Bạn có chắc muốn hủy dịch vụ bổ sung này?');">
-                <button class="svc-button svc-button--danger" type="submit">Hủy dịch vụ</button>
-              </form>
+
+            <% if (!payload.catalog.length) { %>
+              <div class="adm-empty">
+                <strong>Hiện chưa có dịch vụ nào mở đặt thêm</strong>
+                <span>Vui lòng quay lại sau hoặc nhắn hỏi quầy Lễ tân để được phục vụ trực tiếp.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-grid-2" id="svcCatalogGrid">
+                <% payload.catalog.forEach((item, index) => { %>
+                  <article
+                    class="adm-cust-room-card adm-cust-service-card"
+                    data-service-card
+                    data-service-id="<%= item.id %>"
+                    data-name="<%= item.tenDichVu.toLowerCase() %>"
+                    data-price="<%= item.giaDichVu %>"
+                    data-index="<%= index %>"
+                    data-category="<%= item.category.key %>"
+                    data-fit="<%= item.bookingFit.timing %>"
+                    data-hotel-id="<%= item.hotelId || '' %>"
+                  >
+                    <div class="adm-cust-room-card__media" style="height:136px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#eff6ff 0%,#ecfeff 55%,#f0fdf4 100%);border-bottom:1px solid #e2e8f0">
+                      <% if (item.imageUrl) { %>
+                        <img src="<%= item.imageUrl %>" alt="<%= item.tenDichVu %>" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />
+                        <div style="display:none;place-items:center;gap:6px;padding:12px;text-align:center">
+                          <span style="width:40px;height:40px;border-radius:12px;background:#ffffff;border:1px solid #bfdbfe;color:#0284c7;display:grid;place-items:center;font-size:18px;font-weight:900;box-shadow:0 4px 10px rgba(2,132,199,.1)">🛎️</span>
+                          <strong style="font-size:14px;color:#0f2442"><%= item.tenDichVu %></strong>
+                        </div>
+                      <% } else { %>
+                        <div style="display:grid;place-items:center;gap:6px;padding:12px;text-align:center">
+                          <span style="width:40px;height:40px;border-radius:12px;background:#ffffff;border:1px solid #bfdbfe;color:#0284c7;display:grid;place-items:center;font-size:18px;font-weight:900;box-shadow:0 4px 10px rgba(2,132,199,.1)"><%= item.category.key === 'transport' ? '🚗' : item.category.key === 'wellness' ? '💆' : item.category.key === 'dining' ? '🍽️' : '🛎️' %></span>
+                          <strong style="font-size:14px;color:#0f2442"><%= item.tenDichVu %></strong>
+                        </div>
+                      <% } %>
+                    </div>
+                    <div class="adm-cust-room-card__body">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        <span class="adm-badge adm-badge--neutral"><%= cleanText(item.category.label) %></span>
+                        <span class="adm-badge adm-badge--info"><%= cleanText(item.bookingFit.label) %></span>
+                      </div>
+                      <h3><%= item.tenDichVu %></h3>
+                      <p><%= cleanText(item.moTa || "Tiện ích bổ sung phục vụ tận phòng cho kỳ nghỉ của bạn.") %></p>
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:10px">
+                        <strong class="adm-money" style="font-size:17px"><%= String(item.giaDichVuFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                        <button class="adm-btn adm-btn--primary adm-btn--sm" type="button" data-pick-service="<%= item.id %>">Chọn dịch vụ này</button>
+                      </div>
+                    </div>
+                  </article>
+                <% }) %>
+              </div>
             <% } %>
-          </article>
-        <% }) %>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Các phòng của bạn có thể gọi thêm dịch vụ</h2>
+                <p>Bấm chọn phòng bên dưới để điền sẵn vào phiếu đặt nhanh.</p>
+              </div>
+            </div>
+            <% if (!payload.bookingOptions.length) { %>
+              <div class="adm-empty">
+                <strong>Bạn chưa có phòng nào đang giữ chỗ hoặc đang lưu trú</strong>
+                <span>Hãy <a href="/booking/search" style="color:#0066cc;font-weight:800">tìm và đặt phòng mới</a> trước khi chọn thêm tiện ích đi kèm.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-grid-2">
+                <% payload.bookingOptions.forEach((item) => { %>
+                  <article class="adm-tile" style="background:#ffffff">
+                    <div class="adm-tile__top">
+                      <span class="adm-badge <%= item.timing === 'in_stay' ? 'adm-badge--ok' : 'adm-badge--info' %>"><%= cleanText(item.timingLabel) %></span>
+                      <a class="adm-tile__cta" href="/booking/rooms/<%= item.roomId %>/detail">Xem phòng →</a>
+                    </div>
+                    <h3><%= item.bookingCode || `GD-${item.transactionId}` %> · Phòng <%= item.roomNumber %></h3>
+                    <p><strong><%= formatHotel(item.hotelName) %></strong><%= item.hotelCity ? ` · ${formatLoc(item.hotelCity)}` : "" %></p>
+                    <p><%= item.checkinLabel %> → <%= item.checkoutLabel %></p>
+                    <button class="adm-btn adm-btn--sm" type="button" data-pick-booking="<%= item.optionKey %>" style="margin-top:6px;width:max-content">Chọn phòng này</button>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Dịch vụ bổ sung bạn đã đặt (<%= payload.serviceOrders.length %>)</h2>
+                <p>Bạn có thể hủy dịch vụ khi nhân viên chưa bắt đầu phục vụ và chưa quá hạn trả phòng.</p>
+              </div>
+            </div>
+
+            <% if (!payload.serviceOrders.length) { %>
+              <div class="adm-empty">
+                <strong>Bạn chưa đặt thêm dịch vụ bổ sung nào</strong>
+                <span>Khi bạn xác nhận đặt ở cột bên phải, danh sách dịch vụ sẽ hiện ngay tại đây.</span>
+              </div>
+            <% } else { %>
+              <div class="adm-grid-2">
+                <% payload.serviceOrders.forEach((item) => { %>
+                  <article class="adm-tile" style="background:#ffffff">
+                    <div class="adm-tile__top">
+                      <span class="adm-badge <%= statusBadge(item.status) %>"><%= cleanText(item.statusLabel) %></span>
+                      <strong class="adm-money"><%= String(item.amountFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong>
+                    </div>
+                    <h3><%= item.serviceName %> (×<%= item.quantity %>)</h3>
+                    <p><strong><%= item.bookingCode || `GD-${item.transactionId}` %> · Phòng <%= item.roomNumber || "—" %></strong></p>
+                    <p><%= formatHotel(item.hotelName || "") %> · Đặt lúc <%= item.createdAtLabel %></p>
+                    <% if (item.note) { %><p>Ghi chú: <%= item.note %></p><% } %>
+                    <span class="adm-cell-sub"><%= cleanText(item.cancelHint) %></span>
+                    <% if (item.cancelable) { %>
+                      <form method="post" action="/customer/service-orders/<%= item.id %>/cancel" style="margin-top:8px" onsubmit="return confirm('Bạn chắc chắn muốn hủy dịch vụ bổ sung này?');">
+                        <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+                        <button class="adm-btn adm-btn--danger adm-btn--sm" type="submit">Hủy dịch vụ này</button>
+                      </form>
+                    <% } %>
+                  </article>
+                <% }) %>
+              </div>
+            <% } %>
+          </section>
+        </div>
+
+        <aside style="position:sticky;top:92px">
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <div>
+                <h2>Phiếu đặt dịch vụ nhanh</h2>
+                <p>Chọn phòng và dịch vụ — hệ thống tính sẵn thành tiền trước khi xác nhận.</p>
+              </div>
+            </div>
+
+            <form method="post" action="/customer/services" id="svcOrderForm" style="display:flex;flex-direction:column;gap:12px">
+              <input type="hidden" name="_csrf" value="<%= csrfTokenValue %>" />
+
+              <div class="adm-field">
+                <label for="svcBooking">1. Chọn phòng cần phục vụ *</label>
+                <select id="svcBooking" name="booking_key" required <%= !payload.bookingOptions.length ? "disabled" : "" %>>
+                  <option value="">— Chọn phòng của bạn —</option>
+                  <% payload.bookingOptions.forEach((item) => { %>
+                    <option value="<%= item.optionKey %>" data-hotel-id="<%= item.hotelId || '' %>" data-timing="<%= item.timing %>" data-room="<%= item.roomNumber %>" data-hotel="<%= formatHotel(item.hotelName) %>">
+                      <%= item.bookingCode || `GD-${item.transactionId}` %> · Phòng <%= item.roomNumber %> · <%= formatHotel(item.hotelName) %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field">
+                <label for="svcService">2. Chọn dịch vụ muốn đặt *</label>
+                <select id="svcService" name="service_id" required <%= !payload.catalog.length ? "disabled" : "" %>>
+                  <option value="">— Chọn dịch vụ —</option>
+                  <% payload.catalog.forEach((item) => { %>
+                    <option value="<%= item.id %>" data-price="<%= item.giaDichVu %>" data-name="<%= item.tenDichVu %>" data-hotel-id="<%= item.hotelId || '' %>" data-category="<%= item.category.key %>" data-fit="<%= item.bookingFit.timing %>">
+                      <%= item.tenDichVu %> · <%= String(item.giaDichVuFormatted || "0 đ").replace(/\s*VND$/i, " đ") %>
+                    </option>
+                  <% }) %>
+                </select>
+              </div>
+
+              <div class="adm-field">
+                <label for="svcQty">3. Số lượng (1–20) *</label>
+                <input id="svcQty" name="quantity" type="number" min="1" max="20" value="1" required />
+              </div>
+
+              <div class="adm-field">
+                <label for="svcNote">4. Dặn dò giờ phục vụ (không bắt buộc)</label>
+                <textarea id="svcNote" name="note" rows="3" maxlength="300" placeholder="VD: Nhờ mang lên phòng lúc 7h30 sáng, xe đón chuyến bay hạ cánh lúc 14h15..."></textarea>
+              </div>
+
+              <div style="padding:14px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe">
+                <span class="adm-cell-sub" style="color:#1e40af;font-weight:700">Tạm tính dịch vụ này</span>
+                <strong id="svcTotal" style="display:block;font-size:24px;font-weight:900;color:#004c99;margin-top:2px">0 đ</strong>
+                <span id="svcPreview" class="adm-cell-sub">Chọn dịch vụ để xem số tiền tạm tính.</span>
+              </div>
+
+              <p id="svcContext" style="margin:0;font-size:12.5px;line-height:1.5;color:#475569">Chọn phòng trước để hệ thống chỉ hiện đúng các dịch vụ đang có tại khách sạn đó.</p>
+
+              <button class="adm-btn adm-btn--primary adm-btn--block" type="submit" <%= !payload.bookingOptions.length || !payload.catalog.length ? "disabled" : "" %>>
+                Xác nhận đặt dịch vụ
+              </button>
+            </form>
+          </section>
+        </aside>
       </div>
-    <% } %>
-  </section>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -1453,7 +333,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (total) total.textContent = money(amount) + " đ";
     if (preview) {
       const serviceName = option?.dataset?.name || "dịch vụ";
-      preview.textContent = price > 0 ? `${quantity} x ${serviceName}` : "Chọn dịch vụ để xem tạm tính.";
+      preview.textContent = price > 0 ? `${quantity} × ${serviceName}` : "Chọn dịch vụ để xem số tiền tạm tính.";
     }
     updateContext();
   }
@@ -1464,13 +344,13 @@ document.addEventListener("DOMContentLoaded", function () {
     const option = serviceSelect?.selectedOptions?.[0];
     const serviceName = String(option?.dataset?.name || "");
     if (!booking.room) {
-      context.textContent = "Chọn đặt phòng để hệ thống lọc dịch vụ phù hợp với phòng và thời điểm lưu trú.";
+      context.textContent = "Chọn phòng trước để hệ thống chỉ hiện đúng các dịch vụ đang có tại khách sạn đó.";
       return;
     }
-    const timingLabel = booking.timing === "in_stay" ? "đang lưu trú" : "trước nhận phòng";
+    const timingLabel = booking.timing === "in_stay" ? "đang ở tại phòng" : "đặt trước ngày đến";
     context.textContent = serviceName
-      ? `Phòng ${booking.room} tại ${booking.hotel || "resort"} · ${timingLabel} · đã chọn ${serviceName}.`
-      : `Phòng ${booking.room} tại ${booking.hotel || "resort"} · ${timingLabel}. Hãy chọn dịch vụ phù hợp.`;
+      ? `Phòng ${booking.room} (${booking.hotel || "cơ sở Bento"}) · ${timingLabel} · Đã chọn: ${serviceName}.`
+      : `Phòng ${booking.room} (${booking.hotel || "cơ sở Bento"}) · ${timingLabel}. Mời bạn chọn tiếp dịch vụ.`;
   }
 
   function updateServiceCompatibility() {
@@ -1478,23 +358,19 @@ document.addEventListener("DOMContentLoaded", function () {
     serviceOptions.forEach((option) => {
       if (!option.value) return;
       const serviceHotelId = String(option.dataset.hotelId || "");
-      const incompatibleHotel = booking.hotelId && serviceHotelId && booking.hotelId !== serviceHotelId;
+      const incompatibleHotel = Boolean(booking.hotelId && serviceHotelId && booking.hotelId !== serviceHotelId);
       option.disabled = incompatibleHotel;
       option.hidden = incompatibleHotel;
     });
-
     const selectedOption = serviceSelect?.selectedOptions?.[0];
-    if (selectedOption?.disabled && serviceSelect) {
-      serviceSelect.value = "";
-    }
+    if (selectedOption?.disabled && serviceSelect) serviceSelect.value = "";
   }
 
   function selectService(serviceId) {
-    if (serviceSelect) {
-      serviceSelect.value = String(serviceId);
-    }
+    if (serviceSelect) serviceSelect.value = String(serviceId);
     updateTotal();
     cards.forEach((card) => card.classList.toggle("is-selected", String(card.dataset.serviceId) === String(serviceId)));
+    document.getElementById("svcOrderForm")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   function applyCatalogFilter() {
@@ -1520,8 +396,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const matchCategory = !selectedCategory || String(card.dataset.category || "") === selectedCategory;
       const matchTiming = !selectedTiming || String(card.dataset.fit || "") === selectedTiming;
       const matchHotel = !booking.hotelId || !serviceHotelId || booking.hotelId === serviceHotelId;
-      const match = matchText && matchCategory && matchTiming && matchHotel;
-      card.style.display = match ? "" : "none";
+      card.style.display = (matchText && matchCategory && matchTiming && matchHotel) ? "" : "none";
     });
   }
 
@@ -1559,9 +434,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const preselectBookingId = new URLSearchParams(window.location.search).get("booking");
   if (preselectBookingId && bookingSelect) {
     const option = Array.from(bookingSelect.options).find((item) => String(item.value || "").startsWith(`${preselectBookingId}:`));
-    if (option) {
-      bookingSelect.value = option.value;
-    }
+    if (option) bookingSelect.value = option.value;
   }
 
   updateServiceCompatibility();
@@ -1569,5 +442,5 @@ document.addEventListener("DOMContentLoaded", function () {
   applyCatalogFilter();
 });
 </script>
-<%- include("../partials/customer-background") %>
+
 <%- include("../partials/footer") %>

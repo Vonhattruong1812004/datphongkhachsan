@@ -1,0 +1,71 @@
+<%
+  const custActivePath = typeof activeHref === "string" && activeHref
+    ? activeHref
+    : (typeof currentPath === "string" ? currentPath : "");
+
+  const isCustActive = (href) => {
+    if (!custActivePath) return false;
+    const cleanTarget = href.split("?")[0];
+    const cleanActive = custActivePath.split("?")[0];
+    if (cleanTarget === "/customer/dashboard") {
+      return cleanActive === "/customer/dashboard";
+    }
+    if (cleanTarget === "/customer/bookings") {
+      return cleanActive === "/customer/bookings" || cleanActive.startsWith("/customer/bookings/");
+    }
+    if (cleanTarget === "/feedback/new") {
+      return cleanActive === "/feedback/new" || cleanActive.startsWith("/feedback/");
+    }
+    return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
+  };
+
+  const custGroups = [
+    {
+      label: "Chuyến đi & Đặt phòng",
+      items: [
+        { href: "/customer/dashboard", label: "Tổng quan tài khoản" },
+        { href: "/customer/bookings", label: "Đơn đặt phòng của tôi" },
+        { href: "/customer/services", label: "Đặt thêm ăn sáng & xe đón" }
+      ]
+    },
+    {
+      label: "Giấy tờ & Cá nhân",
+      items: [
+        { href: "/ekyc", label: "Gửi ảnh CCCD nhận phòng" },
+        { href: "/customer/profile", label: "Thông tin cá nhân" },
+        { href: "/customer/mobile-hub", label: "Tiện ích trên điện thoại" }
+      ]
+    },
+    {
+      label: "Hỗ trợ & Đánh giá",
+      items: [
+        { href: "/customer/advisory", label: "Nhắn hỏi nhân viên & Tư vấn" },
+        { href: "/feedback/new", label: "Gửi đánh giá kỳ nghỉ" },
+        { href: "/booking/search", label: "+ Tìm & Đặt phòng mới" }
+      ]
+    }
+  ];
+%>
+<aside class="adm-sidebar adm-sidebar--customer" aria-label="Menu tài khoản khách hàng">
+  <div class="adm-sidebar__brand">
+    <div class="adm-sidebar__icon adm-sidebar__icon--customer" aria-hidden="true">KH</div>
+    <div>
+      <strong>Tài khoản của bạn</strong>
+      <span>Quản lý chuyến đi &amp; Ưu đãi</span>
+    </div>
+  </div>
+  <div class="adm-sidebar__groups">
+    <% custGroups.forEach((group) => { %>
+      <div class="adm-sidebar__group">
+        <div class="adm-sidebar__group-label"><%= group.label %></div>
+        <% group.items.forEach((item) => { %>
+          <a
+            class="adm-sidebar__link <%= isCustActive(item.href) ? 'is-active' : '' %>"
+            href="<%= item.href %>"
+            <%- isCustActive(item.href) ? 'aria-current="page"' : '' %>
+          ><%= item.label %></a>
+        <% }) %>
+      </div>
+    <% }) %>
+  </div>
+</aside>
