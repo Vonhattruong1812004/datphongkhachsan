@@ -100,10 +100,10 @@ const cardsByScope: Record<string, DashboardCard[]> = {
     { label: "Duyệt hoàn tiền", value: "Refund", note: "Kiểm tra yêu cầu hoàn cọc sau hủy đặt phòng trước khi chuyển Kế toán chi hoàn." }
   ],
   cskh: [
-    { label: "Quản lý phản hồi", value: "Feedback", note: "Lọc phản hồi, xem sentiment, trả lời khách và cập nhật trạng thái trong một màn." },
-    { label: "Trả lời tư vấn", value: "Advisory", note: "Xử lý riêng luồng hỏi đáp và tư vấn từ khách hàng, bám theo ngữ cảnh booking khi cần." },
-    { label: "Gửi tin nhắn hàng loạt", value: "Broadcast", note: "Gửi nhắc check-in/out, xác nhận booking, cảm ơn sau lưu trú và chiến dịch giữ chân khách." },
-    { label: "Quản lý khuyến mãi", value: "Promo live", note: "Vận hành ưu đãi, mã chăm sóc, chiến dịch quay lại và theo dõi usage thực tế." }
+    { label: "Xử lý phản hồi lưu trú", value: "Phản hồi", note: "Đọc đánh giá sao, ưu tiên xử lý góp ý chưa hài lòng và trả lời khách ngay." },
+    { label: "Giải đáp hỏi đáp & Tư vấn", value: "Tư vấn", note: "Trả lời câu hỏi của khách về giá phòng, giấy tờ CCCD, đổi lịch và hoàn cọc." },
+    { label: "Gửi tin nhắn hàng loạt", value: "Chăm sóc", note: "Gửi nhắc ngày nhận/trả phòng, cảm ơn sau chuyến đi và mời khách cũ quay lại." },
+    { label: "Chương trình khuyến mãi", value: "Ưu đãi", note: "Tạo mã giảm giá, kiểm tra thời hạn áp dụng và gửi thông báo ưu đãi mới." }
   ]
 };
 
@@ -129,8 +129,8 @@ const heroByScope: Record<string, { title: string; description: string }> = {
     description: "Một bảng điều hành gọn cho quản lý: khách hàng, phòng, review eKYC, duyệt hoàn tiền và KPI vận hành đều nằm trong cùng một nhịp quan sát."
   },
   cskh: {
-    title: "Xin chào, Chăm sóc khách hàng!",
-    description: "CSKH xử lý phản hồi, tư vấn, gửi outbound và vận hành khuyến mãi trong cùng nhịp chăm sóc khách."
+    title: "Xin chào, Bộ phận Chăm sóc khách hàng!",
+    description: "Lắng nghe đánh giá lưu trú, giải đáp thắc mắc đặt phòng, gửi tin chăm sóc theo lịch trình và quản lý ưu đãi giữ chân khách."
   }
 };
 
@@ -173,10 +173,10 @@ const actionsByScope: Record<string, DashboardActionLink[]> = {
     { label: "Duyệt hoàn tiền", href: "/manager/refunds", note: "Duyệt yêu cầu hoàn cọc do Lễ tân tạo sau khi khách hủy đặt phòng, trước khi Kế toán chi tiền." }
   ],
   cskh: [
-    { label: "Quản lý phản hồi", href: "/feedback/manage", note: "Gộp toàn bộ xử lý phản hồi: lọc trạng thái/rating, xem sentiment, trả lời khách và đóng tiến độ." },
-    { label: "Trả lời tư vấn", href: "/feedback/advisory/manage", note: "Tách riêng inbox tư vấn/hỏi đáp để CSKH trả lời khách theo từng case, không lẫn với phản hồi thường." },
-    { label: "Gửi tin nhắn hàng loạt", href: "/feedback/broadcast/manage", note: "Soạn và đẩy outbound queue cho nhắc check-in/out, cảm ơn sau lưu trú, xác nhận booking và giữ chân khách cũ." },
-    { label: "Quản lý khuyến mãi", href: "/manager/promotions", note: "Tạo ưu đãi mới, điều phối mã chăm sóc khách và theo dõi usage thực tế của chiến dịch CSKH." }
+    { label: "Xử lý phản hồi lưu trú", href: "/feedback/manage", note: "Xem đánh giá của khách sau lưu trú, trả lời nhanh và đóng phiếu đã giải quyết." },
+    { label: "Giải đáp hỏi đáp & Tư vấn", href: "/feedback/advisory/manage", note: "Tiếp nhận câu hỏi trước chuyến đi về phòng trống, thanh toán, đổi ngày và giấy tờ." },
+    { label: "Gửi tin nhắn hàng loạt", href: "/feedback/broadcast/manage", note: "Chọn tệp khách sắp nhận phòng, trả phòng hôm nay hoặc khách cũ để gửi Email / SMS." },
+    { label: "Chương trình khuyến mãi", href: "/manager/promotions", note: "Tạo và quản lý các chương trình giảm giá theo phần trăm hoặc số tiền cố định." }
   ]
 };
 

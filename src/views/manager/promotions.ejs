@@ -7,12 +7,15 @@
   const draftData = (typeof promotionDraft !== "undefined" && promotionDraft) ? promotionDraft : {};
   const editPromotionId = Number(draftData.promotion_id || payload.editPromotionId || 0);
   const editingPromotion = editPromotionId ? promotions.find((item) => Number(item.id) === editPromotionId) : null;
+  const viewerRoleId = Number(currentUser?.maVaiTro || 0);
+  const hasSidebar = viewerRoleId === 5 || viewerRoleId === 1;
+
   const promotionForm = {
     promotion_id: draftData.promotion_id || editingPromotion?.id || "",
     ten_chuong_trinh: draftData.ten_chuong_trinh || editingPromotion?.tenChuongTrinh || "",
     ngay_bat_dau: draftData.ngay_bat_dau || editingPromotion?.startDate || "",
     ngay_ket_thuc: draftData.ngay_ket_thuc || editingPromotion?.endDate || "",
-    muc_uu_dai: draftData.muc_uu_dai || editingPromotion?.mucUuDai || "",
+    muc_uu_dai: draftData.muc_uu_dai || (editingPromotion?.mucUuDai !== undefined ? Math.round(Number(editingPromotion.mucUuDai || 0) * 100) / 100 : ""),
     doi_tuong: draftData.doi_tuong || editingPromotion?.doiTuong || "TatCa",
     trang_thai: draftData.trang_thai || editingPromotion?.trangThai || "DangApDung",
     loai_uu_dai: draftData.loai_uu_dai || editingPromotion?.loaiUuDai || "PERCENT",
@@ -24,1211 +27,438 @@
     chinh_sach_cong_don: draftData.chinh_sach_cong_don || editingPromotion?.promotionMeta?.stackPolicy || "NoStack",
     muc_tieu_chien_dich: draftData.muc_tieu_chien_dich || editingPromotion?.promotionMeta?.campaignGoal || ""
   };
+
   const statusLabel = (status) => ({
     DangApDung: "Đang áp dụng",
     TamNgung: "Tạm ngưng",
-    HetHan: "Hết hạn"
+    HetHan: "Đã hết hạn"
   }[status] || status || "Không rõ");
-  const typeLabel = (type) => type === "PERCENT" ? "Phần trăm" : "Số tiền cố định";
+
+  const statusBadgeClass = (status) => ({
+    DangApDung: "adm-badge--ok",
+    TamNgung: "adm-badge--warn",
+    HetHan: "adm-badge--danger"
+  }[status] || "adm-badge--neutral");
+
+  const typeLabel = (type) => type === "PERCENT" ? "Giảm theo %" : "Giảm tiền mặt";
+
+  const audienceViLabel = (val) => {
+    const clean = String(val || "TatCa").trim();
+    if (!clean || clean === "TatCa" || clean.toLowerCase() === "all") return "Tất cả khách hàng";
+    return clean;
+  };
+
   const channelLabel = (value) => ({
-    Direct: "Booking trực tiếp",
-    Website: "Website",
-    Frontdesk: "Lễ tân",
-    CSKH: "Chăm sóc khách hàng",
-    All: "Tất cả kênh"
-  }[value] || "Tất cả kênh");
+    Direct: "Đặt trực tiếp",
+    Website: "Website đặt phòng",
+    Frontdesk: "Tại quầy Lễ tân",
+    CSKH: "Bộ phận CSKH",
+    All: "Mọi kênh đặt phòng"
+  }[value] || "Mọi kênh đặt phòng");
+
   const stackLabel = (value) => ({
     NoStack: "Không cộng dồn",
-    AllowServiceOnly: "Chỉ cộng dịch vụ",
-    ManualReview: "Cần duyệt thủ công"
+    AllowServiceOnly: "Chỉ cộng với dịch vụ",
+    ManualReview: "Cần quản lý duyệt"
   }[value] || "Không cộng dồn");
-  const timelineLabel = (item) => item.isExpiredByDate ? "Đã quá hạn theo ngày" : (item.isUpcoming ? "Sắp bắt đầu" : (item.isActiveWindow ? "Đang nằm trong thời gian áp dụng" : "Ngoài khung ngày"));
-  const compactConditionLabel = (label) => String(label || "Không ràng buộc thêm")
-    .replace(/Giới hạn ([\d.]+) lượt/g, "Quota $1")
-    .replace(/Không giới hạn lượt dùng/g, "Không giới hạn");
-  const moneyText = (value) => Number(value || 0).toLocaleString("vi-VN");
+
+  const timelineLabel = (item) =>
+    item.isExpiredByDate
+      ? "Đã qua ngày kết thúc"
+      : (item.isUpcoming ? "Sắp tới ngày mở" : (item.isActiveWindow ? "Đang trong hạn áp dụng" : "Ngoài khung ngày"));
+
+  const cleanValueLabel = (label) => String(label || "").replace(/\bVND\b/gi, "đ");
+
+  const compactConditionLabel = (label) => String(label || "Không điều kiện phụ")
+    .replace(/Giới hạn ([\d.]+) lượt/g, "Tối đa $1 lượt")
+    .replace(/Quota ([\d.]+)/gi, "Tối đa $1 lượt")
+    .replace(/Không giới hạn lượt dùng/g, "Không giới hạn lượt");
+
   const dateLabel = (value) => {
     const text = String(value || "").slice(0, 10);
     const parts = text.split("-");
     return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : text;
   };
+
+  const activeCount = promotions.filter((item) => item.trangThai === "DangApDung").length;
+  const pausedCount = promotions.filter((item) => item.trangThai === "TamNgung").length;
+  const expiredCount = promotions.filter((item) => item.trangThai === "HetHan").length;
+  const totalUsageSum = promotions.reduce((sum, item) => sum + Number(item.totalUsageCount || 0), 0);
+
   const statusTabs = [
     { value: "all", label: "Tất cả", count: promotions.length },
-    { value: "DangApDung", label: "Đang áp dụng", count: promotions.filter((item) => item.trangThai === "DangApDung").length },
-    { value: "TamNgung", label: "Tạm ngưng", count: promotions.filter((item) => item.trangThai === "TamNgung").length },
-    { value: "HetHan", label: "Hết hạn", count: promotions.filter((item) => item.trangThai === "HetHan").length }
+    { value: "DangApDung", label: "Đang áp dụng", count: activeCount },
+    { value: "TamNgung", label: "Tạm ngưng", count: pausedCount },
+    { value: "HetHan", label: "Đã hết hạn", count: expiredCount }
   ];
 %>
-
 <style>
-  .promo-home {
-    --promo-berry: #d946ef;
-    --promo-shadow-pop: 0 24px 56px rgba(0, 166, 214, .16);
-    position: relative;
-    isolation: isolate;
-  }
-  .promo-home::after {
-    inset:auto 18px 18px;
-  }
-  .promo-shell{position:relative}
-  .promo-hero-main{position:relative}
-  .promo-hero-main::after{inset:0}
-  .promo-hero-content{position:relative;z-index:1}
-  .promo-chip{align-items:center;gap:8px;text-transform:uppercase}
-  .promo-dot{width:8px;height:8px}
-  .promo-hero-mark{position:absolute}
-  .promo-mark-line{overflow:hidden}
-  .promo-mark-line span{display:block;height:100%;background:#fff}
-  .promo-mark-line:nth-child(1) span{width:84%}
-  .promo-mark-line:nth-child(2) span{width:60%}
-  .promo-mark-line:nth-child(3) span{width:76%}
-  .promo-mark-line:nth-child(4) span{width:56%}
-  .promo-alert{font-size:14px}
-  .promo-summary{margin-bottom:16px}
-  .promo-layout{align-items:start}
-  .promo-table-panel{position:relative}
-  .promo-table-panel::before{content:"";position:absolute;inset:0 0 auto}
-  .promo-table td{word-break:break-word}
-  .promo-code span{font-size:12px}
-  .promo-mini-grid{display:grid;gap:6px;margin-top:8px}
-  .promo-row-actions .promo-button{padding:7px 10px;font-size:12px}
-  @media(max-width:720px){.promo-hero-main{min-height:auto}}
-  .promo-home::before,.promo-home::after{content:"";position:absolute;pointer-events:none;z-index:-1}
-  .promo-home::after{animation-delay:-4s}
-  .promo-panel,.promo-hero-main,.promo-table-panel,.promo-stat{backdrop-filter:blur(26px)}
-  .promo-hero-main{grid-template-columns:minmax(0,1fr) 320px}
-  .promo-hero-main::before{content:"";position:absolute;inset:-1px;pointer-events:none}
-  .promo-hero-main::after{content:"";position:absolute;right:22px;top:22px;bottom:22px;width:320px;border-radius:32px}
-  .promo-chip{border-radius:999px;padding:7px 12px;font-size:12px;font-weight:1000}
-  .promo-dot{border-radius:999px;animation:promo-pulse 1.8s ease-in-out infinite}
-  .promo-hero h1 span{-webkit-background-clip:text}
-  .promo-actions{margin-top:24px}
-  .promo-hero-mark{right:50px;top:50%;bottom:auto;transform:translateY(-50%);width:230px;z-index:2;gap:12px}
-  .promo-mark-line{border-radius:999px}
-  .promo-mark-line span{border-radius:999px}
-  .promo-mark-line:nth-child(1) span{background:#67e8f9}.promo-mark-line:nth-child(2) span{background:#fff2a8}.promo-mark-line:nth-child(3) span{background:#bbf7d0}.promo-mark-line:nth-child(4) span{background:#fecdd3}
-  .promo-stat{background:linear-gradient(180deg,rgba(255,255,255,.90),rgba(255,255,255,.66));position:relative;overflow:hidden}
-  .promo-stat::after{content:"";position:absolute;right:-34px;top:-40px;width:112px;height:112px;border-radius:999px}
-  .promo-stat:nth-child(2)::after{background:radial-gradient(circle,rgba(33,207,166,.22),transparent 68%)}
-  .promo-stat:nth-child(4)::after,.promo-stat:nth-child(7)::after{background:radial-gradient(circle,rgba(255,111,163,.20),transparent 68%)}
-  .promo-stat:nth-child(5)::after{background:radial-gradient(circle,rgba(255,209,102,.28),transparent 68%)}
-  .promo-stat strong{position:relative;z-index:1}
-  .promo-stat span{position:relative;z-index:1}
-  .promo-table-panel::before{height:0;background:none}
-  .promo-table tbody tr{transition:background .18s ease,box-shadow .18s ease}
-  @keyframes promo-float{from{transform:translate3d(0,0,0) rotate(0)}to{transform:translate3d(28px,24px,0) rotate(14deg)}}
-  @keyframes promo-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.68}}
-  @media(max-width:1280px){.promo-home{max-width:1240px}.promo-hero-main{grid-template-columns:1fr}.promo-hero-main::after,.promo-hero-mark{display:none}.promo-summary{grid-template-columns:repeat(3,minmax(0,1fr))}.promo-layout{grid-template-columns:1fr}.promo-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.promo-field-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.promo-table{min-width:1180px;table-layout:fixed}}
-  @media(max-width:720px){.promo-field.is-wide{grid-column:auto}.promo-row-actions{grid-template-columns:1fr}}
-  @media(prefers-reduced-motion:reduce){.promo-home::before,.promo-home::after,.promo-dot{animation:none}}
-  .promo-layout{grid-template-columns:1fr}
-  .promo-layout>aside{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .promo-table{min-width:0!important}
-  .promo-health p{display:none}
-  .promo-row-actions{grid-template-columns:1fr;gap:8px}
-  .promo-row-actions .promo-button{width:100%;min-height:36px}
-
-  @media(max-width:1080px){
-    .promo-hero-main{grid-template-columns:1fr}
-    .promo-hero-main::after,.promo-hero-mark{display:none}
-    .promo-field-grid,.promo-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .promo-layout>aside{grid-template-columns:1fr}
-    .promo-table,.promo-table thead,.promo-table tbody{display:block;width:100%}
-    .promo-table thead{display:none}
-    .promo-table-wrap{border:0;background:transparent;box-shadow:none}
-    .promo-table tbody{display:grid;gap:14px}
-    .promo-table tr[data-promo-row]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border-radius:24px;padding:16px}
-    .promo-table td{display:block!important;width:auto!important;border:0;padding:0}
-    .promo-table td::before{display:block;margin-bottom:5px;font-size:11px;font-weight:1000;text-transform:uppercase}
-    .promo-table td:nth-child(1)::before{content:"Chương trình"}
-    .promo-table td:nth-child(2)::before{content:"Khung ngày"}
-    .promo-table td:nth-child(3)::before{content:"Ưu đãi"}
-    .promo-table td:nth-child(4)::before{content:"Điều kiện áp dụng"}
-    .promo-table td:nth-child(5)::before{content:"Trạng thái"}
-    .promo-table td:nth-child(6)::before{content:"Hiệu quả"}
-    .promo-table td:nth-child(7)::before{content:"Thao tác"}
-    .promo-health p{display:block}
-    .promo-row-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
-  }
-
-  @media(max-width:720px){
-    .promo-layout>aside,.promo-field-grid,.promo-filter-grid,.promo-table tr[data-promo-row]{grid-template-columns:1fr}
-    .promo-table-wrap{margin-top:12px}
-  }
-
-  /* Legacy promotion visual pass. */
-
-  .promo-home{
-    --promo-card-strong:rgba(13,25,49,.96);
-    --promo-cyan:#67e8f9;
-    --promo-mint:#5eead4;
-    --promo-lime:#86efac;
-    --promo-pink:#fb7185;
-    --promo-violet:#a78bfa;
-    --promo-sun:#fde68a;
-    --promo-coral:#fdba74;
-  }
-
-  .promo-home::before{
-    inset:0;
-    width:auto;
-    height:auto;
-    right:auto;
-    top:auto;
-    border-radius:0;
-    opacity:.62;
-    background:
-      radial-gradient(circle at 16% 72%,rgba(125,211,252,.78) 0 1px,transparent 2px),
-      radial-gradient(circle at 38% 28%,rgba(255,255,255,.60) 0 1px,transparent 2px),
-      radial-gradient(circle at 68% 62%,rgba(253,230,138,.70) 0 1px,transparent 2px),
-      radial-gradient(circle at 88% 18%,rgba(255,255,255,.66) 0 1px,transparent 2px);
-    animation:none;
-  }
-
-  .promo-home::after{
-    width:780px;
-    height:780px;
-    left:auto;
-    right:-270px;
-    bottom:-360px;
-    border-radius:999px;
-    opacity:.42;
-    background:
-      radial-gradient(circle at 42% 45%,rgba(103,232,249,.25),transparent 0 24%,rgba(167,139,250,.18) 25% 42%,transparent 43%),
-      conic-gradient(from 140deg,rgba(34,211,238,.24),rgba(251,113,133,.18),rgba(250,204,21,.15),rgba(34,211,238,.24));
-    animation:promo-float 18s ease-in-out infinite alternate;
-  }
-
-  .promo-hero-main,
-  .promo-panel,
-  .promo-table-panel{
-    backdrop-filter:blur(22px);
-  }
-
-  .promo-hero-main::before{
-    background:
-      linear-gradient(120deg,rgba(255,255,255,.12),transparent 25%),
-      radial-gradient(circle at 84% 24%,rgba(253,230,138,.18),transparent 28%),
-      radial-gradient(circle at 16% 86%,rgba(34,211,238,.14),transparent 26%);
-    opacity:1;
-  }
-
-  .promo-hero-main::after{
-    background:
-      radial-gradient(circle at 50% 50%,rgba(103,232,249,.34),transparent 0 15%,rgba(139,92,246,.20) 16% 32%,transparent 33%),
-      linear-gradient(145deg,rgba(3,7,18,.94),rgba(14,25,59,.82));
-    border:1px solid rgba(125,211,252,.28);
-    box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 24px 62px rgba(0,0,0,.28);
-  }
-
-  .promo-chip{
-    border:1px solid rgba(253,230,138,.48);
-    background:rgba(15,23,42,.74);
-    color:#fde68a;
-    letter-spacing:0;
-    box-shadow:0 16px 34px rgba(250,204,21,.12);
-  }
-
-  .promo-dot{
-    background:#facc15;
-    box-shadow:0 0 0 7px rgba(250,204,21,.16);
-  }
-
-  .promo-hero h1 span{
-    -webkit-background-clip:text;
-  }
-
-  .promo-button--primary,
-  .promo-hero-main .promo-button--primary{
-    box-shadow:0 20px 54px rgba(103,232,249,.24);
-  }
-
-  .promo-mark-line{
-    height:20px;
-    background:rgba(255,255,255,.16);
-    box-shadow:0 14px 34px rgba(2,8,23,.22);
-  }
-
-  .promo-stat:nth-child(1){background:linear-gradient(135deg,#20dfc0 0%,#2da9ff 100%)}
-  .promo-stat:nth-child(2){background:linear-gradient(135deg,#84f68b 0%,#16c7d6 100%)}
-  .promo-stat:nth-child(3){background:linear-gradient(135deg,#facc15 0%,#fb7185 100%)}
-  .promo-stat:nth-child(4){background:linear-gradient(135deg,#fb7185 0%,#f97316 100%)}
-  .promo-stat:nth-child(5){background:linear-gradient(135deg,#a78bfa 0%,#f472b6 100%)}
-  .promo-stat:nth-child(6){background:linear-gradient(135deg,#2dd4bf 0%,#84cc16 100%)}
-  .promo-stat:nth-child(7){background:linear-gradient(135deg,#fdba74 0%,#fb7185 54%,#8b5cf6 100%)}
-  .promo-stat::after{background:radial-gradient(circle,rgba(255,255,255,.26),transparent 70%)}
-
-  .promo-layout,
-  .promo-layout>div{
-    gap:22px;
-  }
-
-  .promo-layout>aside{
-    gap:22px;
-  }
-
-  .promo-field,
-  .promo-field-grid>*,
-  .promo-filter-grid>*{
-    min-width:0;
-  }
-
-  .promo-field input::placeholder,
-  .promo-field textarea::placeholder{
-    color:#6b879d;
-  }
-
-  .promo-live-pill{
-    letter-spacing:0;
-  }
-
-  .promo-preview .promo-muted,
-  .promo-insight .promo-muted,
-  .promo-empty,
-  .promo-health .promo-muted{
-    color:#5b7184;
-    font-weight:800;
-  }
-
-  @media(max-width:1080px){
-    .promo-table tr[data-promo-row]{
-      border:2px solid rgba(186,230,253,.72);
-      background:rgba(255,255,255,.95);
-      box-shadow:0 18px 44px rgba(0,0,0,.16);
-    }
-
-    .promo-table td{
-      background:transparent;
-      border-top:0;
-    }
-
-    .promo-table td::before{
-      color:#075985;
-      letter-spacing:0;
-    }
-  }
-
-  @media(max-width:720px){
-    .promo-hero-main,
-    .promo-panel,
-    .promo-table-panel{border-radius:22px;padding:18px}
-    .promo-summary{gap:16px}
-    .promo-stat{min-height:126px;padding:20px}
-    .promo-stat span{font-size:13px;line-height:1.25}
-  }
-
-  /* Manager promotion UC refresh. */
-  body{background:#eef6ff;color:#102033}
-  .promo-home{
-    --promo-ink:#102033;
-    --promo-muted:#65758b;
-    --promo-line:#cfe2f7;
-    --promo-card:#ffffff;
-    --promo-blue:#0575e6;
-    --promo-blue-dark:#034ea2;
-    --promo-green:#07875f;
-    --promo-red:#c0263d;
-    --promo-amber:#b45309;
-    --promo-shadow:0 18px 45px rgba(15,23,42,.08);
-    width:min(1380px,calc(100vw - 40px));
-    max-width:none;
-    min-height:calc(100vh - 84px);
-    margin:0 auto;
-    padding:28px 0 56px;
-    color:var(--promo-ink);
-    background:transparent;
-    overflow:visible;
-  }
-  .promo-home::before,.promo-home::after,.promo-hero-main::before,.promo-hero-main::after,.promo-stat::after{display:none}
-  .promo-shell{max-width:none;margin:0}
-  .promo-hero{margin:0 0 14px}
-  .promo-hero-main{
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    gap:16px;
-    min-height:auto;
-    border:0;
-    border-radius:12px;
-    padding:20px 24px;
-    background:linear-gradient(135deg,var(--promo-blue),var(--promo-blue-dark));
-    color:#fff;
-    box-shadow:0 18px 42px rgba(0,90,190,.18);
-    overflow:visible;
-  }
-  .promo-hero-content{max-width:900px}
-  .promo-hero h1{
-    margin:0;
-    max-width:none;
-    color:#fff;
-    font-size:34px;
-    line-height:1.08;
-    letter-spacing:0;
-    text-shadow:none;
-  }
-  .promo-hero h1::before{
-    content:"";
-    display:inline-block;
-    width:6px;
-    height:38px;
-    border-radius:999px;
-    background:#fff;
-    margin-right:12px;
-    vertical-align:-7px;
-  }
-  .promo-hero h1 span{color:#fff;background:none;-webkit-background-clip:initial;background-clip:initial}
-  .promo-lead{
-    max-width:860px;
-    margin:6px 0 0;
-    color:rgba(255,255,255,.86);
-    font-size:15px;
-    font-weight:750;
-    line-height:1.5;
-  }
-  .promo-chip,.promo-dot,.promo-hero-mark{display:none}
-  .promo-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin:0}
-  .promo-button{
-    min-height:44px;
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    gap:8px;
-    border:1px solid var(--promo-line);
-    border-radius:9px;
-    padding:0 14px;
-    background:#fff;
-    color:#06479d;
-    text-decoration:none;
-    font-size:14px;
-    font-weight:850;
-    box-shadow:none;
-    cursor:pointer;
-    transition:background .16s ease,border-color .16s ease,transform .16s ease;
-  }
-  .promo-button:hover{background:#f0f7ff;border-color:#9ecbff;box-shadow:none;transform:none}
-  .promo-button:disabled{cursor:not-allowed;opacity:.56;transform:none;box-shadow:none}
-  .promo-button--primary{
-    background:var(--promo-blue);
-    border-color:var(--promo-blue);
-    color:#fff;
-    box-shadow:none;
-  }
-  .promo-button--danger{
-    background:#fff;
-    border-color:#ffc4c4;
-    color:#b91c1c;
-  }
-  .promo-hero-main .promo-button{
-    background:#fff;
-    border-color:rgba(255,255,255,.92);
-    color:#06479d;
-    box-shadow:none;
-  }
-  .promo-hero-main .promo-button--primary{
-    background:#fff;
-    border-color:rgba(255,255,255,.92);
-    color:#06479d;
-  }
-  .promo-alert{
-    margin:14px 0 0;
-    border:1px solid var(--promo-line);
-    border-radius:10px;
-    padding:12px 14px;
-    background:#fff;
-    color:var(--promo-ink);
-    font-weight:800;
-    line-height:1.5;
-  }
-  .promo-alert--success{border-color:#a7f3d0;background:#ecfdf5;color:#047857}
-  .promo-alert--error{border-color:#fecaca;background:#fff1f2;color:#be123c}
-  .promo-summary{
-    display:grid;
-    grid-template-columns:repeat(7,minmax(0,1fr));
-    gap:10px;
-    margin:14px 0;
-  }
-  .promo-stat{
-    min-height:auto;
-    border:1px solid var(--promo-line);
-    border-radius:12px;
-    padding:14px;
-    background:rgba(255,255,255,.96)!important;
-    color:var(--promo-ink);
-    box-shadow:var(--promo-shadow);
-  }
-  .promo-stat strong{
-    display:block;
-    color:var(--promo-ink);
-    font-size:26px;
-    line-height:1;
-    letter-spacing:0;
-    text-shadow:none;
-  }
-  .promo-stat span{
-    display:block;
-    margin-top:5px;
-    color:var(--promo-muted);
-    font-size:12px;
-    font-weight:850;
-    line-height:1.35;
-    letter-spacing:.02em;
-    text-transform:uppercase;
-    text-shadow:none;
-  }
-  .promo-layout{
-    display:block;
-  }
-  .promo-layout>div{display:grid!important;grid-template-columns:1fr;gap:14px}
-  .promo-panel,.promo-table-panel{
-    border:1px solid var(--promo-line);
-    border-radius:12px;
-    padding:18px;
-    background:rgba(255,255,255,.96);
-    color:var(--promo-ink);
-    box-shadow:var(--promo-shadow);
-    backdrop-filter:none;
-    overflow:visible;
-  }
-  .promo-panel h2,.promo-table-panel h2{
-    margin:0;
-    color:var(--promo-ink);
-    font-size:24px;
-    line-height:1.15;
-    letter-spacing:0;
-    text-shadow:none;
-  }
-  .promo-muted,.promo-panel p,.promo-table-panel p,.promo-field-hint{
-    color:var(--promo-muted);
-    font-size:13px;
-    font-weight:750;
-    line-height:1.5;
-  }
-  .promo-live-pill{
-    display:inline-flex;
-    align-items:center;
-    gap:8px;
-    min-height:28px;
-    border:1px solid #bae6fd;
-    border-radius:999px;
-    padding:0 9px;
-    background:#ecfeff;
-    color:#0369a1;
-    font-size:12px;
-    font-weight:850;
-    white-space:nowrap;
-  }
-  .promo-live-pill::before{
-    content:"";
-    width:8px;
-    height:8px;
-    border-radius:999px;
-    background:#0ea5e9;
-    box-shadow:none;
-  }
-  .promo-field-grid{
-    display:grid;
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:12px;
-    margin-top:16px;
-  }
-  .promo-filter-grid{
-    display:grid;
-    grid-template-columns:minmax(220px,1.4fr) repeat(5,minmax(128px,1fr));
-    gap:12px;
-    margin-top:16px;
-  }
-  .promo-field{display:grid;gap:6px;min-width:0}
-  .promo-field.is-wide{grid-column:1 / -1}
-  .promo-field label{
-    color:var(--promo-ink);
-    font-size:13px;
-    font-weight:850;
-    letter-spacing:0;
-    text-transform:none;
-  }
-  .promo-field input,.promo-field select,.promo-field textarea{
-    width:100%;
-    max-width:100%;
-    min-height:42px;
-    border:1px solid var(--promo-line);
-    border-radius:9px;
-    background:#fff;
-    padding:0 12px;
-    color:var(--promo-ink);
-    font:inherit;
-    font-weight:700;
-    box-shadow:none;
-    box-sizing:border-box;
-    outline:none;
-  }
-  .promo-field textarea{min-height:118px;padding:12px;line-height:1.5;resize:vertical}
-  .promo-field input:focus,.promo-field select:focus,.promo-field textarea:focus{
-    border-color:#83bfff;
-    box-shadow:0 0 0 4px rgba(5,117,230,.12);
-  }
-  .promo-form-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
-  .promo-io{
-    position:relative;
-  }
-  .promo-io summary{
-    list-style:none;
-  }
-  .promo-io summary::-webkit-details-marker{
-    display:none;
-  }
-  .promo-io-menu{
-    position:absolute;
-    right:0;
-    top:calc(100% + 8px);
-    z-index:10;
-    min-width:210px;
-    border:1px solid #cfe5ff;
-    border-radius:8px;
-    padding:6px;
-    background:#fff;
-    box-shadow:0 16px 34px rgba(0,59,149,.16);
-  }
-  .promo-io-label{
-    display:block;
-    padding:7px 10px 4px;
-    color:#06479d;
-    font-size:12px;
-    font-weight:950;
-    text-transform:uppercase;
-  }
-  .promo-io-menu button{
-    width:100%;
-    border:0;
-    border-radius:8px;
-    background:#fff;
-    padding:10px;
-    color:var(--promo-ink);
-    font:inherit;
-    font-size:13px;
-    font-weight:850;
-    text-align:left;
-    cursor:pointer;
-  }
-  .promo-io-menu button:hover{
-    color:#003b95;
-    background:#eff6ff;
-  }
-  .promo-io-note{
-    display:block;
-    padding:4px 10px 8px;
-    color:var(--promo-muted);
-    font-size:12px;
-    font-weight:700;
-    line-height:1.35;
-  }
-  .promo-table-wrap{
-    overflow:auto;
-    margin-top:14px;
-    border:1px solid var(--promo-line);
-    border-radius:12px;
-    background:#fff;
-    box-shadow:none;
-  }
-  .status-tabs{
-    display:flex;
-    align-items:center;
-    flex-wrap:wrap;
-    gap:8px;
-    margin:14px 0 2px;
-  }
-  .status-tabs button{
-    display:inline-flex;
-    align-items:center;
-    gap:8px;
-    min-height:40px;
-    border:1px solid #b9d6f3;
-    border-radius:999px;
-    padding:0 13px;
-    background:#fff;
-    color:#06479d;
-    font:inherit;
-    font-weight:850;
-    cursor:pointer;
-    box-shadow:none;
-  }
-  .status-tabs button.is-active{
-    background:var(--promo-blue);
-    border-color:var(--promo-blue);
-    color:#fff;
-  }
-  .status-tabs button strong{font-weight:950}
-  .promo-pagination{
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:12px;
-    padding:12px 14px;
-    border-top:1px solid var(--promo-line);
-    background:#fff;
-    color:var(--promo-ink);
-    font-weight:750;
-  }
-  .promo-pages{
-    display:flex;
-    align-items:center;
-    gap:6px;
-    flex-wrap:wrap;
-    justify-content:flex-end;
-  }
-  .promo-page{
-    min-width:36px;
-    height:36px;
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    border:1px solid var(--promo-line);
-    border-radius:8px;
-    background:#fff;
-    color:#06479d;
-    font:inherit;
-    font-weight:850;
-    text-decoration:none;
-    cursor:pointer;
-  }
-  .promo-page.is-active{
-    background:var(--promo-blue);
-    border-color:var(--promo-blue);
-    color:#fff;
-  }
-  .promo-page:disabled{
-    opacity:.45;
-    cursor:not-allowed;
-  }
-  .promo-table{width:100%;min-width:1180px;border-collapse:collapse;table-layout:fixed}
-  .promo-table th{
-    position:sticky;
-    top:0;
-    z-index:1;
-    padding:12px;
-    border-bottom:1px solid var(--promo-line);
-    background:#f4f9ff;
-    color:#405066;
-    font-size:12px;
-    font-weight:850;
-    letter-spacing:0;
-    text-align:left;
-    text-transform:uppercase;
-  }
-  .promo-table td{
-    padding:12px;
-    border-top:1px solid #e3edf8;
-    background:#fff;
-    color:var(--promo-ink);
-    vertical-align:top;
-    overflow-wrap:anywhere;
-  }
-  .promo-table tbody tr:hover,.promo-table tbody tr:hover td{background:#f8fbff;box-shadow:none}
-  .promo-table tbody tr.is-attention td{
-    background:#fff1f2;
-    border-top-color:#fecaca;
-  }
-  .promo-table tbody tr.is-attention td:first-child{
-    box-shadow:inset 5px 0 0 #e11d48;
-  }
-  .promo-table tbody tr.is-attention:hover td{background:#ffe4e6}
-  .promo-table th:nth-child(1),.promo-table td:nth-child(1){width:17%}
-  .promo-table th:nth-child(2),.promo-table td:nth-child(2){width:13%}
-  .promo-table th:nth-child(3),.promo-table td:nth-child(3){width:10%}
-  .promo-table th:nth-child(4),.promo-table td:nth-child(4){width:22%}
-  .promo-table th:nth-child(5),.promo-table td:nth-child(5){width:17%}
-  .promo-table th:nth-child(6),.promo-table td:nth-child(6){width:14%}
-  .promo-table th:nth-child(7),.promo-table td:nth-child(7){width:7%}
-  .promo-code{display:grid;gap:4px;min-width:0}
-  .promo-code strong,.promo-value{color:var(--promo-ink);font-size:17px;font-weight:900;letter-spacing:0}
-  .promo-code span,.promo-table .promo-muted{color:var(--promo-muted);font-weight:750}
-  .promo-value{color:#047857}
-  .promo-status,.promo-tag{
-    display:inline-flex;
-    align-items:center;
-    border-radius:999px;
-    padding:6px 9px;
-    font-size:12px;
-    font-weight:850;
-    letter-spacing:0;
-  }
-  .promo-status--green{color:#047857;background:#ecfdf5;box-shadow:inset 0 0 0 1px #a7f3d0}
-  .promo-status--cyan{color:#0369a1;background:#ecfeff;box-shadow:inset 0 0 0 1px #bae6fd}
-  .promo-status--amber{color:#92400e;background:#fffbeb;box-shadow:inset 0 0 0 1px #fde68a}
-  .promo-status--rose{color:#be123c;background:#fff1f2;box-shadow:inset 0 0 0 1px #fecaca}
-  .promo-status--berry{color:#6d28d9;background:#f5f3ff;box-shadow:inset 0 0 0 1px #ddd6fe}
-  .promo-status--slate{color:#475569;background:#f8fafc;box-shadow:inset 0 0 0 1px #dbe4ef}
-  .promo-condition{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .promo-tag{
-    max-width:100%;
-    border:1px solid #dbe4ef;
-    background:#f8fafc;
-    color:#475569;
-    white-space:normal;
-  }
-  .promo-health,.promo-preview,.promo-insight,.promo-empty{
-    border:1px solid #e3edf8;
-    border-radius:10px;
-    background:#f8fbff;
-    color:var(--promo-ink);
-    box-shadow:none;
-  }
-  .promo-health{margin-top:8px;padding:9px 10px}
-  .promo-health strong{display:block;color:var(--promo-ink);font-size:13px}
-  .promo-health p{margin:4px 0 0}
-  .promo-preview{display:grid;gap:12px;margin-top:14px;padding:14px}
-  .promo-preview-meta{display:grid;gap:6px}
-  .promo-preview-meta strong{color:var(--promo-ink);font-size:17px}
-  .promo-insight-list{display:grid;gap:10px;margin-top:14px}
-  .promo-insight{padding:12px;border-left:4px solid #83bfff}
-  .promo-insight h3,.promo-insight a{color:var(--promo-ink)}
-  .promo-empty{
-    border-style:dashed;
-    padding:18px;
-    color:var(--promo-muted);
-    text-align:center;
-    font-weight:800;
-  }
-  .promo-meter{height:8px;margin-top:8px;border-radius:999px;background:#edf2f7;overflow:hidden}
-  .promo-meter span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#0575e6,#0ea5e9,#10b981)}
-  .promo-form-panel{display:none}
-  .promo-form-panel.is-open{display:block}
-  .promo-filter-popover{position:relative}
-  .promo-filter-panel{
-    display:none;
-    position:absolute;
-    right:0;
-    top:calc(100% + 10px);
-    z-index:30;
-    width:min(920px,calc(100vw - 56px));
-    max-height:min(70vh,520px);
-    overflow:auto;
-    background:#fff;
-  }
-  .promo-filter-panel.is-open{display:block}
-  .promo-filter-head{
-    display:flex;
-    justify-content:space-between;
-    gap:12px;
-    align-items:flex-end;
-    flex-wrap:wrap;
-  }
-  .promo-main-stack{display:grid;gap:14px}
-  .promo-table-panel{order:1}
-  .promo-form-panel{order:3}
-  .promo-row-actions{position:relative;display:flex;justify-content:flex-end}
-  .promo-row-actions form{margin:0}
-  .promo-menu-button{
-    width:40px;
-    min-width:40px;
-    min-height:36px;
-    padding:0;
-    border:1px solid var(--promo-line);
-    border-radius:9px;
-    background:#fff;
-    color:#06479d;
-    font-size:20px;
-    font-weight:900;
-    line-height:1;
-    cursor:pointer;
-  }
-  .promo-menu-button:hover,.promo-row-actions.is-open .promo-menu-button{background:#f0f7ff;border-color:#9ecbff}
-  .promo-action-menu{
-    position:absolute;
-    right:0;
-    top:42px;
-    z-index:5;
-    display:none;
-    min-width:138px;
-    padding:8px;
-    border:1px solid var(--promo-line);
-    border-radius:10px;
-    background:#fff;
-    box-shadow:0 18px 42px rgba(15,23,42,.16);
-  }
-  .promo-row-actions.is-open .promo-action-menu{display:grid;gap:6px}
-  .promo-action-menu .promo-button{width:100%;min-height:34px;padding:0 10px;font-size:12px;justify-content:center}
-  .promo-no-results{display:none}
-  @media(max-width:1180px){
-    .promo-filter-grid,.promo-field-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  }
-  @media(max-width:900px){
-    .promo-hero-main{display:block;padding:18px}
-    .promo-actions{justify-content:flex-start;margin-top:12px}
-    .promo-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .promo-table,.promo-table thead,.promo-table tbody{display:block;width:100%;min-width:0}
-    .promo-table thead{display:none}
-    .promo-table-wrap{border:0;background:transparent;overflow:visible}
-    .promo-table tbody{display:grid;gap:10px}
-    .promo-table tr[data-promo-row]{
-      display:grid;
-      grid-template-columns:repeat(2,minmax(0,1fr));
-      gap:12px;
-      border:1px solid var(--promo-line);
-      border-radius:12px;
-      padding:14px;
-      background:#fff;
-      box-shadow:var(--promo-shadow);
-    }
-    .promo-table tr[data-promo-row].is-attention{
-      background:#fff1f2;
-      border-color:#fda4af;
-      box-shadow:0 18px 44px rgba(190,18,60,.10);
-    }
-    .promo-table td{display:block!important;width:auto!important;border:0;background:transparent;padding:0}
-    .promo-table td::before{
-      display:block;
-      margin-bottom:5px;
-      color:#405066;
-      font-size:11px;
-      font-weight:850;
-      text-transform:uppercase;
-    }
-    .promo-table td:nth-child(1)::before{content:"Chương trình"}
-    .promo-table td:nth-child(2)::before{content:"Khung ngày"}
-    .promo-table td:nth-child(3)::before{content:"Ưu đãi"}
-    .promo-table td:nth-child(4)::before{content:"Điều kiện"}
-    .promo-table td:nth-child(5)::before{content:"Trạng thái"}
-    .promo-table td:nth-child(6)::before{content:"Hiệu quả"}
-    .promo-table td:nth-child(7)::before{content:"Thao tác"}
-    .promo-row-actions{justify-content:flex-start}
-    .promo-action-menu{left:0;right:auto}
-    .promo-filter-panel{left:0;right:auto}
-    .promo-io-menu{left:0;right:auto;min-width:180px}
-    .promo-io + .promo-io .promo-io-menu{left:auto;right:0}
-  }
-  @media(max-width:720px){
-    .promo-home{width:min(100% - 24px,900px);padding:22px 0 48px}
-    .promo-hero h1{font-size:28px}
-    .promo-summary,.promo-field-grid,.promo-filter-grid,.promo-table tr[data-promo-row]{grid-template-columns:1fr}
-    .promo-button{width:100%}
-  }
+  .adm-page .promo-no-results { display: none; }
 </style>
 
-<main class="promo-home">
-  <div class="promo-shell">
-    <section class="promo-hero">
-      <div class="promo-hero-main">
-        <div class="promo-hero-content">
-          <div class="promo-chip"><span class="promo-dot"></span> UC quản lý khuyến mãi</div>
-          <h1>Quản lý <span>khuyến mãi</span></h1>
-          <div class="promo-actions">
-            <% if (promotionForm.promotion_id) { %><a class="promo-button" href="/manager/promotions">Tạo khuyến mãi mới</a><% } %>
+<main class="adm-page <%= viewerRoleId === 5 ? 'adm-page--cskh' : '' %>" id="main-content">
+  <div class="adm-shell <%= hasSidebar ? '' : 'adm-shell--single' %>">
+    <%- include("../partials/cskh-workspace-sidebar-switch", { activeHref: "/manager/promotions" }) %>
+
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chính sách giá &amp; Chăm sóc khách hàng</span>
+          <h1>Quản lý chương trình khuyến mãi</h1>
+          <p>Thiết lập mã giảm giá theo phần trăm hoặc số tiền cố định, kiểm soát khung ngày hiệu lực và tự động gửi thông báo ưu đãi mới tới khách hàng.</p>
+        </div>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <details class="adm-io-dropdown promo-io">
+              <summary class="adm-btn">Nhập từ file ▾</summary>
+              <div class="adm-io-menu">
+                <button type="button" data-promo-import-csv>Tải lên file CSV</button>
+                <button type="button" data-promo-import-excel>Tải lên file Excel (.xls)</button>
+                <button type="button" data-promo-template>Tải file mẫu CSV</button>
+                <button type="button" data-promo-template-excel>Tải file mẫu Excel</button>
+              </div>
+            </details>
+
+            <details class="adm-io-dropdown promo-io">
+              <summary class="adm-btn">Xuất báo cáo ▾</summary>
+              <div class="adm-io-menu">
+                <button type="button" data-promo-export-csv>Xuất file CSV</button>
+                <button type="button" data-promo-export-excel>Xuất file Excel (.xls)</button>
+                <button type="button" data-promo-export-pdf>In / Xuất PDF</button>
+              </div>
+            </details>
+
+            <input type="file" accept=".csv,.xls,text/csv,application/vnd.ms-excel" data-promo-import-file hidden />
+            <button class="adm-btn adm-btn--primary" type="button" data-open-promo-form>+ Thêm khuyến mãi mới</button>
           </div>
         </div>
-        <div class="promo-hero-mark" aria-hidden="true">
-          <div class="promo-mark-line"><span></span></div>
-          <div class="promo-mark-line"><span></span></div>
-          <div class="promo-mark-line"><span></span></div>
-          <div class="promo-mark-line"><span></span></div>
+      </header>
+
+      <% if (noticeState.error) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Cần kiểm tra:</strong> <%= noticeState.error %></div>
+      <% } %>
+      <% if (noticeState.success) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Hoàn tất:</strong> <%= noticeState.success %></div>
+      <% } %>
+
+      <section class="adm-kpis" aria-label="Tổng quan chương trình khuyến mãi">
+        <article class="adm-kpi">
+          <span class="adm-kpi__label">Tổng chương trình</span>
+          <strong class="adm-kpi__value"><%= promotions.length %></strong>
+          <span class="adm-kpi__sub">Toàn bộ mã ưu đãi đã tạo</span>
+        </article>
+        <article class="adm-kpi adm-kpi--ok">
+          <span class="adm-kpi__label">Đang áp dụng</span>
+          <strong class="adm-kpi__value"><%= activeCount %></strong>
+          <span class="adm-kpi__sub">Khách có thể chọn khi đặt phòng</span>
+        </article>
+        <article class="adm-kpi <%= pausedCount > 0 ? 'adm-kpi--warn' : '' %>">
+          <span class="adm-kpi__label">Đang tạm ngưng</span>
+          <strong class="adm-kpi__value"><%= pausedCount %></strong>
+          <span class="adm-kpi__sub"><%= expiredCount %> chương trình đã hết hạn</span>
+        </article>
+        <article class="adm-kpi adm-kpi--info">
+          <span class="adm-kpi__label">Tổng lượt khách đã dùng</span>
+          <strong class="adm-kpi__value"><%= totalUsageSum.toLocaleString("vi-VN") %></strong>
+          <span class="adm-kpi__sub">Tính trên các đơn đặt hợp lệ</span>
+        </article>
+      </section>
+
+      <section class="adm-card adm-promo-form-panel <%= promotionForm.promotion_id ? 'is-open' : '' %>" id="promotion-form-panel" data-promo-form-panel>
+        <div class="adm-card__head">
+          <div>
+            <h2 data-promo-form-title><%= promotionForm.promotion_id ? `Chỉnh sửa khuyến mãi #${promotionForm.promotion_id}` : "Thêm chương trình khuyến mãi mới" %></h2>
+            <p>Điền tên chương trình, thời hạn và mức giảm. Khi tạo mới, hệ thống tự động xếp lịch thông báo ưu đãi cho tệp khách CSKH.</p>
+          </div>
+          <span class="adm-badge adm-badge--info" data-promo-form-state>
+            <%= promotionForm.promotion_id ? "Đang sửa chương trình hiện có" : "Biểu mẫu tạo mới" %>
+          </span>
         </div>
-      </div>
-    </section>
 
-    <% if (noticeState.error) { %><div class="promo-alert promo-alert--error"><%= noticeState.error %></div><% } %>
-    <% if (noticeState.success) { %><div class="promo-alert promo-alert--success"><%= noticeState.success %></div><% } %>
+        <form method="post" action="/manager/promotions" id="promotionForm" class="adm-form-grid">
+          <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <% } %>
+          <input type="hidden" name="promotion_id" value="<%= promotionForm.promotion_id %>" />
 
-    <section class="promo-layout">
-      <div class="promo-main-stack">
-        <section class="promo-panel promo-form-panel <%= promotionForm.promotion_id ? "is-open" : "" %>" id="promotion-form-panel" data-promo-form-panel>
-          <div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-end;flex-wrap:wrap">
-            <div>
-              <h2 data-promo-form-title><%= promotionForm.promotion_id ? "Sửa khuyến mãi" : "Thêm khuyến mãi" %></h2>
-              <p class="promo-muted">Nhập thông tin khuyến mãi và điều kiện áp dụng. Đây là rule dùng khi đặt phòng và kiểm soát việc áp dụng ưu đãi trong hệ thống.</p>
-            </div>
-            <span class="promo-live-pill" data-promo-form-state><%= promotionForm.promotion_id ? "Đang sửa chương trình hiện có" : "Sẵn sàng tạo chương trình mới" %></span>
+          <div class="adm-field adm-field--6">
+            <label for="ten_chuong_trinh">Tên chương trình khuyến mãi (*)</label>
+            <input id="ten_chuong_trinh" name="ten_chuong_trinh" value="<%= promotionForm.ten_chuong_trinh %>" maxlength="150" required placeholder="VD: Giảm 20% kỳ nghỉ mùa hè, Ưu đãi khách thân thiết..." />
           </div>
 
-          <form method="post" action="/manager/promotions" id="promotionForm">
-            <input type="hidden" name="promotion_id" value="<%= promotionForm.promotion_id %>" />
-            <div class="promo-field-grid">
-              <div class="promo-field is-wide">
-                <label for="ten_chuong_trinh">Tên chương trình</label>
-                <input id="ten_chuong_trinh" name="ten_chuong_trinh" value="<%= promotionForm.ten_chuong_trinh %>" maxlength="150" required />
-              </div>
-              <div class="promo-field">
-                <label for="ngay_bat_dau">Ngày bắt đầu</label>
-                <input id="ngay_bat_dau" name="ngay_bat_dau" type="date" value="<%= promotionForm.ngay_bat_dau %>" required />
-              </div>
-              <div class="promo-field">
-                <label for="ngay_ket_thuc">Ngày kết thúc</label>
-                <input id="ngay_ket_thuc" name="ngay_ket_thuc" type="date" value="<%= promotionForm.ngay_ket_thuc %>" required />
-              </div>
-              <div class="promo-field">
-                <label for="loai_uu_dai">Loại ưu đãi</label>
-                <select id="loai_uu_dai" name="loai_uu_dai" required>
-                  <option value="PERCENT" <%= promotionForm.loai_uu_dai === "PERCENT" ? "selected" : "" %>>Phần trăm</option>
-                  <option value="FIXED" <%= promotionForm.loai_uu_dai === "FIXED" ? "selected" : "" %>>Số tiền cố định</option>
-                </select>
-              </div>
-              <div class="promo-field">
-                <label for="muc_uu_dai">Mức ưu đãi</label>
-                <input id="muc_uu_dai" name="muc_uu_dai" type="number" min="0" step="0.01" value="<%= promotionForm.muc_uu_dai %>" required />
-              </div>
-              <div class="promo-field">
-                <label for="trang_thai">Trạng thái</label>
-                <select id="trang_thai" name="trang_thai" required>
-                  <option value="DangApDung" <%= promotionForm.trang_thai === "DangApDung" ? "selected" : "" %>>Đang áp dụng</option>
-                  <option value="TamNgung" <%= promotionForm.trang_thai === "TamNgung" ? "selected" : "" %>>Tạm ngưng</option>
-                  <option value="HetHan" <%= promotionForm.trang_thai === "HetHan" ? "selected" : "" %>>Hết hạn</option>
-                </select>
-              </div>
-              <div class="promo-field">
-                <label for="doi_tuong">Tệp khách áp dụng</label>
-                <input id="doi_tuong" name="doi_tuong" value="<%= promotionForm.doi_tuong %>" maxlength="120" placeholder="TatCa, VIP, khách cũ..." />
-              </div>
-              <div class="promo-field">
-                <label for="kenh_ap_dung">Kênh áp dụng</label>
-                <select id="kenh_ap_dung" name="kenh_ap_dung">
-                  <option value="All" <%= promotionForm.kenh_ap_dung === "All" ? "selected" : "" %>>Tất cả kênh</option>
-                  <option value="Website" <%= promotionForm.kenh_ap_dung === "Website" ? "selected" : "" %>>Website</option>
-                  <option value="Direct" <%= promotionForm.kenh_ap_dung === "Direct" ? "selected" : "" %>>Booking trực tiếp</option>
-                  <option value="Frontdesk" <%= promotionForm.kenh_ap_dung === "Frontdesk" ? "selected" : "" %>>Lễ tân</option>
-                  <option value="CSKH" <%= promotionForm.kenh_ap_dung === "CSKH" ? "selected" : "" %>>Chăm sóc khách hàng</option>
-                </select>
-              </div>
-              <div class="promo-field">
-                <label for="so_dem_toi_thieu">Số đêm tối thiểu</label>
-                <input id="so_dem_toi_thieu" name="so_dem_toi_thieu" type="number" min="0" max="30" step="1" value="<%= promotionForm.so_dem_toi_thieu %>" placeholder="0" />
-              </div>
-              <div class="promo-field">
-                <label for="gia_tri_toi_thieu">Giá trị tối thiểu</label>
-                <input id="gia_tri_toi_thieu" name="gia_tri_toi_thieu" type="number" min="0" step="1000" value="<%= promotionForm.gia_tri_toi_thieu %>" placeholder="0" />
-              </div>
-              <div class="promo-field">
-                <label for="gioi_han_luot_dung">Quota sử dụng</label>
-                <input id="gioi_han_luot_dung" name="gioi_han_luot_dung" type="number" min="0" max="1000000" step="1" value="<%= promotionForm.gioi_han_luot_dung %>" placeholder="0" />
-                <div class="promo-field-hint">Nhập 0 nếu không giới hạn.</div>
-              </div>
-              <div class="promo-field">
-                <label for="chinh_sach_cong_don">Chính sách cộng dồn</label>
-                <select id="chinh_sach_cong_don" name="chinh_sach_cong_don">
-                  <option value="NoStack" <%= promotionForm.chinh_sach_cong_don === "NoStack" ? "selected" : "" %>>Không cộng dồn</option>
-                  <option value="AllowServiceOnly" <%= promotionForm.chinh_sach_cong_don === "AllowServiceOnly" ? "selected" : "" %>>Chỉ cộng dịch vụ</option>
-                  <option value="ManualReview" <%= promotionForm.chinh_sach_cong_don === "ManualReview" ? "selected" : "" %>>Cần duyệt thủ công</option>
-                </select>
-              </div>
-              <div class="promo-field is-wide">
-                <label for="ngay_chan">Ngày chặn</label>
-                <input id="ngay_chan" name="ngay_chan" value="<%= promotionForm.ngay_chan %>" placeholder="2026-06-01, 2026-06-02" />
-                <div class="promo-field-hint">Dùng cho ngày lễ/cao điểm không áp dụng ưu đãi, cách nhau bằng dấu phẩy.</div>
-              </div>
-              <div class="promo-field is-wide">
-                <label for="muc_tieu_chien_dich">Mục tiêu áp dụng</label>
-                <textarea id="muc_tieu_chien_dich" name="muc_tieu_chien_dich" placeholder="Ví dụ: tăng booking ngày thường, kéo khách cũ quay lại, đẩy gói nghỉ dưỡng 2 đêm..."><%= promotionForm.muc_tieu_chien_dich %></textarea>
-              </div>
-            </div>
-            <div class="promo-form-actions">
-              <button class="promo-button promo-button--primary" type="submit"><%= promotionForm.promotion_id ? "Lưu thay đổi" : "Tạo khuyến mãi" %></button>
-              <% if (promotionForm.promotion_id) { %><a class="promo-button" href="/manager/promotions">Tạo mới</a><% } %>
-              <button class="promo-button" type="button" data-close-promo-form>Đóng form</button>
-            </div>
-          </form>
-        </section>
-
-        <section class="promo-table-panel">
-          <div class="promo-table-toolbar">
-            <nav class="status-tabs" aria-label="Lọc nhanh trạng thái khuyến mãi">
-              <% statusTabs.forEach((tab, index) => { %>
-                <button class="<%= index === 0 ? "is-active" : "" %>" type="button" data-promo-status-tab="<%= tab.value %>">
-                  <span><%= tab.label %></span>
-                  <strong><%= tab.count %></strong>
-                </button>
-              <% }) %>
-            </nav>
-
-            <div class="promo-toolbar-actions">
-              <div class="promo-filter-popover">
-                <button class="promo-button" type="button" data-toggle-promo-filter aria-expanded="false">Lọc nâng cao</button>
-                <section class="promo-panel promo-filter-panel">
-                  <div class="promo-filter-head">
-                    <div>
-                      <h2>Lọc danh sách khuyến mãi</h2>
-                      <p class="promo-muted">Thu hẹp danh sách bên dưới theo từ khóa, trạng thái, loại ưu đãi, thời gian, kênh và cảnh báo.</p>
-                    </div>
-                    <span class="promo-live-pill" data-promo-live-state>Sẵn sàng lọc realtime</span>
-                  </div>
-                  <div class="promo-filter-grid">
-                    <div class="promo-field">
-                      <label for="promo_keyword">Từ khóa</label>
-                      <input id="promo_keyword" placeholder="Tên chương trình, đối tượng..." />
-                    </div>
-                    <div class="promo-field">
-                      <label for="promo_status_filter">Trạng thái</label>
-                      <select id="promo_status_filter">
-                        <option value="all">Tất cả trạng thái</option>
-                        <option value="DangApDung">Đang áp dụng</option>
-                        <option value="TamNgung">Tạm ngưng</option>
-                        <option value="HetHan">Hết hạn</option>
-                      </select>
-                    </div>
-                    <div class="promo-field">
-                      <label for="promo_type_filter">Loại ưu đãi</label>
-                      <select id="promo_type_filter">
-                        <option value="all">Tất cả loại</option>
-                        <option value="PERCENT">Phần trăm</option>
-                        <option value="FIXED">Số tiền cố định</option>
-                      </select>
-                    </div>
-                    <div class="promo-field">
-                      <label for="promo_timeline_filter">Timeline</label>
-                      <select id="promo_timeline_filter">
-                        <option value="all">Tất cả timeline</option>
-                        <option value="active">Đang trong thời gian</option>
-                        <option value="upcoming">Sắp bắt đầu</option>
-                        <option value="expired">Đã quá hạn</option>
-                      </select>
-                    </div>
-                    <div class="promo-field">
-                      <label for="promo_channel_filter">Kênh</label>
-                      <select id="promo_channel_filter">
-                        <option value="all">Tất cả kênh</option>
-                        <option value="All">Tất cả</option>
-                        <option value="Website">Website</option>
-                        <option value="Direct">Booking trực tiếp</option>
-                        <option value="Frontdesk">Lễ tân</option>
-                        <option value="CSKH">Chăm sóc khách hàng</option>
-                      </select>
-                    </div>
-                    <div class="promo-field">
-                      <label for="promo_health_filter">Cảnh báo</label>
-                      <select id="promo_health_filter">
-                        <option value="all">Tất cả</option>
-                        <option value="attention">Có cảnh báo</option>
-                        <option value="green">Đang ổn</option>
-                        <option value="slate">Chưa phát sinh</option>
-                      </select>
-                    </div>
-                  </div>
-                </section>
-              </div>
-              <details class="promo-io">
-                <summary class="promo-button">Import</summary>
-                <div class="promo-io-menu">
-                  <button type="button" data-promo-import-csv>CSV</button>
-                  <button type="button" data-promo-import-excel>Excel</button>
-                  <button type="button" data-promo-template>Tải mẫu CSV</button>
-                  <button type="button" data-promo-template-excel>Tải mẫu Excel</button>
-                </div>
-              </details>
-              <details class="promo-io">
-                <summary class="promo-button">Export</summary>
-                <div class="promo-io-menu">
-                  <button type="button" data-promo-export-csv>CSV</button>
-                  <button type="button" data-promo-export-excel>Excel</button>
-                  <button type="button" data-promo-export-pdf>PDF</button>
-                </div>
-              </details>
-              <input type="file" accept=".csv,.xls,text/csv,application/vnd.ms-excel" data-promo-import-file hidden />
-              <button class="promo-button promo-button--primary" type="button" data-open-promo-form>Thêm khuyến mãi</button>
-            </div>
+          <div class="adm-field adm-field--3">
+            <label for="ngay_bat_dau">Ngày bắt đầu (*)</label>
+            <input id="ngay_bat_dau" name="ngay_bat_dau" type="date" value="<%= promotionForm.ngay_bat_dau %>" required />
           </div>
 
-          <div class="promo-table-wrap">
-            <table class="promo-table">
-              <thead>
-                <tr>
-                  <th>Chương trình</th>
-                  <th>Khung ngày</th>
-                  <th>Ưu đãi</th>
-                  <th>Điều kiện áp dụng</th>
-                  <th>Trạng thái</th>
-                  <th>Hiệu quả</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody data-promo-table-body>
-                <% if (!promotions.length) { %>
-                  <tr><td colspan="7" class="promo-muted">Chưa có chương trình khuyến mãi nào trong hệ thống.</td></tr>
-                <% } %>
-                <% promotions.forEach((item) => { %>
-                  <tr
-                    class="<%= ["rose", "amber"].includes(item.health?.tone || "") ? "is-attention" : "" %>"
-                    data-promo-row
-                    data-status="<%= item.trangThai %>"
-                    data-type="<%= item.loaiUuDai %>"
-                    data-timeline="<%= item.isExpiredByDate ? "expired" : (item.isUpcoming ? "upcoming" : (item.isActiveWindow ? "active" : "other")) %>"
-                    data-channel="<%= item.promotionMeta?.channel || "All" %>"
-                    data-health="<%= item.health?.tone || "slate" %>"
-                    data-export-name="<%= item.tenChuongTrinh %>"
-                    data-export-start="<%= item.startDate || "" %>"
-                    data-export-end="<%= item.endDate || "" %>"
-                    data-export-discount-type="<%= item.loaiUuDai || "PERCENT" %>"
-                    data-export-discount-value="<%= item.mucUuDai || "" %>"
-                    data-export-audience="<%= item.doiTuong || "TatCa" %>"
-                    data-export-status="<%= item.trangThai || "DangApDung" %>"
-                    data-export-channel="<%= item.promotionMeta?.channel || "All" %>"
-                    data-export-min-nights="<%= item.promotionMeta?.minNights || 0 %>"
-                    data-export-min-amount="<%= item.promotionMeta?.minAmount || 0 %>"
-                    data-export-quota="<%= item.usageLimit || 0 %>"
-                    data-export-blackout="<%= (item.blackoutDates || []).join(", ") %>"
-                    data-export-stack="<%= item.promotionMeta?.stackPolicy || "NoStack" %>"
-                    data-export-goal="<%= item.promotionMeta?.campaignGoal || "" %>"
-                    data-keyword="<%= [item.maGiamGia || '', item.tenChuongTrinh, item.doiTuong || '', item.conditionLabel || '', item.channelLabel || '', statusLabel(item.trangThai), typeLabel(item.loaiUuDai)].join(' ').toLowerCase() %>"
-                  >
-                    <td>
-                      <div class="promo-code">
-                        <strong><%= item.tenChuongTrinh %></strong>
-                        <span><%= item.maGiamGia ? `Mã ${item.maGiamGia}` : `Mã KM #${item.id}` %></span>
-                      </div>
-                    </td>
-                    <td>
-                      <strong><%= item.startDate ? dateLabel(item.startDate) : "Chưa đặt" %> → <%= item.endDate ? dateLabel(item.endDate) : "Chưa đặt" %></strong>
-                      <div class="promo-muted"><%= timelineLabel(item) %></div>
-                    </td>
-                    <td>
-                      <div class="promo-value"><%= item.valueLabel %></div>
-                    </td>
-                    <td>
-                      <strong><%= item.doiTuong || "TatCa" %></strong>
-                      <div class="promo-condition">
-                        <span class="promo-tag"><%= item.channelLabel || channelLabel(item.promotionMeta?.channel) %></span>
-                        <span class="promo-tag"><%= compactConditionLabel(item.conditionLabel) %></span>
-                        <% if ((item.promotionMeta?.stackPolicy || "NoStack") !== "NoStack") { %>
-                          <span class="promo-tag"><%= item.stackPolicyLabel || stackLabel(item.promotionMeta?.stackPolicy) %></span>
+          <div class="adm-field adm-field--3">
+            <label for="ngay_ket_thuc">Ngày kết thúc (*)</label>
+            <input id="ngay_ket_thuc" name="ngay_ket_thuc" type="date" value="<%= promotionForm.ngay_ket_thuc %>" required />
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="loai_uu_dai">Cách tính giảm giá (*)</label>
+            <select id="loai_uu_dai" name="loai_uu_dai" required>
+              <option value="PERCENT" <%= promotionForm.loai_uu_dai === "PERCENT" ? "selected" : "" %>>Theo phần trăm (%)</option>
+              <option value="FIXED" <%= promotionForm.loai_uu_dai === "FIXED" ? "selected" : "" %>>Trừ số tiền cố định (VNĐ)</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="muc_uu_dai">Mức giảm (*)</label>
+            <input id="muc_uu_dai" name="muc_uu_dai" type="number" min="0" step="0.01" value="<%= promotionForm.muc_uu_dai %>" required placeholder="VD: 15 hoặc 200000" />
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="trang_thai">Trạng thái mở mã (*)</label>
+            <select id="trang_thai" name="trang_thai" required>
+              <option value="DangApDung" <%= promotionForm.trang_thai === "DangApDung" ? "selected" : "" %>>Đang áp dụng</option>
+              <option value="TamNgung" <%= promotionForm.trang_thai === "TamNgung" ? "selected" : "" %>>Tạm ngưng</option>
+              <option value="HetHan" <%= promotionForm.trang_thai === "HetHan" ? "selected" : "" %>>Đã hết hạn</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="kenh_ap_dung">Kênh đặt phòng được dùng</label>
+            <select id="kenh_ap_dung" name="kenh_ap_dung">
+              <option value="All" <%= promotionForm.kenh_ap_dung === "All" ? "selected" : "" %>>Mọi kênh đặt phòng</option>
+              <option value="Website" <%= promotionForm.kenh_ap_dung === "Website" ? "selected" : "" %>>Website đặt phòng</option>
+              <option value="Direct" <%= promotionForm.kenh_ap_dung === "Direct" ? "selected" : "" %>>Đặt trực tiếp</option>
+              <option value="Frontdesk" <%= promotionForm.kenh_ap_dung === "Frontdesk" ? "selected" : "" %>>Tại quầy Lễ tân</option>
+              <option value="CSKH" <%= promotionForm.kenh_ap_dung === "CSKH" ? "selected" : "" %>>Bộ phận CSKH</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="doi_tuong">Nhóm khách áp dụng</label>
+            <input id="doi_tuong" name="doi_tuong" value="<%= promotionForm.doi_tuong %>" maxlength="120" placeholder="TatCa, Khách VIP, Khách cũ..." />
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="so_dem_toi_thieu">Số đêm ở tối thiểu</label>
+            <input id="so_dem_toi_thieu" name="so_dem_toi_thieu" type="number" min="0" max="30" step="1" value="<%= promotionForm.so_dem_toi_thieu %>" placeholder="0 (không bắt buộc)" />
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="gia_tri_toi_thieu">Đơn tối thiểu (VNĐ)</label>
+            <input id="gia_tri_toi_thieu" name="gia_tri_toi_thieu" type="number" min="0" step="1000" value="<%= promotionForm.gia_tri_toi_thieu %>" placeholder="0" />
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="gioi_han_luot_dung">Giới hạn tổng lượt dùng</label>
+            <input id="gioi_han_luot_dung" name="gioi_han_luot_dung" type="number" min="0" max="1000000" step="1" value="<%= promotionForm.gioi_han_luot_dung %>" placeholder="0 = không giới hạn" />
+          </div>
+
+          <div class="adm-field adm-field--6">
+            <label for="chinh_sach_cong_don">Quy tắc cộng dồn ưu đãi</label>
+            <select id="chinh_sach_cong_don" name="chinh_sach_cong_don">
+              <option value="NoStack" <%= promotionForm.chinh_sach_cong_don === "NoStack" ? "selected" : "" %>>Không cộng dồn với mã khác</option>
+              <option value="AllowServiceOnly" <%= promotionForm.chinh_sach_cong_don === "AllowServiceOnly" ? "selected" : "" %>>Chỉ cộng thêm ưu đãi dịch vụ</option>
+              <option value="ManualReview" <%= promotionForm.chinh_sach_cong_don === "ManualReview" ? "selected" : "" %>>Cần quản lý duyệt tay</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--6">
+            <label for="ngay_chan">Ngày lễ / cao điểm không áp dụng (cách nhau dấu phẩy)</label>
+            <input id="ngay_chan" name="ngay_chan" value="<%= promotionForm.ngay_chan %>" placeholder="VD: 2026-09-02, 2026-12-31" />
+          </div>
+
+          <div class="adm-field adm-field--12">
+            <label for="muc_tieu_chien_dich">Ghi chú mục tiêu chương trình</label>
+            <textarea id="muc_tieu_chien_dich" name="muc_tieu_chien_dich" placeholder="VD: Khuyến khích đặt phòng ngày thường, tri ân khách từng lưu trú..."><%= promotionForm.muc_tieu_chien_dich %></textarea>
+          </div>
+
+          <div class="adm-field adm-field--12" style="flex-direction:row;justify-content:flex-end;gap:8px;margin-top:4px">
+            <button class="adm-btn" type="button" data-close-promo-form>Đóng biểu mẫu</button>
+            <% if (promotionForm.promotion_id) { %>
+              <a class="adm-btn" href="/manager/promotions">Chuyển sang tạo mới</a>
+            <% } %>
+            <button class="adm-btn adm-btn--ok" type="submit"><%= promotionForm.promotion_id ? "✓ Lưu thay đổi" : "✓ Tạo khuyến mãi" %></button>
+          </div>
+        </form>
+      </section>
+
+      <section class="adm-card">
+        <div class="adm-form-grid">
+          <div class="adm-field adm-field--3">
+            <label for="promo_keyword">Tìm tên hoặc mã ưu đãi</label>
+            <input id="promo_keyword" type="text" placeholder="VD: Mùa hè, SAVE300, giảm 20%..." />
+          </div>
+
+          <div class="adm-field adm-field--3">
+            <label for="promo_status_filter">Trạng thái</label>
+            <select id="promo_status_filter">
+              <option value="all">Tất cả trạng thái</option>
+              <option value="DangApDung">Đang áp dụng</option>
+              <option value="TamNgung">Tạm ngưng</option>
+              <option value="HetHan">Đã hết hạn</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--2" style="grid-column:span 2">
+            <label for="promo_type_filter">Loại giảm</label>
+            <select id="promo_type_filter">
+              <option value="all">Tất cả loại</option>
+              <option value="PERCENT">Giảm theo %</option>
+              <option value="FIXED">Giảm tiền mặt</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--2" style="grid-column:span 2">
+            <label for="promo_timeline_filter">Hiệu lực ngày</label>
+            <select id="promo_timeline_filter">
+              <option value="all">Mọi thời điểm</option>
+              <option value="active">Đang trong hạn</option>
+              <option value="upcoming">Sắp bắt đầu</option>
+              <option value="expired">Đã qua hạn</option>
+            </select>
+          </div>
+
+          <div class="adm-field adm-field--2" style="grid-column:span 2">
+            <label for="promo_channel_filter">Kênh áp dụng</label>
+            <select id="promo_channel_filter">
+              <option value="all">Tất cả kênh</option>
+              <option value="All">Mọi kênh</option>
+              <option value="Website">Website</option>
+              <option value="Direct">Đặt trực tiếp</option>
+              <option value="Frontdesk">Lễ tân</option>
+              <option value="CSKH">CSKH</option>
+            </select>
+          </div>
+          <select id="promo_health_filter" hidden>
+            <option value="all" selected>Tất cả</option>
+          </select>
+        </div>
+
+        <div class="adm-chips" aria-label="Lọc nhanh trạng thái khuyến mãi">
+          <% statusTabs.forEach((tab, index) => { %>
+            <button
+              class="adm-chip <%= index === 0 ? 'is-active' : '' %>"
+              type="button"
+              data-promo-status-tab="<%= tab.value %>"
+              style="cursor:pointer"
+            >
+              <span><%= tab.label %></span>
+              <strong>(<%= tab.count %>)</strong>
+            </button>
+          <% }) %>
+          <span data-promo-live-state style="margin-left:auto;align-self:center;font-size:12.5px;font-weight:700;color:#64748b"></span>
+        </div>
+      </section>
+
+      <section class="adm-card">
+        <div class="adm-card__head">
+          <div>
+            <h2>Danh sách chương trình khuyến mãi (<%= promotions.length %>)</h2>
+            <p>Chương trình đã được khách áp dụng trong hóa đơn sẽ tự khóa nút xóa để giữ đúng lịch sử tài chính.</p>
+          </div>
+          <button class="adm-btn adm-btn--sm adm-btn--primary" type="button" data-open-promo-form>+ Thêm khuyến mãi</button>
+        </div>
+
+        <div class="adm-table-wrap">
+          <table class="adm-table adm-table--compact">
+            <thead>
+              <tr>
+                <th>Chương trình &amp; Mã</th>
+                <th>Thời gian áp dụng</th>
+                <th>Mức giảm</th>
+                <th>Đối tượng &amp; Điều kiện</th>
+                <th>Trạng thái</th>
+                <th>Lượt sử dụng</th>
+                <th style="text-align:right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody data-promo-table-body>
+              <% if (!promotions.length) { %>
+                <tr><td colspan="7" class="adm-empty">Chưa có chương trình khuyến mãi nào trong hệ thống.</td></tr>
+              <% } %>
+              <% promotions.forEach((item) => { %>
+                <tr
+                  data-promo-row
+                  data-status="<%= item.trangThai %>"
+                  data-type="<%= item.loaiUuDai %>"
+                  data-timeline="<%= item.isExpiredByDate ? 'expired' : (item.isUpcoming ? 'upcoming' : (item.isActiveWindow ? 'active' : 'other')) %>"
+                  data-channel="<%= item.promotionMeta?.channel || 'All' %>"
+                  data-health="<%= item.health?.tone || 'slate' %>"
+                  data-export-name="<%= item.tenChuongTrinh %>"
+                  data-export-start="<%= item.startDate || '' %>"
+                  data-export-end="<%= item.endDate || '' %>"
+                  data-export-discount-type="<%= item.loaiUuDai || 'PERCENT' %>"
+                  data-export-discount-value="<%= item.mucUuDai || '' %>"
+                  data-export-audience="<%= item.doiTuong || 'TatCa' %>"
+                  data-export-status="<%= item.trangThai || 'DangApDung' %>"
+                  data-export-channel="<%= item.promotionMeta?.channel || 'All' %>"
+                  data-export-min-nights="<%= item.promotionMeta?.minNights || 0 %>"
+                  data-export-min-amount="<%= item.promotionMeta?.minAmount || 0 %>"
+                  data-export-quota="<%= item.usageLimit || 0 %>"
+                  data-export-blackout="<%= (item.blackoutDates || []).join(', ') %>"
+                  data-export-stack="<%= item.promotionMeta?.stackPolicy || 'NoStack' %>"
+                  data-export-goal="<%= item.promotionMeta?.campaignGoal || '' %>"
+                  data-keyword="<%= [item.maGiamGia || '', item.tenChuongTrinh, audienceViLabel(item.doiTuong), item.conditionLabel || '', item.channelLabel || '', statusLabel(item.trangThai), typeLabel(item.loaiUuDai)].join(' ').toLowerCase() %>"
+                >
+                  <td style="max-width:250px">
+                    <strong style="color:#0f172a"><%= item.tenChuongTrinh %></strong>
+                    <span class="adm-cell-sub"><%= item.maGiamGia ? `Mã: ${item.maGiamGia}` : `Mã nội bộ: #${item.id}` %></span>
+                  </td>
+                  <td>
+                    <strong><%= item.startDate ? dateLabel(item.startDate) : "—" %> → <%= item.endDate ? dateLabel(item.endDate) : "—" %></strong>
+                    <span class="adm-cell-sub"><%= timelineLabel(item) %></span>
+                  </td>
+                  <td>
+                    <strong style="font-size:15px;color:#047857;white-space:nowrap"><%= cleanValueLabel(item.valueLabel) %></strong>
+                    <span class="adm-cell-sub"><%= typeLabel(item.loaiUuDai) %></span>
+                  </td>
+                  <td>
+                    <strong><%= audienceViLabel(item.doiTuong) %></strong>
+                    <span class="adm-cell-sub">
+                      <%= item.channelLabel || channelLabel(item.promotionMeta?.channel) %> · <%= compactConditionLabel(item.conditionLabel) %>
+                    </span>
+                    <% if (item.blackoutDates && item.blackoutDates.length) { %>
+                      <span class="adm-cell-sub" style="color:#b45309">Trừ ngày lễ: <%= item.blackoutDates.slice(0, 2).join(", ") %><%= item.blackoutDates.length > 2 ? "…" : "" %></span>
+                    <% } %>
+                  </td>
+                  <td>
+                    <span class="adm-badge <%= statusBadgeClass(item.trangThai) %>"><%= statusLabel(item.trangThai) %></span>
+                    <% if ((item.promotionMeta?.stackPolicy || "NoStack") !== "NoStack") { %>
+                      <span class="adm-cell-sub"><%= stackLabel(item.promotionMeta?.stackPolicy) %></span>
+                    <% } %>
+                  </td>
+                  <td>
+                    <strong><%= item.totalUsageCount %> lượt</strong>
+                    <span class="adm-cell-sub"><%= item.bookingUsageCount %> đơn đặt phòng</span>
+                  </td>
+                  <td style="text-align:right">
+                    <div class="adm-row-actions">
+                      <a class="adm-btn adm-btn--sm adm-btn--primary" href="/manager/promotions?edit_promotion=<%= item.id %>#promotion-form-panel">Sửa</a>
+                      <form method="post" action="/manager/promotions/<%= item.id %>/delete" style="display:inline" onsubmit="return confirm('Xác nhận xóa chương trình khuyến mãi chưa phát sinh giao dịch này?');">
+                        <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                         <% } %>
-                      </div>
-                      <% if (item.blackoutDates && item.blackoutDates.length) { %>
-                        <div class="promo-muted" style="margin-top:6px">Ngày chặn: <%= item.blackoutDates.slice(0, 3).join(", ") %><%= item.blackoutDates.length > 3 ? "..." : "" %></div>
-                      <% } %>
-                    </td>
-                    <td>
-                      <span class="promo-status promo-status--<%= item.statusTone %>"><%= statusLabel(item.trangThai) %></span>
-                      <div class="promo-muted" style="margin-top:6px"><span class="promo-status promo-status--<%= item.timelineTone %>"><%= timelineLabel(item) %></span></div>
-                    </td>
-                    <td>
-                      <strong><%= item.totalUsageCount %> lần dùng</strong>
-                      <div class="promo-muted"><%= item.bookingUsageCount %> giao dịch · <%= item.detailUsageCount %> chi tiết phòng</div>
-                      <% if (item.usageLimit > 0 && item.totalUsageCount > 0) { %>
-                        <div class="promo-meter" aria-label="Tỷ lệ dùng"><span style="width:<%= item.usageRate || 0 %>%"></span></div>
-                      <% } else if (item.usageLimit <= 0) { %>
-                        <div class="promo-muted">Không giới hạn</div>
-                      <% } %>
-                    </td>
-                    <td>
-                      <div class="promo-row-actions">
-                        <button class="promo-menu-button" type="button" aria-label="Mở thao tác khuyến mãi" aria-expanded="false" data-promo-menu-button>&#9776;</button>
-                        <div class="promo-action-menu" data-promo-action-menu>
-                          <a class="promo-button" href="/manager/promotions?edit_promotion=<%= item.id %>#promotion-form-panel">Sửa</a>
-                          <form method="post" action="/manager/promotions/<%= item.id %>/delete" onsubmit="return confirm('Xóa khuyến mãi này? Chương trình đã phát sinh giao dịch sẽ bị khóa xóa.');">
-                            <button class="promo-button promo-button--danger" type="submit" <%= item.canDelete ? "" : "disabled title='Khuyến mãi đã phát sinh nên không thể xóa.'" %>><%= item.canDelete ? "Xóa" : "Khóa xóa" %></button>
-                          </form>
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                <% }) %>
-                <tr class="promo-no-results" data-promo-empty-row><td colspan="7" class="promo-muted">Không có chương trình phù hợp với bộ lọc hiện tại.</td></tr>
-              </tbody>
-            </table>
-            <div class="promo-pagination" data-promo-pagination>
-              <div data-promo-page-range>Hiển thị <strong>0-0</strong> trong tổng số <strong>0</strong> bản ghi</div>
-              <div class="promo-pages" data-promo-pages aria-label="Phân trang danh sách khuyến mãi"></div>
-            </div>
-          </div>
-        </section>
-      </div>
+                        <button
+                          class="adm-btn adm-btn--sm adm-btn--danger"
+                          type="submit"
+                          <%= item.canDelete ? "" : "disabled title='Chương trình đã có khách sử dụng nên được khóa xóa.'" %>
+                        >Xóa</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              <% }) %>
+              <tr class="promo-no-results" data-promo-empty-row>
+                <td colspan="7" style="text-align:center;padding:24px;color:#64748b;font-weight:700">Không có chương trình khuyến mãi nào khớp điều kiện đang lọc.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-    </section>
+        <div class="adm-pagination" data-promo-pagination style="margin-top:14px">
+          <div data-promo-page-range style="font-size:13.5px;color:#475569;font-weight:700">
+            Hiển thị <strong>0-0</strong> trong tổng số <strong>0</strong> chương trình
+          </div>
+          <div data-promo-pages style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" aria-label="Phân trang danh sách khuyến mãi"></div>
+        </div>
+      </section>
+    </div>
   </div>
 </main>
 
@@ -1236,13 +466,10 @@
   (() => {
     const formPanel = document.querySelector("[data-promo-form-panel]");
     const formElement = document.getElementById("promotionForm");
-    const filterPanel = document.querySelector(".promo-filter-panel");
     const formTitle = document.querySelector("[data-promo-form-title]");
     const formState = document.querySelector("[data-promo-form-state]");
     const openFormButtons = Array.from(document.querySelectorAll("[data-open-promo-form]"));
     const closeFormButtons = Array.from(document.querySelectorAll("[data-close-promo-form]"));
-    const filterToggleButtons = Array.from(document.querySelectorAll("[data-toggle-promo-filter]"));
-    const menuButtons = Array.from(document.querySelectorAll("[data-promo-menu-button]"));
     const statusTabs = Array.from(document.querySelectorAll("[data-promo-status-tab]"));
     const exportCsvButton = document.querySelector("[data-promo-export-csv]");
     const exportExcelButton = document.querySelector("[data-promo-export-excel]");
@@ -1253,6 +480,7 @@
     const importExcelButton = document.querySelector("[data-promo-import-excel]");
     const importFileInput = document.querySelector("[data-promo-import-file]");
     const importExportMenus = Array.from(document.querySelectorAll(".promo-io"));
+
     const exportFields = [
       ["ten_chuong_trinh", "data-export-name"],
       ["ngay_bat_dau", "data-export-start"],
@@ -1271,115 +499,15 @@
     ];
     let matchedRowsForExport = [];
 
-    openFormButtons.forEach((button) => {
-      button.addEventListener("click", () => {
-        resetFormForCreate();
-        openFormPanel(true);
-      });
-    });
-
-    closeFormButtons.forEach((button) => {
-      button.addEventListener("click", () => {
-        formPanel?.classList.remove("is-open");
-      });
-    });
-
     function closeImportExportMenus() {
+      importExportMenus.forEach((menu) => { menu.open = false; });
+    }
+
+    document.addEventListener("click", (event) => {
       importExportMenus.forEach((menu) => {
-        menu.open = false;
-      });
-    }
-
-    filterToggleButtons.forEach((button) => {
-      button.addEventListener("click", () => {
-        const isOpen = filterPanel?.classList.toggle("is-open");
-        filterToggleButtons.forEach((item) => {
-          item.textContent = isOpen ? "Ẩn lọc" : "Lọc nâng cao";
-          item.setAttribute("aria-expanded", isOpen ? "true" : "false");
-        });
+        if (!menu.contains(event.target)) menu.open = false;
       });
     });
-
-    exportCsvButton?.addEventListener("click", () => {
-      downloadPromotionCsv(matchedRowsForExport.length ? matchedRowsForExport : rows, "khuyen-mai");
-      closeImportExportMenus();
-    });
-
-    exportExcelButton?.addEventListener("click", () => {
-      downloadPromotionExcel(matchedRowsForExport.length ? matchedRowsForExport : rows, "khuyen-mai");
-      closeImportExportMenus();
-    });
-
-    exportPdfButton?.addEventListener("click", () => {
-      printPromotionPdf(matchedRowsForExport.length ? matchedRowsForExport : rows);
-      closeImportExportMenus();
-    });
-
-    templateButton?.addEventListener("click", () => {
-      downloadPromotionCsv([], "mau-import-khuyen-mai", true);
-      closeImportExportMenus();
-    });
-
-    templateExcelButton?.addEventListener("click", () => {
-      downloadPromotionExcel([], "mau-import-khuyen-mai", true);
-      closeImportExportMenus();
-    });
-
-    importCsvButton?.addEventListener("click", () => {
-      if (importFileInput) importFileInput.accept = ".csv,text/csv";
-      importFileInput?.click();
-    });
-
-    importExcelButton?.addEventListener("click", () => {
-      if (importFileInput) importFileInput.accept = ".xls,application/vnd.ms-excel";
-      importFileInput?.click();
-    });
-
-    importFileInput?.addEventListener("change", async () => {
-      const file = importFileInput.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        importPromotionCsv(text);
-        closeImportExportMenus();
-      } catch (_error) {
-        window.alert("Không đọc được file import. Vui lòng dùng CSV hoặc Excel mẫu của hệ thống.");
-      } finally {
-        importFileInput.value = "";
-      }
-    });
-
-    statusTabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const status = String(tab.getAttribute("data-promo-status-tab") || "all");
-        if (statusFilter) statusFilter.value = status;
-        statusTabs.forEach((item) => item.classList.toggle("is-active", item === tab));
-        currentPage = 1;
-        applyFilters();
-      });
-    });
-
-    menuButtons.forEach((button) => {
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const actionWrap = button.closest(".promo-row-actions");
-        const isOpen = actionWrap?.classList.contains("is-open");
-        closeActionMenus();
-        if (!isOpen && actionWrap) {
-          actionWrap.classList.add("is-open");
-          button.setAttribute("aria-expanded", "true");
-        }
-      });
-    });
-
-    document.addEventListener("click", closeActionMenus);
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeActionMenus();
-    });
-
-    if (formPanel?.classList.contains("is-open") && window.location.hash === "#promotion-form-panel") {
-      formPanel.scrollIntoView({ block: "start" });
-    }
 
     function openFormPanel(shouldScroll) {
       formPanel?.classList.add("is-open");
@@ -1406,23 +534,31 @@
         chinh_sach_cong_don: "NoStack",
         muc_tieu_chien_dich: ""
       };
-
       Object.entries(defaults).forEach(([name, value]) => {
         const field = formElement.elements.namedItem(name);
         if (field && "value" in field) field.value = value;
       });
-
       const submitButton = formElement.querySelector("button[type='submit']");
-      if (submitButton) submitButton.textContent = "Tạo khuyến mãi";
-      if (formTitle) formTitle.textContent = "Thêm khuyến mãi";
-      if (formState) formState.textContent = "Sẵn sàng tạo chương trình mới";
+      if (submitButton) submitButton.textContent = "✓ Tạo khuyến mãi";
+      if (formTitle) formTitle.textContent = "Thêm chương trình khuyến mãi mới";
+      if (formState) formState.textContent = "Biểu mẫu tạo mới";
     }
 
-    function closeActionMenus() {
-      document.querySelectorAll(".promo-row-actions.is-open").forEach((item) => {
-        item.classList.remove("is-open");
-        item.querySelector("[data-promo-menu-button]")?.setAttribute("aria-expanded", "false");
+    openFormButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        resetFormForCreate();
+        openFormPanel(true);
       });
+    });
+
+    closeFormButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        formPanel?.classList.remove("is-open");
+      });
+    });
+
+    if (formPanel?.classList.contains("is-open") && window.location.hash === "#promotion-form-panel") {
+      formPanel.scrollIntoView({ block: "start" });
     }
 
     const keywordInput = document.getElementById("promo_keyword");
@@ -1439,6 +575,23 @@
     const pageSize = 10;
     let currentPage = 1;
 
+    function syncStatusTabs() {
+      const status = String(statusFilter?.value || "all");
+      statusTabs.forEach((tab) => {
+        tab.classList.toggle("is-active", String(tab.getAttribute("data-promo-status-tab") || "all") === status);
+      });
+    }
+
+    statusTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const status = String(tab.getAttribute("data-promo-status-tab") || "all");
+        if (statusFilter) statusFilter.value = status;
+        syncStatusTabs();
+        currentPage = 1;
+        applyFilters();
+      });
+    });
+
     [keywordInput, statusFilter, typeFilter, timelineFilter, channelFilter, healthFilter].forEach((element) => {
       if (!element) return;
       element.addEventListener("input", () => {
@@ -1452,11 +605,40 @@
       });
     });
 
-    function syncStatusTabs() {
-      const status = String(statusFilter?.value || "all");
-      statusTabs.forEach((tab) => {
-        tab.classList.toggle("is-active", String(tab.getAttribute("data-promo-status-tab") || "all") === status);
-      });
+    function updatePagination(totalRows, startIndex, endIndex, totalPages) {
+      if (pageRange) {
+        const from = totalRows ? startIndex + 1 : 0;
+        pageRange.innerHTML = `Hiển thị <strong>${from}-${endIndex}</strong> trong tổng số <strong>${totalRows.toLocaleString("vi-VN")}</strong> chương trình`;
+      }
+      if (!pagesWrap) return;
+      pagesWrap.innerHTML = "";
+
+      const addPageButton = (label, page, options = {}) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `adm-btn adm-btn--sm ${options.active ? "adm-btn--primary" : ""}`;
+        button.textContent = label;
+        button.disabled = Boolean(options.disabled);
+        button.addEventListener("click", () => {
+          if (button.disabled) return;
+          currentPage = page;
+          applyFilters();
+        });
+        pagesWrap.appendChild(button);
+      };
+
+      addPageButton("Trước", Math.max(1, currentPage - 1), { disabled: currentPage <= 1 });
+      for (let pageNo = 1; pageNo <= totalPages; pageNo += 1) {
+        if (pageNo <= 5 || pageNo === totalPages || Math.abs(pageNo - currentPage) <= 1) {
+          addPageButton(String(pageNo), pageNo, { active: pageNo === currentPage });
+        } else if (pageNo === 6 && totalPages > 7) {
+          const dots = document.createElement("span");
+          dots.style.padding = "0 4px";
+          dots.textContent = "…";
+          pagesWrap.appendChild(dots);
+        }
+      }
+      addPageButton("Sau", Math.min(totalPages, currentPage + 1), { disabled: currentPage >= totalPages });
     }
 
     function applyFilters() {
@@ -1477,8 +659,9 @@
         const matchesChannel = channel === "all" || String(row.getAttribute("data-channel") || "All") === channel;
         const matchesHealth = health === "all"
           || (health === "attention" ? ["rose", "amber"].includes(rowHealth) : rowHealth === health);
-        const visible = matchesKeyword && matchesStatus && matchesType && matchesTimeline && matchesChannel && matchesHealth;
-        if (visible) matchedRows.push(row);
+        if (matchesKeyword && matchesStatus && matchesType && matchesTimeline && matchesChannel && matchesHealth) {
+          matchedRows.push(row);
+        }
       });
 
       matchedRowsForExport = matchedRows;
@@ -1493,46 +676,9 @@
         row.style.display = pageRows.has(row) ? "" : "none";
       });
 
-      if (liveState) liveState.textContent = visibleCount ? `Đã lọc ${visibleCount} chương trình phù hợp` : "Không có chương trình phù hợp";
-      if (emptyRow) emptyRow.style.display = visibleCount ? "none" : "";
+      if (liveState) liveState.textContent = visibleCount ? `Đang hiển thị ${visibleCount} chương trình` : "Không có kết quả khớp";
+      if (emptyRow) emptyRow.style.display = visibleCount ? "none" : "table-row";
       updatePagination(visibleCount, startIndex, endIndex, totalPages);
-    }
-
-    function updatePagination(totalRows, startIndex, endIndex, totalPages) {
-      if (pageRange) {
-        const from = totalRows ? startIndex + 1 : 0;
-        pageRange.innerHTML = `Hiển thị <strong>${from}-${endIndex}</strong> trong tổng số <strong>${totalRows.toLocaleString("vi-VN")}</strong> bản ghi`;
-      }
-
-      if (!pagesWrap) return;
-      pagesWrap.innerHTML = "";
-
-      const addPageButton = (label, page, options = {}) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = `promo-page${options.active ? " is-active" : ""}`;
-        button.textContent = label;
-        button.disabled = Boolean(options.disabled);
-        button.addEventListener("click", () => {
-          if (button.disabled) return;
-          currentPage = page;
-          applyFilters();
-        });
-        pagesWrap.appendChild(button);
-      };
-
-      addPageButton("Trước", Math.max(1, currentPage - 1), { disabled: currentPage <= 1 });
-      for (let pageNo = 1; pageNo <= totalPages; pageNo += 1) {
-        if (pageNo <= 5 || pageNo === totalPages || Math.abs(pageNo - currentPage) <= 1) {
-          addPageButton(String(pageNo), pageNo, { active: pageNo === currentPage });
-        } else if (pageNo === 6 && totalPages > 7) {
-          const dots = document.createElement("span");
-          dots.className = "promo-page";
-          dots.textContent = "...";
-          pagesWrap.appendChild(dots);
-        }
-      }
-      addPageButton("Sau", Math.min(totalPages, currentPage + 1), { disabled: currentPage >= totalPages });
     }
 
     function csvEscape(value) {
@@ -1554,7 +700,7 @@
         "200",
         "2026-09-02, 2026-09-03",
         "NoStack",
-        "Đẩy đặt phòng trước mùa cao điểm"
+        "Khuyến khích khách đặt phòng sớm"
       ];
     }
 
@@ -1563,7 +709,6 @@
       const rowsToExport = includeExample
         ? [promotionExampleRow()]
         : sourceRows.map((row) => exportFields.map(([, attr]) => row.getAttribute(attr) || ""));
-
       const csv = [headers, ...rowsToExport].map((line) => line.map(csvEscape).join(",")).join("\n");
       const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
       const link = document.createElement("a");
@@ -1573,10 +718,6 @@
       link.click();
       URL.revokeObjectURL(link.href);
       link.remove();
-    }
-
-    function promotionExportRows(sourceRows) {
-      return sourceRows.map((row) => exportFields.map(([, attr]) => row.getAttribute(attr) || ""));
     }
 
     function htmlEscape(value) {
@@ -1589,13 +730,10 @@
 
     function downloadPromotionExcel(sourceRows, filePrefix, includeExample = false) {
       const headers = exportFields.map(([header]) => header);
-      const rowsToExport = includeExample ? [promotionExampleRow()] : promotionExportRows(sourceRows);
-      const table = `
-        <table>
-          <thead><tr>${headers.map((header) => `<th>${htmlEscape(header)}</th>`).join("")}</tr></thead>
-          <tbody>${rowsToExport.map((row) => `<tr>${row.map((cell) => `<td>${htmlEscape(cell)}</td>`).join("")}</tr>`).join("")}</tbody>
-        </table>
-      `;
+      const rowsToExport = includeExample
+        ? [promotionExampleRow()]
+        : sourceRows.map((row) => exportFields.map(([, attr]) => row.getAttribute(attr) || ""));
+      const table = `<table><thead><tr>${headers.map((h) => `<th>${htmlEscape(h)}</th>`).join("")}</tr></thead><tbody>${rowsToExport.map((r) => `<tr>${r.map((c) => `<td>${htmlEscape(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
       const workbook = `<!doctype html><html><head><meta charset="utf-8"></head><body>${table}</body></html>`;
       const blob = new Blob([workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
       const link = document.createElement("a");
@@ -1608,122 +746,114 @@
     }
 
     function printPromotionPdf(sourceRows) {
-      const headers = ["Chương trình", "Ngày bắt đầu", "Ngày kết thúc", "Ưu đãi", "Tệp khách", "Trạng thái", "Kênh", "Quota"];
+      const headers = ["Chương trình", "Ngày bắt đầu", "Ngày kết thúc", "Mức giảm", "Nhóm khách", "Trạng thái", "Kênh", "Giới hạn"];
       const rowsToExport = sourceRows.map((row) => [
         row.getAttribute("data-export-name") || "",
         row.getAttribute("data-export-start") || "",
         row.getAttribute("data-export-end") || "",
-        `${row.getAttribute("data-export-discount-value") || ""} ${row.getAttribute("data-export-discount-type") || ""}`.trim(),
-        row.getAttribute("data-export-audience") || "",
+        `${row.getAttribute("data-export-discount-value") || ""} ${row.getAttribute("data-export-discount-type") === "PERCENT" ? "%" : "đ"}`.trim(),
+        row.getAttribute("data-export-audience") === "TatCa" ? "Tất cả khách" : (row.getAttribute("data-export-audience") || ""),
         row.getAttribute("data-export-status") || "",
         row.getAttribute("data-export-channel") || "",
-        row.getAttribute("data-export-quota") || "0"
+        row.getAttribute("data-export-quota") || "Không giới hạn"
       ]);
       const reportWindow = window.open("", "_blank", "width=1120,height=720");
       if (!reportWindow) {
-        window.alert("Trình duyệt đang chặn popup. Vui lòng cho phép popup để xuất PDF.");
+        window.alert("Trình duyệt đang chặn cửa sổ mới. Vui lòng cho phép mở cửa sổ để in / xuất PDF.");
         return;
       }
-      reportWindow.document.write(`
-        <!doctype html>
-        <html>
-          <head>
-            <meta charset="utf-8">
-            <title>Danh sách khuyến mãi</title>
-            <style>
-              body{font-family:Arial,sans-serif;margin:28px;color:#172033}
-              h1{margin:0 0 6px;font-size:24px}
-              p{margin:0 0 18px;color:#667085;font-weight:700}
-              table{width:100%;border-collapse:collapse;font-size:12px}
-              th,td{border:1px solid #dbe7f5;padding:8px;text-align:left;vertical-align:top}
-              th{background:#eef6ff;color:#06479d;text-transform:uppercase}
-              @media print{button{display:none}}
-            </style>
-          </head>
-          <body>
-            <h1>Danh sách khuyến mãi</h1>
-            <p>Xuất ngày ${new Date().toLocaleDateString("vi-VN")} · ${rowsToExport.length.toLocaleString("vi-VN")} bản ghi</p>
-            <table>
-              <thead><tr>${headers.map((header) => `<th>${htmlEscape(header)}</th>`).join("")}</tr></thead>
-              <tbody>${rowsToExport.map((row) => `<tr>${row.map((cell) => `<td>${htmlEscape(cell)}</td>`).join("")}</tr>`).join("")}</tbody>
-            </table>
-            <script>window.onload = () => { window.print(); };<\/script>
-          </body>
-        </html>
-      `);
+      reportWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Danh sách khuyến mãi</title><style>body{font-family:Arial,sans-serif;margin:28px;color:#172033}h1{margin:0 0 6px;font-size:24px}p{margin:0 0 18px;color:#667085;font-weight:700}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #dbe7f5;padding:8px;text-align:left;vertical-align:top}th{background:#eef6ff;color:#06479d;text-transform:uppercase}</style></head><body><h1>Danh sách chương trình khuyến mãi</h1><p>Xuất ngày ${new Date().toLocaleDateString("vi-VN")} · ${rowsToExport.length.toLocaleString("vi-VN")} chương trình</p><table><thead><tr>${headers.map((h) => `<th>${htmlEscape(h)}</th>`).join("")}</tr></thead><tbody>${rowsToExport.map((r) => `<tr>${r.map((c) => `<td>${htmlEscape(c)}</td>`).join("")}</tr>`).join("")}</tbody></table><script>window.onload = () => { window.print(); };<\/script></body></html>`);
       reportWindow.document.close();
     }
 
     function parsePromotionCsv(text) {
-      const rows = [];
+      const parsed = [];
       let row = [];
       let cell = "";
       let quoted = false;
-
-      for (let index = 0; index < text.length; index += 1) {
-        const char = text[index];
-        const next = text[index + 1];
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        const next = text[i + 1];
         if (quoted) {
-          if (char === '"' && next === '"') {
-            cell += '"';
-            index += 1;
-          } else if (char === '"') {
-            quoted = false;
-          } else {
-            cell += char;
-          }
-        } else if (char === '"') {
-          quoted = true;
-        } else if (char === ",") {
-          row.push(cell);
-          cell = "";
-        } else if (char === "\n") {
-          row.push(cell);
-          rows.push(row);
-          row = [];
-          cell = "";
-        } else if (char !== "\r") {
-          cell += char;
-        }
+          if (ch === '"' && next === '"') { cell += '"'; i += 1; }
+          else if (ch === '"') quoted = false;
+          else cell += ch;
+        } else if (ch === '"') quoted = true;
+        else if (ch === ",") { row.push(cell); cell = ""; }
+        else if (ch === "\n") { row.push(cell); parsed.push(row); row = []; cell = ""; }
+        else if (ch !== "\r") cell += ch;
       }
-
-      if (cell || row.length) {
-        row.push(cell);
-        rows.push(row);
-      }
-      return rows.filter((item) => item.some((cellValue) => String(cellValue || "").trim()));
+      if (cell || row.length) { row.push(cell); parsed.push(row); }
+      return parsed.filter((item) => item.some((v) => String(v || "").trim()));
     }
 
     function parsePromotionExcelHtml(text) {
-      const parsed = new DOMParser().parseFromString(text, "text/html");
-      const tableRows = Array.from(parsed.querySelectorAll("tr"));
-      return tableRows.map((tableRow) => {
-        return Array.from(tableRow.querySelectorAll("th,td")).map((cell) => String(cell.textContent || "").trim());
-      }).filter((row) => row.some((cell) => cell));
+      const doc = new DOMParser().parseFromString(text, "text/html");
+      return Array.from(doc.querySelectorAll("tr"))
+        .map((tr) => Array.from(tr.querySelectorAll("th,td")).map((td) => String(td.textContent || "").trim()))
+        .filter((r) => r.some(Boolean));
     }
 
     function importPromotionCsv(text) {
       const parsedRows = /<table[\s>]/i.test(text) ? parsePromotionExcelHtml(text) : parsePromotionCsv(text);
       if (parsedRows.length < 2) {
-        window.alert("File import cần có dòng tiêu đề và ít nhất 1 dòng dữ liệu.");
+        window.alert("File tải lên cần có dòng tiêu đề và ít nhất 1 dòng dữ liệu khuyến mãi.");
         return;
       }
-
-      const headers = parsedRows[0].map((header) => String(header || "").trim());
-      const firstDataRow = parsedRows[1];
+      const headers = parsedRows[0].map((h) => String(h || "").trim());
+      const firstRow = parsedRows[1];
       const imported = {};
-      headers.forEach((header, index) => {
-        imported[header] = firstDataRow[index] || "";
-      });
-
+      headers.forEach((h, idx) => { imported[h] = firstRow[idx] || ""; });
       resetFormForCreate();
       Object.keys(imported).forEach((name) => {
         const field = formElement?.elements.namedItem(name);
         if (field && "value" in field) field.value = imported[name];
       });
       openFormPanel(true);
-      if (formState) formState.textContent = `Đã import 1/${parsedRows.length - 1} dòng - kiểm tra trước khi tạo`;
+      if (formState) formState.textContent = `Đã nạp dòng 1/${parsedRows.length - 1} từ file — kiểm tra rồi bấm lưu`;
     }
+
+    exportCsvButton?.addEventListener("click", () => {
+      downloadPromotionCsv(matchedRowsForExport.length ? matchedRowsForExport : rows, "khuyen-mai");
+      closeImportExportMenus();
+    });
+    exportExcelButton?.addEventListener("click", () => {
+      downloadPromotionExcel(matchedRowsForExport.length ? matchedRowsForExport : rows, "khuyen-mai");
+      closeImportExportMenus();
+    });
+    exportPdfButton?.addEventListener("click", () => {
+      printPromotionPdf(matchedRowsForExport.length ? matchedRowsForExport : rows);
+      closeImportExportMenus();
+    });
+    templateButton?.addEventListener("click", () => {
+      downloadPromotionCsv([], "mau-nhap-khuyen-mai", true);
+      closeImportExportMenus();
+    });
+    templateExcelButton?.addEventListener("click", () => {
+      downloadPromotionExcel([], "mau-nhap-khuyen-mai", true);
+      closeImportExportMenus();
+    });
+    importCsvButton?.addEventListener("click", () => {
+      if (importFileInput) importFileInput.accept = ".csv,text/csv";
+      importFileInput?.click();
+    });
+    importExcelButton?.addEventListener("click", () => {
+      if (importFileInput) importFileInput.accept = ".xls,application/vnd.ms-excel";
+      importFileInput?.click();
+    });
+    importFileInput?.addEventListener("change", async () => {
+      const file = importFileInput.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        importPromotionCsv(text);
+        closeImportExportMenus();
+      } catch (_error) {
+        window.alert("Không đọc được file tải lên. Vui lòng dùng file mẫu CSV hoặc Excel của hệ thống.");
+      } finally {
+        importFileInput.value = "";
+      }
+    });
 
     syncStatusTabs();
     applyFilters();
@@ -1731,75 +861,3 @@
 </script>
 
 <%- include("../partials/footer") %>
-<%- include("../partials/cskh-background") %>
-<style id="promo-table-surface-override">
-  main.promo-home .promo-table-panel {
-    background: transparent !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-  }
-
-  main.promo-home .promo-table-panel::before {
-    display: none !important;
-  }
-
-  main.promo-home .promo-table-toolbar {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 14px !important;
-    margin-bottom: 14px !important;
-    background: transparent !important;
-    border: 0 !important;
-    box-shadow: none !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-
-  main.promo-home .promo-toolbar-actions {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: flex-end !important;
-    flex: 0 0 auto !important;
-    gap: 8px !important;
-  }
-
-  main.promo-home .promo-table-toolbar .promo-button {
-    min-height: 44px !important;
-  }
-
-  main.promo-home .status-tabs {
-    flex: 1 1 auto !important;
-    margin: 0 !important;
-  }
-
-  main.promo-home .promo-table-wrap {
-    margin-top: 0 !important;
-    background: rgba(255, 255, 255, .88) !important;
-    border-color: rgba(207, 226, 247, .94) !important;
-    box-shadow: 0 18px 45px rgba(15, 23, 42, .10) !important;
-  }
-
-  @media (max-width: 860px) {
-    main.promo-home .promo-table-toolbar {
-      align-items: stretch !important;
-      flex-direction: column !important;
-    }
-
-    main.promo-home .promo-toolbar-actions {
-      justify-content: flex-start !important;
-    }
-  }
-  @media (max-width: 480px) {
-    main.promo-home .promo-toolbar-actions {
-      display: grid !important;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      width: 100%;
-    }
-    main.promo-home .promo-toolbar-actions > * { min-width: 0; }
-    main.promo-home .promo-toolbar-actions .promo-button { width: 100%; }
-    .promo-io-menu { left: auto; right: 0; }
-    .promo-io + .promo-io .promo-io-menu { left: 0; right: auto; }
-  }
-</style>

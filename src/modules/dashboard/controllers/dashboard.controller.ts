@@ -3,7 +3,9 @@ import { ROLE, ROLE_LABELS } from "../../../shared/constants/roles";
 import { HttpError } from "../../../shared/http/http-error";
 import { AdminService } from "../../admin/services/admin.service";
 import { EkycService } from "../../ekyc/services/ekyc.service";
+import { FeedbackService } from "../../feedback/services/feedback.service";
 import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
+import { ManagerService } from "../../manager/services/manager.service";
 import { ServiceModuleService } from "../../service/services/service.service";
 import { DashboardService } from "../services/dashboard.service";
 
@@ -12,6 +14,8 @@ const adminService = new AdminService();
 const frontdeskService = new FrontdeskService();
 const ekycService = new EkycService();
 const serviceModuleService = new ServiceModuleService();
+const feedbackService = new FeedbackService();
+const managerService = new ManagerService();
 
 export async function renderDashboard(req: Request, res: Response) {
   const scope = res.locals.dashboardScope as string;
@@ -59,14 +63,24 @@ export async function renderDashboard(req: Request, res: Response) {
   }
 
   if (scope === "cskh") {
-    const stats = await dashboardService.getStatsSnapshot(scope);
+    const [stats, feedbackOverview, advisoryOverview, broadcastOverview, promotions] = await Promise.all([
+      dashboardService.getStatsSnapshot(scope),
+      feedbackService.listFeedback({ exclude_advisory: "1", limit: 6 }),
+      feedbackService.listFeedback({ loai_dich_vu: "Tư vấn", limit: 6 }),
+      feedbackService.getBroadcastCenterPayload({}),
+      managerService.listPromotions()
+    ]);
     return res.render("dashboard/cskh", {
-      title: "Dashboard CSKH",
+      title: "Bảng điều hành Chăm sóc khách hàng",
       scope,
       hero,
       cards,
       actions,
-      stats
+      stats,
+      feedbackOverview,
+      advisoryOverview,
+      broadcastOverview,
+      promotionsOverview: { promotions }
     });
   }
 

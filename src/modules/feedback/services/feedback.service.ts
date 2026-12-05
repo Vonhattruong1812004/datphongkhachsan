@@ -1355,38 +1355,38 @@ export class FeedbackService {
     return [
       {
         key: "upcoming_checkin" as BroadcastAudience,
-        label: "Nhắc check-in",
+        label: "Nhắc nhận phòng",
         channel: "Email" as BroadcastChannel,
-        title: "Nhắc khách chuẩn bị check-in",
-        message: "Bento Booking xin chào {{ten_kh}}. Booking {{ma_giao_dich}} của anh/chị sắp đến ngày nhận phòng. Vui lòng kiểm tra giờ check-in, chuẩn bị CCCD/eKYC và phản hồi CSKH nếu cần hỗ trợ trước chuyến đi."
+        title: "Nhắc lịch nhận phòng sắp tới",
+        message: "Bento Booking xin chào {{ten_kh}}. Đơn đặt phòng {{ma_giao_dich}} tại {{khach_san}} của anh/chị sắp đến ngày nhận phòng. Vui lòng chuẩn bị giấy tờ CCCD và liên hệ CSKH nếu cần hỗ trợ thêm trước chuyến đi."
       },
       {
         key: "today_checkout" as BroadcastAudience,
-        label: "Nhắc check-out",
+        label: "Nhắc trả phòng",
         channel: "SMS" as BroadcastChannel,
-        title: "Nhắc lịch check-out hôm nay",
-        message: "Bento Booking xin nhắc anh/chị {{ten_kh}} về lịch check-out hôm nay. Nếu cần hỗ trợ hành lý, gia hạn giờ trả phòng hoặc kiểm tra dịch vụ phát sinh, vui lòng phản hồi CSKH sớm."
+        title: "Nhắc giờ trả phòng hôm nay",
+        message: "Bento Booking xin nhắc anh/chị {{ten_kh}} về lịch trả phòng hôm nay. Nếu cần hỗ trợ hành lý, gia hạn giờ trả phòng hoặc kiểm tra dịch vụ đã gọi, vui lòng báo CSKH sớm."
       },
       {
         key: "thank_you" as BroadcastAudience,
         label: "Lời cảm ơn",
         channel: "Email" as BroadcastChannel,
-        title: "Cảm ơn bạn đã đặt phòng qua Bento Booking",
-        message: "Bento Booking cảm ơn anh/chị {{ten_kh}} đã đặt phòng qua hệ thống. CSKH rất mong được ghi nhận góp ý sau chuyến đi và hy vọng tiếp tục đồng hành trong kỳ nghỉ tiếp theo."
+        title: "Cảm ơn bạn đã lưu trú cùng Bento Booking",
+        message: "Bento Booking cảm ơn anh/chị {{ten_kh}} đã lựa chọn lưu trú qua hệ thống. CSKH rất mong nhận được đánh giá của anh/chị và hẹn gặp lại trong kỳ nghỉ tiếp theo."
       },
       {
         key: "booking_confirmation" as BroadcastAudience,
         label: "Xác nhận đặt phòng",
         channel: "Email" as BroadcastChannel,
-        title: "Xác nhận đặt phòng thành công",
-        message: "Bento Booking xác nhận booking {{ma_giao_dich}} của anh/chị {{ten_kh}} đã được tạo thành công. CSKH sẵn sàng hỗ trợ kiểm tra thông tin phòng, thêm dịch vụ, đổi lịch hoặc hướng dẫn thủ tục trước chuyến đi."
+        title: "Xác nhận giữ phòng thành công",
+        message: "Bento Booking xác nhận đơn đặt phòng {{ma_giao_dich}} của anh/chị {{ten_kh}} đã được giữ thành công. CSKH sẵn sàng hỗ trợ kiểm tra thông tin phòng, đặt thêm dịch vụ hoặc đổi lịch khi cần."
       },
       {
         key: "winback" as BroadcastAudience,
-        label: "Giữ chân khách cũ",
+        label: "Mời khách cũ quay lại",
         channel: "Mixed" as BroadcastChannel,
-        title: "Bento Booking có gợi ý lưu trú mới cho bạn",
-        message: "Đã một thời gian anh/chị {{ten_kh}} chưa đặt phòng qua Bento Booking. CSKH gửi lời chào cùng gợi ý ưu đãi phù hợp để anh/chị dễ lên kế hoạch cho kỳ nghỉ tiếp theo."
+        title: "Gửi tặng ưu đãi nghỉ dưỡng mới cho bạn",
+        message: "Đã một thời gian anh/chị {{ten_kh}} chưa đặt phòng qua Bento Booking. CSKH xin gửi lời hỏi thăm cùng chương trình ưu đãi mới để anh/chị dễ lên lịch cho chuyến đi sắp tới."
       }
     ];
   }
@@ -2015,11 +2015,11 @@ export class FeedbackService {
     const priorityLabel = priorityScore >= 70 ? "Khẩn cấp" : priorityScore >= 35 ? "Ưu tiên cao" : closed ? "Đã đóng" : advisory ? "Cần trả lời" : positivePraise ? "Ghi nhận" : "Theo dõi";
     const slaTone = closed ? "done" : positivePraise ? "positive" : overdue ? "negative" : dueSoon ? "pending" : "processing";
     const slaLabel = closed
-      ? "Đã đóng SLA"
+      ? "Đã hoàn tất"
       : positivePraise
-        ? "Không khẩn"
+        ? "Không gấp"
         : overdue
-        ? `Quá SLA ${this.formatAgeHours(Math.abs(remainingHours))}`
+        ? `Quá hạn ${this.formatAgeHours(Math.abs(remainingHours))}`
         : `Còn ${this.formatAgeHours(remainingHours)}`;
 
     return {
@@ -2048,14 +2048,14 @@ export class FeedbackService {
     content: string;
     replyCount: number;
   }, overdue: boolean) {
-    if (input.status === "DaXuLy") return "Đã đóng xử lý. Nếu khách phản hồi thêm, mở lại trạng thái Đang xử lý.";
-    if (input.serviceType === "Tư vấn" && input.replyCount === 0) return "Cần phản hồi lần đầu: trả lời trực tiếp câu hỏi, nêu điều kiện nếu có và chốt bước tiếp theo cho khách.";
-    if (input.serviceType === "Tư vấn" && overdue) return "Tư vấn đã quá SLA: ưu tiên trả lời ngay, xác nhận thông tin còn thiếu và giữ trạng thái Đang xử lý nếu cần follow-up.";
-    if (input.serviceType === "Tư vấn") return "Tư vấn đang mở: trả lời đúng ngữ cảnh booking, hỏi thêm dữ liệu còn thiếu và cập nhật trạng thái theo tiến độ.";
-    if (String(input.sentiment || "Neutral") === "Positive" && input.rating >= 4) return "Phản hồi tích cực: cảm ơn khách, ghi nhận điểm mạnh và có thể đóng sau khi trả lời.";
-    if (overdue) return "Đã quá SLA: CSKH nên trả lời ngay, xin lỗi rõ ràng và nêu bước xử lý tiếp theo.";
-    if (String(input.sentiment || "Neutral") === "Negative" || input.rating <= 2) return "Phản hồi tiêu cực: ưu tiên tiếp nhận, xác minh dịch vụ liên quan và trấn an khách.";
-    return "Theo dõi bình thường: cảm ơn khách, ghi nhận ý kiến và đóng khi đã phản hồi đủ.";
+    if (input.status === "DaXuLy") return "Đã xử lý xong. Nếu khách nhắn hỏi thêm, có thể chuyển lại về Đang xử lý.";
+    if (input.serviceType === "Tư vấn" && input.replyCount === 0) return "Câu hỏi mới chưa trả lời: giải đáp thẳng trọng tâm, nêu rõ điều kiện áp dụng và hướng dẫn bước tiếp theo.";
+    if (input.serviceType === "Tư vấn" && overdue) return "Câu hỏi đã quá hạn phản hồi: ưu tiên trả lời ngay, hỏi rõ thông tin còn thiếu và giữ Đang xử lý nếu cần trao đổi tiếp.";
+    if (input.serviceType === "Tư vấn") return "Đang trao đổi tư vấn: trả lời sát đơn đặt phòng của khách và chốt trạng thái Đã xử lý khi khách đã rõ thông tin.";
+    if (String(input.sentiment || "Neutral") === "Positive" && input.rating >= 4) return "Khách khen ngợi: gửi lời cảm ơn chân thành và có thể chuyển sang Đã xử lý ngay sau khi trả lời.";
+    if (overdue) return "Đã quá hạn phản hồi: cần trả lời ngay, xin lỗi khách rõ ràng và thông báo hướng khắc phục cụ thể.";
+    if (String(input.sentiment || "Neutral") === "Negative" || input.rating <= 2) return "Khách chưa hài lòng: ưu tiên xin lỗi, kiểm tra lại bộ phận liên quan và báo giải pháp sớm cho khách.";
+    return "Góp ý thông thường: cảm ơn khách đã chia sẻ, ghi nhận ý kiến và đóng phiếu sau khi phản hồi.";
   }
 
   private extractFeedbackTags(content: string, serviceType: string) {
@@ -2125,17 +2125,17 @@ export class FeedbackService {
 
   private advisoryTopicLabel(topic: AdvisoryTopic) {
     return {
-      all: "Tất cả nhóm",
-      booking: "Booking",
-      checkin: "Check-in/out",
-      ekyc: "eKYC/giấy tờ",
-      pricing: "Giá/khuyến mãi",
-      payment: "Thanh toán/hủy hoàn",
-      service: "Dịch vụ thêm",
-      room: "Phòng/lưu trú",
-      policy: "Chính sách",
-      other: "Khác"
-    }[topic] ?? "Khác";
+      all: "Tất cả chủ đề",
+      booking: "Đặt phòng & Đổi lịch",
+      checkin: "Giờ nhận & Trả phòng",
+      ekyc: "Giấy tờ CCCD",
+      pricing: "Giá phòng & Ưu đãi",
+      payment: "Thanh toán & Hoàn cọc",
+      service: "Dịch vụ ăn uống & Spa",
+      room: "Hạng phòng & Tiện nghi",
+      policy: "Quy định lưu trú",
+      other: "Câu hỏi khác"
+    }[topic] ?? "Câu hỏi khác";
   }
 
   private advisoryTopicWhere(topic: AdvisoryTopic) {

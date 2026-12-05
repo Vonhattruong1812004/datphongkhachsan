@@ -14,6 +14,9 @@
   const previewBlocked = Number(preview.blockedByChannel || 0);
   const previewDeduped = Number(preview.dedupedCount || 0);
   const templatesJson = JSON.stringify(templates).replace(/</g, "\\u003c");
+  const viewerRoleId = Number(currentUser?.maVaiTro || 0);
+  const hasSidebar = viewerRoleId === 5 || viewerRoleId === 1;
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => v || "";
 
   function numberText(value) {
     return Number(value || 0).toLocaleString("vi-VN");
@@ -27,488 +30,297 @@
     return String(actual || "") === String(expected) ? "is-active" : "";
   }
 
-  function campaignTone(status) {
+  function channelViLabel(channel) {
     return ({
-      Queued: "pending",
-      Sending: "processing",
-      Sent: "done",
-      PartialFailed: "warning",
-      Failed: "danger"
-    }[status] || "neutral");
+      Email: "Email",
+      SMS: "Tin nhắn SMS",
+      Zalo: "Zalo",
+      Mixed: "Đa kênh (Email + SMS)"
+    }[channel] || channel || "Email");
   }
 
-  function channelTone(channel) {
+  function campaignBadgeClass(status) {
     return ({
-      Email: "blue",
-      SMS: "green",
-      Zalo: "processing",
-      Mixed: "neutral"
-    }[channel] || "neutral");
+      Queued: "adm-badge--warn",
+      Sending: "adm-badge--info",
+      Sent: "adm-badge--ok",
+      PartialFailed: "adm-badge--warn",
+      Failed: "adm-badge--danger"
+    }[status] || "adm-badge--neutral");
+  }
+
+  function stayDatesLabel(item) {
+    const ci = item.checkinLabel && item.checkinLabel !== "-" ? item.checkinLabel : "";
+    const co = item.checkoutLabel && item.checkoutLabel !== "-" ? item.checkoutLabel : "";
+    if (ci && co) return `${ci} → ${co}`;
+    if (co) return `Lần ở gần nhất: ${co}`;
+    if (ci) return `Ngày nhận: ${ci}`;
+    return "Chưa phát sinh lịch ở";
   }
 %>
 
-<style>
-  body{background:#eef6ff;color:#102033}
-  .broadcast-page{
-    --blue:#0575e6;
-    --blue-dark:#034ea2;
-    --ink:#102033;
-    --muted:#65758b;
-    --line:#cfe2f7;
-    --soft:#f4f9ff;
-    --green:#07875f;
-    --red:#c0263d;
-    --amber:#b45309;
-    width:min(1380px,calc(100vw - 40px));
-    margin:0 auto;
-    padding:28px 0 56px;
-  }
-  .bc-title{
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    gap:16px;
-    border-radius:12px;
-    padding:20px 24px;
-    background:linear-gradient(135deg,var(--blue),var(--blue-dark));
-    color:#fff;
-    box-shadow:0 18px 42px rgba(0,90,190,.18);
-  }
-  .bc-title h1{margin:0;font-size:34px;line-height:1.08;color:#fff}
-  .bc-title h1::before{content:"";display:inline-block;width:6px;height:38px;border-radius:999px;background:#fff;margin-right:12px;vertical-align:-7px}
-  .bc-title p{margin:5px 0 0;color:rgba(255,255,255,.86);font-weight:750}
-  .bc-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-  .bc-btn{
-    min-height:44px;
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    gap:8px;
-    border:1px solid var(--line);
-    border-radius:9px;
-    padding:0 14px;
-    background:#fff;
-    color:#06479d;
-    text-decoration:none;
-    font:inherit;
-    font-weight:850;
-    cursor:pointer;
-  }
-  .bc-btn:hover{background:#f0f7ff;border-color:#9ecbff}
-  .bc-btn.is-primary{background:var(--blue);border-color:var(--blue);color:#fff}
-  .bc-btn.is-danger{background:#fff;border-color:#ffc4c4;color:#b91c1c}
-  .bc-alert{margin-top:14px;border-radius:10px;padding:12px 14px;border:1px solid var(--line);background:#fff;font-weight:800}
-  .bc-alert.is-success{border-color:#a7f3d0;background:#ecfdf5;color:#047857}
-  .bc-alert.is-error{border-color:#fecaca;background:#fff1f2;color:#be123c}
-  .bc-stats{
-    display:grid;
-    grid-template-columns:repeat(4,minmax(0,1fr));
-    gap:10px;
-    margin:14px 0;
-  }
-  .bc-stat,.bc-panel,.bc-template,.bc-recipient,.bc-campaign,.bc-empty{
-    border:1px solid var(--line);
-    background:rgba(255,255,255,.96);
-    box-shadow:0 18px 45px rgba(15,23,42,.08);
-  }
-  .bc-stat{
-    border-radius:12px;
-    padding:14px;
-  }
-  .bc-stat strong{display:block;font-size:26px;color:var(--ink);letter-spacing:0}
-  .bc-stat span{display:block;margin-top:5px;color:var(--muted);font-size:12px;font-weight:850;text-transform:uppercase;letter-spacing:.02em}
-  .bc-layout{
-    display:grid;
-    grid-template-columns:minmax(0,1fr) 410px;
-    gap:14px;
-    align-items:start;
-  }
-  .bc-panel{
-    border-radius:12px;
-    padding:18px;
-  }
-  .bc-panel + .bc-panel{margin-top:14px}
-  .bc-head{
-    display:flex;
-    justify-content:space-between;
-    align-items:flex-start;
-    gap:12px;
-    margin-bottom:14px;
-  }
-  .bc-head h2,.bc-panel h3{margin:0;color:var(--ink)}
-  .bc-head h2{font-size:24px}
-  .bc-panel h3{font-size:19px}
-  .bc-muted,.bc-note,.bc-meta{color:var(--muted);font-weight:750;line-height:1.5}
-  .bc-note{font-size:13px}
-  .bc-meta{font-size:13px}
-  .bc-badge{
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    min-height:28px;
-    border-radius:999px;
-    padding:0 9px;
-    border:1px solid var(--line);
-    background:#f8fbff;
-    color:#475569;
-    font-size:12px;
-    font-weight:850;
-    white-space:nowrap;
-  }
-  .bc-badge.is-done,.bc-badge.is-green{border-color:#a7f3d0;background:#ecfdf5;color:#047857}
-  .bc-badge.is-processing,.bc-badge.is-blue{border-color:#bae6fd;background:#ecfeff;color:#0369a1}
-  .bc-badge.is-pending,.bc-badge.is-warning{border-color:#fde68a;background:#fffbeb;color:#92400e}
-  .bc-badge.is-danger{border-color:#fecaca;background:#fff1f2;color:#be123c}
-  .bc-badge.is-neutral{border-color:#dbe4ef;background:#f8fafc;color:#475569}
-  .bc-template-grid{
-    display:grid;
-    grid-template-columns:repeat(5,minmax(0,1fr));
-    gap:10px;
-    margin-bottom:16px;
-  }
-  .bc-template{
-    min-height:116px;
-    border-radius:10px;
-    padding:12px;
-    text-align:left;
-    color:var(--ink);
-    cursor:pointer;
-    transition:border-color .16s ease, background .16s ease, transform .16s ease;
-  }
-  .bc-template:hover,.bc-template.is-active{
-    border-color:#83bfff;
-    background:#f4fbff;
-    transform:translateY(-1px);
-  }
-  .bc-template strong{display:block;font-size:14px;color:#06479d}
-  .bc-template span{display:block;margin-top:6px;color:var(--ink);font-size:13px;font-weight:800;line-height:1.35}
-  .bc-template small{display:inline-flex;margin-top:8px;color:var(--muted);font-size:12px;font-weight:850}
-  .bc-form-grid{
-    display:grid;
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:12px;
-  }
-  .bc-field{display:grid;gap:6px;min-width:0}
-  .bc-field.is-full{grid-column:1 / -1}
-  .bc-field label{font-size:13px;font-weight:850;color:var(--ink)}
-  .bc-field input,.bc-field select,.bc-field textarea{
-    width:100%;
-    min-height:42px;
-    border:1px solid var(--line);
-    border-radius:9px;
-    background:#fff;
-    padding:0 12px;
-    font:inherit;
-    font-weight:700;
-    color:var(--ink);
-    box-sizing:border-box;
-    outline:none;
-  }
-  .bc-field textarea{min-height:132px;padding:12px;line-height:1.5;resize:vertical}
-  .bc-field input:focus,.bc-field select:focus,.bc-field textarea:focus{border-color:#83bfff;box-shadow:0 0 0 4px rgba(5,117,230,.12)}
-  .bc-readonly{
-    min-height:42px;
-    display:flex;
-    align-items:center;
-    border:1px solid #e3edf8;
-    border-radius:9px;
-    background:#f8fbff;
-    padding:0 12px;
-    color:#334155;
-    font-weight:850;
-  }
-  .bc-token-row,.bc-form-actions,.bc-row{
-    display:flex;
-    flex-wrap:wrap;
-    align-items:center;
-    gap:8px;
-  }
-  .bc-token-row{margin-top:8px}
-  .bc-token{
-    display:inline-flex;
-    align-items:center;
-    min-height:26px;
-    border:1px solid #bae6fd;
-    border-radius:999px;
-    padding:0 8px;
-    background:#ecfeff;
-    color:#0369a1;
-    font-size:12px;
-    font-weight:850;
-  }
-  .bc-count{margin-left:auto;color:var(--muted);font-size:12px;font-weight:850}
-  .bc-form-actions{justify-content:space-between;margin-top:2px}
-  .bc-preview-metrics{
-    display:grid;
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:8px;
-    margin-bottom:12px;
-  }
-  .bc-metric{
-    border:1px solid #e3edf8;
-    border-radius:10px;
-    background:#f8fbff;
-    padding:10px;
-  }
-  .bc-metric strong{display:block;color:var(--ink);font-size:22px}
-  .bc-metric span{display:block;margin-top:3px;color:var(--muted);font-size:12px;font-weight:850;text-transform:uppercase}
-  .bc-list{display:grid;gap:8px}
-  .bc-recipient,.bc-campaign,.bc-empty{
-    border-radius:10px;
-    padding:12px;
-    box-shadow:none;
-  }
-  .bc-row{justify-content:space-between}
-  .bc-recipient strong,.bc-campaign strong{color:var(--ink)}
-  .bc-empty{
-    border-style:dashed;
-    text-align:center;
-    color:var(--muted);
-    font-weight:800;
-    background:#f8fbff;
-  }
-  .bc-campaign-message{
-    margin-top:7px;
-    padding:9px 10px;
-    border-radius:8px;
-    background:#f8fbff;
-    color:#334155;
-    font-size:13px;
-    font-weight:700;
-    line-height:1.45;
-    display:-webkit-box;
-    -webkit-line-clamp:2;
-    -webkit-box-orient:vertical;
-    overflow:hidden;
-  }
-  @media(max-width:1180px){
-    .bc-layout{grid-template-columns:1fr}
-    .bc-template-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-  }
-  @media(max-width:760px){
-    .broadcast-page{width:min(100% - 24px,900px)}
-    .bc-title{display:block;padding:18px}
-    .bc-title h1{font-size:28px}
-    .bc-actions{justify-content:flex-start;margin-top:12px}
-    .bc-stats,.bc-form-grid,.bc-template-grid,.bc-preview-metrics{grid-template-columns:1fr}
-    .bc-form-actions{display:grid}
-    .bc-btn{width:100%}
-    .bc-count{margin-left:0}
-  }
-</style>
+<main class="adm-page <%= viewerRoleId === 5 ? 'adm-page--cskh' : '' %>" id="main-content">
+  <div class="adm-shell <%= hasSidebar ? '' : 'adm-shell--single' %>">
+    <%- include("../partials/cskh-workspace-sidebar-switch", { activeHref: "/feedback/broadcast/manage" }) %>
 
-<main class="broadcast-page">
-  <section class="bc-title">
-    <div>
-      <h1>Gửi tin nhắn hàng loạt</h1>
-      <p>Chọn tệp khách, kiểm tra kênh liên hệ, chống gửi trùng và gửi chiến dịch CSKH tự động.</p>
-    </div>
-    <div class="bc-actions">
-      <a class="bc-btn" href="/dashboard/cskh">Dashboard CSKH</a>
-      <a class="bc-btn" href="/feedback/manage">Quản lý phản hồi</a>
-      <a class="bc-btn" href="/feedback/advisory/manage">Trả lời tư vấn</a>
-    </div>
-  </section>
-
-  <% if (successMessage) { %><div class="bc-alert is-success"><%= successMessage %></div><% } %>
-  <% if (errorMessage) { %><div class="bc-alert is-error"><%= errorMessage %></div><% } %>
-
-  <section class="bc-stats" aria-label="Tổng quan tệp khách CSKH">
-    <article class="bc-stat"><strong><%= numberText(stats.contactableCustomers) %></strong><span>Khách có liên hệ</span></article>
-    <article class="bc-stat"><strong><%= numberText(stats.upcomingCheckinCount) %></strong><span>Sắp check-in</span></article>
-    <article class="bc-stat"><strong><%= numberText(stats.todayCheckoutCount) %></strong><span>Check-out hôm nay</span></article>
-    <article class="bc-stat"><strong><%= numberText(stats.winbackCount) %></strong><span>Cần chăm sóc lại</span></article>
-  </section>
-
-  <section class="bc-layout">
-    <div>
-      <article class="bc-panel" id="broadcast-form">
-        <div class="bc-head">
-          <div>
-            <h2>Soạn chiến dịch</h2>
-            <p class="bc-muted" style="margin:6px 0 0">Quy trình đúng: chọn mẫu, xác định tệp khách, chọn kênh, xem preview rồi gửi.</p>
-          </div>
-          <span class="bc-badge is-blue">CSKH outbound</span>
+    <div class="adm-main">
+      <header class="adm-header">
+        <div class="adm-header__copy">
+          <span class="adm-kicker"><span class="adm-kicker__dot"></span> Chăm sóc chủ động theo lịch lưu trú</span>
+          <h1>Gửi tin nhắn &amp; Thông báo hàng loạt</h1>
+          <p>Chọn sẵn mẫu lời nhắn, chọn nhóm khách cần gửi (sắp nhận phòng, trả phòng hôm nay hoặc khách cũ), kiểm tra danh sách nhận bên phải rồi bấm gửi tự động.</p>
         </div>
-
-        <div class="bc-template-grid" aria-label="Mẫu chiến dịch">
-          <% templates.forEach((item) => { %>
-            <button class="bc-template <%= templateActive(form.template_key, item.key) %>" type="button" data-template-key="<%= item.key %>">
-              <strong><%= item.label %></strong>
-              <span><%= item.title %></span>
-              <small><%= item.channel %></small>
-            </button>
-          <% }) %>
+        <div class="adm-header__meta">
+          <div class="adm-toolbar" style="margin-top:0">
+            <a class="adm-btn" href="/manager/promotions">Chương trình khuyến mãi</a>
+            <a class="adm-btn adm-btn--primary" href="/feedback/manage">Hộp thư phản hồi</a>
+          </div>
         </div>
+      </header>
 
-        <form id="broadcast-compose" method="post" action="/feedback/broadcast/send" class="bc-form-grid">
-          <input type="hidden" name="send_timing" value="now" />
+      <% if (errorMessage) { %>
+        <div class="adm-alert adm-alert--danger" role="alert"><strong>Cần kiểm tra:</strong> <%= errorMessage %></div>
+      <% } %>
+      <% if (successMessage) { %>
+        <div class="adm-alert adm-alert--ok" role="status"><strong>Hoàn tất:</strong> <%= successMessage %></div>
+      <% } %>
 
-          <div class="bc-field">
-            <label for="template_key">Mẫu chiến dịch</label>
-            <select id="template_key" name="template_key">
-              <% templates.forEach((item) => { %>
-                <option value="<%= item.key %>" <%= selectedAttr(form.template_key, item.key) %>><%= item.label %></option>
-              <% }) %>
-            </select>
-          </div>
+      <section class="adm-kpis" aria-label="Tổng quan nhóm khách nhận tin">
+        <article class="adm-kpi adm-kpi--ok">
+          <span class="adm-kpi__label">Khách có SĐT / Email</span>
+          <strong class="adm-kpi__value"><%= numberText(stats.contactableCustomers) %></strong>
+          <span class="adm-kpi__sub">Có thể liên hệ chăm sóc ngay</span>
+        </article>
+        <a class="adm-kpi adm-kpi--link adm-kpi--info" href="/feedback/broadcast/manage?template_key=upcoming_checkin&audience_key=upcoming_checkin">
+          <span class="adm-kpi__label">Sắp nhận phòng (3 ngày)</span>
+          <strong class="adm-kpi__value"><%= numberText(stats.upcomingCheckinCount) %></strong>
+          <span class="adm-kpi__sub">Nhắc chuẩn bị CCCD &amp; giờ nhận</span>
+        </a>
+        <a class="adm-kpi adm-kpi--link adm-kpi--warn" href="/feedback/broadcast/manage?template_key=today_checkout&audience_key=today_checkout">
+          <span class="adm-kpi__label">Trả phòng hôm nay</span>
+          <strong class="adm-kpi__value"><%= numberText(stats.todayCheckoutCount) %></strong>
+          <span class="adm-kpi__sub">Hỗ trợ hành lý &amp; trả phòng</span>
+        </a>
+        <a class="adm-kpi adm-kpi--link" href="/feedback/broadcast/manage?template_key=winback&audience_key=winback">
+          <span class="adm-kpi__label">Khách cũ mời quay lại</span>
+          <strong class="adm-kpi__value"><%= numberText(stats.winbackCount) %></strong>
+          <span class="adm-kpi__sub">Lâu ngày chưa đặt phòng mới</span>
+        </a>
+      </section>
 
-          <div class="bc-field">
-            <label for="audience_key">Tệp khách nhận tin</label>
-            <select id="audience_key" name="audience_key">
-              <% audiences.forEach((item) => { %>
-                <option value="<%= item.value %>" <%= selectedAttr(form.audience_key, item.value) %>><%= item.label %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="bc-field">
-            <label for="channel">Kênh gửi</label>
-            <select id="channel" name="channel">
-              <% channels.forEach((item) => { %>
-                <option value="<%= item.value %>" <%= selectedAttr(form.channel, item.value) %>><%= item.label %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="bc-field">
-            <label for="dedupe_days">Chống gửi trùng</label>
-            <select id="dedupe_days" name="dedupe_days">
-              <% [0, 1, 3, 7, 14, 30].forEach((days) => { %>
-                <option value="<%= days %>" <%= Number(form.dedupe_days || 0) === days ? "selected" : "" %>><%= days === 0 ? "Không chặn" : `${days} ngày` %></option>
-              <% }) %>
-            </select>
-          </div>
-
-          <div class="bc-field">
-            <label>Nhịp gửi thực tế</label>
-            <div class="bc-readonly">Gửi tự động ngay sau khi bấm gửi</div>
-          </div>
-
-          <div class="bc-field">
-            <label>Điều kiện gửi hiện tại</label>
-            <div class="bc-readonly"><%= preview.channelRequirement || "Thông tin liên hệ hợp lệ" %></div>
-          </div>
-
-          <div class="bc-field is-full">
-            <label for="title">Tiêu đề chiến dịch</label>
-            <input id="title" name="title" maxlength="140" value="<%= form.title || "" %>" />
-          </div>
-
-          <div class="bc-field is-full">
-            <label for="campaign_goal">Mục tiêu gửi</label>
-            <input id="campaign_goal" name="campaign_goal" maxlength="180" value="<%= form.campaign_goal || "" %>" placeholder="Ví dụ: nhắc hoàn tất eKYC, giảm no-show, kéo khách cũ quay lại..." />
-          </div>
-
-          <div class="bc-field is-full">
-            <label for="message">Nội dung tin nhắn</label>
-            <textarea id="message" name="message" maxlength="1200"><%= form.message || "" %></textarea>
-            <div class="bc-token-row" aria-label="Biến cá nhân hóa">
-              <span class="bc-token">{{ten_kh}}</span>
-              <span class="bc-token">{{ma_giao_dich}}</span>
-              <span class="bc-token">{{khach_san}}</span>
-              <span class="bc-token">{{ngay_nhan}}</span>
-              <span class="bc-token">{{ngay_tra}}</span>
-              <span class="bc-count" id="message-count">0/1200 ký tự</span>
+      <div class="adm-grid-sidebar">
+        <section class="adm-card" id="broadcast-form">
+          <div class="adm-card__head">
+            <div>
+              <h2>Bước 1 · Chọn mẫu &amp; Soạn nội dung tin nhắn</h2>
+              <p>Bấm chọn 1 trong 5 mẫu có sẵn bên dưới để điền nhanh tiêu đề và lời nhắn chuẩn.</p>
             </div>
-            <div class="bc-note">Nội dung nên nêu rõ lý do liên hệ, hành động khách cần làm và kênh CSKH sẽ tiếp tục theo dõi.</div>
+            <span class="adm-badge adm-badge--info">Chống gửi trùng tự động</span>
           </div>
 
-          <div class="bc-field is-full">
-            <label for="internal_note">Ghi chú nội bộ</label>
-            <textarea id="internal_note" name="internal_note" maxlength="500" style="min-height:92px"><%= form.internal_note || "" %></textarea>
-            <div class="bc-note">Ghi chú chỉ dùng cho CSKH/ca sau, không gửi cho khách.</div>
+          <div class="adm-bc-templates" aria-label="5 mẫu tin nhắn có sẵn">
+            <% templates.forEach((item) => { %>
+              <button class="adm-bc-tpl <%= templateActive(form.template_key, item.key) %>" type="button" data-template-key="<%= item.key %>">
+                <strong><%= item.label %></strong>
+                <span><%= item.title %></span>
+                <small><%= channelViLabel(item.channel) %></small>
+              </button>
+            <% }) %>
           </div>
 
-          <div class="bc-field is-full">
-            <div class="bc-form-actions">
-              <span class="bc-meta"><%= previewSendable > 0 ? `${numberText(previewSendable)} khách sẽ được đưa vào hàng gửi.` : "Chưa có người nhận phù hợp để gửi." %></span>
-              <div class="bc-row">
-                <button class="bc-btn" type="submit" formmethod="get" formaction="/feedback/broadcast/manage">Cập nhật preview</button>
-                <button class="bc-btn is-primary" type="submit" <%= previewSendable <= 0 ? "disabled" : "" %>>Gửi chiến dịch</button>
+          <form id="broadcast-compose" method="post" action="/feedback/broadcast/send" class="adm-form-grid">
+            <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+            <% } %>
+            <input type="hidden" name="send_timing" value="now" />
+
+            <div class="adm-field adm-field--6">
+              <label for="template_key">Mẫu tin nhắn</label>
+              <select id="template_key" name="template_key">
+                <% templates.forEach((item) => { %>
+                  <option value="<%= item.key %>" <%= selectedAttr(form.template_key, item.key) %>><%= item.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--6">
+              <label for="audience_key">Nhóm khách nhận tin</label>
+              <select id="audience_key" name="audience_key">
+                <% audiences.forEach((item) => { %>
+                  <option value="<%= item.value %>" <%= selectedAttr(form.audience_key, item.value) %>><%= item.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--4">
+              <label for="channel">Kênh gửi tin</label>
+              <select id="channel" name="channel">
+                <% channels.forEach((item) => { %>
+                  <option value="<%= item.value %>" <%= selectedAttr(form.channel, item.value) %>><%= item.label %></option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--4">
+              <label for="dedupe_days">Không gửi lặp lại trong</label>
+              <select id="dedupe_days" name="dedupe_days">
+                <% [0, 1, 3, 7, 14, 30].forEach((days) => { %>
+                  <option value="<%= days %>" <%= Number(form.dedupe_days || 0) === days ? "selected" : "" %>>
+                    <%= days === 0 ? "Không chặn trùng" : `${days} ngày gần đây` %>
+                  </option>
+                <% }) %>
+              </select>
+            </div>
+
+            <div class="adm-field adm-field--4">
+              <label>Điều kiện nhận tin</label>
+              <div style="height:42px;display:flex;align-items:center;padding:0 12px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;font-size:13px;font-weight:700;color:#334155">
+                <%= preview.channelRequirement || "Có SĐT hoặc Email hợp lệ" %>
               </div>
             </div>
+
+            <div class="adm-field adm-field--12">
+              <label for="title">Tiêu đề thông báo (*)</label>
+              <input id="title" name="title" maxlength="140" value="<%= form.title || '' %>" required placeholder="VD: Nhắc lịch nhận phòng sắp tới tại Bento Booking" />
+            </div>
+
+            <div class="adm-field adm-field--12">
+              <label for="campaign_goal">Mục đích đợt gửi (để theo dõi nội bộ)</label>
+              <input id="campaign_goal" name="campaign_goal" maxlength="180" value="<%= form.campaign_goal || '' %>" placeholder="VD: Nhắc khách mang CCCD, mời khách cũ đặt phòng dịp lễ..." />
+            </div>
+
+            <div class="adm-field adm-field--12">
+              <label for="message">Nội dung gửi cho khách (*)</label>
+              <textarea id="message" name="message" maxlength="1200" style="min-height:124px" required><%= form.message || "" %></textarea>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px">
+                <span style="font-size:12px;font-weight:700;color:#475569">Chèn tự động thông tin khách:</span>
+                <button type="button" class="adm-token-pill" data-insert-token="{{ten_kh}}">Tên khách</button>
+                <button type="button" class="adm-token-pill" data-insert-token="{{ma_giao_dich}}">Mã đơn</button>
+                <button type="button" class="adm-token-pill" data-insert-token="{{khach_san}}">Tên khách sạn</button>
+                <button type="button" class="adm-token-pill" data-insert-token="{{ngay_nhan}}">Ngày nhận</button>
+                <button type="button" class="adm-token-pill" data-insert-token="{{ngay_tra}}">Ngày trả</button>
+                <span id="message-count" style="margin-left:auto;font-size:12px;font-weight:700;color:#64748b">0/1200 ký tự</span>
+              </div>
+            </div>
+
+            <div class="adm-field adm-field--12">
+              <label for="internal_note">Ghi chú bàn giao nội bộ (khách không nhìn thấy)</label>
+              <input id="internal_note" name="internal_note" maxlength="500" value="<%= form.internal_note || '' %>" placeholder="VD: Ca sáng đã gửi đợt 1, ca chiều kiểm tra phản hồi..." />
+            </div>
+
+            <div class="adm-field adm-field--12" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-top:6px;border-top:1px solid #eef2f7">
+              <span style="font-size:13.5px;font-weight:800;color:<%= previewSendable > 0 ? '#047857' : '#64748b' %>">
+                <%= previewSendable > 0 ? `✓ Sẵn sàng gửi tới ${numberText(previewSendable)} khách đủ điều kiện.` : "Hiện chưa có khách nào đủ điều kiện nhận theo bộ lọc này." %>
+              </span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="adm-btn" type="submit" formmethod="get" formaction="/feedback/broadcast/manage">Xem trước danh sách nhận</button>
+                <button class="adm-btn adm-btn--ok" type="submit" <%= previewSendable <= 0 ? "disabled" : "" %>>✓ Gửi tin nhắn ngay</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <aside class="adm-card">
+          <div class="adm-card__head">
+            <div>
+              <h2>Bước 2 · Khách sẽ nhận tin</h2>
+              <p><%= preview.audienceLabel || "Nhóm khách" %> · <%= preview.channelLabel || "Kênh gửi" %></p>
+            </div>
+            <span class="adm-badge adm-badge--info"><%= preview.channelLabel || "Kênh gửi" %></span>
           </div>
-        </form>
-      </article>
-    </div>
 
-    <aside>
-      <article class="bc-panel">
-        <div class="bc-head">
-          <div>
-            <h2>Preview tệp khách</h2>
-            <p class="bc-muted" style="margin:6px 0 0"><%= preview.audienceLabel || "Tệp khách" %> · <%= preview.channelLabel || "Kênh gửi" %></p>
+          <div class="adm-summary-strip" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:14px">
+            <div class="adm-summary-item"><span>Trong nhóm</span><strong><%= numberText(previewTotal) %></strong></div>
+            <div class="adm-summary-item"><span>Đủ SĐT / Email</span><strong><%= numberText(previewChannelReady) %></strong></div>
+            <div class="adm-summary-item adm-summary-item--highlight"><span>Sẽ gửi đi</span><strong><%= numberText(previewSendable) %></strong></div>
+            <div class="adm-summary-item"><span>Đã lọc trùng / thiếu</span><strong><%= numberText(previewBlocked + previewDeduped) %></strong></div>
           </div>
-          <span class="bc-badge is-<%= channelTone(preview.channel) %>"><%= preview.channelLabel || "Kênh" %></span>
-        </div>
 
-        <div class="bc-preview-metrics">
-          <div class="bc-metric"><strong><%= numberText(previewTotal) %></strong><span>Trong tệp</span></div>
-          <div class="bc-metric"><strong><%= numberText(previewChannelReady) %></strong><span>Đúng kênh</span></div>
-          <div class="bc-metric"><strong><%= numberText(previewSendable) %></strong><span>Gửi được</span></div>
-          <div class="bc-metric"><strong><%= numberText(previewBlocked + previewDeduped) %></strong><span>Bị loại</span></div>
-        </div>
-
-        <div class="bc-list">
           <% if (preview.items && preview.items.length) { %>
-            <% preview.items.forEach((item) => { %>
-              <article class="bc-recipient">
-                <div class="bc-row">
-                  <strong><%= item.customerName %></strong>
-                  <span class="bc-badge is-blue"><%= item.bookingLabel %></span>
-                </div>
-                <div class="bc-meta"><%= item.target %></div>
-                <div class="bc-meta"><%= item.reason || "Phù hợp với tệp outbound" %></div>
-                <div class="bc-row bc-meta">
-                  <span><%= item.hotelLabel %></span>
-                  <span><%= item.checkinLabel || "-" %> -> <%= item.checkoutLabel || "-" %></span>
-                </div>
-              </article>
-            <% }) %>
+            <div style="display:grid;gap:8px;max-height:540px;overflow-y:auto;padding-right:2px">
+              <% preview.items.forEach((item) => { %>
+                <article style="padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <strong style="font-size:13.5px;color:#0f172a"><%= fmtHotel(item.customerName) %></strong>
+                    <span class="adm-badge adm-badge--info" style="padding:1px 8px;font-size:11px"><%= item.bookingLabel %></span>
+                  </div>
+                  <span class="adm-cell-sub" style="color:#0369a1;font-weight:700"><%= item.target %></span>
+                  <span class="adm-cell-sub"><%= fmtHotel(item.hotelLabel) %> · <%= stayDatesLabel(item) %></span>
+                </article>
+              <% }) %>
+            </div>
           <% } else { %>
-            <div class="bc-empty">Chưa có khách gửi được theo tệp, kênh và khoảng chống trùng hiện tại.</div>
+            <div class="adm-empty">
+              <strong>Chưa có khách nhận trong nhóm này</strong>
+              Hãy đổi sang nhóm khách khác (ví dụ: <strong>Khách cũ mời quay lại</strong>) rồi bấm <strong>Xem trước danh sách nhận</strong>.
+            </div>
           <% } %>
-        </div>
 
-        <% if (previewBlocked || previewDeduped) { %>
-          <p class="bc-note" style="margin:12px 0 0"><%= numberText(previewBlocked) %> khách thiếu thông tin đúng kênh · <%= numberText(previewDeduped) %> khách bị chặn do chống gửi trùng.</p>
-        <% } %>
-      </article>
+          <% if (previewBlocked || previewDeduped) { %>
+            <p class="adm-cell-sub" style="margin:12px 0 0">
+              Hệ thống đã tự lọc bỏ <%= numberText(previewBlocked) %> khách thiếu thông tin kênh và <%= numberText(previewDeduped) %> khách vừa nhận tin gần đây để tránh làm phiền.
+            </p>
+          <% } %>
+        </aside>
+      </div>
 
-      <article class="bc-panel">
-        <div class="bc-head">
+      <section class="adm-card">
+        <div class="adm-card__head">
           <div>
-            <h2>Lịch sử chiến dịch</h2>
-            <p class="bc-muted" style="margin:6px 0 0">Đối soát chiến dịch đã gửi và số khách đã xử lý.</p>
+            <h2>Lịch sử các đợt gửi tin gần đây (<%= recentCampaigns.length %>)</h2>
+            <p>Đối soát lại tiêu đề, nhóm khách, người thực hiện và trạng thái gửi tự động của từng đợt.</p>
           </div>
         </div>
 
-        <div class="bc-list">
-          <% if (recentCampaigns.length) { %>
-            <% recentCampaigns.forEach((item) => { %>
-              <article class="bc-campaign">
-                <div class="bc-row">
-                  <strong><%= item.title %></strong>
-                  <span class="bc-badge is-<%= campaignTone(item.status) %>"><%= item.statusLabel %></span>
-                </div>
-                <div class="bc-meta"><%= item.audienceLabel %> · <%= item.channelLabel %> · <%= item.recipientSummary %></div>
-                <div class="bc-meta"><%= item.goalLabel %></div>
-                <% if (item.skippedSummary) { %><div class="bc-meta"><%= item.skippedSummary %></div><% } %>
-                <div class="bc-row bc-meta">
-                  <span><%= item.createdByName || "Hệ thống / CSKH" %></span>
-                  <span><%= item.createdAtLabel %></span>
-                </div>
-                <% if (item.message) { %><div class="bc-campaign-message"><%= item.message %></div><% } %>
-              </article>
-            <% }) %>
-          <% } else { %>
-            <div class="bc-empty">Chưa có chiến dịch outbound nào được tạo.</div>
-          <% } %>
-        </div>
-      </article>
-    </aside>
-  </section>
+        <% if (!recentCampaigns.length) { %>
+          <div class="adm-empty">Chưa có đợt gửi tin hàng loạt nào được thực hiện.</div>
+        <% } else { %>
+          <div class="adm-table-wrap">
+            <table class="adm-table adm-table--compact">
+              <thead>
+                <tr>
+                  <th>Tiêu đề &amp; Nội dung mẫu</th>
+                  <th>Nhóm khách nhận</th>
+                  <th>Kênh gửi</th>
+                  <th>Số lượng</th>
+                  <th>Người gửi &amp; Thời gian</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% recentCampaigns.forEach((item) => { %>
+                  <tr>
+                    <td style="max-width:340px">
+                      <strong><%= item.title %></strong>
+                      <% if (item.message) { %>
+                        <span class="adm-cell-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><%= item.message %></span>
+                      <% } %>
+                    </td>
+                    <td>
+                      <strong><%= item.audienceLabel %></strong>
+                      <span class="adm-cell-sub"><%= item.goalLabel %></span>
+                    </td>
+                    <td><span class="adm-badge adm-badge--info"><%= item.channelLabel %></span></td>
+                    <td>
+                      <strong><%= item.recipientSummary %></strong>
+                      <% if (item.skippedSummary) { %><span class="adm-cell-sub"><%= item.skippedSummary %></span><% } %>
+                    </td>
+                    <td>
+                      <strong><%= item.createdByName || "Hệ thống tự động" %></strong>
+                      <span class="adm-cell-sub"><%= item.createdAtLabel %></span>
+                    </td>
+                    <td>
+                      <span class="adm-badge <%= campaignBadgeClass(item.status) %>"><%= item.statusLabel %></span>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </section>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -520,7 +332,7 @@
     const titleInput = document.getElementById("title");
     const messageInput = document.getElementById("message");
     const count = document.getElementById("message-count");
-    const cards = Array.from(document.querySelectorAll(".bc-template"));
+    const cards = Array.from(document.querySelectorAll(".adm-bc-tpl"));
 
     function updateCount() {
       if (!messageInput || !count) return;
@@ -544,9 +356,22 @@
     });
     templateSelect?.addEventListener("change", () => applyTemplate(templateSelect.value));
     messageInput?.addEventListener("input", updateCount);
+
+    document.querySelectorAll("[data-insert-token]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!messageInput) return;
+        const token = btn.getAttribute("data-insert-token") || "";
+        const start = messageInput.selectionStart ?? messageInput.value.length;
+        const end = messageInput.selectionEnd ?? messageInput.value.length;
+        messageInput.value = `${messageInput.value.slice(0, start)}${token}${messageInput.value.slice(end)}`;
+        messageInput.focus();
+        messageInput.selectionStart = messageInput.selectionEnd = start + token.length;
+        updateCount();
+      });
+    });
+
     updateCount();
   })();
 </script>
 
 <%- include("../partials/footer") %>
-<%- include("../partials/cskh-background") %>

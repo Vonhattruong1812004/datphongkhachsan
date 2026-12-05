@@ -65,6 +65,19 @@
       { href: "/service/manage", label: "Quản lý danh mục dịch vụ" },
       { href: "/service/manage/new", label: "+ Thêm dịch vụ mới" }
     ];
+    const cskhQuickLinks = [
+      { href: "/dashboard/cskh", label: "Bảng điều hành CSKH" },
+      { href: "/feedback/manage", label: "Xử lý phản hồi lưu trú" },
+      { href: "/feedback/advisory/manage", label: "Giải đáp hỏi đáp & Tư vấn" },
+      { href: "/feedback/broadcast/manage", label: "Gửi tin nhắn hàng loạt" },
+      { href: "/manager/promotions", label: "Chương trình khuyến mãi" }
+    ];
+    const isActiveCskhLink = (href) => {
+      if (!activePath) return false;
+      if (href === "/dashboard/cskh") return activePath === "/dashboard/cskh";
+      if (href === "/feedback/manage") return activePath === "/feedback/manage" || activePath.startsWith("/feedback/manage/");
+      return activePath === href || activePath.startsWith(`${href}/`);
+    };
     const isActiveServiceLink = (href) => {
       if (!activePath) return false;
       if (href === "/dashboard/dichvu") return activePath === "/dashboard/dichvu";
@@ -323,6 +336,12 @@
               <div class="staff-account-section-label">Dịch vụ &amp; Buồng phòng</div>
               <% serviceQuickLinks.forEach((item) => { %>
                 <a class="staff-account-uc-link <%= isActiveServiceLink(item.href) ? "is-active" : "" %>" href="<%= item.href %>"><%= item.label %></a>
+              <% }) %>
+            <% } %>
+            <% if (roleId === 5) { %>
+              <div class="staff-account-section-label">Chăm sóc khách hàng</div>
+              <% cskhQuickLinks.forEach((item) => { %>
+                <a class="staff-account-uc-link <%= isActiveCskhLink(item.href) ? "is-active" : "" %>" href="<%= item.href %>"><%= item.label %></a>
               <% }) %>
             <% } %>
             <% if (roleId === 7) { %>

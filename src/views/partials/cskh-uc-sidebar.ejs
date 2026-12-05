@@ -1,0 +1,64 @@
+<%
+  const cskhActivePath = typeof activeHref === "string" && activeHref
+    ? activeHref
+    : (typeof currentPath === "string" ? currentPath : "");
+
+  const isCskhActive = (href) => {
+    if (!cskhActivePath) return false;
+    const cleanTarget = href.split("?")[0];
+    const cleanActive = cskhActivePath.split("?")[0];
+    if (cleanTarget === "/dashboard/cskh") {
+      return cleanActive === "/dashboard/cskh";
+    }
+    if (cleanTarget === "/feedback/manage") {
+      return cleanActive === "/feedback/manage" || cleanActive.startsWith("/feedback/manage/");
+    }
+    return cleanActive === cleanTarget || cleanActive.startsWith(`${cleanTarget}/`);
+  };
+
+  const cskhGroups = [
+    {
+      label: "Tổng quan ca trực",
+      items: [
+        { href: "/dashboard/cskh", label: "Bảng điều hành CSKH" }
+      ]
+    },
+    {
+      label: "Lắng nghe & Giải đáp",
+      items: [
+        { href: "/feedback/manage", label: "Xử lý phản hồi lưu trú" },
+        { href: "/feedback/advisory/manage", label: "Giải đáp hỏi đáp & Tư vấn" }
+      ]
+    },
+    {
+      label: "Chăm sóc & Ưu đãi",
+      items: [
+        { href: "/feedback/broadcast/manage", label: "Gửi tin nhắn hàng loạt" },
+        { href: "/manager/promotions", label: "Chương trình khuyến mãi" }
+      ]
+    }
+  ];
+%>
+<aside class="adm-sidebar adm-sidebar--cskh" aria-label="Menu nghiệp vụ Chăm sóc khách hàng">
+  <div class="adm-sidebar__brand">
+    <div class="adm-sidebar__icon adm-sidebar__icon--cskh" aria-hidden="true">CS</div>
+    <div>
+      <strong>Chăm sóc khách hàng</strong>
+      <span>Vai trò 5 · Hỗ trợ &amp; Giữ chân khách</span>
+    </div>
+  </div>
+  <div class="adm-sidebar__groups">
+    <% cskhGroups.forEach((group) => { %>
+      <div class="adm-sidebar__group">
+        <div class="adm-sidebar__group-label"><%= group.label %></div>
+        <% group.items.forEach((item) => { %>
+          <a
+            class="adm-sidebar__link <%= isCskhActive(item.href) ? 'is-active' : '' %>"
+            href="<%= item.href %>"
+            <%- isCskhActive(item.href) ? 'aria-current="page"' : '' %>
+          ><%= item.label %></a>
+        <% }) %>
+      </div>
+    <% }) %>
+  </div>
+</aside>
