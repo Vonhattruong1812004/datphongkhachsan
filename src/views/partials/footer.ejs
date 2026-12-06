@@ -69,6 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261206-bg4" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261205-flow2" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261206-bg8" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261206-bento1" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -259,7 +260,145 @@
 <script>
   (function registerFloatingAiConcierge() {
     const HISTORY_KEY = "abc_booking_assistant_history_v5";
+    const GUEST_CONTACT_KEY = "bento:guest-contact-v1";
     const OPEN_KEY = "abc_ai_widget_open_v1";
+
+    function readGuestContact() {
+      try {
+        const parsed = JSON.parse(sessionStorage.getItem(GUEST_CONTACT_KEY) || "null");
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function applyGuestContactToPage(forceUpdate = false) {
+      const saved = readGuestContact();
+      const map = [
+        ["ten_khach", saved.ten_khach],
+        ["sdt", saved.sdt],
+        ["cccd", saved.cccd],
+        ["email", saved.email]
+      ];
+      let touched = false;
+      for (const [fieldName, val] of map) {
+        if (!val) continue;
+        const inputs = document.querySelectorAll(`#bookingForm [name="${fieldName}"], #multiBookingForm [name="${fieldName}"]`);
+        inputs.forEach((el) => {
+          if (forceUpdate || !el.value.trim()) {
+            el.value = val;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+            el.classList.add("bento-voice-flash");
+            window.setTimeout(() => el.classList.remove("bento-voice-flash"), 1400);
+            touched = true;
+          }
+        });
+      }
+      return touched;
+    }
+
+    function captureGuestContactFromText(rawText) {
+      const raw = String(rawText || "").trim();
+      if (!raw) return false;
+      const next = { ...readGuestContact() };
+      let changed = false;
+
+      // 1. Email (standard or spoken "a còng ... chấm com")
+      const directEmail = raw.match(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/);
+      if (directEmail) {
+        next.email = directEmail[0].toLowerCase();
+        changed = true;
+      } else if (/\b(?:email|mail|gmail)\b|\ba\s*(?:còng|cong)\b/i.test(raw)) {
+        const emailSeg = raw.match(/(?:email|e-mail|mail|thư\s*điện\s*tử)\s*(?:là|:)?\s*(.+?)(?=\s*(?:,|;|\||số\s*điện\s*thoại|sđt|sdt|căn\s*cước|cccd|cmnd|họ\s*tên|$))/i)?.[1] || raw;
+        let spokenMail = emailSeg
+          .replace(/\s*(?:a\s*còng|a\s*cong|a\s*móc|\bat\b)\s*/gi, "@")
+          .replace(/\s*(?:chấm|cham|\bdot\b)\s*/gi, ".")
+          .replace(/\b(?:gờ\s*mail|go\s*mail|g\s*mail)\b/gi, "gmail")
+          .replace(/\s+/g, "")
+          .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
+          .toLowerCase().replace(/[^a-z0-9@._+-]/g, "");
+        if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(spokenMail)) {
+          next.email = spokenMail;
+          changed = true;
+        }
+      }
+
+      // 2. CCCD / CMND (12 digits or labeled 9/12 digits)
+      const labeledCccd = raw.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh)\s*(?:số|là|:|-)?\s*([0-9\s.-]{9,16})/i);
+      if (labeledCccd) {
+        const digits = labeledCccd[1].replace(/\D/g, "");
+        if (digits.length === 9 || digits.length === 12) {
+          next.cccd = digits;
+          changed = true;
+        }
+      } else {
+        const bare12 = raw.match(/(?:^|[\s,;|])(\d{12})(?=$|[\s,;|])/);
+        if (bare12) {
+          next.cccd = bare12[1];
+          changed = true;
+        }
+      }
+
+      // 3. Phone number (10-digit VN mobile 03/05/07/08/09, avoiding matching inside 12-digit CCCD)
+      const strippedCccd = next.cccd ? raw.replace(next.cccd, " ") : raw;
+      const labeledPhone = strippedCccd.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt)\s*(?:là|:|-)?\s*(\+?84[\d\s.-]{8,12}|0[\d\s.-]{8,12})/i);
+      const barePhone = strippedCccd.match(/(?:^|[\s,;|])(0[35789](?:[\s.-]?\d){8})(?=$|[\s,;|])/);
+      const rawPhone = labeledPhone?.[1] || barePhone?.[1] || "";
+      if (rawPhone) {
+        const digits = rawPhone.replace(/^\+?84/, "0").replace(/\D/g, "");
+        if (/^0\d{9}$/.test(digits)) {
+          next.sdt = digits;
+          changed = true;
+        }
+      }
+
+      // 4. Full Name (labeled with "tên", "họ tên", "mình tên")
+      const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên|tên\s*(?:người\s*nhận|khách|tôi|mình)?\s*(?:là|:)|mình\s*tên\s*(?:là)?|\btên\b\s*(?:là|:)?)\s*([A-Za-zÀ-ỹ][A-Za-zÀ-ỹ\s]{1,45}?)(?=\s*(?:,|;|\||-|\bsđt\b|\bsdt\b|số\s*điện\s*thoại|điện\s*thoại|căn\s*cước|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bgmail\b|\b0\d{8,11}\b|\b\d{9,12}\b|$))/i);
+      if (nameMatch && nameMatch[1]) {
+        const cleanName = nameMatch[1]
+          .replace(/\b(la|là|cua toi|của tôi|nha|nhé)\b/gi, "")
+          .trim().replace(/\s+/g, " ")
+          .split(" ").filter(Boolean)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(" ");
+        if (cleanName.length >= 2 && !/^(phong|khach san|resort|da nang|vung tau)$/i.test(cleanName)) {
+          next.ten_khach = cleanName;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        try { sessionStorage.setItem(GUEST_CONTACT_KEY, JSON.stringify(next)); } catch {}
+        applyGuestContactToPage(true);
+      }
+      return changed;
+    }
+
+    function guestContactNote() {
+      const c = readGuestContact();
+      const parts = [
+        c.ten_khach ? c.ten_khach : "",
+        c.sdt ? `SĐT ${c.sdt}` : "",
+        c.cccd ? `CCCD ${c.cccd}` : "",
+        c.email ? c.email : ""
+      ].filter(Boolean);
+      if (!parts.length) return "";
+      return `<p class="floating-assist__service-note"><small>🪪 Thông tin khách đã nhớ: <strong>${escapeHtml(parts.join(" · "))}</strong> — tự điền khi mở form đặt phòng.</small></p>`;
+    }
+
+    window.bentoGuestContact = {
+      read: readGuestContact,
+      capture: captureGuestContactFromText,
+      applyToPage: applyGuestContactToPage,
+      clear: () => { try { sessionStorage.removeItem(GUEST_CONTACT_KEY); } catch {} }
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => applyGuestContactToPage(false));
+    } else {
+      applyGuestContactToPage(false);
+    }
     const toggle = document.getElementById("floatingAiToggle");
     const closeButton = document.getElementById("floatingAiClose");
     const resetButtonEl = document.getElementById("floatingAiReset");
@@ -776,6 +915,7 @@
           <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, true))}">Đặt ngay</a><a class="floating-assist__action" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, false))}">Xem chi tiết</a></div>
           ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? `ngày ở ${escapeHtml(formatTripDate(filters.ngay_nhan))} → ${escapeHtml(formatTripDate(filters.ngay_tra))}` : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
           ${serviceNote(payload, true)}
+          ${guestContactNote()}
           ${suggestedServicesChips(payload)}
           <details class="floating-assist__response-details" ${payload.recommendations?.decision_profile?.refinementIntent ? "open" : ""}><summary>Lý do gợi ý & lựa chọn khác</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
@@ -955,6 +1095,7 @@
       }
 
       cancelVoiceInput();
+      captureGuestContactFromText(trimmed);
       openWidget();
       pushHistory({ role: "user", text: trimmed });
       input.value = "";
@@ -1020,7 +1161,9 @@
         items.pop();
         writeHistory(items);
         window.bentoTrip?.save(json.data?.extracted_filters);
-        pushHistory({ role: "assistant", payload: { ...json.data, location_issue: locationIssue } });
+        const finalPayload = { ...json.data, location_issue: locationIssue };
+        pushHistory({ role: "assistant", payload: finalPayload });
+        return finalPayload;
       } catch (error) {
         const items = readHistory();
         items.pop();
@@ -1034,6 +1177,7 @@
             : error instanceof Error ? error.message : "Không thể xử lý trợ lý đặt phòng lúc này.",
           retry_message: trimmed
         });
+        return null;
       } finally {
         window.clearTimeout(requestTimeout);
         submit.disabled = false;
@@ -1058,6 +1202,7 @@
     resetButtonEl?.addEventListener("click", () => {
       cancelVoiceInput();
       sessionStorage.removeItem(HISTORY_KEY);
+      sessionStorage.removeItem(GUEST_CONTACT_KEY);
       input.value = "";
       resizeInput();
       renderHistory();
@@ -1128,6 +1273,47 @@
     resizeInput();
 
     renderHistory();
+
+    window.bentoAiConcierge = {
+      ask: submitMessage,
+      open: openWidget,
+      close: closeWidget,
+      stopDrawerMic: cancelVoiceInput,
+      reset: () => {
+        cancelVoiceInput();
+        sessionStorage.removeItem(HISTORY_KEY);
+        input.value = "";
+        resizeInput();
+        renderHistory();
+      },
+      getLatestPayload: () => {
+        const items = readHistory();
+        for (let index = items.length - 1; index >= 0; index -= 1) {
+          if (items[index]?.role === "assistant" && items[index]?.payload) {
+            return items[index].payload;
+          }
+        }
+        return null;
+      },
+      getPrimaryBookHref: () => {
+        const payload = window.bentoAiConcierge.getLatestPayload();
+        const top = payload?.recommendations?.top_pick;
+        if (!top?.id) return "";
+        renderServices = getLatestServiceRequests();
+        const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+        const topPromoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
+        return roomLink(top.id, tripFilters, topPromoId, true);
+      },
+      getDetailHref: () => {
+        const payload = window.bentoAiConcierge.getLatestPayload();
+        const top = payload?.recommendations?.top_pick;
+        if (!top?.id) return "";
+        renderServices = getLatestServiceRequests();
+        const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+        const topPromoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
+        return roomLink(top.id, tripFilters, topPromoId, false);
+      }
+    };
   })();
 
 </script>
@@ -1665,5 +1851,6 @@
   });
 })();
 </script>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261206-bento1" defer></script><% } %>
 </body>
 </html>

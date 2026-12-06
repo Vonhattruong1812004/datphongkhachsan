@@ -4,7 +4,18 @@
   const room = preview.room;
   const booking = preview.booking;
   const summary = preview.summary;
-  const searchQuery = new URLSearchParams(filters || {}).toString();
+  const searchParamsObj = new URLSearchParams(filters || {});
+  if (booking.ngay_nhan) searchParamsObj.set("ngay_nhan", String(booking.ngay_nhan));
+  if (booking.ngay_tra) searchParamsObj.set("ngay_tra", String(booking.ngay_tra));
+  if (booking.so_nguoi) searchParamsObj.set("so_khach", String(booking.so_nguoi));
+  const searchQuery = searchParamsObj.toString();
+  const editParamsObj = new URLSearchParams(searchParamsObj);
+  if (booking.ma_km) editParamsObj.set("ma_km", String(booking.ma_km));
+  const encodedSvc = Array.isArray(booking.services)
+    ? booking.services.filter((s) => Number(s.service_id) > 0 && Number(s.quantity) > 0).map((s) => `${Number(s.service_id)}:${Number(s.quantity)}`).join(",")
+    : "";
+  if (encodedSvc) editParamsObj.set("dich_vu", encodedSvc);
+  const editFormUrl = `/booking/rooms/${room.id}${editParamsObj.toString() ? `?${editParamsObj.toString()}` : ""}`;
   const backSearchUrl = `/booking/search${searchQuery ? `?${searchQuery}` : ""}`;
   const roomDetailUrl = `/booking/rooms/${room.id}/detail${searchQuery ? `?${searchQuery}` : ""}`;
   const isCskhAssist = String((filters && filters.staff_mode) || "") === "cskh" || Number(currentUser?.maVaiTro || 0) === 5;
@@ -43,8 +54,8 @@
 </style>
 
 <main class="review-shell">
-  <%- include("../partials/booking-navigation", { backHref: backSearchUrl, backLabel: "Quay lại tìm phòng" }) %>
-  <%- include("../partials/booking-steps", { current: 3 }) %>
+  <%- include("../partials/booking-navigation", { backHref: editFormUrl, backLabel: "Quay lại sửa thông tin" }) %>
+  <%- include("../partials/booking-steps", { current: 3, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl, allowClickCurrent: true }) %>
   <section class="review-card review-hero">
     <div>
       <span class="review-chip"><%= isCskhAssist ? "Nhân viên hỗ trợ · Kiểm tra đơn" : "Kiểm tra lại trước khi thanh toán" %></span>
@@ -104,7 +115,7 @@
       <input type="hidden" name="use_existing_customer" value="<%= booking.use_existing_customer ? "1" : "" %>" />
       <input type="hidden" name="services_json" value="<%= JSON.stringify(booking.services || []) %>" />
       <div class="review-actions">
-        <a class="review-button" href="/booking/rooms/<%= room.id %>?<%= searchQuery %>">← Sửa lại thông tin</a>
+        <a class="review-button" href="<%= editFormUrl %>">← Sửa lại thông tin</a>
         <a class="review-button" href="<%= roomDetailUrl %>">Xem lại phòng</a>
         <a class="review-button" href="<%= backSearchUrl %>">Đổi sang phòng khác</a>
       </div>

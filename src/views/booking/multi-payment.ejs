@@ -6,6 +6,11 @@
   const transfer = hold.paymentTransfer || {};
   const expiresAt = new Date(hold.expiresAt).getTime();
   const holdMinutes = Number(transfer.expiresInMinutes || 10);
+  const multiBackParams = new URLSearchParams();
+  if (booking?.ngay_nhan) multiBackParams.set("ngay_nhan", String(booking.ngay_nhan));
+  if (booking?.ngay_tra) multiBackParams.set("ngay_tra", String(booking.ngay_tra));
+  const backSearchUrl = `/booking/search${multiBackParams.toString() ? `?${multiBackParams.toString()}` : ""}`;
+  const editMultiUrl = `/booking/multi${multiBackParams.toString() ? `?${multiBackParams.toString()}` : ""}`;
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
   const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
@@ -53,7 +58,8 @@
 </style>
 
 <main class="pay-shell" data-hold-id="<%= hold.holdId %>" data-expires-at="<%= expiresAt %>">
-  <%- include("../partials/booking-steps", { current: 4 }) %>
+  <%- include("../partials/booking-navigation", { backHref: editMultiUrl, backLabel: "Quay lại sửa danh sách phòng & thông tin" }) %>
+  <%- include("../partials/booking-steps", { current: 4, step1Href: backSearchUrl, step2Href: editMultiUrl, step3Href: editMultiUrl }) %>
   <section class="pay-card">
     <span class="pay-chip">Đang giữ <%= preview.rooms.length %> phòng riêng cho bạn <%= holdMinutes %> phút · Đặt cọc 50%</span>
     <h1>Mở ứng dụng ngân hàng quét mã QR để đặt cọc</h1>
@@ -113,6 +119,10 @@
           <% }) %>
         </div>
       <% } %>
+      <div class="pay-actions">
+        <a class="pay-button" href="<%= editMultiUrl %>">← Sửa lại phòng &amp; thông tin</a>
+        <a class="pay-button" href="<%= backSearchUrl %>">Đổi điểm đến / tìm phòng khác</a>
+      </div>
     </div>
 
     <aside class="pay-card">

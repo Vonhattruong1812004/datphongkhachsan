@@ -75,8 +75,8 @@
 </style>
 
 <main class="book-shell">
-  <%- include("../partials/booking-navigation", { backHref: backSearchUrl, backLabel: "Quay lại tìm phòng" }) %>
-  <%- include("../partials/booking-steps", { current: 3 }) %>
+  <%- include("../partials/booking-navigation", { backHref: roomDetailUrl, backLabel: "Quay lại chi tiết phòng" }) %>
+  <%- include("../partials/booking-steps", { current: 3, step1Href: backSearchUrl, step2Href: roomDetailUrl }) %>
   <div class="book-layout">
     <section class="book-card">
       <div class="book-head">
@@ -495,7 +495,16 @@ document.addEventListener("DOMContentLoaded", function () {
       event.preventDefault();
       const firstInvalid = form.querySelector(".is-invalid");
       firstInvalid?.focus();
+      return;
     }
+    try {
+      sessionStorage.setItem("bento:guest-contact-v1", JSON.stringify({
+        ten_khach: fields.ten_khach?.value?.trim() || "",
+        sdt: fields.sdt?.value?.trim() || "",
+        cccd: fields.cccd?.value?.trim() || "",
+        email: fields.email?.value?.trim() || ""
+      }));
+    } catch {}
   });
 });
 </script>

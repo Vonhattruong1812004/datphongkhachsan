@@ -675,14 +675,26 @@ export class AIService {
     }
     // "thêm thuê xe máy" / "bỏ đưa đón" while booking: keep the room card so "Đặt ngay" carries the new services.
     const bookingContext = input.dialogue_context?.topic === "booking" && Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
+    const providedContact = this.hasProvidedGuestContactInfo(input.message);
     const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
     if (intent === "service" && bookingContext && / (them|can|dat|lay|muon|kem|bo|huy|khong can|khoi) /.test(normalizedMessage) && !input.message.trim().endsWith("?")) {
+      intent = "booking";
+    }
+    if (providedContact && (bookingContext || Object.values(extractedFilters).some(Boolean))) {
       intent = "booking";
     }
     if (intent === "general") {
       const hasNewCriteria = Object.values(extractedFilters).some(value => Boolean(value));
       const refinement = this.detectRefinementIntent(input.message, input.dialogue_context?.topic === "booking");
       if (hasNewCriteria || refinement) intent = "booking";
+      else if (providedContact) {
+        return {
+          message: input.message, intent: "conversation", requires_location: false,
+          answer: { title: "Đã ghi nhớ thông tin nhận phòng", body: "Mình đã lưu sẵn thông tin bạn vừa nhập để tự động điền khi mở biểu mẫu đặt phòng. Giờ bạn muốn tìm phòng ở khu vực nào, ngày mấy và cho bao nhiêu người?", bullets: [] },
+          extracted_filters: input.filters ?? {}, dialogue_context: input.dialogue_context ?? { topic: "booking", excluded_room_ids: [] },
+          recommendations: null, context_cards: [], quick_actions: [], follow_up_prompts: ["Tìm phòng Đà Nẵng 2 người", "Tìm phòng Vũng Tàu cuối tuần"]
+        };
+      }
       else {
         // Low-confidence fallback: give user a clear example based on message length
         const wordCount = input.message.trim().split(/\s+/).length;
@@ -742,9 +754,11 @@ export class AIService {
     return {
       message: input.message,
       requires_location: false,
-      reply_intro: hasGreetingPrefix(input.message)
-        ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
-        : "",
+      reply_intro: providedContact
+        ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
+        : hasGreetingPrefix(input.message)
+          ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
+          : "",
       intent,
       sentiment,
       answer: assistant.answer,
@@ -1539,6 +1553,17 @@ export class AIService {
     return Array.from(tags).slice(0, 12);
   }
 
+  private hasProvidedGuestContactInfo(message: string): boolean {
+    const raw = String(message || "").trim();
+    if (!raw || raw.endsWith("?")) return false;
+    if (/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/.test(raw) || /\ba\s*(?:còng|cong)\b/i.test(raw)) return true;
+    if (/\b0[35789]\d{8}\b/.test(raw.replace(/[\s.-]/g, ""))) return true;
+    if (/\b\d{12}\b/.test(raw.replace(/[\s.-]/g, ""))) return true;
+    if (/(?:cccd|cmnd|căn\s*cước|chứng\s*minh)\s*(?:số|là|:)?\s*\d{9,12}/i.test(raw)) return true;
+    if (/(?:họ\s*(?:và\s*)?tên|tên\s*(?:khách|người\s*nhận|tôi|mình)?\s*(?:là|:))\s*[A-Za-zÀ-ỹ]{2,}/i.test(raw)) return true;
+    return false;
+  }
+
   private detectIntent(message: string, filters?: Partial<SearchBookingInput>): AIIntent {
     const text = this.normalizeForAi(message);
     // A trip with a place or dates is a booking request even if it also mentions services or "nhận/trả phòng".
@@ -1550,7 +1575,7 @@ export class AIService {
     if (/(tin tuc|viral|dia diem hot|diem den hot|blog|bai viet|binh luan|cam xuc|review diem den)/.test(text)) return "news";
     if (!hasTripCriteria && /(check[- ]?in|nhan phong|gio nhan phong)/.test(text)) return "checkin";
     if (!hasTripCriteria && /(check[- ]?out|tra phong|gio tra phong)/.test(text)) return "checkout";
-    if (/(ekyc|cccd|cmnd|xac thuc|dinh danh|selfie)/.test(text)) return "ekyc";
+    if (!hasTripCriteria && !this.hasProvidedGuestContactInfo(message) && /(ekyc|cccd|cmnd|xac thuc|dinh danh|selfie)/.test(text)) return "ekyc";
     if (/(thanh toan|payment|sepay|vietqr|qr|coc|tra tien|chuyen khoan)/.test(text)) return "payment";
     if (/(hoan tien|refund|huy phong|huy dat|doi lich|doi ngay)/.test(text)) return "refund";
     if (!hasTripCriteria && /(dich vu|spa|dua don|an sang|nha hang|massage|thue xe|san bay)/.test(text)) return "service";

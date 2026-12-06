@@ -7,7 +7,19 @@
   const transfer = hold.paymentTransfer || {};
   const expiresAt = new Date(hold.expiresAt).getTime();
   const holdMinutes = Number(transfer.expiresInMinutes || 10);
-  const roomDetailUrl = `/booking/rooms/${room.id}/detail`;
+  const backParams = new URLSearchParams();
+  if (booking?.ngay_nhan) backParams.set("ngay_nhan", String(booking.ngay_nhan));
+  if (booking?.ngay_tra) backParams.set("ngay_tra", String(booking.ngay_tra));
+  if (booking?.so_nguoi) backParams.set("so_khach", String(booking.so_nguoi));
+  const backSearchUrl = `/booking/search${backParams.toString() ? `?${backParams.toString()}` : ""}`;
+  const roomDetailUrl = `/booking/rooms/${room.id}/detail${backParams.toString() ? `?${backParams.toString()}` : ""}`;
+  const editParams = new URLSearchParams(backParams);
+  if (booking?.ma_km) editParams.set("ma_km", String(booking.ma_km));
+  const encodedSvc = Array.isArray(booking?.services)
+    ? booking.services.filter((s) => Number(s.service_id) > 0 && Number(s.quantity) > 0).map((s) => `${Number(s.service_id)}:${Number(s.quantity)}`).join(",")
+    : "";
+  if (encodedSvc) editParams.set("dich_vu", encodedSvc);
+  const editFormUrl = `/booking/rooms/${room.id}${editParams.toString() ? `?${editParams.toString()}` : ""}`;
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
   const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
@@ -51,7 +63,8 @@
 </style>
 
 <main class="pay-shell" data-hold-id="<%= hold.holdId %>" data-expires-at="<%= expiresAt %>">
-  <%- include("../partials/booking-steps", { current: 4 }) %>
+  <%- include("../partials/booking-navigation", { backHref: editFormUrl, backLabel: "Quay lại sửa thông tin đặt phòng" }) %>
+  <%- include("../partials/booking-steps", { current: 4, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl }) %>
   <section class="pay-card">
     <span class="pay-chip">Đang giữ phòng riêng cho bạn <%= holdMinutes %> phút · Đặt cọc 50%</span>
     <h1>Mở ứng dụng ngân hàng quét mã QR để đặt cọc</h1>
@@ -95,7 +108,9 @@
         <div class="pay-line pay-line--deposit"><span>Số tiền cần chuyển khoản ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
       </div>
       <div class="pay-actions">
+        <a class="pay-button" href="<%= editFormUrl %>">← Sửa lại thông tin đơn</a>
         <a class="pay-button" href="<%= roomDetailUrl %>">Xem lại thông tin phòng</a>
+        <a class="pay-button" href="<%= backSearchUrl %>">Đổi sang phòng khác</a>
       </div>
     </div>
 
