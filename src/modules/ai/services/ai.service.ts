@@ -482,8 +482,12 @@ export class AIService {
       this.buildConciergeAnswer(input, user, routing), semanticShadow.predict(input.message),
       this.resolveServiceRequests(input.message, input.services ?? [])
     ]);
+    const groupBooking = response.intent === "booking"
+      ? this.extractGroupBookingHint(input.message, response.extracted_filters)
+      : null;
     return {
       ...response,
+      ...(groupBooking ? { group_booking: groupBooking } : {}),
       service_requests: serviceRequests.items,
       service_requests_added: serviceRequests.added,
       service_requests_changed: serviceRequests.changed,
@@ -1036,25 +1040,55 @@ export class AIService {
     };
   }
 
+  private extractGroupBookingHint(message: string, filters?: Partial<SearchBookingInput> | null) {
+    const norm = this.normalizeForAi(message);
+    const wordMap: Record<string, number> = { hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+    const roomCountMatch = norm.match(/\b(?:dat|can|thue|lay|chon|book)\s+(\d{1,2}|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s+phong\b/)
+      || norm.match(/\b(\d{1,2}|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s+phong\s+(?:cho|o|tai|nghi|gan)\b/);
+    const explicitMulti = /\b(dat nhieu phong|dat theo doan|dat phong doan|nhieu phong cung luc|gop nhieu phong)\b/.test(norm);
+    const rawCount = roomCountMatch ? (Number(roomCountMatch[1]) || wordMap[roomCountMatch[1]] || 0) : 0;
+    const guests = Number(filters?.so_khach || 0);
+    if (rawCount < 2 && !explicitMulti && guests < 7) return null;
+    const requestedRooms = rawCount >= 2 ? rawCount : (guests >= 7 ? Math.ceil(guests / 3) : 2);
+    const params = new URLSearchParams();
+    if (filters?.dia_diem) params.set("dia_diem", String(filters.dia_diem));
+    if (filters?.hotel_city) params.set("hotel_city", String(filters.hotel_city));
+    if (filters?.ngay_nhan) params.set("ngay_nhan", String(filters.ngay_nhan));
+    if (filters?.ngay_tra) params.set("ngay_tra", String(filters.ngay_tra));
+    if (guests > 0) params.set("so_khach", String(guests));
+    const qs = params.toString();
+    return {
+      requested_rooms: requestedRooms,
+      href: `/booking/multi${qs ? `?${qs}` : ""}`
+    };
+  }
+
   private async extractFiltersFromMessage(message: string): Promise<Partial<SearchBookingInput>> {
     const text = message
       .toLowerCase()
       .replace(/\bngyaf\b|\bngayf\b|\bngaỳ\b/gi, "ngày")
       .replace(/\bdemf\b|\bddeem\b|\bddem\b/gi, "đêm")
-      .replace(/\bnguoif\b|\bnguowif\b|\bngừoi\b/gi, "người");
+      .replace(/\bnguoif\b|\bnguowif\b|\bngừoi\b/gi, "người")
+      .replace(/\bbúp\s*phê\b|\bbúp\s*bê\b/gi, "buffet")
+      .replace(/\bmát\s*xa\b|\bmát\s*sa\b/gi, "massage")
+      .replace(/\brì\s*sọt\b|\bri\s*sọt\b/gi, "resort")
+      .replace(/\bhô\s*mây\b|\bhôm\s*tây\b|\bhôm\s*xây\b/gi, "homestay")
+      .replace(/\bpen\s*hau\b|\bpen\s*hâu\b/gi, "penthouse")
+      .replace(/\bđờ\s*lắc\b|\bđi\s*lắc\b/gi, "deluxe")
+      .replace(/\bviệt\s*quy\s*rờ\b|\bquy\s*rờ\b/gi, "qr");
     const normalizedText = this.normalizeForAi(text);
     const filters: Partial<SearchBookingInput> = {};
     const cities = await this.getKnownCities();
 
-    // ── Budget range: "2-3 triệu", "từ 500k đến 1tr", "khoảng 1.5-2tr" ──
+    // ── Budget range: "2-3 triệu", "từ 500k đến 1tr", "khoảng 1.5-2tr", "từ 1 củ đến 2 củ" ──
     const budgetRangeMatch = text.match(
-      /(tu|từ|khoang|khoảng)?\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn)?\s*(?:-|đến|den|~)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn)/i
+      /(tu|từ|khoang|khoảng)?\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|cu|k|nghin|nghìn|cành|canh)?\s*(?:-|đến|den|~)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|cu|k|nghin|nghìn|cành|canh)/i
     );
     const parseBudgetUnit = (val: string, unit: string) => {
       const raw = Number(val.replace(",", "."));
       const u = unit?.toLowerCase() || "";
-      if (["tr", "triệu", "trieu"].includes(u)) return Math.round(raw * 1_000_000);
-      if (["k", "nghin", "nghìn"].includes(u)) return Math.round(raw * 1_000);
+      if (["tr", "triệu", "trieu", "củ", "cu"].includes(u)) return Math.round(raw * 1_000_000);
+      if (["k", "nghin", "nghìn", "cành", "canh"].includes(u)) return Math.round(raw * 1_000);
       return Math.round(raw);
     };
     if (budgetRangeMatch) {
@@ -1067,8 +1101,12 @@ export class AIService {
       }
     }
 
-    if (normalizedText.includes("deluxe")) filters.loai_phong = "Deluxe";
-    else if (normalizedText.includes("suite")) filters.loai_phong = "Suite";
+    if (/\b(villa|biet thu|nguyen can)\b/.test(normalizedText)) filters.loai_phong = "Villa";
+    else if (normalizedText.includes("penthouse") || normalizedText.includes("penhouse")) filters.loai_phong = "Penthouse";
+    else if (normalizedText.includes("deluxe")) filters.loai_phong = "Deluxe";
+    else if (/\b(suite|hang sup)\b/.test(normalizedText)) filters.loai_phong = "Suite";
+    else if (normalizedText.includes("superior")) filters.loai_phong = "Superior";
+    else if (normalizedText.includes("studio")) filters.loai_phong = "Studio";
     else if (normalizedText.includes("family")) filters.loai_phong = "Family";
     else if (normalizedText.includes("standard")) filters.loai_phong = "Standard";
     else if (normalizedText.includes("vip")) filters.loai_phong = "VIP";
@@ -1079,6 +1117,7 @@ export class AIService {
     else if (/(hotel|khach san)/.test(normalizedText)) filters.loai_luu_tru = "HOTEL";
 
     if (/\bking\b/.test(normalizedText)) filters.loai_giuong = "King";
+    else if (/\bqueen\b/.test(normalizedText)) filters.loai_giuong = "Queen";
     else if (/\b(twin|2 giuong|hai giuong)\b/.test(normalizedText)) filters.loai_giuong = "Twin";
     else if (/\b(giuong don|single)\b/.test(normalizedText)) filters.loai_giuong = "Single";
     else if (/\b(giuong doi|double)\b/.test(normalizedText)) filters.loai_giuong = "Double";
@@ -1087,8 +1126,15 @@ export class AIService {
       && !/(khong|ko|không|chua|chưa).*(bien|beach|sea|ocean)/.test(normalizedText);
 
     if (/\b(view|huong|nhin ra)\s+(bien|sea|ocean)\b|\b(sea|ocean)\s*view\b/.test(normalizedText)) filters.view_phong = "Biển";
-    else if (/\b(view|huong|nhin ra)\s+(vuon|garden)\b/.test(normalizedText)) filters.view_phong = "Vườn";
-    else if (/\b(view|huong|nhin ra)\s+(thanh pho|pho|city)\b/.test(normalizedText)) filters.view_phong = "Thành phố";
+    else if (/\b(view|huong|nhin ra)\s+(ho boi|be boi|pool)\b|\bpool\s*view\b/.test(normalizedText)) filters.view_phong = "Hồ bơi";
+    else if (/\b(view|huong|nhin ra)\s+(rung thong)\b/.test(normalizedText)) filters.view_phong = "Rừng thông";
+    else if (/\b(view|huong|nhin ra)\s+(hoang hon|sunset)\b/.test(normalizedText)) filters.view_phong = "Hoàng hôn";
+    else if (/\b(view|huong|nhin ra)\s+(pho co)\b/.test(normalizedText)) filters.view_phong = "Phố cổ";
+    else if (/\b(view|huong|nhin ra)\s+(cho noi)\b/.test(normalizedText)) filters.view_phong = "Chợ nổi";
+    else if (/\b(view|huong|nhin ra)\s+(song|river)\b|\briver\s*view\b/.test(normalizedText)) filters.view_phong = "Sông";
+    else if (/\b(view|huong|nhin ra)\s+(ho|lake)\b|\blake\s*view\b/.test(normalizedText)) filters.view_phong = "Hồ";
+    else if (/\b(view|huong|nhin ra)\s+(vuon|san vuon|garden)\b|\bgarden\s*view\b/.test(normalizedText)) filters.view_phong = "Vườn";
+    else if (/\b(view|huong|nhin ra)\s+(thanh pho|pho|skyline|city)\b|\bcity\s*view\b/.test(normalizedText)) filters.view_phong = "Thành phố";
 
     if (!filters.loai_luu_tru && /(nghi duong bien|resort bien|sat bien|view bien|o bien)/.test(normalizedText)) {
       filters.loai_luu_tru = "RESORT";
@@ -1180,31 +1226,45 @@ export class AIService {
       filters.so_khach = 4;
     }
 
-    const budgetMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn|vnđ|vnd|đồng|dong|đ)(?![a-zà-ỹ])/iu);
-    const spokenHalfMillionMatch = !budgetMatch && text.match(/(?:^|[\s,;(])(một|mot|hai|ba|bốn|năm)\s*(?:triệu|trieu)\s*(?:rưỡi|ruoi)(?![a-zà-ỹ])/iu);
-    const spokenMillionMatch = !budgetMatch && !spokenHalfMillionMatch && text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:triệu|trieu)(?![a-zà-ỹ])`, "iu"));
+    // Shorthand Vietnamese currency: "1tr5" / "1 triệu 5" / "2 củ 8" / "1tr250" / "1 củ rưỡi" / "800 cành" / "5 xị"
+    const shorthandMillionFraction = !budgetRangeMatch && text.match(/(?:^|[\s,;(])(\d{1,2}|một|mot|hai|ba|bốn|bon|năm|nam|sáu|sau|bảy|bay|tám|tam|chín|chin)\s*(?:tr|triệu|trieu|củ|cu)\s*(rưỡi|ruoi|\d{1,3}|một|mot|hai|ba|bốn|bon|năm|nam|lăm|lam|sáu|sau|bảy|bay|tám|tam|chín|chin)(?![a-zà-ỹ0-9])/iu);
+    const budgetMatch = !budgetRangeMatch && !shorthandMillionFraction && text.match(/(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|cu|k|nghin|nghìn|cành|canh|xị|xi|vnđ|vnd|đồng|dong|đ)(?![a-zà-ỹ])/iu);
+    const spokenMillionMatch = !budgetRangeMatch && !shorthandMillionFraction && !budgetMatch && text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:triệu|trieu|củ|cu)(?![a-zà-ỹ])`, "iu"));
     let parsedBudget = 0;
-    if (budgetMatch) {
+    if (shorthandMillionFraction) {
+      const whole = parseSpokenCount(shorthandMillionFraction[1]);
+      const tailRaw = shorthandMillionFraction[2].toLowerCase();
+      let extra = 0;
+      if (tailRaw === "rưỡi" || tailRaw === "ruoi") {
+        extra = 500_000;
+      } else if (/^\d+$/.test(tailRaw)) {
+        extra = tailRaw.length === 1 ? Number(tailRaw) * 100_000 : tailRaw.length === 2 ? Number(tailRaw) * 10_000 : Number(tailRaw) * 1_000;
+      } else {
+        extra = parseSpokenCount(tailRaw) * 100_000;
+      }
+      if (whole > 0) parsedBudget = whole * 1_000_000 + extra;
+    } else if (budgetMatch) {
       const raw = Number(budgetMatch[1].replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
       const unit = budgetMatch[2].toLowerCase();
-      if (["tr", "triệu", "trieu"].includes(unit)) {
+      if (["tr", "triệu", "trieu", "củ", "cu"].includes(unit)) {
         parsedBudget = Math.round(raw * 1_000_000);
-      } else if (["k", "nghin", "nghìn"].includes(unit)) {
+      } else if (["k", "nghin", "nghìn", "cành", "canh"].includes(unit)) {
         parsedBudget = Math.round(raw * 1_000);
+      } else if (["xị", "xi"].includes(unit)) {
+        parsedBudget = Math.round(raw * 100_000);
       } else if (raw >= 1000) {
         parsedBudget = Math.round(raw);
       }
-    } else if (spokenHalfMillionMatch) {
-      const base = parseSpokenCount(spokenHalfMillionMatch[1]);
-      if (base > 0) parsedBudget = base * 1_000_000 + 500_000;
     } else if (spokenMillionMatch) {
       const base = parseSpokenCount(spokenMillionMatch[1]);
       if (base > 0) parsedBudget = base * 1_000_000;
     }
     if (parsedBudget > 0) {
       filters.gia_goi_y = parsedBudget;
-      if (/(duoi|toi da|khong qua|nho hon|<=|under|max)/.test(normalizedText)) {
+      if (/(duoi|toi da|khong qua|khong vuot qua|quay dau|do lai|tro xuong|nho hon|<=|under|max)/.test(normalizedText)) {
         filters.gia_den = parsedBudget;
+      } else if (/(tren|toi thieu|it nhat|tro len|>=|over|min\b)/.test(normalizedText)) {
+        filters.gia_tu = parsedBudget;
       }
     }
 
@@ -1379,41 +1439,46 @@ export class AIService {
       filters.sort_by = "capacity_fit";
     }
 
-    // ── Sprint 2: Điều chỉnh số đêm qua lời tự nhiên ──────────────────────
-    const addNightsMatch = text.match(/\b(them|thêm)\s+(\d+)\s*(dem|đêm|ngay|ngày)\b/);
-    const setNightsMatch = text.match(/\b(doi sang|đổi sang|dat|đặt)\s+(\d+)\s*(dem|đêm|ngay|ngày)\b/);
-    const subNightsMatch = text.match(/\b(bot|bớt|giam|giảm)\s+(\d+)\s*(dem|đêm|ngay|ngày)\b/);
+    // ── Sprint 2+: Điều chỉnh số đêm & số người (hỗ trợ cả chữ số lẫn tiếng nói "hai đêm", "ba người") ──
+    const spokenDigitWordMap: Record<string, number> = {
+      mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10
+    };
+    const parseDeltaNum = (tok: string) => (/^\d+$/.test(tok) ? parseInt(tok, 10) : (spokenDigitWordMap[tok] || 0));
+    const numTokPat = String.raw`(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)`;
+
+    const addNightsMatch = text.match(new RegExp(String.raw`\b(them|thêm|tang them|keo dai them)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
+    const setNightsMatch = text.match(new RegExp(String.raw`\b(doi sang|đổi sang|doi thanh|chuyen sang|dat|đặt)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
+    const subNightsMatch = text.match(new RegExp(String.raw`\b(bot|bớt|giam|giảm|rut ngan)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
 
     if (filters.ngay_nhan) {
       const checkin = dayjs(filters.ngay_nhan);
       const currentNights = filters.ngay_tra
         ? Math.max(1, dayjs(filters.ngay_tra).diff(checkin, "day")) : 1;
 
-      if (addNightsMatch) {
-        const extra = parseInt(addNightsMatch[2], 10);
+      if (addNightsMatch && parseDeltaNum(addNightsMatch[2]) > 0) {
+        const extra = parseDeltaNum(addNightsMatch[2]);
         filters.ngay_tra = checkin.add(currentNights + extra, "day").format("YYYY-MM-DD");
-      } else if (setNightsMatch) {
-        const nights = Math.max(1, parseInt(setNightsMatch[2], 10));
+      } else if (setNightsMatch && parseDeltaNum(setNightsMatch[2]) > 0) {
+        const nights = Math.max(1, parseDeltaNum(setNightsMatch[2]));
         filters.ngay_tra = checkin.add(nights, "day").format("YYYY-MM-DD");
-      } else if (subNightsMatch) {
-        const sub = parseInt(subNightsMatch[2], 10);
+      } else if (subNightsMatch && parseDeltaNum(subNightsMatch[2]) > 0) {
+        const sub = parseDeltaNum(subNightsMatch[2]);
         const newNights = Math.max(1, currentNights - sub);
         filters.ngay_tra = checkin.add(newNights, "day").format("YYYY-MM-DD");
       }
     }
 
-    // ── Sprint 2: Điều chỉnh số người ──────────────────────────────────────
-    const addGuestMatch = text.match(/\b(them|thêm)\s+(\d+)\s*(nguoi|người|khach|khách)\b/);
-    const subGuestMatch = text.match(/\b(bot|bớt|giam|giảm)\s+(\d+)\s*(nguoi|người|khach|khách)\b/);
-    const setGuestMatch = text.match(/\b(doi sang|đổi sang|doi thanh|đổi thành)\s+(\d+)\s*(nguoi|người|khach|khách)\b/);
+    const addGuestMatch = text.match(new RegExp(String.raw`\b(them|thêm|tang them)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
+    const subGuestMatch = text.match(new RegExp(String.raw`\b(bot|bớt|giam|giảm)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
+    const setGuestMatch = text.match(new RegExp(String.raw`\b(doi sang|đổi sang|doi thanh|đổi thành|chuyen sang)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
 
     const curGuests = Number(filters.so_khach || 0);
-    if (addGuestMatch) {
-      filters.so_khach = curGuests + parseInt(addGuestMatch[2], 10);
-    } else if (subGuestMatch) {
-      filters.so_khach = Math.max(1, curGuests - parseInt(subGuestMatch[2], 10));
-    } else if (setGuestMatch) {
-      filters.so_khach = Math.max(1, parseInt(setGuestMatch[2], 10));
+    if (addGuestMatch && parseDeltaNum(addGuestMatch[2]) > 0) {
+      filters.so_khach = curGuests + parseDeltaNum(addGuestMatch[2]);
+    } else if (subGuestMatch && parseDeltaNum(subGuestMatch[2]) > 0) {
+      filters.so_khach = Math.max(1, curGuests - parseDeltaNum(subGuestMatch[2]));
+    } else if (setGuestMatch && parseDeltaNum(setGuestMatch[2]) > 0) {
+      filters.so_khach = Math.max(1, parseDeltaNum(setGuestMatch[2]));
     }
 
     return filters;
@@ -1469,8 +1534,8 @@ export class AIService {
       return "Ưu tiên vị trí gần hơn từ nhu cầu trước";
     }
 
-    if (/(doi ngay|đổi ngày|doi sang|đổi sang|cuoi tuan|cuối tuần|ngay mai|ngày mai|ngay kia|ngày kia)/.test(text)) {
-      return "Đổi thời gian lưu trú từ nhu cầu trước";
+    if (/(doi ngay|đổi ngày|doi sang|đổi sang|doi thanh|chuyen sang|them\s+(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:dem|ngay|nguoi|khach)|bot\s+(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:dem|ngay|nguoi|khach)|cuoi tuan|cuối tuần|ngay mai|ngày mai|ngay kia|ngày kia)/.test(text)) {
+      return "Đổi thời gian hoặc quy mô lưu trú từ nhu cầu trước";
     }
 
     if (/(rong hon|rộng hơn|family|gia dinh|gia đình|tre em|trẻ em)/.test(text)) {

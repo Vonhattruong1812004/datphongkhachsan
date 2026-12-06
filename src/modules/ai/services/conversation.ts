@@ -76,9 +76,9 @@ export function conversationalReply(message: string, filters: Partial<SearchBook
   if (/^(bat dau lai|tim chuyen khac|lam lai tu dau|xoa ngu canh|new search|tim lai|tim lai tu dau)$/.test(text)) {
     return { kind: "reset", text: "Mình cùng lên kế hoạch mới nhé. Bạn muốn đi đâu lần này?", suggestions, resetContext: true };
   }
-  // Context refinement shortcut — để booking flow xử lý ("thêm 1 đêm", "đổi 3 đêm", "bớt 1 người"…)
-  if (hasContext && /\b(them|doi sang|giam|bo bot|thay doi)\b/.test(text)
-    && /\b(\d+)\s*(dem|nguoi|khach|ngay)\b/.test(text)) {
+  // Context refinement shortcut — để booking flow xử lý ("thêm 1 đêm", "thêm hai đêm", "đổi 3 đêm", "bớt một người"…)
+  if (hasContext && /\b(them|doi sang|doi thanh|giam|bot|bo bot|thay doi)\b/.test(text)
+    && /\b(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s*(dem|nguoi|khach|ngay)\b/.test(text)) {
     return null;
   }
   // Câu hỏi dạng "còn phòng không?" hoặc "phòng nào đẹp nhất?" → booking flow

@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento4" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento5" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -1337,6 +1337,44 @@
         const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
         const topPromoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
         return roomLink(top.id, tripFilters, topPromoId, false);
+      },
+      getAlternatives: () => {
+        const payload = window.bentoAiConcierge.getLatestPayload();
+        return Array.isArray(payload?.recommendations?.alternatives) ? payload.recommendations.alternatives : [];
+      },
+      getAlternativeBookHref: (altIndex = 0, direct = true) => {
+        const payload = window.bentoAiConcierge.getLatestPayload();
+        const alts = Array.isArray(payload?.recommendations?.alternatives) ? payload.recommendations.alternatives : [];
+        const chosen = alts[altIndex];
+        if (!chosen?.id) return "";
+        renderServices = getLatestServiceRequests();
+        const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+        const promoId = Number(chosen.recommendation?.deal?.promotionId || 0) || null;
+        return roomLink(chosen.id, tripFilters, promoId, direct);
+      },
+      promoteAlternative: (altIndex = 0) => {
+        const items = readHistory();
+        for (let index = items.length - 1; index >= 0; index -= 1) {
+          const payload = items[index]?.payload;
+          const alts = payload?.recommendations?.alternatives;
+          if (items[index]?.role === "assistant" && Array.isArray(alts) && alts[altIndex]) {
+            const prevTop = payload.recommendations.top_pick;
+            const nextTop = alts[altIndex];
+            const nextAlts = alts.filter((_, idx) => idx !== altIndex);
+            if (prevTop) nextAlts.unshift(prevTop);
+            payload.recommendations.top_pick = nextTop;
+            payload.recommendations.alternatives = nextAlts;
+            if (payload.dialogue_context) payload.dialogue_context.last_room_id = Number(nextTop.id);
+            writeHistory(items);
+            renderHistory();
+            return nextTop;
+          }
+        }
+        return null;
+      },
+      getGroupBookingHref: () => {
+        const payload = window.bentoAiConcierge.getLatestPayload();
+        return payload?.group_booking?.href || "";
       }
     };
   })();
@@ -1876,6 +1914,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento3" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento5" defer></script><% } %>
 </body>
 </html>
