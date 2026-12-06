@@ -648,6 +648,15 @@
         .join(",");
     }
 
+    function suggestedServicesChips(payload) {
+      const suggestions = Array.isArray(payload?.recommendations?.booking_decision?.serviceSuggestions)
+        ? payload.recommendations.booking_decision.serviceSuggestions
+        : [];
+      const selectedIds = new Set((Array.isArray(payload?.service_requests) ? payload.service_requests : []).map((s) => Number(s.service_id)));
+      const available = suggestions.filter((s) => Number(s.id) > 0 && !selectedIds.has(Number(s.id))).slice(0, 3);
+      if (!available.length) return "";
+      return `<div class="floating-assist__service-suggest" style="margin-top:10px;"><small style="display:block;margin-bottom:6px;font-weight:600;color:#235276;">✨ Dịch vụ gợi ý thêm (bấm để chèn vào đơn):</small><div class="floating-assist__starter-grid" style="margin-top:4px;">${available.map((s) => `<button type="button" class="floating-assist__starter" style="min-height:32px;padding:5px 10px;font-size:12px;" data-ai-starter="${escapeHtml(`Thêm dịch vụ ${s.name}`)}">+ ${escapeHtml(s.name)}${s.priceFormatted ? ` (${escapeHtml(s.priceFormatted)})` : ""}</button>`).join("")}</div></div>`;
+    }
     function serviceNote(payload, cta) {
       const list = Array.isArray(payload?.service_requests) ? payload.service_requests : [];
       if (!list.length) {
@@ -767,6 +776,7 @@
           <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, true))}">Đặt ngay</a><a class="floating-assist__action" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, false))}">Xem chi tiết</a></div>
           ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? `ngày ở ${escapeHtml(formatTripDate(filters.ngay_nhan))} → ${escapeHtml(formatTripDate(filters.ngay_tra))}` : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
           ${serviceNote(payload, true)}
+          ${suggestedServicesChips(payload)}
           <details class="floating-assist__response-details" ${payload.recommendations?.decision_profile?.refinementIntent ? "open" : ""}><summary>Lý do gợi ý & lựa chọn khác</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
             ${risks.length ? `<p>${escapeHtml(risks.join(" "))}</p>` : ""}

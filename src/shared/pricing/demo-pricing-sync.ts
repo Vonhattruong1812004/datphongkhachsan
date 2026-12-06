@@ -40,6 +40,28 @@ export async function syncDemoMicroPricing() {
     }
 
     await query(`
+      INSERT INTO dichvu (tendichvu, giadichvu, mota, trangthai)
+      SELECT v.tendichvu, v.giadichvu, v.mota, 'HoatDong'
+      FROM (VALUES
+        ('Buffet ăn sáng nhà hàng', 12000, 'Buffet sáng đa dạng món Việt và Á – Âu phục vụ tại nhà hàng.'),
+        ('Phục vụ ăn uống tại phòng', 18000, 'Thực đơn món nóng, điểm tâm và đồ uống phục vụ tận phòng lưu trú.'),
+        ('Set hải sản & BBQ tối', 26000, 'Bữa tối hải sản tươi và đồ nướng BBQ cho cặp đôi hoặc gia đình.'),
+        ('Thuê xe đạp dạo biển', 8000, 'Xe đạp dạo cung đường ven biển và quanh khuôn viên khách sạn.'),
+        ('Giường phụ (Extra Bed)', 16000, 'Kê thêm giường phụ tiêu chuẩn kèm bộ chăn gối trong phòng.'),
+        ('Nhận phòng sớm / Trả phòng muộn', 14000, 'Hỗ trợ linh hoạt giờ check-in sớm hoặc check-out trễ theo lịch trống.')
+      ) AS v(tendichvu, giadichvu, mota)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM dichvu dv WHERE LOWER(TRIM(dv.tendichvu)) = LOWER(TRIM(v.tendichvu))
+      )
+    `).catch(() => undefined);
+
+    await query(`
+      UPDATE dichvu
+      SET tendichvu = 'Thay chăn ga mới'
+      WHERE LOWER(TRIM(tendichvu)) = 'thay chăn'
+    `).catch(() => undefined);
+
+    await query(`
       UPDATE dichvu
       SET giadichvu = 2000 + ((madichvu % 8) * 2000)
       WHERE giadichvu > 30000 OR giadichvu < 1000

@@ -1023,7 +1023,11 @@ export class AIService {
   }
 
   private async extractFiltersFromMessage(message: string): Promise<Partial<SearchBookingInput>> {
-    const text = message.toLowerCase();
+    const text = message
+      .toLowerCase()
+      .replace(/\bngyaf\b|\bngayf\b|\bngaỳ\b/gi, "ngày")
+      .replace(/\bdemf\b|\bddeem\b|\bddem\b/gi, "đêm")
+      .replace(/\bnguoif\b|\bnguowif\b|\bngừoi\b/gi, "người");
     const normalizedText = this.normalizeForAi(text);
     const filters: Partial<SearchBookingInput> = {};
     const cities = await this.getKnownCities();
@@ -2908,7 +2912,7 @@ export class AIService {
         : readinessScore >= 68
           ? "ready_with_caution"
           : "compare_options";
-    const serviceSuggestions = await this.loadBookingServiceSuggestions(filters, topPick);
+    const serviceSuggestions = await this.loadBookingServiceSuggestions(filters, topPick, profile);
     const uniqueRiskFlags = Array.from(new Set(riskFlags)).slice(0, 5);
     const uniquePolicyNotes = Array.from(new Set(policyNotes)).slice(0, 6);
     const stayNights = Math.max(1, profile.stayNights || 1);
@@ -3156,7 +3160,11 @@ export class AIService {
     };
   }
 
-  private async loadBookingServiceSuggestions(filters: SearchBookingInput, topPick: ScoredRoom | null): Promise<BookingServiceSuggestion[]> {
+  private async loadBookingServiceSuggestions(
+    filters: SearchBookingInput,
+    topPick: ScoredRoom | null,
+    profile?: BookingDecisionProfile
+  ): Promise<BookingServiceSuggestion[]> {
     if (!topPick) return [];
 
     const result = await query<{
@@ -3175,22 +3183,40 @@ export class AIService {
         LEFT JOIN chitietdichvu ctdv ON ctdv.madichvu = dv.madichvu
         WHERE COALESCE(dv.trangthai, 'HoatDong') = 'HoatDong'
         GROUP BY dv.madichvu, dv.tendichvu, dv.giadichvu
-        ORDER BY "usageCount" DESC, dv.giadichvu ASC, dv.tendichvu ASC
-        LIMIT 3
       `
     );
 
-    return result.rows.map((item) => {
-      const normalized = this.normalizeForAi(item.name);
+    const tags = profile?.experienceTags || [];
+    const intent = profile?.travelerIntent || "unknown";
+    const wantsFood = intent === "foodie" || tags.includes("amenity:breakfast");
+    const wantsBeachOrRelax = intent === "beach" || intent === "wellness" || tags.includes("near:beach") || tags.includes("amenity:spa");
+    const wantsFamilyOrGroup = intent === "family" || Number(filters.so_khach || 0) >= 3;
+
+    const scored = result.rows
+      .map((item) => {
+        const normalized = this.normalizeForAi(item.name);
+        let relevance = Math.min(8, Number(item.usageCount || 0));
+        if (wantsFood && /buffet|an sang|bua sang|an uong|hai san|bbq|tra chieu/.test(normalized)) relevance += 36;
+        else if (wantsFood && /thuc an|nuoc uong/.test(normalized)) relevance += 20;
+        if (wantsBeachOrRelax && /tra chieu|xe dap|spa|massage|bua sang|hai san/.test(normalized)) relevance += 20;
+        if (wantsFamilyOrGroup && /dua don|buffet|hai san|giuong phu|an uong/.test(normalized)) relevance += 18;
+        if (/buffet an sang|an uong|dua don san bay|spa|tra chieu|xe may/.test(normalized)) relevance += 6;
+        return { ...item, normalized, relevance };
+      })
+      .sort((a, b) => b.relevance - a.relevance || Number(a.price) - Number(b.price))
+      .slice(0, 4);
+
+    return scored.map((item) => {
+      const normalized = item.normalized;
       const reason = /dua don|san bay|xe/.test(normalized)
-        ? "Hợp nếu khách cần di chuyển tới khách sạn đúng giờ check-in."
-        : /an sang|nha hang|buffet/.test(normalized)
-          ? "Hợp để chốt trải nghiệm ăn uống trước khi đến."
+        ? "Thuận tiện di chuyển tới khách sạn hoặc dạo quanh điểm đến."
+        : /an sang|buffet|an uong|hai san|bbq|tra chieu|thuc an/.test(normalized)
+          ? "Phù hợp nhu cầu ăn uống & ẩm thực ngay tại nơi lưu trú."
           : /spa|massage/.test(normalized)
             ? "Hợp với kỳ nghỉ dưỡng hoặc khách muốn thư giãn thêm."
             : filters.so_khach > 2
-              ? "Hợp cho nhóm khách/family cần chuẩn bị dịch vụ trước."
-              : "Có thể đặt kèm sau khi chốt phòng nếu khách có nhu cầu.";
+              ? "Hợp cho nhóm khách/gia đình cần chuẩn bị tiện ích trước."
+              : "Có thể đặt kèm ngay trên phiếu đặt phòng.";
 
       return {
         id: item.id,

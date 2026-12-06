@@ -25,7 +25,7 @@ export function normalizeServiceText(value: string): string {
  * Lets "ăn sáng" match "Bữa sáng nổi trên hồ bơi" and "xe đón sân bay" match "Đưa đón sân bay".
  */
 const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
-  { phrases: ["dua don", "don san bay", "ra san bay", "xe san bay", "xe don", "airport", "dua ra san bay"], anchors: ["dua don"] },
+  { phrases: ["dua don", "don san bay", "ra san bay", "xe san bay", "xe don", "airport", "dua ra san bay", "xe dua don"], anchors: ["dua don"] },
   { phrases: ["spa"], anchors: ["spa"] },
   { phrases: ["massage", "mat xa", "xoa bop"], anchors: ["massage"] },
   { phrases: ["giat ui", "giat la", "giat do", "ui do", "laundry"], anchors: ["giat"] },
@@ -34,11 +34,16 @@ const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
   { phrases: ["nuoc uong", "nuoc suoi", "nuoc dong chai", "nuoc loc", "chai nuoc"], anchors: ["nuoc uong"] },
   { phrases: ["hanh ly", "gui do", "giu do", "ky gui", "luggage"], anchors: ["hanh ly"] },
   { phrases: ["thuc an nhanh", "do an nhanh", "an vat", "mi ly", "fast food"], anchors: ["thuc an nhanh"] },
+  { phrases: ["an toi", "bua toi", "hai san", "bbq", "tiec nuong", "do nuong"], anchors: ["hai san", "bbq", "an uong", "thuc an nhanh"] },
+  { phrases: ["an uong", "do an", "bua an", "phuc vu an uong", "am thuc", "nha hang", "mon an"], anchors: ["an uong", "thuc an nhanh", "bua sang", "tra chieu"] },
   { phrases: ["thay chan", "chan moi", "doi chan", "them chan"], anchors: ["chan"] },
   { phrases: ["tra chieu", "afternoon tea"], anchors: ["tra chieu"] },
   { phrases: ["trang tri phong", "trang tri"], anchors: ["trang tri"] },
   { phrases: ["thue xe may", "xe may", "xe tay ga", "motorbike"], anchors: ["xe may"] },
-  { phrases: ["bua sang", "an sang", "breakfast", "floating breakfast"], anchors: ["bua sang", "an sang"] }
+  { phrases: ["thue xe dap", "xe dap", "dap xe"], anchors: ["xe dap"] },
+  { phrases: ["giuong phu", "them giuong", "extra bed", "ke them nem"], anchors: ["giuong phu"] },
+  { phrases: ["nhan phong som", "check in som", "checkin som", "tra phong muon", "check out muon", "checkout muon"], anchors: ["nhan phong som", "tra phong muon"] },
+  { phrases: ["bua sang", "an sang", "buffet sang", "buffet", "breakfast", "floating breakfast"], anchors: ["buffet an sang", "bua sang", "an sang"] }
 ];
 
 const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khoi|bo|huy|ko can|ko|khong)\s+(?:them\s+|dich vu\s+|dat\s+)?$/;
