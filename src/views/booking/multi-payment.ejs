@@ -9,8 +9,20 @@
   const multiBackParams = new URLSearchParams();
   if (booking?.ngay_nhan) multiBackParams.set("ngay_nhan", String(booking.ngay_nhan));
   if (booking?.ngay_tra) multiBackParams.set("ngay_tra", String(booking.ngay_tra));
+  if (booking?.so_nguoi) multiBackParams.set("so_khach", String(booking.so_nguoi));
   const backSearchUrl = `/booking/search${multiBackParams.toString() ? `?${multiBackParams.toString()}` : ""}`;
-  const editMultiUrl = `/booking/multi${multiBackParams.toString() ? `?${multiBackParams.toString()}` : ""}`;
+  const editMultiParams = new URLSearchParams(multiBackParams);
+  if (booking?.ten_khach) editMultiParams.set("ten_khach", String(booking.ten_khach));
+  if (booking?.sdt) editMultiParams.set("sdt", String(booking.sdt));
+  if (booking?.cccd) editMultiParams.set("cccd", String(booking.cccd));
+  if (booking?.email) editMultiParams.set("email", String(booking.email));
+  if (booking?.ma_km) editMultiParams.set("ma_km", String(booking.ma_km));
+  if (Array.isArray(preview?.rooms)) {
+    preview.rooms.forEach((r) => {
+      if (r?.id) editMultiParams.append("room_ids", String(r.id));
+    });
+  }
+  const editMultiUrl = `/booking/multi${editMultiParams.toString() ? `?${editMultiParams.toString()}` : ""}`;
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
   const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
