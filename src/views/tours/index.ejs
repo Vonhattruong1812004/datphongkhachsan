@@ -79,15 +79,15 @@
 <style>
   .tour-page {
     min-height: calc(100vh - 76px);
-    padding: 24px 0 68px;
+    padding: 20px 0 44px;
     background: #f5f7fa;
     color: #102033;
   }
   .tour-shell {
-    width: min(1140px, calc(100vw - 32px));
+    width: min(1380px, calc(100vw - 40px));
     margin: 0 auto;
     display: grid;
-    gap: 20px;
+    gap: 18px;
   }
   .tour-hero {
     position: relative;
@@ -316,9 +316,43 @@
 
   .tour-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 18px;
     align-items: stretch;
+  }
+  .tour-grid > .tour-card {
+    grid-column: span 4;
+  }
+  /* Auto-balance incomplete trailing rows so scrolling down never shows blank empty grid cells */
+  .tour-grid > .tour-card:nth-last-child(2):nth-child(3n + 1),
+  .tour-grid > .tour-card:last-child:nth-child(3n + 2) {
+    grid-column: span 6;
+  }
+  .tour-grid > .tour-card:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(280px, 420px) minmax(0, 1fr);
+  }
+  .tour-grid > .tour-card:last-child:nth-child(3n + 1) .tour-card__media {
+    height: 100%;
+    min-height: 240px;
+  }
+  @media (max-width: 980px) {
+    .tour-grid > .tour-card,
+    .tour-grid > .tour-card:nth-last-child(2):nth-child(3n + 1),
+    .tour-grid > .tour-card:last-child:nth-child(3n + 2) {
+      grid-column: span 6;
+    }
+    .tour-grid > .tour-card:last-child:nth-child(2n + 1) {
+      grid-column: 1 / -1;
+      display: flex;
+    }
+  }
+  @media (max-width: 680px) {
+    .tour-grid > .tour-card {
+      grid-column: 1 / -1 !important;
+      display: flex !important;
+    }
   }
   .tour-card {
     border: 1px solid #dbe3ec !important;
@@ -464,9 +498,6 @@
     .tour-filter__submit {
       grid-column: 1 / -1;
     }
-    .tour-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
   @media (max-width: 680px) {
     .tour-hero {
@@ -476,8 +507,7 @@
     .tour-filter {
       padding: 16px;
     }
-    .tour-filter form,
-    .tour-grid {
+    .tour-filter form {
       grid-template-columns: 1fr;
     }
   }

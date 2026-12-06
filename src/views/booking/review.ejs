@@ -32,10 +32,11 @@
 %>
 <style>
   body{background:linear-gradient(180deg,#eef5fd 0%,#f8fbff 180px,#ffffff 100%)!important;color:#0f172a}
-  .review-shell{max-width:1180px;margin:0 auto;padding:18px 18px 64px;display:grid;gap:16px}
-  .review-card{border:1px solid #d8e5f3;border-radius:16px;background:#ffffff;box-shadow:0 8px 24px rgba(15,36,66,.06);padding:24px}
-  .review-hero{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:center}
-  .review-img{width:100%;height:220px;object-fit:cover;border-radius:14px;background:#e2e8f0;display:block}
+  .review-shell{max-width:1340px;margin:0 auto;padding:14px 20px 42px;display:grid;gap:16px}
+  .review-card{border:1px solid #d8e5f3;border-radius:16px;background:#ffffff;box-shadow:0 8px 24px rgba(15,36,66,.06);padding:22px;display:flex;flex-direction:column}
+  .review-hero{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:center}
+  .review-workspace{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(360px,.9fr);gap:20px;align-items:stretch}
+  .review-img{width:100%;height:186px;object-fit:cover;border-radius:14px;background:#e2e8f0;display:block}
   .review-chip{display:inline-flex;border-radius:999px;padding:5px 12px;background:#eff6ff;border:1px solid #bfdbfe;color:#0057b8;font-size:12.5px;font-weight:800}
   .review-card h1{margin:10px 0 8px;color:#0f2442;font-size:clamp(24px,2.8vw,32px);line-height:1.2;letter-spacing:-.02em}
   .review-card h2{margin:10px 0 6px;color:#0f2442;font-size:21px;line-height:1.3}
@@ -54,9 +55,10 @@
   .review-line--total{border:1px solid #cbd5e1;border-radius:12px;background:#f1f5f9;padding:14px 16px;color:#0f2442;font-size:16.5px;font-weight:800}
   .review-line--deposit{border:1px solid #a7f3d0;border-radius:12px;background:#ecfdf5;padding:14px 16px;color:#065f46;font-size:17.5px;font-weight:800}
   .review-line--deposit strong{color:#047857;font-size:19px}
-  .review-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .review-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto;padding-top:18px}
   .review-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;border:1px solid #cfd8e3;background:#ffffff;color:#0f2442;padding:10px 16px;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer}
   .review-button:hover{background:#f8fafc;border-color:#94a3b8}
+  @media(max-width:960px){.review-workspace{grid-template-columns:1fr}}
   @media(max-width:860px){.review-hero,.review-grid,.review-flow{grid-template-columns:1fr}.review-img{height:200px}}
 </style>
 
@@ -78,60 +80,73 @@
     <img class="review-img" src="<%= room.imageUrl %>" alt="<%= room.loaiPhong %> - phòng <%= room.soPhong %>" />
   </section>
 
-  <section class="review-card">
-    <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
-    <span class="review-chip"><%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
-    <h2><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h2>
-    <div class="review-grid">
-      <div class="review-box"><span>Họ tên người ở</span><strong><%= booking.ten_khach %></strong></div>
-      <div class="review-box"><span>Số điện thoại</span><strong><%= booking.sdt %></strong></div>
-      <div class="review-box"><span>Email nhận phiếu</span><strong><%= booking.email %></strong></div>
-      <div class="review-box"><span>Số CCCD / CMND</span><strong><%= booking.cccd %></strong></div>
-      <div class="review-box"><span>Số người ở</span><strong><%= booking.so_nguoi %> người</strong></div>
-      <div class="review-box"><span>Ngày đến → Ngày về</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
-    </div>
-    <div class="review-total">
-      <div class="review-line"><span>Giá phòng 1 đêm</span><strong><%= Number(summary.unitPrice).toLocaleString("vi-VN") %> đ / đêm</strong></div>
-      <div class="review-line"><span>Số đêm nghỉ</span><strong><%= summary.nights %> đêm</strong></div>
-      <div class="review-line"><span>Tiền phòng (<%= summary.nights %> đêm)</span><strong><%= summary.subtotalFormatted %></strong></div>
-      <% if (preview.services && preview.services.length) { %>
-        <% preview.services.forEach((service) => { %>
-          <div class="review-line"><span>Dịch vụ thêm: <%= service.name %> × <%= service.quantity %></span><strong><%= service.amountFormatted %></strong></div>
-        <% }) %>
-      <% } %>
-      <div class="review-line"><span>Tổng tiền dịch vụ thêm</span><strong><%= summary.serviceAmountFormatted %></strong></div>
-      <div class="review-line"><span>Được giảm giá</span><strong><%= preview.promotion ? `${preview.promotion.maGiamGia ? `${preview.promotion.maGiamGia} · ` : ""}${preview.promotion.tenChuongTrinh}` : "Không áp dụng" %> · -<%= summary.discountFormatted %></strong></div>
-      <div class="review-line review-line--total"><span>Tổng hóa đơn trọn gói</span><strong><%= summary.totalFormatted %></strong></div>
-      <div class="review-line review-line--deposit"><span>Số tiền cần đặt cọc ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
-      <div class="review-line"><span>Số tiền còn lại thanh toán khi trả phòng (Check-out)</span><strong><%= remainingFormatted %></strong></div>
-    </div>
-
-    <form method="post" action="/booking/rooms/<%= room.id %>" id="reviewBookingForm">
-      <% Object.entries(filters || {}).forEach(([key, value]) => { %>
-        <% if (!["ngay_nhan", "ngay_tra"].includes(key)) { %>
-          <input type="hidden" name="<%= key %>" value="<%= value %>" />
-        <% } %>
-      <% }) %>
-      <input type="hidden" name="ten_khach" value="<%= booking.ten_khach %>" />
-      <input type="hidden" name="cccd" value="<%= booking.cccd %>" />
-      <input type="hidden" name="sdt" value="<%= booking.sdt %>" />
-      <input type="hidden" name="email" value="<%= booking.email %>" />
-      <input type="hidden" name="so_nguoi" value="<%= booking.so_nguoi %>" />
-      <input type="hidden" name="ngay_nhan" value="<%= booking.ngay_nhan %>" />
-      <input type="hidden" name="ngay_tra" value="<%= booking.ngay_tra %>" />
-      <input type="hidden" name="ma_km" value="<%= booking.ma_km || "" %>" />
-      <input type="hidden" name="use_existing_customer" value="<%= booking.use_existing_customer ? "1" : "" %>" />
-      <input type="hidden" name="services_json" value="<%= JSON.stringify(booking.services || []) %>" />
+  <div class="review-workspace">
+    <section class="review-card">
+      <div>
+        <%- include("../partials/room-image-note", { imageUrl: room.imageUrl }) %>
+        <span class="review-chip"><%= fmtLoc(room.tinhThanh) %> · <%= fmtHotel(room.khachSan) %></span>
+        <h2><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h2>
+        <p class="review-muted" style="margin-top:4px">Thông tin khách nhận phòng và lịch lưu trú sẽ được in trực tiếp lên phiếu xác nhận gửi qua Email:</p>
+      </div>
+      <div class="review-grid">
+        <div class="review-box"><span>Họ tên người ở</span><strong><%= booking.ten_khach %></strong></div>
+        <div class="review-box"><span>Số điện thoại</span><strong><%= booking.sdt %></strong></div>
+        <div class="review-box"><span>Email nhận phiếu</span><strong><%= booking.email %></strong></div>
+        <div class="review-box"><span>Số CCCD / CMND</span><strong><%= booking.cccd %></strong></div>
+        <div class="review-box"><span>Số người ở</span><strong><%= booking.so_nguoi %> người</strong></div>
+        <div class="review-box"><span>Ngày đến → Ngày về</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
+      </div>
+      <div style="margin-top:16px;padding:13px 15px;border-radius:12px;background:#f8fbff;border:1px solid #dbeafe;font-size:13.5px;color:#1e3a8a;line-height:1.55">
+        <strong>Cam kết minh bạch:</strong> Phòng được khóa giữ chỗ riêng cho bạn trong <strong>10 phút</strong> ngay khi tạo mã QR. Email xác nhận &amp; tài khoản tra cứu sẽ được gửi tự động ngay sau khi chuyển khoản.
+      </div>
       <div class="review-actions">
         <a class="review-button" href="<%= editFormUrl %>">← Sửa lại thông tin</a>
         <a class="review-button" href="<%= roomDetailUrl %>">Xem lại phòng</a>
         <a class="review-button" href="<%= backSearchUrl %>">Đổi sang phòng khác</a>
       </div>
-      <div class="booking-payment-action booking-payment-action--inline">
-        <button type="submit" form="reviewBookingForm" name="btn_action" value="confirm">Đúng thông tin · Lấy mã QR đặt cọc 50% →</button>
+    </section>
+
+    <aside class="review-card">
+      <span class="review-chip">Bảng đối soát chi phí</span>
+      <h2>Chi tiết thanh toán &amp; Đặt cọc</h2>
+      <div class="review-total" style="margin-top:12px;padding-top:12px">
+        <div class="review-line"><span>Giá phòng 1 đêm</span><strong><%= Number(summary.unitPrice).toLocaleString("vi-VN") %> đ / đêm</strong></div>
+        <div class="review-line"><span>Số đêm nghỉ</span><strong><%= summary.nights %> đêm</strong></div>
+        <div class="review-line"><span>Tiền phòng (<%= summary.nights %> đêm)</span><strong><%= summary.subtotalFormatted %></strong></div>
+        <% if (preview.services && preview.services.length) { %>
+          <% preview.services.forEach((service) => { %>
+            <div class="review-line"><span>Dịch vụ thêm: <%= service.name %> × <%= service.quantity %></span><strong><%= service.amountFormatted %></strong></div>
+          <% }) %>
+        <% } %>
+        <div class="review-line"><span>Tổng tiền dịch vụ thêm</span><strong><%= summary.serviceAmountFormatted %></strong></div>
+        <div class="review-line"><span>Được giảm giá</span><strong><%= preview.promotion ? `${preview.promotion.maGiamGia ? `${preview.promotion.maGiamGia} · ` : ""}${preview.promotion.tenChuongTrinh}` : "Không áp dụng" %> · -<%= summary.discountFormatted %></strong></div>
+        <div class="review-line review-line--total"><span>Tổng hóa đơn trọn gói</span><strong><%= summary.totalFormatted %></strong></div>
+        <div class="review-line review-line--deposit"><span>Số tiền cần đặt cọc ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
+        <div class="review-line"><span>Số tiền còn lại thanh toán khi trả phòng (Check-out)</span><strong><%= remainingFormatted %></strong></div>
       </div>
-    </form>
-  </section>
+
+      <form method="post" action="/booking/rooms/<%= room.id %>" id="reviewBookingForm" style="margin-top:auto;padding-top:14px">
+        <% Object.entries(filters || {}).forEach(([key, value]) => { %>
+          <% if (!["ngay_nhan", "ngay_tra"].includes(key)) { %>
+            <input type="hidden" name="<%= key %>" value="<%= value %>" />
+          <% } %>
+        <% }) %>
+        <input type="hidden" name="ten_khach" value="<%= booking.ten_khach %>" />
+        <input type="hidden" name="cccd" value="<%= booking.cccd %>" />
+        <input type="hidden" name="sdt" value="<%= booking.sdt %>" />
+        <input type="hidden" name="email" value="<%= booking.email %>" />
+        <input type="hidden" name="so_nguoi" value="<%= booking.so_nguoi %>" />
+        <input type="hidden" name="ngay_nhan" value="<%= booking.ngay_nhan %>" />
+        <input type="hidden" name="ngay_tra" value="<%= booking.ngay_tra %>" />
+        <input type="hidden" name="ma_km" value="<%= booking.ma_km || "" %>" />
+        <input type="hidden" name="use_existing_customer" value="<%= booking.use_existing_customer ? "1" : "" %>" />
+        <input type="hidden" name="services_json" value="<%= JSON.stringify(booking.services || []) %>" />
+        <div class="booking-payment-action booking-payment-action--inline" style="margin-top:0">
+          <button type="submit" form="reviewBookingForm" name="btn_action" value="confirm" style="width:100%">Đúng thông tin · Lấy mã QR đặt cọc 50% →</button>
+        </div>
+      </form>
+    </aside>
+  </div>
 </main>
 <%- include("../partials/customer-background") %>
 <%- include("../partials/footer") %>
