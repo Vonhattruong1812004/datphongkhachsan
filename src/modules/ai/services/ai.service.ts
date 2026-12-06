@@ -2817,7 +2817,7 @@ export class AIService {
 
   private hasSuspiciousRoomPrice(room: Pick<SearchRoomRow, "gia">) {
     const price = Number(room.gia || 0);
-    return price > 0 && price < 100000;
+    return price > 0 && price < 1000;
   }
 
   private findBestPromotionDeal(

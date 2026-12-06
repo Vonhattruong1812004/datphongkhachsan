@@ -804,8 +804,6 @@ export class BookingService {
       const tolerance = filters.gia_goi_y < 100000
         ? Math.max(3000, filters.gia_goi_y * 0.25)
         : Math.max(200000, filters.gia_goi_y * 0.25);
-      params.push(Math.max(0, filters.gia_goi_y - tolerance));
-      where.push(`p.gia >= $${params.length}`);
       params.push(filters.gia_goi_y + tolerance);
       where.push(`p.gia <= $${params.length}`);
     }
