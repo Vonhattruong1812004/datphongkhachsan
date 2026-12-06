@@ -28,6 +28,21 @@ const inFlightCustomerHoldFinalizations = new Map<number, Promise<{
   customerAccount?: CustomerBookingAccount | null;
   message: string;
 }>>();
+let customerHoldCreationChain: Promise<void> = Promise.resolve();
+
+async function withCustomerHoldCreationLock<T>(task: () => Promise<T>): Promise<T> {
+  const prev = customerHoldCreationChain;
+  let release!: () => void;
+  customerHoldCreationChain = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  try {
+    return await task();
+  } finally {
+    release();
+  }
+}
 
 function firstFormValue(value: unknown) {
   if (Array.isArray(value)) {
@@ -1327,71 +1342,75 @@ export class BookingService {
   }
 
   async createCustomerBookingPaymentHold(rawInput: unknown, preferredCustomerId = 0, excludeHoldIds?: number | Iterable<number>) {
-    const preview = await this.previewBooking(rawInput, excludeHoldIds);
-    const customerDecision = await this.prepareGuestBookingCustomer(preview.booking, preferredCustomerId);
-    const previewForHold = {
-      ...preview,
-      booking: customerDecision.booking as BookingPreviewInput
-    };
-    const hold = customerBookingHoldStore.create(previewForHold.booking, customerDecision.preferredCustomerId, {
-      roomAmount: preview.summary.subtotal,
-      serviceAmount: preview.summary.serviceAmount,
-      discountAmount: preview.summary.discount,
-      total: preview.summary.total,
-      depositAmount: preview.summary.depositAmount
-    });
-    await this.expireSupersededCustomerHolds(excludeHoldIds, hold.id);
-    await sepayHoldRepository.saveCustomerHold(hold);
+    return withCustomerHoldCreationLock(async () => {
+      const preview = await this.previewBooking(rawInput, excludeHoldIds);
+      const customerDecision = await this.prepareGuestBookingCustomer(preview.booking, preferredCustomerId);
+      const previewForHold = {
+        ...preview,
+        booking: customerDecision.booking as BookingPreviewInput
+      };
+      const hold = customerBookingHoldStore.create(previewForHold.booking, customerDecision.preferredCustomerId, {
+        roomAmount: preview.summary.subtotal,
+        serviceAmount: preview.summary.serviceAmount,
+        discountAmount: preview.summary.discount,
+        total: preview.summary.total,
+        depositAmount: preview.summary.depositAmount
+      });
+      await this.expireSupersededCustomerHolds(excludeHoldIds, hold.id);
+      await sepayHoldRepository.saveCustomerHold(hold);
 
-    return {
-      holdId: hold.id,
-      status: hold.status,
-      content: hold.content,
-      roomId: hold.roomId,
-      expiresAt: hold.expiresAt,
-      paymentPending: true,
-      paymentTransfer: buildSepayTransferPayload(hold.id, preview.summary.depositAmount),
-      preview: previewForHold,
-      total: preview.summary.total,
-      depositAmount: preview.summary.depositAmount,
-      totalFormatted: preview.summary.totalFormatted,
-      depositAmountFormatted: preview.summary.depositAmountFormatted,
-      message: "Da tao QR giu phong 10 phut. Thanh toan coc 50% de tao booking."
-    };
+      return {
+        holdId: hold.id,
+        status: hold.status,
+        content: hold.content,
+        roomId: hold.roomId,
+        expiresAt: hold.expiresAt,
+        paymentPending: true,
+        paymentTransfer: buildSepayTransferPayload(hold.id, preview.summary.depositAmount),
+        preview: previewForHold,
+        total: preview.summary.total,
+        depositAmount: preview.summary.depositAmount,
+        totalFormatted: preview.summary.totalFormatted,
+        depositAmountFormatted: preview.summary.depositAmountFormatted,
+        message: "Da tao QR giu phong 10 phut. Thanh toan coc 50% de tao booking."
+      };
+    });
   }
 
   async createCustomerMultiRoomPaymentHold(rawInput: unknown, preferredCustomerId = 0, excludeHoldIds?: number | Iterable<number>) {
-    const preview = await this.previewMultiRoomBooking(rawInput, excludeHoldIds);
-    const customerDecision = await this.prepareGuestBookingCustomer(preview.booking, preferredCustomerId);
-    const previewForHold = {
-      ...preview,
-      booking: customerDecision.booking as BookingMultiRoomInput
-    };
-    const hold = customerBookingHoldStore.createMulti(previewForHold.booking, customerDecision.preferredCustomerId, {
-      roomAmount: preview.summary.roomAmount,
-      serviceAmount: preview.summary.serviceAmount,
-      discountAmount: preview.summary.discount,
-      total: preview.summary.total,
-      depositAmount: preview.summary.depositAmount
-    });
-    await this.expireSupersededCustomerHolds(excludeHoldIds, hold.id);
-    await sepayHoldRepository.saveCustomerHold(hold);
+    return withCustomerHoldCreationLock(async () => {
+      const preview = await this.previewMultiRoomBooking(rawInput, excludeHoldIds);
+      const customerDecision = await this.prepareGuestBookingCustomer(preview.booking, preferredCustomerId);
+      const previewForHold = {
+        ...preview,
+        booking: customerDecision.booking as BookingMultiRoomInput
+      };
+      const hold = customerBookingHoldStore.createMulti(previewForHold.booking, customerDecision.preferredCustomerId, {
+        roomAmount: preview.summary.roomAmount,
+        serviceAmount: preview.summary.serviceAmount,
+        discountAmount: preview.summary.discount,
+        total: preview.summary.total,
+        depositAmount: preview.summary.depositAmount
+      });
+      await this.expireSupersededCustomerHolds(excludeHoldIds, hold.id);
+      await sepayHoldRepository.saveCustomerHold(hold);
 
-    return {
-      holdId: hold.id,
-      status: hold.status,
-      content: hold.content,
-      roomIds: hold.roomIds || [],
-      expiresAt: hold.expiresAt,
-      paymentPending: true,
-      paymentTransfer: buildSepayTransferPayload(hold.id, preview.summary.depositAmount),
-      preview: previewForHold,
-      total: preview.summary.total,
-      depositAmount: preview.summary.depositAmount,
-      totalFormatted: preview.summary.totalFormatted,
-      depositAmountFormatted: preview.summary.depositAmountFormatted,
-      message: "Da tao QR giu phong 10 phut. Thanh toan coc 50% de tao booking."
-    };
+      return {
+        holdId: hold.id,
+        status: hold.status,
+        content: hold.content,
+        roomIds: hold.roomIds || [],
+        expiresAt: hold.expiresAt,
+        paymentPending: true,
+        paymentTransfer: buildSepayTransferPayload(hold.id, preview.summary.depositAmount),
+        preview: previewForHold,
+        total: preview.summary.total,
+        depositAmount: preview.summary.depositAmount,
+        totalFormatted: preview.summary.totalFormatted,
+        depositAmountFormatted: preview.summary.depositAmountFormatted,
+        message: "Da tao QR giu phong 10 phut. Thanh toan coc 50% de tao booking."
+      };
+    });
   }
 
   async getCustomerBookingHoldStatus(holdId: number) {
