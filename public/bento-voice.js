@@ -4,8 +4,11 @@
 
   const ACTIVE_KEY = "bento_voice_active_v1";
   const MUTE_KEY = "bento_voice_muted_v1";
+  const EDIT_TARGET_KEY = "bento_voice_edit_target_v1";
+  const PREV_ROOM_KEY = "bento_voice_prev_room_v1";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+  // ── Vietnamese Normalization & Number / Date Helpers ────────────────────────
   function normalizeVi(raw) {
     return String(raw || "")
       .normalize("NFD")
@@ -31,7 +34,7 @@
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     } catch {}
     el.classList.add("bento-voice-flash");
-    window.setTimeout(() => el.classList.remove("bento-voice-flash"), 1500);
+    window.setTimeout(() => el.classList.remove("bento-voice-flash"), 1600);
   }
 
   function setInputValue(input, value) {
@@ -55,6 +58,46 @@
     tam: "8",
     chin: "9"
   };
+
+  const SPOKEN_SMALL_NUMBERS = {
+    mot: 1, nhat: 1,
+    hai: 2, nhi: 2,
+    ba: 3,
+    bon: 4, tu: 4,
+    nam: 5, lam: 5,
+    sau: 6,
+    bay: 7,
+    tam: 8,
+    chin: 9,
+    muoi: 10
+  };
+
+  // Converts spoken Vietnamese day/count phrases ("mười một" -> "11", "hai mươi lăm" -> "25", "ba" -> "3")
+  function replaceSpokenNumbersInText(normStr) {
+    let s = ` ${String(normStr || "")} `;
+    // 20..31: "hai muoi mot", "ba muoi mot"
+    s = s.replace(/\b(hai|ba)\s+muoi\s+(mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, (_, tens, ones) => {
+      const t = tens === "hai" ? 20 : 30;
+      const o = SPOKEN_SMALL_NUMBERS[ones] || 0;
+      return String(t + o);
+    });
+    s = s.replace(/\b(hai|ba)\s+muoi\b/g, (_, tens) => (tens === "hai" ? "20" : "30"));
+    // 11..19: "muoi mot", "muoi lam"
+    s = s.replace(/\bmuoi\s+(mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, (_, ones) => {
+      return String(10 + (SPOKEN_SMALL_NUMBERS[ones] || 0));
+    });
+    s = s.replace(/\bmuoi\b/g, "10");
+    return s.trim();
+  }
+
+  function parseSpokenWordOrInt(rawToken) {
+    const clean = normalizeVi(rawToken);
+    if (!clean) return 0;
+    if (/^\d+$/.test(clean)) return Number(clean);
+    const converted = replaceSpokenNumbersInText(clean);
+    if (/^\d+$/.test(converted)) return Number(converted);
+    return SPOKEN_SMALL_NUMBERS[clean] || 0;
+  }
 
   function parseSpokenDigits(segment) {
     const raw = String(segment || "");
@@ -100,64 +143,315 @@
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned) ? cleaned : "";
   }
 
+  function formatSpokenVnd(amount) {
+    const num = Math.round(Number(amount || 0));
+    if (!(num > 0)) return "";
+    if (num >= 1000000) {
+      const tr = Math.round((num / 1000000) * 100) / 100;
+      if (Number.isInteger(tr)) return `${tr} triệu đồng`;
+      return `${String(tr).replace(".", " phẩy ")} triệu đồng`;
+    }
+    if (num >= 1000) {
+      return `${Math.round(num / 1000)} nghìn đồng`;
+    }
+    return `${num} đồng`;
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function toIsoDate(dateObj) {
+    return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}`;
+  }
+
+  function formatViDateLabel(isoStr) {
+    const m = String(isoStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(isoStr || "");
+  }
+
+  function buildValidDate(year, month, day) {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const d = new Date(year, month - 1, day);
+    d.setHours(0, 0, 0, 0);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+    return d;
+  }
+
+  function addDays(dateObj, days) {
+    const d = new Date(dateObj.getTime());
+    d.setDate(d.getDate() + days);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  function diffNights(checkinIso, checkoutIso) {
+    const a = new Date(`${checkinIso}T00:00:00`);
+    const b = new Date(`${checkoutIso}T00:00:00`);
+    return Math.max(1, Math.round((b.getTime() - a.getTime()) / 86400000));
+  }
+
+  /**
+   * Parses natural Vietnamese stay dates:
+   * - "từ 11 đến 15", "từ ngày 11 đến ngày 15", "từ mười một đến mười lăm"
+   * - "5 ngày bắt đầu từ ngày 11", "4 đêm từ ngày 11/12", "từ ngày 11 ở 5 ngày"
+   * - "11/12 đến 15/12", "2026-12-11 đến 2026-12-15"
+   * - "đổi sang 3 đêm", "thêm 2 đêm", "ngày mai", "cuối tuần này"
+   */
+  function parseNaturalStayDates(rawText, normText, referenceCheckinIso = "") {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let refBase = today;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(referenceCheckinIso)) {
+      const parsedRef = new Date(`${referenceCheckinIso}T00:00:00`);
+      if (!Number.isNaN(parsedRef.getTime()) && parsedRef >= today) {
+        refBase = parsedRef;
+      }
+    }
+
+    // Convert number words like "mười một", "bốn", "năm" when adjacent to ngày/đêm/tuan (never "tu" which means "từ")
+    let expanded = replaceSpokenNumbersInText(normText);
+    expanded = expanded.replace(
+      /\b(mot|hai|ba|bon|nam|lam|sau|bay|tam|chin)\b(?=\s*(?:ngay|dem|tuan)\b)/g,
+      (m) => String(SPOKEN_SMALL_NUMBERS[m] || m)
+    );
+    expanded = expanded.replace(
+      /(?<=\b(?:ngay|mung|tu|den|toi)\s)(mot|hai|ba|bon|nam|lam|sau|bay|tam|chin)\b/g,
+      (m) => String(SPOKEN_SMALL_NUMBERS[m] || m)
+    );
+
+    const resolveMonthDay = (day, explicitMonth, explicitYear) => {
+      if (explicitMonth) {
+        const y = explicitYear || today.getFullYear();
+        let d = buildValidDate(y, explicitMonth, day);
+        if (d && !explicitYear && d < today) d = buildValidDate(y + 1, explicitMonth, day);
+        return d;
+      }
+      // Infer month from current reference month or today's month
+      let d = buildValidDate(refBase.getFullYear(), refBase.getMonth() + 1, day);
+      if (d && d >= today) return d;
+      d = buildValidDate(today.getFullYear(), today.getMonth() + 1, day);
+      if (d && d >= today) return d;
+      const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+      return buildValidDate(nextMonth.getFullYear(), nextMonth.getMonth() + 1, day);
+    };
+
+    // 1. ISO dates YYYY-MM-DD
+    const isoMatches = [...String(rawText || "").matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map((m) => m[1]);
+    if (isoMatches.length >= 2) {
+      return { checkin: isoMatches[0], checkout: isoMatches[1] };
+    }
+
+    // 2. Explicit dd/mm[/yyyy] or ngày d tháng m range: "11/12 đến 15/12", "từ 11 đến 15 tháng 12"
+    const sharedMonth = expanded.match(/\b(?:tu\s+)?(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:den|toi|-|~)\s*(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?\b/);
+    if (sharedMonth) {
+      const ci = resolveMonthDay(Number(sharedMonth[1]), Number(sharedMonth[3]), Number(sharedMonth[4] || 0));
+      if (ci) {
+        let co = buildValidDate(ci.getFullYear(), Number(sharedMonth[3]), Number(sharedMonth[2]));
+        if (!co || co <= ci) co = buildValidDate(ci.getFullYear() + 1, Number(sharedMonth[3]), Number(sharedMonth[2]));
+        if (co && co > ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(co) };
+      }
+    }
+
+    const slashDates = [...expanded.matchAll(/(?<![\d\/])(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?(?![\d\/])/g)];
+    if (slashDates.length >= 2) {
+      const d1 = slashDates[0];
+      const d2 = slashDates[1];
+      const ci = resolveMonthDay(Number(d1[1]), Number(d1[2]), Number(d1[3] || d2[3] || 0));
+      if (ci) {
+        let co = buildValidDate(Number(d2[3] || ci.getFullYear()), Number(d2[2]), Number(d2[1]));
+        if (!co || co <= ci) co = buildValidDate(ci.getFullYear() + 1, Number(d2[2]), Number(d2[1]));
+        if (co && co > ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(co) };
+      }
+    }
+
+    // 3. Duration + Start day: "5 ngày bắt đầu từ ngày 11", "4 đêm từ ngày 11/12"
+    const durThenStart = expanded.match(/\b(\d{1,2})\s*(?:ngay|dem)\s*(?:bat\s*dau\s*)?(?:tu\s*|ke\s*tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:\s*(?:thang|\/)\s*(\d{1,2}))?(?:\s*(?:nam|\/)\s*(\d{4}))?\b/);
+    if (durThenStart) {
+      const span = Math.max(1, Math.min(30, Number(durThenStart[1])));
+      const ci = resolveMonthDay(Number(durThenStart[2]), Number(durThenStart[3] || 0), Number(durThenStart[4] || 0));
+      if (ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, span)) };
+    }
+
+    // 4. Start day + Duration: "từ ngày 11 ở 5 ngày", "bắt đầu từ ngày 11 trong 4 đêm"
+    const startThenDur = expanded.match(/\b(?:bat\s*dau\s*)?(?:tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:\s*(?:thang|\/)\s*(\d{1,2}))?(?:\s*(?:nam|\/)\s*(\d{4}))?\s*(?:o|luu\s*tru|trong|keo\s*dai)?\s*(\d{1,2})\s*(?:ngay|dem)\b/);
+    if (startThenDur) {
+      const span = Math.max(1, Math.min(30, Number(startThenDur[4])));
+      const ci = resolveMonthDay(Number(startThenDur[1]), Number(startThenDur[2] || 0), Number(startThenDur[3] || 0));
+      if (ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, span)) };
+    }
+
+    // 5. Implied-month day range: "tôi muốn từ 11 đến 15", "đổi sang ngày 11 đến 15"
+    // Guard against budgets/guests ("từ 1 đến 2 triệu", "từ 2 đến 4 người")
+    const impliedRange = expanded.match(/(?:(?:\btu\s+(?:ngay\s*|mung\s*)?)|(?:\b(?:ngay|mung)\s+))(\d{1,2})\s*(?:den|toi|->|~)\s*(?:het\s*)?(?:ngay\s*|mung\s*)?(\d{1,2})(?!\s*(?:tr\b|trieu|k\b|nghin|dong|vnd|d\b|nguoi|khach|pax|dem|phong|tuoi|sao|gio|phut|suat|phan))/);
+    if (impliedRange) {
+      const day1 = Number(impliedRange[1]);
+      const day2 = Number(impliedRange[2]);
+      const ci = resolveMonthDay(day1, 0, 0);
+      if (ci) {
+        let co = buildValidDate(ci.getFullYear(), ci.getMonth() + 1, day2);
+        if (!co || co <= ci) {
+          const nm = new Date(ci.getFullYear(), ci.getMonth() + 1, 1);
+          co = buildValidDate(nm.getFullYear(), nm.getMonth() + 1, day2);
+        }
+        if (co && co > ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(co) };
+      }
+    }
+
+    // 6. Relative date & pure night-duration adjustments ("đổi sang 3 đêm", "thêm 2 đêm", "cuối tuần này", "ngày mai")
+    if (/\b(ngay mai)\b/.test(expanded)) {
+      const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
+      const nights = nightsMatch ? Math.max(1, Number(nightsMatch[1])) : 1;
+      const ci = addDays(today, 1);
+      return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nights)) };
+    }
+    if (/\b(cuoi tuan nay)\b/.test(expanded)) {
+      const daysUntilSat = (6 - today.getDay() + 7) % 7 || 7;
+      const ci = addDays(today, daysUntilSat);
+      return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, 2)) };
+    }
+    const changeNights = expanded.match(/\b(?:doi sang|doi thanh|chuyen sang|o|luu tru)\s+(\d{1,2})\s*(?:dem)\b/);
+    if (changeNights && referenceCheckinIso) {
+      const nights = Math.max(1, Math.min(30, Number(changeNights[1])));
+      const ci = new Date(`${referenceCheckinIso}T00:00:00`);
+      if (!Number.isNaN(ci.getTime())) {
+        return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nights)) };
+      }
+    }
+    const addMoreNights = expanded.match(/\b(?:them|tang them|lui ngay tra)\s+(\d{1,2})\s*(?:dem|ngay)\b/);
+    if (addMoreNights && referenceCheckinIso) {
+      const curOutEl = document.getElementById("ngay_tra");
+      const baseOut = curOutEl?.value ? new Date(`${curOutEl.value}T00:00:00`) : addDays(new Date(`${referenceCheckinIso}T00:00:00`), 1);
+      if (!Number.isNaN(baseOut.getTime())) {
+        return { checkin: referenceCheckinIso, checkout: toIsoDate(addDays(baseOut, Math.max(1, Number(addMoreNights[1])))) };
+      }
+    }
+
+    return null;
+  }
+
+  // ── Page Detection & Active Room / Step Inspection ──────────────────────────
   function detectPageKind() {
     if (document.getElementById("payPending") || document.getElementById("paySuccess")) return "payment";
     if (document.getElementById("reviewBookingForm")) return "review";
     if (document.getElementById("bookingForm")) return "booking-form";
+    if (document.getElementById("multiBookingForm")) return "multi-form";
     if (document.getElementById("roomQuickBookForm")) return "room-detail";
     if (window.location.pathname.startsWith("/booking/search")) return "search";
     return "general";
   }
 
-  function getContextHints() {
-    const kind = detectPageKind();
-    if (kind === "booking-form") {
-      return [
-        "Điền thông tin mẫu",
-        "Tên Võ Nhật Trường SĐT 0912345678",
-        "Thêm thuê xe đạp",
-        "Tiếp tục xem tổng tiền"
-      ];
+  function readPrevRoomSnapshot() {
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(PREV_ROOM_KEY) || "null");
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
     }
-    if (kind === "review") {
-      return [
-        "Lấy mã QR đặt cọc",
-        "Đọc lại tổng tiền",
-        "Sửa lại thông tin",
-        "Đổi sang phòng khác"
-      ];
-    }
-    if (kind === "payment") {
-      const isPaid = document.getElementById("paySuccess")?.classList.contains("is-show");
-      return isPaid
-        ? ["Xem hóa đơn", "Xem đơn đã đặt", "Về trang chủ"]
-        : ["Đọc thông tin chuyển khoản", "Sao chép nội dung", "Về trang chủ"];
-    }
-    if (kind === "room-detail") {
-      return [
-        "Chọn đặt phòng này",
-        "Cuộn xuống xem bản đồ",
-        "Quay lại tìm phòng"
-      ];
-    }
-    const latest = window.bentoAiConcierge?.getLatestPayload?.();
-    if (latest?.recommendations?.top_pick) {
-      return [
-        "Đặt ngay phòng này",
-        "Tìm phòng giá thấp hơn",
-        "Đổi phòng khác",
-        "Đổi sang 3 đêm và thêm thuê xe đạp"
-      ];
-    }
-    return [
-      "Tìm phòng 2 người ở Đà Nẵng từ 20/12/2026 đến 22/12/2026 khoảng 24 nghìn hướng biển có ăn sáng",
-      "Tìm phòng gia đình ở Vũng Tàu cuối tuần này",
-      "Xem khuyến mãi",
-      "Mở trang tìm phòng"
-    ];
   }
 
-  // Mount Trợ lý Bento Voice FAB button & Floating HUD
+  function savePrevRoomSnapshot(roomObj) {
+    if (!roomObj || !Number(roomObj.gia)) return;
+    try {
+      sessionStorage.setItem(PREV_ROOM_KEY, JSON.stringify({
+        id: Number(roomObj.id || 0),
+        loaiPhong: String(roomObj.loaiPhong || ""),
+        soPhong: String(roomObj.soPhong || ""),
+        khachSan: String(roomObj.khachSan || ""),
+        tinhThanh: String(roomObj.tinhThanh || ""),
+        gia: Number(roomObj.gia || 0)
+      }));
+    } catch {}
+  }
+
+  // Reads room details either from the current DOM page (detail/form/review/payment) or latest AI payload
+  function inspectCurrentRoomContext() {
+    const kind = detectPageKind();
+    if (kind === "room-detail") {
+      const heading = document.querySelector(".rd-head h1")?.textContent?.trim() || "";
+      const priceTxt = document.querySelector(".rd-book__price strong")?.textContent?.trim() || "";
+      const desc = document.querySelector(".rd-desc")?.textContent?.trim() || "";
+      const highlights = Array.from(document.querySelectorAll(".rd-highlight")).map((el) => el.textContent.trim()).slice(0, 4);
+      const facts = Array.from(document.querySelectorAll(".rd-fact")).map((el) => el.textContent.replace(/\s+/g, " ").trim());
+      const numericPrice = Number(priceTxt.replace(/[^\d]/g, "")) || 0;
+      return {
+        source: "page",
+        title: heading,
+        priceLabel: priceTxt,
+        gia: numericPrice,
+        description: desc,
+        highlights,
+        facts
+      };
+    }
+    if (kind === "booking-form") {
+      const chip = document.querySelector(".book-room .book-chip")?.textContent?.trim() || "";
+      const title = document.querySelector(".book-room h2")?.textContent?.trim() || "";
+      const meta = document.querySelector(".book-room .book-muted")?.textContent?.trim() || "";
+      const priceTxt = document.querySelector(".book-room .book-price")?.textContent?.trim() || "";
+      const numericPrice = Number(priceTxt.replace(/[^\d]/g, "")) || 0;
+      return {
+        source: "page",
+        title: `${title}${chip ? ` tại ${chip}` : ""}`,
+        priceLabel: priceTxt,
+        gia: numericPrice,
+        description: meta,
+        highlights: [],
+        facts: []
+      };
+    }
+    const payload = window.bentoAiConcierge?.getLatestPayload?.();
+    const top = payload?.recommendations?.top_pick;
+    if (top) {
+      const hotel = String(top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
+      const city = String(top.tinhThanh || "");
+      return {
+        source: "ai",
+        id: top.id,
+        loaiPhong: top.loaiPhong || "Phòng nghỉ",
+        soPhong: top.soPhong || "",
+        khachSan: hotel,
+        tinhThanh: city,
+        title: `${top.loaiPhong || "Phòng"} ${top.soPhong || ""} tại ${hotel}${city ? ` (${city})` : ""}`.replace(/\s+/g, " ").trim(),
+        priceLabel: `${Number(top.gia || 0).toLocaleString("vi-VN")} đồng/đêm`,
+        gia: Number(top.gia || 0),
+        soKhachToiDa: top.soKhachToiDa || 2,
+        loaiGiuong: top.loaiGiuong || "Giường tiêu chuẩn",
+        viewPhong: top.viewPhong || "Thoáng mát",
+        description: String(top.ghichu || "").trim(),
+        score: top.recommendation?.score || null,
+        reasons: Array.isArray(top.recommendation?.reasons) ? top.recommendation.reasons : [],
+        badges: Array.isArray(top.recommendation?.badges) ? top.recommendation.badges : [],
+        deal: top.recommendation?.deal || null,
+        alternatives: Array.isArray(payload?.recommendations?.alternatives) ? payload.recommendations.alternatives : []
+      };
+    }
+    return null;
+  }
+
+  function getActiveFormMissingFields() {
+    const form = document.getElementById("bookingForm") || document.getElementById("multiBookingForm");
+    if (!form) return [];
+    const checks = [
+      { key: "ten_khach", label: "Họ và tên người nhận phòng", shortLabel: "họ và tên", prompt: "Bạn cho mình xin Họ và tên người nhận phòng nhé (hoặc bạn có thể tự gõ trực tiếp vào ô Họ và tên).", valid: (v) => v.trim().length >= 2 },
+      { key: "sdt", label: "Số điện thoại 10 số", shortLabel: "số điện thoại", prompt: "Tiếp theo bạn đọc giúp mình Số điện thoại liên hệ 10 số nhé.", valid: (v) => /^0\d{8,10}$/.test(v.trim()) },
+      { key: "cccd", label: "Số căn cước công dân 9 hoặc 12 số", shortLabel: "số căn cước", prompt: "Bạn cho mình xin thêm Số căn cước công dân (9 hoặc 12 chữ số) để đối chiếu khi nhận phòng nhé.", valid: (v) => /^(?:\d{9}|\d{12})$/.test(v.trim()) },
+      { key: "email", label: "Địa chỉ Email nhận phiếu xác nhận", shortLabel: "địa chỉ email", prompt: "Cuối cùng bạn đọc địa chỉ Email để hệ thống gửi hóa đơn và phiếu xác nhận đặt phòng nhé.", valid: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) },
+      { key: "ngay_nhan", label: "Ngày nhận phòng", shortLabel: "ngày nhận phòng", prompt: "Bạn muốn nhận phòng từ ngày mấy đến ngày mấy?", valid: (v) => Boolean(v.trim()) },
+      { key: "ngay_tra", label: "Ngày trả phòng", shortLabel: "ngày trả phòng", prompt: "Bạn dự định trả phòng vào ngày nào?", valid: (v) => Boolean(v.trim()) }
+    ];
+    const missing = [];
+    for (const item of checks) {
+      const el = form.querySelector(`[name="${item.key}"]`);
+      if (el && !item.valid(el.value || "")) {
+        missing.push({ ...item, el });
+      }
+    }
+    return missing;
+  }
+
+  // ── Mount Trợ lý Bento FAB & HUD ────────────────────────────────────────────
   const fabStack = document.querySelector(".floating-assist__fab-stack");
   if (!fabStack && !document.body) return;
 
@@ -225,6 +519,7 @@
   const closeBtn = document.getElementById("bentoVoiceCloseBtn");
   const hintsEl = document.getElementById("bentoVoiceHints");
 
+  // ── Runtime State & Dialogue Memory ─────────────────────────────────────────
   let isActive = sessionStorage.getItem(ACTIVE_KEY) === "1";
   let isMuted = localStorage.getItem(MUTE_KEY) === "1";
   let state = "idle"; // idle | listening | thinking | speaking | paused
@@ -239,7 +534,15 @@
   let lastSpokenNorm = "";
   let lastSpeakEndedAt = 0;
   let idleNoSpeechCount = 0;
+  let idleCheckInDoneForTurn = false;
+  let lastManualActivityAt = Date.now();
+  let lastTypingAt = 0;
+  let manualTypingTimer = 0;
   let navigating = false;
+
+  // Conversational Dialogue State
+  let expectedSlot = null; // "ten_khach" | "sdt" | "cccd" | "email" | "dates" | "service" | null
+  let pendingConfirmation = null; // { label, confirmText, cancelText, onConfirm, onCancel }
 
   function syncMuteUi() {
     if (!muteBtn) return;
@@ -257,11 +560,86 @@
     if (statusLabel && statusEl) statusEl.textContent = statusLabel;
   }
 
+  function getContextHints() {
+    if (pendingConfirmation) {
+      return [
+        { text: "Đồng ý xác nhận", cmd: "Đồng ý", cls: "bento-voice-hint--confirm" },
+        { text: "Không, giữ nguyên", cmd: "Không", cls: "bento-voice-hint--cancel" }
+      ];
+    }
+    const kind = detectPageKind();
+    if (kind === "booking-form" || kind === "multi-form") {
+      const missing = getActiveFormMissingFields();
+      if (missing.length > 0) {
+        return [
+          { text: "Điền thông tin mẫu" },
+          { text: "Có dịch vụ gì?" },
+          { text: "Từ ngày 11 đến ngày 15" },
+          { text: "Hướng dẫn các trường cần điền" }
+        ];
+      }
+      return [
+        { text: "Tiếp tục xem tổng tiền" },
+        { text: "Có dịch vụ gì?" },
+        { text: "Đổi sang 3 đêm" },
+        { text: "Đổi phòng khác" }
+      ];
+    }
+    if (kind === "review") {
+      return [
+        { text: "Lấy mã QR đặt cọc" },
+        { text: "Đọc lại tổng tiền" },
+        { text: "Đổi số điện thoại" },
+        { text: "Đổi sang phòng khác" }
+      ];
+    }
+    if (kind === "payment") {
+      const isPaid = document.getElementById("paySuccess")?.classList.contains("is-show");
+      return isPaid
+        ? [{ text: "Xem hóa đơn" }, { text: "Xem đơn đã đặt" }, { text: "Về trang chủ" }]
+        : [
+            { text: "Đọc thông tin chuyển khoản" },
+            { text: "Đổi số điện thoại" },
+            { text: "Sao chép nội dung" },
+            { text: "Hủy đặt phòng" }
+          ];
+    }
+    if (kind === "room-detail") {
+      return [
+        { text: "Giới thiệu chi tiết phòng" },
+        { text: "Chọn đặt phòng này" },
+        { text: "Tìm phòng giá thấp hơn" },
+        { text: "Quay lại tìm phòng" }
+      ];
+    }
+    const latest = window.bentoAiConcierge?.getLatestPayload?.();
+    if (latest?.recommendations?.top_pick) {
+      return [
+        { text: "Giới thiệu chi tiết phòng" },
+        { text: "Vì sao đề xuất phòng này?" },
+        { text: "Tìm phòng giá thấp hơn" },
+        { text: "Có dịch vụ gì?" },
+        { text: "Đặt ngay phòng này" }
+      ];
+    }
+    return [
+      { text: "Tôi muốn đặt phòng" },
+      { text: "Tìm phòng 2 người ở Đà Nẵng hướng biển" },
+      { text: "Tìm phòng gia đình ở Vũng Tàu cuối tuần này" },
+      { text: "Xem khuyến mãi" }
+    ];
+  }
+
   function renderHints() {
     if (!hintsEl) return;
     const hints = getContextHints();
     hintsEl.innerHTML = hints
-      .map((item) => `<button type="button" class="bento-voice-hint" data-voice-hint="${escapeHtml(item)}">🎙️ ${escapeHtml(item)}</button>`)
+      .map((item) => {
+        const label = typeof item === "string" ? item : item.text;
+        const cmd = typeof item === "string" ? item : (item.cmd || item.text);
+        const extraCls = typeof item === "object" && item.cls ? ` ${item.cls}` : "";
+        return `<button type="button" class="bento-voice-hint${extraCls}" data-voice-hint="${escapeHtml(cmd)}">🎙️ ${escapeHtml(label)}</button>`;
+      })
       .join("");
   }
 
@@ -273,6 +651,16 @@
     }
   }
 
+  function requestUserConfirmation({ question, display, onConfirm, onCancel }) {
+    pendingConfirmation = { onConfirm, onCancel };
+    renderHints();
+    speak(question, {
+      displayText: display || question,
+      subText: "Hãy nói “Đồng ý / OK” để xác nhận, hoặc nói “Không / Giữ nguyên” để hủy thao tác."
+    });
+  }
+
+  // ── Audio Meter & Echo-Protected Multi-Sentence Speech Engine ───────────────
   function stopAudioMeter() {
     if (meterFrame) window.cancelAnimationFrame(meterFrame);
     meterFrame = 0;
@@ -317,9 +705,7 @@
         meterFrame = window.requestAnimationFrame(tick);
       };
       tick();
-    } catch {
-      // SpeechRecognition handles permission reporting cleanly on its own
-    }
+    } catch {}
   }
 
   function stopRecognition() {
@@ -362,33 +748,39 @@
     cancelAllSpeech();
     stopRecognition();
     idleNoSpeechCount = 0;
-    showTranscript("Mình đang nghe đây, mời bạn nói…", "Ngừng nói 1 nhịp để Trợ lý Bento thực thi.");
+    idleCheckInDoneForTurn = false;
+    showTranscript("Mình đang nghe đây, mời bạn nói…", "Bạn cứ nói tự nhiên hoặc nhập trực tiếp trên màn hình.");
     restartTimer = window.setTimeout(() => {
       if (isActive && !navigating) startListening();
     }, 180);
   }
 
-  function formatSpokenVnd(amount) {
-    const num = Number(amount || 0);
-    if (!(num > 0)) return "";
-    if (num >= 1000000) {
-      const tr = Math.round((num / 1000000) * 10) / 10;
-      return `${String(tr).replace(".", " phẩy ")} triệu`;
-    }
-    return `${Math.round(num / 1000)} nghìn`;
-  }
-
-  function toConciseSpokenText(raw, maxLen = 92) {
-    const clean = String(raw || "")
+  function splitSpeechChunks(fullText) {
+    const clean = String(fullText || "")
       .replace(/[*#`_~•]/g, " ")
+      .replace(/→/g, " ")
+      .replace(/\.\s*\./g, ".")
       .replace(/\s+/g, " ")
       .trim();
-    if (!clean) return "";
-    const firstSentence = clean.match(/^[^.!?]+[.!?]/)?.[0]?.trim() || clean;
-    if (firstSentence.length <= maxLen) return firstSentence;
-    const clipped = firstSentence.slice(0, maxLen);
-    const lastSpace = clipped.lastIndexOf(" ");
-    return `${(lastSpace > 40 ? clipped.slice(0, lastSpace) : clipped).trim()}…`;
+    if (!clean) return [];
+    // Split on sentence punctuation without breaking Vietnamese number grouping (e.g. 7.800)
+    const parts = clean.split(/(?<!\d)(?<=[.!?])\s+(?!\d)/).filter(Boolean);
+    const chunks = [];
+    let current = "";
+    for (const seg of parts) {
+      const s = seg.trim();
+      if (!s) continue;
+      if (!current) {
+        current = s;
+      } else if ((current + " " + s).length <= 185) {
+        current += " " + s;
+      } else {
+        chunks.push(current);
+        current = s;
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks;
   }
 
   function isLikelySpeakerEcho(normTranscript) {
@@ -400,7 +792,7 @@
     const heardWords = normTranscript.split(" ").filter((w) => w.length >= 2);
     if (heardWords.length >= 3 && spokenSet.size > 0) {
       const matched = heardWords.filter((w) => spokenSet.has(w)).length;
-      if (matched / heardWords.length >= 0.7) return true;
+      if (matched / heardWords.length >= 0.72) return true;
     }
     return false;
   }
@@ -411,7 +803,7 @@
     const checkSilent = () => {
       if (token !== speakSeq || !isActive || navigating) return;
       const synthBusy = Boolean(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending));
-      if (synthBusy && waitChecks < 15) {
+      if (synthBusy && waitChecks < 20) {
         waitChecks += 1;
         restartTimer = window.setTimeout(checkSilent, 150);
         return;
@@ -420,7 +812,6 @@
         try { window.speechSynthesis.cancel(); } catch {}
       }
       lastSpeakEndedAt = Date.now();
-      // Wait 480ms acoustic room-echo tail before opening microphone
       restartTimer = window.setTimeout(() => {
         if (token !== speakSeq || !isActive || navigating) return;
         idleNoSpeechCount = 0;
@@ -431,13 +822,14 @@
   }
 
   function speak(text, options = {}) {
-    const displayClean = String(options.displayText || text || "").replace(/[*#`_~]/g, "").replace(/\s+/g, " ").trim();
-    const spokenClean = options.keepFullSpeech
-      ? String(text || "").replace(/[*#`_~]/g, "").replace(/\s+/g, " ").trim()
-      : toConciseSpokenText(text, options.maxSpokenLen || 96);
+    const spokenClean = String(text || "").replace(/[*#`_~•]/g, " ").replace(/\s+/g, " ").trim();
+    const displayClean = String(options.displayText || spokenClean).replace(/\s+/g, " ").trim();
 
     cancelAllSpeech();
     const token = speakSeq;
+    if (!options.isIdleCheckIn) {
+      idleCheckInDoneForTurn = false;
+    }
 
     const afterSpeak = () => {
       if (token !== speakSeq) return;
@@ -449,7 +841,10 @@
       }
     };
 
-    showTranscript(displayClean || spokenClean, options.subText || "Bấm “Dừng nói · Trả lời” hoặc phím Space để nói ngay.");
+    showTranscript(
+      displayClean || spokenClean,
+      options.subText || "Trợ lý Bento sẽ tự mở micro ngay khi đọc xong · Bấm Space nếu bạn muốn trả lời liền."
+    );
     if (!spokenClean || isMuted || !window.speechSynthesis) {
       afterSpeak();
       return;
@@ -459,17 +854,19 @@
     stopAudioMeter();
 
     lastSpokenNorm = normalizeVi(spokenClean);
-    setState("speaking", "TRỢ LÝ BENTO · ĐANG PHẢN HỒI NGẮN");
+    setState("speaking", "TRỢ LÝ BENTO · ĐANG TRÌNH BÀY");
 
-    const utterance = new SpeechSynthesisUtterance(spokenClean);
-    utterance.lang = "vi-VN";
-    utterance.rate = 1.1;
-    utterance.pitch = 1.02;
+    const chunks = splitSpeechChunks(spokenClean);
+    if (!chunks.length) {
+      afterSpeak();
+      return;
+    }
+
     const viVoice = pickVietnameseVoice();
-    if (viVoice) utterance.voice = viVoice;
-
+    let chunkIdx = 0;
     let settled = false;
-    const finish = (forceCancel = false) => {
+
+    const finishAll = (forceCancel = false) => {
       if (settled || token !== speakSeq) return;
       settled = true;
       window.clearInterval(speakPollTimer);
@@ -482,33 +879,56 @@
       afterSpeak();
     };
 
-    utterance.onend = () => finish(false);
-    utterance.onerror = () => finish(true);
+    const speakNextChunk = () => {
+      if (settled || token !== speakSeq) return;
+      if (chunkIdx >= chunks.length) {
+        finishAll(false);
+        return;
+      }
+      const chunkText = chunks[chunkIdx++];
+      const utterance = new SpeechSynthesisUtterance(chunkText);
+      utterance.lang = "vi-VN";
+      utterance.rate = 1.05;
+      utterance.pitch = 1.01;
+      if (viVoice) utterance.voice = viVoice;
 
+      utterance.onend = () => {
+        if (token !== speakSeq || settled) return;
+        speakNextChunk();
+      };
+      utterance.onerror = () => {
+        finishAll(true);
+      };
+
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        finishAll(true);
+      }
+    };
+
+    // Watchdog in case browser SpeechSynthesis drops an onend callback
     let silentTicks = 0;
     const startedAt = Date.now();
     speakPollTimer = window.setInterval(() => {
-      if (token !== speakSeq) {
+      if (token !== speakSeq || settled) {
         window.clearInterval(speakPollTimer);
         return;
       }
-      if (Date.now() - startedAt < 450) return;
+      if (Date.now() - startedAt < 650) return;
       const busy = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
-      if (!busy) {
+      if (!busy && chunkIdx >= chunks.length) {
         silentTicks += 1;
-        if (silentTicks >= 2) finish(false);
+        if (silentTicks >= 2) finishAll(false);
       } else {
         silentTicks = 0;
       }
-    }, 180);
+    }, 220);
 
-    speakHardCapTimer = window.setTimeout(() => finish(true), 7500);
+    const maxDurationMs = Math.min(28000, Math.max(8500, spokenClean.length * 105));
+    speakHardCapTimer = window.setTimeout(() => finishAll(true), maxDurationMs);
 
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      finish(true);
-    }
+    speakNextChunk();
   }
 
   function navigateWithVoice(href, announcement) {
@@ -522,91 +942,407 @@
       window.location.href = href;
     };
     if (announcement) {
-      showTranscript(announcement, `Đang chuyển tới ${href.split("?")[0]}…`);
+      showTranscript(announcement, `Đang chuyển sang bước kế tiếp…`);
       speak(announcement, { autoListen: false, onDone: go });
-      window.setTimeout(go, 1600);
+      window.setTimeout(go, 2800);
     } else {
       go();
     }
   }
 
-  // ── Page-Specific Voice Dictation & Form Control ────────────────────────────
+  // ── Service Catalog Discovery & Quantity Voice Matching ─────────────────────
+  function getDomServicesList() {
+    const rows = Array.from(document.querySelectorAll("[data-service-row]"));
+    return rows.map((row, idx) => {
+      const id = Number(row.dataset.serviceId || 0);
+      const name = String(row.dataset.serviceName || row.querySelector(".book-service-name strong")?.textContent || "").trim();
+      const price = Number(row.dataset.servicePrice || 0);
+      const priceText = row.querySelector(".book-service-name span")?.textContent?.trim() || `${price.toLocaleString("vi-VN")} đ`;
+      const qtyInput = row.querySelector("[data-service-qty]");
+      return { index: idx + 1, id, name, normName: normalizeVi(name), price, priceText, row, qtyInput };
+    });
+  }
+
+  async function handleAskAvailableServices() {
+    const domServices = getDomServicesList();
+    if (domServices.length > 0) {
+      const detailsBox = domServices[0].row.closest("details");
+      if (detailsBox) {
+        detailsBox.open = true;
+        flashElement(detailsBox);
+      }
+      expectedSlot = "service";
+      const topItems = domServices.slice(0, 6);
+      const spokenItems = topItems
+        .map((s) => `số ${s.index} là ${s.name} giá ${formatSpokenVnd(s.price)}`)
+        .join(", ");
+      const moreNote = domServices.length > 6 ? ` và ${domServices.length - 6} dịch vụ khác trên màn hình` : "";
+      speak(
+        `Hiện khách sạn có các dịch vụ bổ sung sau: ${spokenItems}${moreNote}. Bạn muốn chọn dịch vụ nào và bao nhiêu suất? Ví dụ bạn nói Dịch vụ số 1 ba suất nhé!`,
+        {
+          displayText: `Dịch vụ hiện có: ${topItems.map((s) => `${s.index}) ${s.name} (${s.priceText})`).join(" · ")}. Nói tên dịch vụ kèm số suất để mình tự điền!`
+        }
+      );
+      return true;
+    }
+
+    // Not on booking form yet -> read from AI payload or query AI for service suggestions
+    let payload = window.bentoAiConcierge?.getLatestPayload?.();
+    let suggestions = payload?.recommendations?.booking_decision?.serviceSuggestions || [];
+    if (!suggestions.length && window.bentoAiConcierge?.ask) {
+      payload = await window.bentoAiConcierge.ask("Khách sạn có những dịch vụ bổ sung nào?");
+      suggestions = payload?.recommendations?.booking_decision?.serviceSuggestions || [];
+    }
+    expectedSlot = "service";
+    if (suggestions.length > 0) {
+      const spokenList = suggestions
+        .slice(0, 5)
+        .map((s, idx) => `số ${idx + 1} là ${s.name} giá ${formatSpokenVnd(s.price)}`)
+        .join(", ");
+      speak(
+        `Các dịch vụ bổ sung được ưa chuộng gồm: ${spokenList}. Bạn muốn gắn sẵn dịch vụ nào và mấy suất vào đơn đặt phòng?`,
+        {
+          displayText: `Dịch vụ gợi ý: ${suggestions.slice(0, 5).map((s) => `${s.name} (${s.priceFormatted || formatSpokenVnd(s.price)})`).join(" · ")}.`
+        }
+      );
+      return true;
+    }
+
+    speak("Tại bước điền thông tin đặt phòng, bạn có thể chọn thêm ăn sáng buffet, xe đưa đón sân bay, thuê xe đạp, tiệc BBQ hải sản, giặt ủi hoặc spa. Bạn cứ nói tên dịch vụ kèm số suất để mình ghi nhớ sẵn nhé!");
+    return true;
+  }
+
+  function tryMatchAndApplyDomServices(rawText, normText) {
+    const domServices = getDomServicesList();
+    if (!domServices.length) return false;
+
+    const expanded = replaceSpokenNumbersInText(normText);
+    const isRemoveAll = /\b(bo het|xoa het|huy het|khong dung)\s+(?:cac\s+|tat ca\s+)?dich vu\b/.test(expanded);
+    if (isRemoveAll) {
+      domServices.forEach((s) => {
+        if (s.qtyInput && Number(s.qtyInput.value) > 0) setInputValue(s.qtyInput, "0");
+      });
+      speak("Đã xóa toàn bộ các dịch vụ bổ sung khỏi đơn. Bạn nói Tiếp tục nếu muốn kiểm tra tổng tiền nhé.");
+      return true;
+    }
+
+    const isRemove = /\b(bo|xoa|khong lay|khong can|huy)\b/.test(expanded);
+    const applied = [];
+
+    // 1. Check ordinal reference: "dịch vụ số 1 ba suất", "dịch vụ 2 3 suất", "mục 1 hai phần"
+    const ordinalMatches = [...expanded.matchAll(/\b(?:dich vu|muc|so)\s*(?:so\s*|thu\s*)?(\d{1,2})(?:\s+(?:voi\s+|so luong\s+|x\s*)?(\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\s*(?:suat|xuat|phan|chiec|lan|cai|nguoi|goi)?)?/g)];
+    for (const m of ordinalMatches) {
+      const idx = Number(m[1]);
+      const target = domServices.find((s) => s.index === idx);
+      if (target && target.qtyInput) {
+        const qtyRaw = m[2] ? parseSpokenWordOrInt(m[2]) : 1;
+        const finalQty = isRemove ? 0 : Math.max(1, Math.min(20, qtyRaw || 1));
+        const detailsBox = target.row.closest("details");
+        if (detailsBox) detailsBox.open = true;
+        setInputValue(target.qtyInput, String(finalQty));
+        applied.push(isRemove ? `bỏ ${target.name}` : `${finalQty} suất ${target.name}`);
+      }
+    }
+
+    // 2. Match by service name tokens or everyday synonyms (works WITH or WITHOUT "thêm"!)
+    const conceptSynonyms = [
+      { test: /\b(an sang|bua sang|buffet)\b/, match: /buffet|an sang|bua sang/ },
+      { test: /\b(hai san|bbq|tiec nuong|nuong)\b/, match: /hai san|bbq|nuong/ },
+      { test: /\b(tai phong|phuc vu an uong|do an)\b/, match: /tai phong|an uong|thuc an/ },
+      { test: /\b(xe dap)\b/, match: /xe dap/ },
+      { test: /\b(xe may|tay ga)\b/, match: /xe may/ },
+      { test: /\b(giuong phu|extra bed|them giuong)\b/, match: /giuong phu|extra/ },
+      { test: /\b(nhan phong som|tra phong muon|check in som|check out muon)\b/, match: /nhan phong som|tra phong muon/ },
+      { test: /\b(dua don|san bay|airport)\b/, match: /dua don|san bay/ },
+      { test: /\b(giat|ui do)\b/, match: /giat/ },
+      { test: /\b(spa|massage|mat xa)\b/, match: /spa|massage/ },
+      { test: /\b(tra chieu)\b/, match: /tra chieu/ },
+      { test: /\b(trang tri)\b/, match: /trang tri/ }
+    ];
+
+    const extractQtyAroundPhrase = (phraseIdx, phraseLen) => {
+      if (isRemove) return 0;
+      const before = expanded.slice(Math.max(0, phraseIdx - 24), phraseIdx);
+      const after = expanded.slice(phraseIdx + phraseLen, phraseIdx + phraseLen + 26);
+      const afterM = after.match(/^\s*(?:x\s*|so luong\s*|voi\s*)?(\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\s*(?:suat|xuat|phan|chiec|lan|cai|nguoi|goi|bo|chai|ly)?\b/);
+      if (afterM) return Math.max(1, Math.min(20, parseSpokenWordOrInt(afterM[1]) || 1));
+      const beforeM = before.match(/(\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\s*(?:suat|xuat|phan|chiec|lan|cai|nguoi|goi|bo|chai|ly)?\s*(?:dich vu\s*)?$/);
+      if (beforeM) return Math.max(1, Math.min(20, parseSpokenWordOrInt(beforeM[1]) || 1));
+      const anyUnitM = expanded.match(/\b(\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\s*(?:suat|xuat|phan|chiec|lan|goi)\b/);
+      if (anyUnitM) return Math.max(1, Math.min(20, parseSpokenWordOrInt(anyUnitM[1]) || 1));
+      return 1;
+    };
+
+    if (!applied.length) {
+      // Exact / partial catalog name match (longest first)
+      for (const svc of [...domServices].sort((a, b) => b.normName.length - a.normName.length)) {
+        if (svc.normName.length < 4) continue;
+        const pos = expanded.indexOf(svc.normName);
+        if (pos >= 0 && svc.qtyInput) {
+          const qty = extractQtyAroundPhrase(pos, svc.normName.length);
+          const detailsBox = svc.row.closest("details");
+          if (detailsBox) detailsBox.open = true;
+          setInputValue(svc.qtyInput, String(qty));
+          applied.push(isRemove ? `bỏ ${svc.name}` : `${qty} suất ${svc.name}`);
+        }
+      }
+    }
+
+    if (!applied.length) {
+      for (const syn of conceptSynonyms) {
+        const m = expanded.match(syn.test);
+        if (!m) continue;
+        const target = domServices.find((s) => syn.match.test(s.normName));
+        if (target && target.qtyInput) {
+          const pos = m.index || 0;
+          const qty = extractQtyAroundPhrase(pos, m[0].length);
+          const detailsBox = target.row.closest("details");
+          if (detailsBox) detailsBox.open = true;
+          setInputValue(target.qtyInput, String(qty));
+          applied.push(isRemove ? `bỏ ${target.name}` : `${qty} suất ${target.name}`);
+        }
+      }
+    }
+
+    if (applied.length > 0) {
+      expectedSlot = null;
+      window.setTimeout(() => {
+        const totalTxt = document.getElementById("bookEstTotal")?.textContent?.trim() || "";
+        const missing = getActiveFormMissingFields();
+        const nextHint = missing.length
+          ? `Bạn nhớ bổ sung tiếp ${missing[0].shortLabel} nhé.`
+          : "Thông tin người nhận đã đủ, bạn có thể nói Tiếp tục để sang bước kiểm tra tổng tiền.";
+        speak(
+          `Đã cập nhật ${applied.join(", ")} vào đơn${totalTxt && totalTxt !== "0 đ" ? `, tổng tạm tính mới là ${totalTxt}` : ""}. ${nextHint}`,
+          {
+            displayText: `✓ Đã chọn: ${applied.join(", ")}${totalTxt && totalTxt !== "0 đ" ? ` · Tổng tạm tính: ${totalTxt}` : ""}.`
+          }
+        );
+      }, 80);
+      return true;
+    }
+
+    return false;
+  }
+
+  // ── Mid-Payment / Mid-Review Edit Jump Helper ───────────────────────────────
+  function jumpBackToEditField(fieldKey, fieldLabel, rawText, normText) {
+    // Capture any new contact value spoken right in the same sentence!
+    window.bentoGuestContact?.capture?.(rawText);
+
+    // Also parse spoken digits if they said "đổi số điện thoại sang không chín..."
+    if (fieldKey === "sdt") {
+      const digits = parseSpokenDigits(rawText);
+      const phoneCandidate = digits.match(/0\d{9}/)?.[0] || "";
+      if (phoneCandidate) window.bentoGuestContact?.save?.({ sdt: phoneCandidate });
+    } else if (fieldKey === "cccd") {
+      const digits = parseSpokenDigits(rawText);
+      const cccdCandidate = digits.match(/\d{12}|\d{9}/)?.[0] || "";
+      if (cccdCandidate) window.bentoGuestContact?.save?.({ cccd: cccdCandidate });
+    } else if (fieldKey === "email") {
+      const em = parseSpokenEmail(rawText);
+      if (em) window.bentoGuestContact?.save?.({ email: em });
+    }
+
+    const editLinkEl =
+      document.querySelector('[data-step-back="3"]') ||
+      document.querySelector('.pay-actions a[href^="/booking/rooms/"]') ||
+      document.querySelector('.review-actions a[href^="/booking/rooms/"]');
+
+    const baseHref = editLinkEl?.getAttribute("href") || "/booking/multi";
+    const url = new URL(baseHref, window.location.origin);
+
+    const savedContact = window.bentoGuestContact?.read?.() || {};
+    ["ten_khach", "sdt", "cccd", "email"].forEach((k) => {
+      if (savedContact[k]) url.searchParams.set(k, savedContact[k]);
+    });
+
+    if (fieldKey === "ngay_nhan") {
+      const curIn = url.searchParams.get("ngay_nhan") || "";
+      const parsedDates = parseNaturalStayDates(rawText, normText, curIn);
+      if (parsedDates) {
+        url.searchParams.set("ngay_nhan", parsedDates.checkin);
+        url.searchParams.set("ngay_tra", parsedDates.checkout);
+      }
+    }
+
+    try {
+      sessionStorage.setItem(EDIT_TARGET_KEY, fieldKey);
+    } catch {}
+
+    flashElement(editLinkEl);
+    navigateWithVoice(
+      url.pathname + url.search,
+      `Mình đang mở lại biểu mẫu thông tin để bạn cập nhật ${fieldLabel} ngay nhé!`
+    );
+  }
+
+  // ── Page-Specific Voice Dictation & Slot-Aware Form Control ─────────────────
   function tryHandleBookingFormVoice(rawText, normText) {
-    const form = document.getElementById("bookingForm");
+    const form = document.getElementById("bookingForm") || document.getElementById("multiBookingForm");
     if (!form) return false;
 
-    const fName = document.getElementById("ten_khach");
-    const fCccd = document.getElementById("cccd");
-    const fPhone = document.getElementById("sdt");
-    const fEmail = document.getElementById("email");
-    const fGuests = document.getElementById("so_nguoi");
-    const fCheckin = document.getElementById("ngay_nhan");
-    const fCheckout = document.getElementById("ngay_tra");
+    const fName = form.querySelector('[name="ten_khach"]');
+    const fCccd = form.querySelector('[name="cccd"]');
+    const fPhone = form.querySelector('[name="sdt"]');
+    const fEmail = form.querySelector('[name="email"]');
+    const fGuests = form.querySelector('[name="so_nguoi"]');
+    const fCheckin = form.querySelector('[name="ngay_nhan"]');
+    const fCheckout = form.querySelector('[name="ngay_tra"]');
+
+    // 0. Ask for explanation of form fields / buttons
+    if (/\b(can dien gi|dien nhung gi|truong gi|huong dan buoc nay|lam gi o buoc nay|nhan nut gi|bam nut nao)\b/.test(normText)) {
+      const missing = getActiveFormMissingFields();
+      const missingText = missing.length
+        ? `Hiện bạn còn thiếu ${missing.map((m) => m.shortLabel).join(", ")}.`
+        : "Hiện tất cả các ô bắt buộc của bạn đã được điền đầy đủ!";
+      speak(
+        `Ở bước này bạn cần kiểm tra 4 thông tin người nhận phòng gồm: Họ và tên, Số căn cước 9 hoặc 12 số, Số điện thoại 10 số, và Email nhận hóa đơn, cùng Ngày đến, Ngày về và Dịch vụ đi kèm nếu cần. ${missingText} Sau khi điền xong, bạn nhấn nút màu xanh Tiếp tục xem tổng tiền hoặc chỉ cần nói Tiếp tục với mình nhé!`
+      );
+      if (missing[0]?.el) {
+        expectedSlot = missing[0].key;
+        flashElement(missing[0].el);
+        missing[0].el.focus();
+      }
+      return true;
+    }
 
     // 1. Quick Demo Auto-Fill Command
-    if (/\b(dien thong tin mau|dien nhanh|tu dien thong tin|dung thong tin mau|dien giup toi|dien ho toi)\b/.test(normText)) {
+    if (/\b(dien thong tin mau|dien mau|dien nhanh|tu dien thong tin|dung thong tin mau|dien giup toi|dien ho toi)\b/.test(normText)) {
       const suffix6 = String(Math.floor(100000 + (Date.now() % 899999)));
       if (fName && !fName.value.trim()) setInputValue(fName, "Võ Nhật Trường");
       if (fPhone && !fPhone.value.trim()) setInputValue(fPhone, `0968${suffix6}`);
       if (fCccd && !fCccd.value.trim()) setInputValue(fCccd, `079204${suffix6}`);
       if (fEmail && !fEmail.value.trim()) setInputValue(fEmail, `khachdemo.${suffix6}@gmail.com`);
       if (fGuests && (!fGuests.value || Number(fGuests.value) < 1)) setInputValue(fGuests, "2");
-      speak("Đã điền xong thông tin mẫu. Bạn nói Tiếp tục nhé!", {
-        displayText: "Đã điền đầy đủ thông tin người nhận phòng mẫu hợp lệ. Bạn hãy nói “Tiếp tục” để sang bước kiểm tra đơn."
+      window.bentoGuestContact?.save?.({
+        ten_khach: fName?.value || "",
+        sdt: fPhone?.value || "",
+        cccd: fCccd?.value || "",
+        email: fEmail?.value || ""
       });
+      expectedSlot = null;
+      speak(
+        "Mình đã điền đầy đủ Họ tên, Số điện thoại, Căn cước và Email mẫu hợp lệ cho bạn. Bạn có muốn hỏi thêm dịch vụ đi kèm không, hay nói Tiếp tục để sang bước kiểm tra tổng tiền?",
+        {
+          displayText: "Đã điền đầy đủ thông tin người nhận phòng mẫu. Nói “Có dịch vụ gì?” hoặc nói “Tiếp tục” để sang bước kiểm tra đơn."
+        }
+      );
       return true;
+    }
+
+    // 2. Natural Stay Dates Update right on the Form!
+    const parsedDates = parseNaturalStayDates(rawText, normText, fCheckin?.value || "");
+    if (parsedDates && fCheckin && fCheckout) {
+      setInputValue(fCheckin, parsedDates.checkin);
+      setInputValue(fCheckout, parsedDates.checkout);
+      const nights = diffNights(parsedDates.checkin, parsedDates.checkout);
+      window.setTimeout(() => {
+        const totalTxt = document.getElementById("bookEstTotal")?.textContent?.trim() || "";
+        const missing = getActiveFormMissingFields();
+        const followUp = missing.length
+          ? `Tiếp theo mời bạn cho mình xin ${missing[0].shortLabel} nhé.`
+          : "Thông tin đã đầy đủ, bạn có thể nói Tiếp tục để xem tổng tiền!";
+        if (missing[0]) expectedSlot = missing[0].key;
+        speak(
+          `Đã cập nhật lịch lưu trú từ ngày ${formatViDateLabel(parsedDates.checkin)} đến ngày ${formatViDateLabel(parsedDates.checkout)}, tổng cộng ${nights} đêm${totalTxt && totalTxt !== "0 đ" ? `, tạm tính ${totalTxt}` : ""}. ${followUp}`
+        );
+      }, 80);
+      return true;
+    }
+
+    // 3. Add / Remove Services right on the Form ("dịch vụ A 3 suất", "buffet sáng ba suất", "số 1 2 suất")
+    if (!/\b(co dich vu gi|nhung dich vu nao|danh sach dich vu)\b/.test(normText)) {
+      if (tryMatchAndApplyDomServices(rawText, normText)) {
+        return true;
+      }
     }
 
     const filledLabels = [];
 
-    // 2. Parse Name
-    const nameMatch = rawText.match(/(?:họ\s*(?:và\s*)?tên|tên\s*(?:người\s*nhận|khách)?\s*là|họ\s*tên\s*là|\btên\b)\s*(?:là\s*)?([^\d,@;]+?)(?=\s+(?:số\s*điện\s*thoại|sđt|điện\s*thoại|căn\s*cước|cccd|cmnd|chứng\s*minh|email|thư\s*điện\s*tử|số\s*người|$))/i);
-    if (nameMatch && nameMatch[1]) {
-      const candidateName = toTitleCaseVi(nameMatch[1].replace(/\b(la|là)\b/gi, "").trim());
-      if (candidateName.length >= 2 && fName) {
-        setInputValue(fName, candidateName);
-        filledLabels.push(`họ tên ${candidateName}`);
+    // 4. Labeled or Unlabelled Contact Extraction (Slot-Aware!)
+    // 4a. Email (labeled or bare email / "... a còng ... chấm com")
+    const emailMatch = rawText.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:là|:)?\s*(.+?)(?=\s+(?:số\s*điện\s*thoại|căn\s*cước|cccd|họ\s*tên|tiếp\s*tục|$))/i);
+    const bareEmailCandidate = !emailMatch && (/@|a\s*còng|a\s*cong|gmail\s*(?:chấm|cham|\.)\s*com/i.test(rawText))
+      ? parseSpokenEmail(rawText)
+      : "";
+    const finalEmail = emailMatch?.[1] ? parseSpokenEmail(emailMatch[1]) : bareEmailCandidate;
+    if (finalEmail && fEmail) {
+      setInputValue(fEmail, finalEmail);
+      window.bentoGuestContact?.save?.({ email: finalEmail });
+      filledLabels.push(`email ${finalEmail}`);
+    }
+
+    // 4b. CCCD & Phone (labeled OR bare spoken digits!)
+    const cccdMatch = rawText.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:số\s*|là\s*)?([0-9a-zA-ZÀ-ỹ\s.-]{8,65}?)(?=\s*(?:số\s*điện\s*thoại|điện\s*thoại|sđt|email|họ\s*tên|số\s*người|$))/i);
+    if (cccdMatch && cccdMatch[1] && fCccd) {
+      const digits = parseSpokenDigits(cccdMatch[1]);
+      if (digits.length === 9 || digits.length === 12) {
+        setInputValue(fCccd, digits);
+        window.bentoGuestContact?.save?.({ cccd: digits });
+        filledLabels.push(`căn cước ${digits}`);
       }
     }
 
-    // 3. Parse Phone Number
-    const phoneMatch = rawText.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|alo)\s*(?:là\s*)?([0-9a-zA-ZÀ-ỹ\s.-]{8,45}?)(?=\s*(?:căn\s*cước|cccd|cmnd|email|họ\s*tên|số\s*người|$))/i);
-    if (phoneMatch && phoneMatch[1]) {
+    const phoneMatch = rawText.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|liên\s*hệ)\s*(?:là\s*)?([0-9a-zA-ZÀ-ỹ\s.-]{8,50}?)(?=\s*(?:căn\s*cước|cccd|cmnd|email|họ\s*tên|số\s*người|$))/i);
+    if (phoneMatch && phoneMatch[1] && fPhone) {
       const digits = parseSpokenDigits(phoneMatch[1]);
-      if (/^0\d{8,10}$/.test(digits) && fPhone) {
+      if (/^0\d{8,10}$/.test(digits)) {
         setInputValue(fPhone, digits);
+        window.bentoGuestContact?.save?.({ sdt: digits });
         filledLabels.push(`số điện thoại ${digits}`);
       }
     }
 
-    // 4. Parse CCCD / CMND
-    const cccdMatch = rawText.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:số\s*|là\s*)?([0-9a-zA-ZÀ-ỹ\s.-]{8,60}?)(?=\s*(?:số\s*điện\s*thoại|điện\s*thoại|sđt|email|họ\s*tên|số\s*người|$))/i);
-    if (cccdMatch && cccdMatch[1]) {
-      const digits = parseSpokenDigits(cccdMatch[1]);
-      if ((digits.length === 9 || digits.length === 12) && fCccd) {
-        setInputValue(fCccd, digits);
-        filledLabels.push(`CCCD ${digits}`);
+    // Bare digits fallback when customer directly reads their Phone or CCCD after being prompted!
+    if (!cccdMatch && !phoneMatch) {
+      const allDigits = parseSpokenDigits(rawText);
+      const wordCount = normText.split(/\s+/).length;
+      if (wordCount <= 15 && allDigits.length >= 9 && allDigits.length <= 12) {
+        if (allDigits.length === 12 && fCccd) {
+          setInputValue(fCccd, allDigits);
+          window.bentoGuestContact?.save?.({ cccd: allDigits });
+          filledLabels.push(`căn cước ${allDigits}`);
+        } else if (/^0\d{9}$/.test(allDigits) && expectedSlot !== "cccd" && fPhone) {
+          setInputValue(fPhone, allDigits);
+          window.bentoGuestContact?.save?.({ sdt: allDigits });
+          filledLabels.push(`số điện thoại ${allDigits}`);
+        } else if (allDigits.length === 9 && fCccd) {
+          setInputValue(fCccd, allDigits);
+          window.bentoGuestContact?.save?.({ cccd: allDigits });
+          filledLabels.push(`CMND ${allDigits}`);
+        }
       }
     }
 
-    // 5. Parse Email
-    const emailMatch = rawText.match(/(?:email|e-mail|thư\s*điện\s*tử|gmail)\s*(?:là\s*)?(.+?)(?=\s+(?:số\s*điện\s*thoại|căn\s*cước|cccd|họ\s*tên|tiếp\s*tục|$))/i);
-    if (emailMatch && emailMatch[1]) {
-      const parsedEmail = parseSpokenEmail(emailMatch[1]);
-      if (parsedEmail && fEmail) {
-        setInputValue(fEmail, parsedEmail);
-        filledLabels.push(`email ${parsedEmail}`);
+    // 4c. Guest Name (labeled OR bare name when expectedSlot === "ten_khach" / ten_khach is empty)
+    const nameMatch = rawText.match(/(?:họ\s*(?:và\s*)?tên|tên\s*(?:người\s*nhận|khách|tôi|mình)?\s*là|mình\s*tên\s*(?:là)?|\btên\b)\s*(?:là\s*)?([^\d,@;]+?)(?=\s+(?:số\s*điện\s*thoại|sđt|điện\s*thoại|căn\s*cước|cccd|cmnd|chứng\s*minh|email|thư\s*điện\s*tử|số\s*người|$))/i);
+    if (nameMatch && nameMatch[1] && fName) {
+      const candidateName = toTitleCaseVi(nameMatch[1].replace(/\b(la|là|cua toi|của tôi)\b/gi, "").trim());
+      if (candidateName.length >= 2) {
+        setInputValue(fName, candidateName);
+        window.bentoGuestContact?.save?.({ ten_khach: candidateName });
+        filledLabels.push(`họ tên ${candidateName}`);
       }
-    } else if (/@|a\s*còng|a\s*cong/i.test(rawText) && rawText.split(/\s+/).length <= 8) {
-      const parsedEmail = parseSpokenEmail(rawText);
-      if (parsedEmail && fEmail) {
-        setInputValue(fEmail, parsedEmail);
-        filledLabels.push(`email ${parsedEmail}`);
+    } else if (
+      !filledLabels.length &&
+      fName &&
+      (expectedSlot === "ten_khach" || !fName.value.trim())
+    ) {
+      // Check if user answered with a clean Vietnamese full name (2-5 alphabetic words, not a command phrase)
+      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort)\b/;
+      const words = String(rawText || "").trim().replace(/[.!?,]/g, "").split(/\s+/).filter(Boolean);
+      const allLetters = words.length >= 2 && words.length <= 5 && words.every((w) => /^[A-Za-zÀ-ỹ]+$/.test(w));
+      if (allLetters && !reservedPhrases.test(normText)) {
+        const candidateName = toTitleCaseVi(words.join(" "));
+        setInputValue(fName, candidateName);
+        window.bentoGuestContact?.save?.({ ten_khach: candidateName });
+        filledLabels.push(`họ tên ${candidateName}`);
       }
     }
 
-    // 6. Parse Guest Count on Form
-    const guestMatch = normText.match(/\b(?:so nguoi|doi thanh|doi sang|o)\s*(?:la\s*)?(\d+)\s*(?:nguoi|khach)?\b/);
+    // 5. Guest Count on Form
+    const guestMatch = replaceSpokenNumbersInText(normText).match(/\b(?:so nguoi|doi thanh|doi sang|di|o)\s*(?:la\s*)?(\d{1,2})\s*(?:nguoi|khach)\b/);
     if (guestMatch && fGuests) {
       const maxG = Number(fGuests.getAttribute("max") || 10);
       const gVal = Math.max(1, Math.min(maxG, Number(guestMatch[1])));
@@ -614,69 +1350,41 @@
       filledLabels.push(`${gVal} người ở`);
     }
 
-    // 7. Parse Service Add/Remove right on #bookingForm
-    const serviceRows = Array.from(document.querySelectorAll("[data-service-row]"));
-    if (serviceRows.length && /\b(them|chon|dat them|bo|xoa|khong dung)\b/.test(normText)) {
-      const isRemove = /\b(bo|xoa|khong dung|huy dich vu)\b/.test(normText);
-      const qtyMatch = normText.match(/\b(\d+)\s*(?:suat|phan|chiec|lan|cai)?\b/);
-      const desiredQty = isRemove ? 0 : Math.max(1, Number(qtyMatch?.[1] || 1));
-      const serviceKeywords = [
-        { pattern: /an sang|buffet/, match: /buffet|an sang/ },
-        { pattern: /hai san|bbq|nuong|bua toi/, match: /hai san|bbq/ },
-        { pattern: /tai phong|do an|phuc vu/, match: /tai phong|an uong/ },
-        { pattern: /xe dap/, match: /xe dap/ },
-        { pattern: /giuong phu|extra bed/, match: /giuong phu|extra/ },
-        { pattern: /nhan phong som|tra phong muon|check in som|check out muon/, match: /nhan phong som|tra phong muon/ },
-        { pattern: /dua don|san bay/, match: /dua don|san bay/ },
-        { pattern: /giat/, match: /giat/ },
-        { pattern: /spa|massage/, match: /spa|massage/ }
-      ];
-      for (const item of serviceKeywords) {
-        if (!item.pattern.test(normText)) continue;
-        const targetRow = serviceRows.find((row) => item.match.test(normalizeVi(row.dataset.serviceName || "")));
-        const qtyInput = targetRow?.querySelector("[data-service-qty]");
-        if (targetRow && qtyInput) {
-          const detailsBox = targetRow.closest("details");
-          if (detailsBox) detailsBox.open = true;
-          setInputValue(qtyInput, String(desiredQty));
-          filledLabels.push(isRemove ? `bỏ ${targetRow.dataset.serviceName}` : `thêm ${targetRow.dataset.serviceName}`);
-        }
-      }
-    }
-
     if (filledLabels.length > 0) {
-      const missing = [];
-      if (fName && !fName.value.trim()) missing.push("họ tên");
-      if (fPhone && !fPhone.value.trim()) missing.push("số điện thoại");
-      if (fCccd && !fCccd.value.trim()) missing.push("số CCCD");
-      if (fEmail && !fEmail.value.trim()) missing.push("email");
-      if (fCheckin && !fCheckin.value) missing.push("ngày nhận");
-      if (fCheckout && !fCheckout.value) missing.push("ngày trả");
-
-      const displayMsg = missing.length
-        ? `Đã cập nhật ${filledLabels.join(", ")}. Bạn đọc thêm ${missing.join(", ")} hoặc nói “Điền thông tin mẫu” nhé.`
-        : `Đã điền đủ ${filledLabels.join(", ")}. Bạn nói “Tiếp tục” để xem tổng tiền nhé!`;
-      const shortSpoken = missing.length
-        ? `Đã ghi nhận. Mời bạn đọc tiếp ${missing.slice(0, 2).join(" và ")}.`
-        : "Đã đủ thông tin, bạn nói Tiếp tục nhé!";
-      speak(shortSpoken, { displayText: displayMsg });
+      const missing = getActiveFormMissingFields();
+      if (missing.length > 0) {
+        expectedSlot = missing[0].key;
+        flashElement(missing[0].el);
+        missing[0].el.focus();
+        speak(
+          `Đã điền ${filledLabels.join(", ")}. ${missing[0].prompt}`,
+          {
+            displayText: `✓ Đã điền: ${filledLabels.join(", ")} · Còn cần: ${missing.map((m) => m.shortLabel).join(", ")}.`
+          }
+        );
+      } else {
+        expectedSlot = null;
+        const submitBtn = form.querySelector('button[type="submit"]');
+        flashElement(submitBtn);
+        speak(
+          `Đã cập nhật ${filledLabels.join(", ")}. Tất cả các trường bắt buộc đã đầy đủ rồi! Bạn muốn hỏi thêm dịch vụ đi kèm, hay nói Tiếp tục để nhấn nút Xem tổng tiền?`,
+          {
+            displayText: `✓ Hoàn tất điền biểu mẫu (${filledLabels.join(", ")}). Nói “Có dịch vụ gì?” hoặc “Tiếp tục xem tổng tiền”.`
+          }
+        );
+      }
       return true;
     }
 
-    // 8. Submit Booking Form ("Tiếp tục", "Xem tổng tiền", "Kiểm tra đơn", "Lấy mã QR")
-    if (/\b(tiep tuc|xem tong tien|kiem tra don|xac nhan|hoan tat|xong roi|lay ma qr|dat coc)\b/.test(normText)) {
-      const missingField =
-        (fName && !fName.value.trim() && { el: fName, label: "họ và tên người nhận phòng" }) ||
-        (fCccd && !/^(?:\d{9}|\d{12})$/.test(fCccd.value.trim()) && { el: fCccd, label: "số căn cước 9 hoặc 12 chữ số" }) ||
-        (fPhone && !/^0\d{8,10}$/.test(fPhone.value.trim()) && { el: fPhone, label: "số điện thoại hợp lệ" }) ||
-        (fEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(fEmail.value.trim()) && { el: fEmail, label: "địa chỉ email nhận phiếu" }) ||
-        (fCheckin && !fCheckin.value && { el: fCheckin, label: "ngày nhận phòng" }) ||
-        (fCheckout && !fCheckout.value && { el: fCheckout, label: "ngày trả phòng" });
-
-      if (missingField) {
-        flashElement(missingField.el);
-        missingField.el.focus();
-        speak(`Bạn cần bổ sung ${missingField.label}, hoặc nói Điền thông tin mẫu nhé.`);
+    // 6. Submit Booking Form ("Tiếp tục", "Xem tổng tiền", "Kiểm tra đơn", "Lấy mã QR")
+    if (/\b(tiep tuc|xem tong tien|kiem tra don|xac nhan|hoan tat|xong roi|lay ma qr|dat coc|qua buoc tiep)\b/.test(normText)) {
+      const missing = getActiveFormMissingFields();
+      if (missing.length > 0) {
+        const firstMiss = missing[0];
+        expectedSlot = firstMiss.key;
+        flashElement(firstMiss.el);
+        firstMiss.el.focus();
+        speak(`Trước khi sang bước kiểm tra tiền, bạn cần bổ sung ${firstMiss.label}. Bạn hãy đọc lên cho mình điền, tự gõ vào ô đang sáng, hoặc nói Điền thông tin mẫu nhé.`);
         return true;
       }
 
@@ -684,7 +1392,7 @@
       flashElement(submitBtn || form);
       navigating = true;
       sessionStorage.setItem(ACTIVE_KEY, "1");
-      speak("Thông tin đã hợp lệ! Đang chuyển sang bước kiểm tra tổng tiền.", {
+      speak("Thông tin người nhận phòng đã đầy đủ và hợp lệ! Mình chuyển sang bước kiểm tra bảng tính tiền cho bạn nhé.", {
         autoListen: false,
         onDone: () => {
           if (submitBtn) submitBtn.click();
@@ -697,61 +1405,292 @@
     return false;
   }
 
-  function summarizeAiPayloadForSpeech(payload) {
+  // ── Hybrid Manual Typing Watcher on Booking Form ────────────────────────────
+  function bindManualTypingCoexistence() {
+    const recordActivity = (isTyping = false) => {
+      lastManualActivityAt = Date.now();
+      idleNoSpeechCount = 0;
+      if (isTyping) lastTypingAt = Date.now();
+    };
+
+    document.addEventListener("pointerdown", () => recordActivity(false), { passive: true });
+    document.addEventListener("keydown", (e) => {
+      const tag = (e.target?.tagName || "").toLowerCase();
+      recordActivity(tag === "input" || tag === "textarea" || tag === "select");
+    }, { passive: true });
+
+    const form = document.getElementById("bookingForm") || document.getElementById("multiBookingForm");
+    if (!form) return;
+
+    const watchedNames = ["ten_khach", "sdt", "cccd", "email", "ngay_nhan", "ngay_tra", "so_nguoi"];
+    watchedNames.forEach((name) => {
+      const el = form.querySelector(`[name="${name}"]`);
+      if (!el) return;
+      el.addEventListener("input", () => {
+        recordActivity(true);
+        window.clearTimeout(manualTypingTimer);
+        manualTypingTimer = window.setTimeout(() => {
+          if (!isActive || navigating || state === "speaking") return;
+          renderHints();
+          const missing = getActiveFormMissingFields();
+          if (missing.length === 0 && expectedSlot !== null) {
+            expectedSlot = null;
+            speak("Mình thấy bạn vừa nhập đầy đủ các trường thông tin rồi! Bạn có thể chọn thêm dịch vụ, hoặc nói Tiếp tục để sang bước kiểm tra tổng tiền nhé.");
+          } else if (missing.length > 0 && expectedSlot === name && missing[0].key !== name) {
+            // User finished manually typing the exact field we were waiting for!
+            expectedSlot = missing[0].key;
+            showTranscript(
+              `✓ Đã ghi nhận bạn vừa nhập xong. Tiếp theo cần: ${missing[0].shortLabel}.`,
+              "Bạn có thể tự gõ tiếp hoặc đọc lên cho Trợ lý Bento điền."
+            );
+          }
+        }, 1900);
+      });
+    });
+  }
+  bindManualTypingCoexistence();
+
+  // ── Contextual AI Response Synthesizer (Details, Reasons, Cheaper Diff, Vague) ─
+  function buildIntelligentAiSpeech(payload, userRaw, userNorm, prevRoom) {
     if (!payload) {
       return {
-        spoken: "Mình chưa nghe rõ, mời bạn nói lại nhé.",
-        display: "Mình chưa nhận được phản hồi từ hệ thống, mời bạn nói lại yêu cầu nhé."
+        spoken: "Mình chưa nhận được phản hồi từ máy chủ, bạn vui lòng nói lại yêu cầu giúp mình nhé.",
+        display: "Chưa nhận được phản hồi từ hệ thống, mời bạn thử nói lại."
       };
     }
-    const top = payload.recommendations?.top_pick;
+
+    const top = payload.recommendations?.top_pick || null;
+    const decision = payload.recommendations?.booking_decision || null;
     const services = Array.isArray(payload.service_requests) ? payload.service_requests : [];
-    const servicePhrase = services.length ? ` · Gắn ${services.length} dịch vụ` : "";
+    const addedServices = Array.isArray(payload.service_requests_added) ? payload.service_requests_added : [];
+    const isAskingCheaper = /\b(thap hon|re hon|mem hon|tiet kiem hon|it tien hon|giam gia|gia thap|gia re)\b/.test(userNorm);
+    const isAskingHigher = /\b(cao cap hon|xin hon|dat hon|vip hon|tot hon|rong hon)\b/.test(userNorm);
+    const isVagueBookingOnly = /^(toi |minh |em |anh |chi )?(muon |can |cho )?(dat phong|tim phong|book phong|dat cho|tim khach san)( thoi| giup toi| giup minh| nhe| nha| di| voi)?$/.test(userNorm);
+
+    if (top) {
+      savePrevRoomSnapshot(top);
+    }
+
+    // If user just added a service via AI concierge while searching
+    if (addedServices.length > 0 && top) {
+      const addedText = addedServices.map((s) => `${s.quantity} suất ${s.name}`).join(", ");
+      const hotel = String(top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
+      return {
+        spoken: `Đã ghi nhận thêm ${addedText} vào yêu cầu đặt phòng của bạn! Khi mở biểu mẫu đặt phòng ${top.loaiPhong || ""} ${top.soPhong || ""} tại ${hotel}, hệ thống sẽ tự điền sẵn số lượng này. Bạn muốn nói Đặt ngay hay điều chỉnh thêm gì không?`,
+        display: `✓ Đã gắn dịch vụ: ${addedText} · Phòng đề xuất: ${top.loaiPhong || ""} ${top.soPhong || ""} (${hotel}). Nói “Đặt ngay” để sang điền thông tin.`
+      };
+    }
 
     if (top && (payload.intent === "booking" || payload.intent === "general")) {
-      const score = top.recommendation?.score ? ` (${top.recommendation.score}/99)` : "";
-      const fullPrice = `${Number(top.gia || 0).toLocaleString("vi-VN")}đ/đêm`;
-      const spokenPrice = formatSpokenVnd(top.gia);
       const hotel = String(top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
-      const roomLabel = String(top.loaiPhong || "phòng phù hợp").trim();
+      const city = String(top.tinhThanh || "").trim();
+      const roomName = `${top.loaiPhong || "Phòng"} ${top.soPhong || ""}`.trim();
+      const newPrice = Number(top.gia || 0);
+      const spokenPrice = formatSpokenVnd(newPrice);
+      const fullPrice = `${newPrice.toLocaleString("vi-VN")}đ/đêm`;
+      const score = top.recommendation?.score ? `${top.recommendation.score}/99` : "";
+      const reasons = Array.isArray(top.recommendation?.reasons) ? top.recommendation.reasons.filter(Boolean) : [];
+      const primaryReason = reasons[0] || `đáp ứng tốt sức chứa tối đa ${top.soKhachToiDa || 2} khách và đang sẵn sàng nhận khách`;
+
+      // Case 1: Customer asked for CHEAPER option -> explicitly report lower price, exact difference, and why chosen!
+      if (isAskingCheaper) {
+        const oldPrice = Number(prevRoom?.gia || 0);
+        const diff = oldPrice > newPrice ? oldPrice - newPrice : 0;
+        if (diff > 0) {
+          return {
+            spoken: `Mình đã tìm được phương án giá thấp hơn cho bạn: ${roomName} tại ${hotel}${city ? ` ở ${city}` : ""}, giá chỉ ${spokenPrice} một đêm, thấp hơn phòng trước ${formatSpokenVnd(diff)} mỗi đêm. Mình chọn phòng này vì ${primaryReason}${top.recommendation?.score ? `, đạt điểm phù hợp ${top.recommendation.score} trên 99` : ""}. Bạn muốn chốt đặt phòng này, nghe giới thiệu chi tiết, hay tìm mức giá thấp hơn nữa?`,
+            display: `Tiết kiệm hơn ${diff.toLocaleString("vi-VN")}đ/đêm → ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}. Lý do: ${primaryReason}.`
+          };
+        }
+        return {
+          spoken: `Hiện tại ${roomName} tại ${hotel} với mức giá ${spokenPrice} một đêm đã là lựa chọn tiết kiệm và phù hợp nhất trong khu vực bạn chọn, vì ${primaryReason}. Bạn muốn đặt phòng này, hay muốn đổi sang khu vực khác để có mức giá mềm hơn?`,
+          display: `Phương án tối ưu giá hiện tại: ${roomName} · ${hotel} · ${fullPrice}. Nói “Đặt ngay” hoặc “Đổi địa điểm”.`
+        };
+      }
+
+      // Case 2: Customer asked for HIGHER-END / UPGRADE option
+      if (isAskingHigher && prevRoom && newPrice > Number(prevRoom.gia || 0)) {
+        const diffUp = newPrice - Number(prevRoom.gia || 0);
+        return {
+          spoken: `Mình đã nâng cấp lên hạng phòng cao cấp hơn cho bạn: ${roomName} tại ${hotel}, giá ${spokenPrice} một đêm (cao hơn phương án trước ${formatSpokenVnd(diffUp)}), nổi bật bởi ${primaryReason}. Bạn muốn đặt ngay hay nghe giới thiệu chi tiết phòng này?`,
+          display: `Nâng cấp hạng phòng: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}.`
+        };
+      }
+
+      // Case 3: Customer gave a broad/vague "Tôi muốn đặt phòng" with no destination yet -> proactive decision consultation!
+      const filters = payload.extracted_filters || {};
+      const hasSpecificArea = Boolean(filters.hotel_city || filters.dia_diem);
+      if (isVagueBookingOnly && !hasSpecificArea) {
+        return {
+          spoken: `Rất sẵn lòng hỗ trợ bạn đặt phòng! Hiện trên hệ thống có gợi ý nổi bật là ${roomName} tại ${hotel}${city ? ` (${city})` : ""}, giá ${spokenPrice} một đêm. Để mình lọc đúng ý nhất, bạn muốn nghỉ ở biển Đà Nẵng, Vũng Tàu, Phú Quốc hay Đà Lạt, đi mấy người và dự định ở từ ngày nào? Hoặc bạn nói Giới thiệu chi tiết phòng vừa rồi nhé!`,
+          display: `Gợi ý mở đầu: ${roomName} · ${hotel} · ${fullPrice}. Hãy nói Điểm đến, Số người, Ngày ở hoặc “Giới thiệu chi tiết phòng”.`
+        };
+      }
+
+      // Case 4: Standard smart recommendation with concise reason & next-step guidance
+      const missingSignals = Array.isArray(decision?.requiredNextInputs) ? decision.requiredNextInputs : [];
+      const dateFollowUp = (!filters.ngay_nhan || !filters.ngay_tra)
+        ? " Bạn có thể nói luôn ngày nhận trả (ví dụ từ ngày 11 đến 15), nghe giới thiệu chi tiết, hỏi lý do đề xuất, hoặc nói Đặt ngay nhé!"
+        : " Bạn muốn nói Đặt ngay để sang điền thông tin, nghe Giới thiệu chi tiết phòng, hay tìm Giá thấp hơn?";
+
       return {
-        spoken: `Có ${roomLabel}${spokenPrice ? ` giá ${spokenPrice}` : ""}, bạn muốn Đặt ngay hay Đổi phòng?`,
-        display: `Đề xuất: ${roomLabel} ${top.soPhong || ""} · ${hotel} · ${fullPrice}${score}${servicePhrase}. Nói “Đặt ngay”, “Xem chi tiết” hoặc “Giá thấp hơn”.`
+        spoken: `Mình đề xuất ${roomName} tại ${hotel}${city ? ` (${city})` : ""}, giá ${spokenPrice} một đêm${top.recommendation?.score ? `, điểm phù hợp ${top.recommendation.score} trên 99` : ""} vì ${primaryReason}.${dateFollowUp}`,
+        display: `Đề xuất: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}${services.length ? ` · +${services.length} dịch vụ` : ""}${missingSignals.length ? ` · Có thể bổ sung: ${missingSignals.join(", ")}` : ""}.`
       };
     }
 
-    const title = payload.answer?.title || "";
-    const body = payload.answer?.body || payload.faq?.answer || "";
-    const combined = [title, body].filter(Boolean).join(". ") || "Đã cập nhật kết quả trên màn hình.";
-    const spokenSource = body || title || combined;
+    const title = String(payload.answer?.title || "").replace(/[.!?]+$/, "");
+    const body = String(payload.answer?.body || payload.faq?.answer || "").replace(/[.!?]+$/, "");
+    const fullSpoken = [title, body].filter(Boolean).join(". ") + ".";
     return {
-      spoken: toConciseSpokenText(spokenSource, 88),
-      display: combined.slice(0, 220)
+      spoken: fullSpoken.replace(/\.\s*\./g, "."),
+      display: [title, body].filter(Boolean).join(" — ").slice(0, 240) || fullSpoken.slice(0, 240)
     };
+  }
+
+  // ── Room Detail & Recommendation Reason Narrators ───────────────────────────
+  async function handleIntroduceRoomDetail() {
+    let ctx = inspectCurrentRoomContext();
+    if (!ctx && window.bentoAiConcierge?.ask) {
+      await window.bentoAiConcierge.ask("Gợi ý phòng nổi bật cho tôi");
+      ctx = inspectCurrentRoomContext();
+    }
+    if (!ctx) {
+      speak("Hiện bạn chưa chọn phòng nào. Bạn hãy nói điểm đến hoặc số người ở để mình gợi ý phòng phù hợp rồi giới thiệu chi tiết cho bạn nhé!");
+      return;
+    }
+
+    if (ctx.source === "ai") {
+      const descPart = ctx.description
+        ? ctx.description
+        : `Phòng trang bị ${ctx.loaiGiuong}, hướng nhìn ${ctx.viewPhong}, ở thoải mái tối đa ${ctx.soKhachToiDa} khách.`;
+      const promoPart = ctx.deal?.hasPromotion
+        ? ` Đặc biệt đang có ưu đãi ${ctx.deal.label} giúp tiết kiệm ${ctx.deal.savingLabel}.`
+        : "";
+      speak(
+        `Mình xin giới thiệu chi tiết về thông tin phòng nhé: Đây là hạng ${ctx.loaiPhong} mã phòng ${ctx.soPhong} thuộc ${ctx.khachSan}${ctx.tinhThanh ? ` tại ${ctx.tinhThanh}` : ""}, mức giá ${formatSpokenVnd(ctx.gia)} một đêm. ${descPart}${promoPart} Khi đặt trực tuyến bạn chỉ cần đặt cọc trước 50 phần trăm qua VietQR. Bạn muốn nói Đặt ngay phòng này, Mở trang chi tiết xem ảnh, hỏi dịch vụ đi kèm, hay tìm phòng giá thấp hơn?`,
+        {
+          displayText: `Chi tiết ${ctx.title} · Giá ${ctx.priceLabel} · Tối đa ${ctx.soKhachToiDa} khách · ${ctx.loaiGiuong} · View ${ctx.viewPhong}.`
+        }
+      );
+      return;
+    }
+
+    // Page-scraped room context (on room-detail.ejs or form.ejs)
+    const factsSummary = ctx.facts?.length ? ctx.facts.slice(0, 4).join(", ") + ". " : "";
+    const hlSummary = ctx.highlights?.length ? `Tiện nghi nổi bật gồm: ${ctx.highlights.join(", ")}. ` : "";
+    speak(
+      `Mình xin giới thiệu chi tiết về phòng trên màn hình: ${ctx.title}, giá niêm yết ${formatSpokenVnd(ctx.gia) || ctx.priceLabel} một đêm. ${factsSummary}${ctx.description ? ctx.description + " " : ""}${hlSummary}Bạn muốn chốt đặt phòng này, hỏi các dịch vụ đi kèm, hay tìm phòng giá thấp hơn?`,
+      {
+        displayText: `Giới thiệu: ${ctx.title} · ${ctx.priceLabel}. ${ctx.description ? ctx.description.slice(0, 140) : ""}`
+      }
+    );
+  }
+
+  function handleExplainRecommendationReason() {
+    const payload = window.bentoAiConcierge?.getLatestPayload?.();
+    const top = payload?.recommendations?.top_pick;
+    if (!top) {
+      const ctx = inspectCurrentRoomContext();
+      if (ctx) {
+        speak(
+          `Phòng ${ctx.title} có mức giá ${formatSpokenVnd(ctx.gia) || ctx.priceLabel} một đêm, hiện đang còn trống, tình trạng phòng tốt và đầy đủ tiện nghi lưu trú tiêu chuẩn, chỉ cần cọc 50 phần trăm để giữ chỗ ngay. Bạn muốn đặt phòng này hay để mình so sánh thêm phòng khác?`
+        );
+        return;
+      }
+      speak("Mình chưa có phương án đề xuất nào đang mở. Bạn hãy nói điểm đến, số người hoặc ngân sách để mình chấm điểm và giải thích lý do chọn phòng cho bạn nhé!");
+      return;
+    }
+
+    const hotel = String(top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
+    const reasons = Array.isArray(top.recommendation?.reasons) ? top.recommendation.reasons.filter(Boolean) : [];
+    const badges = Array.isArray(top.recommendation?.badges) ? top.recommendation.badges.filter(Boolean) : [];
+    const score = top.recommendation?.score || 85;
+    const reasonSpeech = reasons.length
+      ? reasons.slice(0, 3).map((r, idx) => `thứ ${idx + 1} là ${r}`).join("; ")
+      : `phòng đáp ứng đúng sức chứa tối đa ${top.soKhachToiDa || 2} người, giá ${formatSpokenVnd(top.gia)} cân đối và tình trạng phòng sẵn sàng phục vụ`;
+    const promoSpeech = top.recommendation?.deal?.hasPromotion
+      ? ` Ngoài ra phòng còn áp dụng được ưu đãi ${top.recommendation.deal.label} giảm ${top.recommendation.deal.savingLabel}.`
+      : "";
+
+    speak(
+      `Lý do hệ thống ưu tiên đề xuất phòng ${top.loaiPhong || ""} ${top.soPhong || ""} tại ${hotel} với điểm phù hợp ${score} trên 99 là vì: ${reasonSpeech}.${promoSpeech} Bạn thấy phương án này hợp lý để Đặt ngay chưa, hay muốn mình tìm phòng giá thấp hơn?`,
+      {
+        displayText: `Lý do đề xuất (${score}/99): ${reasons.slice(0, 3).join(" · ") || badges.join(" · ") || "Khớp tiêu chí lưu trú & sẵn sàng nhận phòng"}.`
+      }
+    );
   }
 
   // ── Central Voice Command Router ────────────────────────────────────────────
   async function handleVoiceCommand(rawTranscript) {
     const raw = String(rawTranscript || "").trim();
     if (!raw) return;
-    window.bentoGuestContact?.capture?.(raw);
+    lastManualActivityAt = Date.now();
+    idleNoSpeechCount = 0;
+
     const norm = normalizeVi(raw);
-    showTranscript(`“${raw}”`, "Đang phân tích khẩu lệnh…");
+    showTranscript(`“${raw}”`, "Đang phân tích ngữ cảnh…");
     setState("thinking", "TRỢ LÝ BENTO · ĐANG XỬ LÝ");
 
-    // 1. Exit / Mute / Audio Controls
-    if (/^(tat tro ly|dung tro ly|dong tro ly|tam biet tro ly|tat tro ly bento|ngung lang nghe|tat giong noi|dung giong noi)$/.test(norm)) {
-      speak("Đã tắt chế độ điều khiển giọng nói Trợ lý Bento. Hẹn gặp lại bạn!", {
+    // 0. Pending Confirmation Interceptor (Highest Priority!)
+    if (pendingConfirmation) {
+      const isYes = /^(dong y|ok|oke|oki|xac nhan|chac chan|dung|dung roi|co|vang|da|u|uh|duoc|thuc hien|huy di|chuyen di|chap nhan)(\s+(nhe|nha|di|a|luon))?$/.test(norm);
+      const isNo = /^(khong|ko|thoi|dung huy|giu nguyen|khong huy|quay lai|tiep tuc dat|bo qua|nham)(\s+(nhe|nha|dau|a))?$/.test(norm);
+      if (isYes) {
+        const action = pendingConfirmation.onConfirm;
+        pendingConfirmation = null;
+        renderHints();
+        if (typeof action === "function") await action();
+        return;
+      }
+      if (isNo) {
+        const cancelAction = pendingConfirmation.onCancel;
+        pendingConfirmation = null;
+        renderHints();
+        if (typeof cancelAction === "function") await cancelAction();
+        else speak("Ok bạn, mình giữ nguyên bước hiện tại. Mời bạn tiếp tục thao tác nhé!");
+        return;
+      }
+      // If the user spoke a brand new explicit command instead of yes/no, clear stale confirmation and process normally
+      pendingConfirmation = null;
+      renderHints();
+    }
+
+    const pageKind = detectPageKind();
+
+    // 1. Explicit Turn-Off Voice Assistant vs Cancel Booking Safety Confirmation!
+    if (/^(tat tro ly|tat tro ly bento|dong tro ly|tat giong noi|ngung giong noi)$/.test(norm)) {
+      speak("Đã tắt chế độ điều khiển giọng nói Trợ lý Bento. Bất cứ khi nào cần hỗ trợ lại, bạn bấm biểu tượng micro góc phải nhé!", {
         autoListen: false,
         onDone: () => deactivateAssistant(true)
       });
       return;
     }
+
+    // Cancel / Abort / Don't want to book -> Ask Confirmation first!
+    if (
+      /\b(huy dat phong|huy don|bo don nay|khong muon dat|khong dat nua|thoi khong dat|ngung dat|thoat dat phong)\b/.test(norm) ||
+      (/^(dung|dung lai|huy|khong muon|thoi)$/.test(norm) && ["booking-form", "multi-form", "review", "payment"].includes(pageKind))
+    ) {
+      requestUserConfirmation({
+        question: "Bạn có chắc muốn hủy phiên đặt phòng hiện tại và quay về trang chủ không? Hãy nói Đồng ý để xác nhận hủy, hoặc nói Không để tiếp tục đặt phòng nhé.",
+        display: "Xác nhận hủy thao tác đặt phòng? Nói “Đồng ý” để hủy về Trang chủ, hoặc “Không” để giữ nguyên.",
+        onConfirm: () => {
+          navigateWithVoice("/", "Đã xác nhận hủy phiên đặt phòng hiện tại và đưa bạn về Trang chủ.");
+        },
+        onCancel: () => {
+          speak("Mình giữ nguyên đơn đặt phòng hiện tại cho bạn. Bạn cần mình hỗ trợ điền hay chỉnh sửa mục nào tiếp theo?");
+        }
+      });
+      return;
+    }
+
+    // Mute / Unmute speaker
     if (/^(tat tieng|im lang|tat loa)$/.test(norm)) {
       isMuted = true;
       localStorage.setItem(MUTE_KEY, "1");
       syncMuteUi();
-      showTranscript("Đã tắt giọng đọc phản hồi (chế độ im lặng).", "Nói “Bật tiếng” bất cứ lúc nào để mở lại loa.");
+      showTranscript("Đã tắt tiếng đọc phản hồi.", "Nói “Bật tiếng” bất cứ lúc nào để mở lại giọng đọc.");
       startListening();
       return;
     }
@@ -759,44 +1698,49 @@
       isMuted = false;
       localStorage.setItem(MUTE_KEY, "0");
       syncMuteUi();
-      speak("Đã bật lại giọng nói phản hồi của Trợ lý Bento.");
+      speak("Đã bật lại giọng đọc rõ ràng của Trợ lý Bento.");
       return;
     }
 
-    // 2. Scroll & Browser History Actions
+    // Always capture any contact info spoken on any page
+    window.bentoGuestContact?.capture?.(raw);
+
+    // 2. Scroll & Step Back Navigation
     if (/^(cuon xuong|keo xuong|xem ben duoi|xuong duoi)$/.test(norm) || norm === "xuong") {
       window.scrollBy({ top: 520, behavior: "smooth" });
-      speak("Đã cuộn xuống.");
+      speak("Đã cuộn màn hình xuống dưới.");
       return;
     }
     if (/^(cuon len|keo len|xem ben tren)$/.test(norm)) {
       window.scrollBy({ top: -520, behavior: "smooth" });
-      speak("Đã cuộn lên.");
+      speak("Đã cuộn màn hình lên trên.");
       return;
     }
     if (/\b(len dau trang|dau trang)\b/.test(norm)) {
       window.scrollTo({ top: 0, behavior: "smooth" });
-      speak("Đã lên đầu trang.");
+      speak("Đã đưa màn hình lên đầu trang.");
       return;
     }
     if (/\b(xuong cuoi trang|cuoi trang)\b/.test(norm)) {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
-      speak("Đã xuống cuối trang.");
+      speak("Đã cuộn xuống cuối trang.");
       return;
     }
-    const stepJumpMatch = norm.match(/\b(?:ve|quay lai|lui ve)\s+buoc\s+(1|2|3|mot|hai|ba|tim phong|chon phong|nhap thong tin)\b/);
+
+    const stepJumpMatch = replaceSpokenNumbersInText(norm).match(/\b(?:ve|quay lai|lui ve)\s+buoc\s+(1|2|3|tim phong|chon phong|nhap thong tin)\b/);
     if (stepJumpMatch) {
       const token = stepJumpMatch[1];
-      const stepNum = token === "1" || token === "mot" || token === "tim phong" ? "1"
-        : token === "2" || token === "hai" || token === "chon phong" ? "2" : "3";
+      const stepNum = token === "1" || token === "tim phong" ? "1"
+        : token === "2" || token === "chon phong" ? "2" : "3";
       const stepLink = document.querySelector(`[data-step-back="${stepNum}"]`);
       if (stepLink && stepLink.getAttribute("href")) {
         flashElement(stepLink);
-        navigateWithVoice(stepLink.getAttribute("href"), `Đang lùi về bước ${stepNum}.`);
+        navigateWithVoice(stepLink.getAttribute("href"), `Đang lùi về bước ${stepNum} và giữ nguyên dữ liệu của bạn.`);
         return;
       }
     }
-    if (/^(quay lai|tro lai|trang truoc|lui lai|lui buoc|quay lai buoc truoc|sua thong tin|sua lai thong tin)$/.test(norm)) {
+
+    if (/^(quay lai|tro lai|trang truoc|lui lai|lui buoc|quay lai buoc truoc)$/.test(norm)) {
       const smartBack = document.querySelector('.booking-page-nav a[href]:not([href="/"])') ||
         Array.from(document.querySelectorAll("[data-step-back]")).pop();
       if (smartBack && smartBack.getAttribute("href")) {
@@ -809,7 +1753,192 @@
       return;
     }
 
-    // 3. Global Page Navigation
+    // 3. Ask About Services ("có dịch vụ gì", "đọc danh sách dịch vụ") — works on ALL pages!
+    if (/\b(co dich vu gi|co nhung dich vu nao|nhung dich vu gi|doc cac dich vu|doc danh sach dich vu|dich vu di kem|dich vu bo sung|co dich vu nao)\b/.test(norm) || /^dich vu(\s+gi)?$/.test(norm)) {
+      await handleAskAvailableServices();
+      renderHints();
+      return;
+    }
+
+    // 4. Ask Why Recommended ("lý do đề xuất", "vì sao chọn phòng này", "tại sao gợi ý")
+    if (/\b(ly do de xuat|vi sao de xuat|tai sao de xuat|vi sao chon|tai sao chon|vi sao goi y|tai sao goi y|uu diem phong nay|sao chon phong nay)\b/.test(norm)) {
+      handleExplainRecommendationReason();
+      return;
+    }
+
+    // 5. Room Introduction vs Open Visual Detail Page ("chi tiết", "chi tiết phòng", "giới thiệu phòng")
+    if (/^(mo trang chi tiet|mo chi tiet phong|xem anh phong|xem ban do phong)$/.test(norm)) {
+      const aiDetailHref = window.bentoAiConcierge?.getDetailHref?.();
+      if (aiDetailHref) {
+        navigateWithVoice(aiDetailHref, "Đang mở trang chi tiết hình ảnh, tiện nghi và bản đồ của phòng.");
+        return;
+      }
+      const firstDetail = document.querySelector('main a[href*="/detail"]');
+      if (firstDetail) {
+        flashElement(firstDetail);
+        navigateWithVoice(firstDetail.getAttribute("href"), "Đang mở trang chi tiết phòng.");
+        return;
+      }
+    }
+    if (
+      /^(chi tiet|chi tiet phong|chi tiet phong nay|gioi thieu|gioi thieu phong|gioi thieu chi tiet|gioi thieu chi tiet phong|thong tin phong|phong nay co gi|review phong nay)$/.test(norm) ||
+      /\b(gioi thieu chi tiet|gioi thieu ve phong|thong tin chi tiet phong)\b/.test(norm)
+    ) {
+      await handleIntroduceRoomDetail();
+      return;
+    }
+
+    // 6. Mid-Payment & Mid-Review Smart Field Editing ("đang thanh toán nói đổi SĐT thì mở tab thông tin đổi cho khách")
+    if (pageKind === "payment" || pageKind === "review") {
+      if (/\b(doi|sua|thay doi|cap nhat|nhap lai)\b.*\b(so dien thoai|dien thoai|sdt)\b/.test(norm)) {
+        jumpBackToEditField("sdt", "Số điện thoại", raw, norm);
+        return;
+      }
+      if (/\b(doi|sua|thay doi|cap nhat|nhap lai)\b.*\b(ten|ho ten|nguoi nhan)\b/.test(norm)) {
+        jumpBackToEditField("ten_khach", "Họ và tên người nhận phòng", raw, norm);
+        return;
+      }
+      if (/\b(doi|sua|thay doi|cap nhat|nhap lai)\b.*\b(can cuoc|cccd|cmnd|chung minh)\b/.test(norm)) {
+        jumpBackToEditField("cccd", "Số căn cước công dân", raw, norm);
+        return;
+      }
+      if (/\b(doi|sua|thay doi|cap nhat|nhap lai)\b.*\b(email|mail|thu dien tu)\b/.test(norm)) {
+        jumpBackToEditField("email", "Địa chỉ Email", raw, norm);
+        return;
+      }
+      if (/\b(doi|sua|them|bot|chon)\b.*\b(dich vu|an sang|buffet|xe dap|dua don|bbq|spa|giat)\b/.test(norm)) {
+        jumpBackToEditField("service", "dịch vụ bổ sung", raw, norm);
+        return;
+      }
+      if (/\b(doi ngay|doi lich|lui ngay|them dem|doi sang)\b/.test(norm) || parseNaturalStayDates(raw, norm, "")) {
+        jumpBackToEditField("ngay_nhan", "ngày nhận và trả phòng", raw, norm);
+        return;
+      }
+      if (/\b(sua thong tin|sua lai thong tin|chinh sua don|sua don)\b/.test(norm)) {
+        jumpBackToEditField("ten_khach", "thông tin đơn đặt phòng", raw, norm);
+        return;
+      }
+    }
+
+    // 7. Page-Specific Handlers: Payment Page
+    if (pageKind === "payment") {
+      if (/\b(xem hoa don|mo hoa don|phieu xac nhan)\b/.test(norm)) {
+        const inv = document.getElementById("invoiceLink");
+        if (inv && inv.getAttribute("href") && inv.getAttribute("href") !== "#") {
+          flashElement(inv);
+          navigateWithVoice(inv.getAttribute("href"), "Đang mở phiếu xác nhận và hóa đơn đặt phòng của bạn.");
+          return;
+        }
+        speak("Hiện hệ thống đang chờ ngân hàng xác nhận giao dịch đặt cọc. Ngay khi nhận được tiền, màn hình sẽ báo thành công và mình sẽ mở hóa đơn cho bạn ngay nhé!");
+        return;
+      }
+      if (/\b(sao chep|copy)\b/.test(norm)) {
+        const codeText = document.querySelector(".pay-content")?.textContent?.trim();
+        if (codeText && navigator.clipboard) {
+          await navigator.clipboard.writeText(codeText).catch(() => {});
+          speak(`Đã sao chép nội dung chuyển khoản ${codeText}. Bạn có thể dán vào ứng dụng ngân hàng nhé.`);
+          return;
+        }
+      }
+      if (/\b(doc thong tin|bao nhieu tien|chuyen khoan|ma qr|huong dan thanh toan|lam gi tiep)\b/.test(norm)) {
+        const dep = document.querySelector(".pay-line--deposit strong")?.textContent?.trim() || "";
+        const codeText = document.querySelectorAll(".pay-content")?.[1]?.textContent?.trim() || document.querySelector(".pay-content")?.textContent?.trim() || "";
+        const remainTime = document.getElementById("countdown")?.textContent?.trim() || "10 phút";
+        speak(
+          `Ở bước thanh toán này, số tiền bạn cần đặt cọc 50 phần trăm là ${dep}, nội dung chuyển khoản là ${codeText}, thời gian giữ chỗ còn ${remainTime}. Bạn mở ứng dụng ngân hàng quét mã QR bên phải màn hình, hoặc nếu cần sửa số điện thoại hay đổi phòng thì cứ nói với mình nhé!`
+        );
+        return;
+      }
+    }
+
+    // 8. Page-Specific Handlers: Review Page
+    if (pageKind === "review") {
+      if (/\b(lay ma qr|xac nhan|dong y|thanh toan|dat coc|tiep tuc|ok|oke|chot don)\b/.test(norm)) {
+        const confirmBtn = document.querySelector('button[form="reviewBookingForm"][value="confirm"]') ||
+          document.querySelector('#reviewBookingForm button[type="submit"]');
+        if (confirmBtn) {
+          flashElement(confirmBtn);
+          navigating = true;
+          sessionStorage.setItem(ACTIVE_KEY, "1");
+          speak("Đã xác nhận thông tin! Mình đang tạo phiên giữ phòng 10 phút và mở mã VietQR đặt cọc cho bạn ngay.", {
+            autoListen: false,
+            onDone: () => confirmBtn.click()
+          });
+          return;
+        }
+      }
+      if (/\b(doc lai|tong tien|bao nhieu tien|kiem tra|chi tiet don|lam gi o buoc nay)\b/.test(norm)) {
+        const total = document.querySelector(".review-line--total strong")?.textContent?.trim() || "";
+        const dep = document.querySelector(".review-line--deposit strong")?.textContent?.trim() || "";
+        const guestBoxes = Array.from(document.querySelectorAll(".review-box")).map((b) => b.textContent.replace(/\s+/g, ": ").trim()).slice(0, 3).join(", ");
+        speak(
+          `Đây là bước kiểm tra lại toàn bộ đơn trước khi thanh toán: ${guestBoxes}. Tổng hóa đơn trọn gói là ${total}, số tiền cần đặt cọc trước 50 phần trăm là ${dep}. Nếu thông tin đã chính xác, bạn nhấn nút màu xanh hoặc nói Lấy mã QR; nếu cần sửa số điện thoại hay ngày ở thì nói Sửa thông tin nhé!`
+        );
+        return;
+      }
+    }
+
+    // 9. Switching Room / Changing Destination While Already Mid-Booking -> Confirm & Assist!
+    const wantsSwitchRoomOrArea =
+      /\b(doi phong|chon phong khac|tim phong khac|doi khach san|doi dia diem|chuyen dia diem|thap hon|re hon|cao cap hon)\b/.test(norm) ||
+      (/\b(di|o|sang|tai)\s+(da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|can tho|ha noi|sai gon|quy nhon|hue|phan thiet|sa pa)\b/.test(norm) && ["booking-form", "multi-form", "review", "payment"].includes(pageKind));
+
+    if (wantsSwitchRoomOrArea && ["booking-form", "multi-form", "review", "payment"].includes(pageKind)) {
+      const curRoom = inspectCurrentRoomContext();
+      if (curRoom?.gia) savePrevRoomSnapshot(curRoom);
+
+      requestUserConfirmation({
+        question: "Bạn đang trong quá trình hoàn tất đặt phòng hiện tại. Bạn có chắc muốn đổi sang tìm phương án phòng mới theo yêu cầu vừa nói không? Thông tin cá nhân bạn đã nhập vẫn sẽ được giữ nguyên. Nói Đồng ý hoặc Không nhé.",
+        display: `Xác nhận đổi phòng theo yêu cầu “${raw}”? (Thông tin Họ tên, SĐT, CCCD, Email vẫn được lưu).`,
+        onConfirm: async () => {
+          if (window.bentoAiConcierge?.ask) {
+            const prevSnap = readPrevRoomSnapshot();
+            const payload = await window.bentoAiConcierge.ask(raw);
+            const newHref = window.bentoAiConcierge.getPrimaryBookHref?.();
+            const speech = buildIntelligentAiSpeech(payload, raw, norm, prevSnap);
+            if (newHref && payload?.recommendations?.top_pick) {
+              navigateWithVoice(newHref, `${speech.spoken.split(".")[0]}. Mình chuyển thẳng sang biểu mẫu của phòng mới và giữ sẵn thông tin cá nhân cho bạn nhé!`);
+              return;
+            }
+          }
+          const searchBack = document.querySelector('[data-step-back="1"]')?.getAttribute("href") || "/booking/search";
+          navigateWithVoice(searchBack, "Đang mở lại danh sách phòng để bạn chọn phương án mới.");
+        }
+      });
+      return;
+    }
+
+    // 10. Page-Specific Handlers: Booking Form Page (#bookingForm / #multiBookingForm)
+    if (pageKind === "booking-form" || pageKind === "multi-form") {
+      if (tryHandleBookingFormVoice(raw, norm)) {
+        renderHints();
+        return;
+      }
+    }
+
+    // 11. Natural Stay Dates Update on Room-Detail or Search Page
+    if (pageKind === "room-detail" || pageKind === "search") {
+      const curInInput = document.querySelector('input[name="ngay_nhan"]');
+      const curOutInput = document.querySelector('input[name="ngay_tra"]');
+      const parsedDates = parseNaturalStayDates(raw, norm, curInInput?.value || "");
+      if (parsedDates && curInInput && curOutInput && !/\b(da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long)\b/.test(norm)) {
+        setInputValue(curInInput, parsedDates.checkin);
+        setInputValue(curOutInput, parsedDates.checkout);
+        const nights = diffNights(parsedDates.checkin, parsedDates.checkout);
+        if (pageKind === "search") {
+          const searchForm = curInInput.closest("form");
+          navigateWithVoice(
+            `/booking/search?${new URLSearchParams(new FormData(searchForm)).toString()}`,
+            `Đã cập nhật lịch tìm phòng từ ${formatViDateLabel(parsedDates.checkin)} đến ${formatViDateLabel(parsedDates.checkout)} (${nights} đêm). Đang lọc lại phòng trống cho bạn!`
+          );
+          return;
+        }
+        speak(`Đã cập nhật ngày nhận phòng ${formatViDateLabel(parsedDates.checkin)} và trả phòng ${formatViDateLabel(parsedDates.checkout)} (${nights} đêm). Bạn nói Chọn đặt phòng này để chuyển sang điền thông tin nhé!`);
+        return;
+      }
+    }
+
+    // 12. Global Navigation Shortcuts
     if (/^(ve trang chu|mo trang chu|trang chu)$/.test(norm)) {
       navigateWithVoice("/", "Đang đưa bạn về Trang chủ.");
       return;
@@ -819,11 +1948,11 @@
       return;
     }
     if (/^(xem khuyen mai|mo khuyen mai|ma giam gia)$/.test(norm)) {
-      navigateWithVoice("/promotions", "Đang mở trang chương trình khuyến mãi.");
+      navigateWithVoice("/promotions", "Đang mở danh sách chương trình khuyến mãi.");
       return;
     }
     if (/^(xem tour|mo tour|tour du lich)$/.test(norm)) {
-      navigateWithVoice("/tours", "Đang mở danh sách tour trải nghiệm.");
+      navigateWithVoice("/tours", "Đang mở trang tour trải nghiệm.");
       return;
     }
     if (/^(xem don da dat|don dat phong cua toi|lich su dat phong)$/.test(norm)) {
@@ -831,100 +1960,31 @@
       return;
     }
     if (/^(lam moi hoi thoai|xoa lich su chat|bat dau lai tu dau)$/.test(norm)) {
-      window.bentoAiConcierge?.reset?.();
-      renderHints();
-      speak("Đã làm mới hội thoại, bạn muốn tìm phòng ở đâu?");
+      requestUserConfirmation({
+        question: "Bạn muốn làm mới toàn bộ hội thoại tư vấn để bắt đầu tìm chuyến đi mới phải không? Nói Đồng ý hoặc Không nhé.",
+        onConfirm: () => {
+          window.bentoAiConcierge?.reset?.();
+          sessionStorage.removeItem(PREV_ROOM_KEY);
+          renderHints();
+          speak("Đã làm mới cuộc trò chuyện. Lần này bạn muốn tìm phòng nghỉ ở đâu và đi mấy người?");
+        }
+      });
       return;
     }
 
-    // 4. Page-Specific Handlers: Payment Page
-    const pageKind = detectPageKind();
-    if (pageKind === "payment") {
-      if (/\b(xem hoa don|mo hoa don|phieu xac nhan)\b/.test(norm)) {
-        const inv = document.getElementById("invoiceLink");
-        if (inv && inv.getAttribute("href") && inv.getAttribute("href") !== "#") {
-          flashElement(inv);
-          navigateWithVoice(inv.getAttribute("href"), "Đang mở phiếu xác nhận và hóa đơn đặt phòng.");
-          return;
-        }
-        speak("Đang chờ ngân hàng xác nhận, nhận được tiền mình sẽ mở hóa đơn ngay nhé.");
-        return;
-      }
-      if (/\b(sao chep|copy)\b/.test(norm)) {
-        const codeText = document.querySelector(".pay-content")?.textContent?.trim();
-        if (codeText && navigator.clipboard) {
-          await navigator.clipboard.writeText(codeText).catch(() => {});
-          speak(`Đã sao chép mã ${codeText}.`, {
-            displayText: `Đã sao chép nội dung chuyển khoản ${codeText}.`
-          });
-          return;
-        }
-      }
-      if (/\b(doc thong tin|bao nhieu tien|chuyen khoan nhu nao|ma qr)\b/.test(norm)) {
-        const dep = document.querySelector(".pay-line--deposit strong")?.textContent?.trim() || "";
-        const codeText = document.querySelector(".pay-content")?.textContent?.trim() || "";
-        speak(`Cần đặt cọc ${dep}, mời bạn quét mã QR trên màn hình.`, {
-          displayText: `Số tiền cần đặt cọc là ${dep}, nội dung chuyển khoản ${codeText}. Mở app ngân hàng quét mã QR bên phải màn hình.`
-        });
-        return;
-      }
-    }
-
-    // 5. Page-Specific Handlers: Review Page
-    if (pageKind === "review") {
-      if (/\b(lay ma qr|xac nhan|dong y|thanh toan|dat coc|tiep tuc|ok|chot don)\b/.test(norm)) {
-        const confirmBtn = document.querySelector('button[form="reviewBookingForm"][value="confirm"]') ||
-          document.querySelector('#reviewBookingForm button[type="submit"]');
-        if (confirmBtn) {
-          flashElement(confirmBtn);
-          navigating = true;
-          sessionStorage.setItem(ACTIVE_KEY, "1");
-          speak("Đang tạo phiên giữ phòng và lấy mã VietQR đặt cọc!", {
-            autoListen: false,
-            onDone: () => confirmBtn.click()
-          });
-          return;
-        }
-      }
-      if (/\b(sua thong tin|sua lai|chinh lai)\b/.test(norm)) {
-        const editLink = document.querySelector('.review-actions a[href^="/booking/rooms/"]');
-        if (editLink) {
-          flashElement(editLink);
-          navigateWithVoice(editLink.getAttribute("href"), "Đang quay lại biểu mẫu để bạn sửa thông tin.");
-          return;
-        }
-      }
-      if (/\b(doc lai|tong tien|bao nhieu tien|kiem tra)\b/.test(norm)) {
-        const total = document.querySelector(".review-line--total strong")?.textContent?.trim() || "";
-        const dep = document.querySelector(".review-line--deposit strong")?.textContent?.trim() || "";
-        speak(`Tổng đơn ${total}, cần đặt cọc ${dep}. Bạn nói Lấy mã QR nhé.`, {
-          displayText: `Tổng hóa đơn trọn gói ${total}, đặt cọc 50% là ${dep}. Nói “Lấy mã QR” để thanh toán.`
-        });
-        return;
-      }
-    }
-
-    // 6. Page-Specific Handlers: Booking Form Page
-    if (pageKind === "booking-form") {
-      if (tryHandleBookingFormVoice(raw, norm)) {
-        renderHints();
-        return;
-      }
-    }
-
-    // 7. Direct Room Action Commands
-    const nthRoomMatch = norm.match(/\b(?:dat|chon|mo)\s+phong\s+(?:so|thu)\s+(\d+)\b/);
+    // 13. Direct Room Selection & Proceed to Booking ("Đặt ngay", "Chốt phòng này", "Đặt phòng số 2")
+    const nthRoomMatch = replaceSpokenNumbersInText(norm).match(/\b(?:dat|chon|mo)\s+phong\s+(?:so|thu)\s+(\d{1,2})\b/);
     if (nthRoomMatch) {
       const idx = Math.max(1, Number(nthRoomMatch[1])) - 1;
       const searchBookLinks = Array.from(document.querySelectorAll('main a[href^="/booking/rooms/"]:not([href*="/detail"])'));
       if (searchBookLinks[idx]) {
         flashElement(searchBookLinks[idx]);
-        navigateWithVoice(searchBookLinks[idx].getAttribute("href"), `Đang mở đặt phòng lựa chọn số ${idx + 1}.`);
+        navigateWithVoice(searchBookLinks[idx].getAttribute("href"), `Đang mở biểu mẫu đặt phòng lựa chọn số ${idx + 1} cho bạn.`);
         return;
       }
     }
 
-    if (/^(dat ngay|dat ngay phong nay|dat phong nay|chot phong nay|chon phong nay|chon dat phong nay|dat phong de xuat|chot phong|tien hanh dat phong)$/.test(norm)) {
+    if (/^(dat ngay|dat ngay phong nay|dat phong nay|chot phong nay|chon phong nay|chon dat phong nay|dat phong de xuat|chot phong|tien hanh dat phong|dat luon|ok dat phong nay)$/.test(norm)) {
       if (pageKind === "room-detail") {
         const quickForm = document.getElementById("roomQuickBookForm");
         const submitBtn = quickForm?.querySelector('button[type="submit"]:not(:disabled)');
@@ -932,7 +1992,7 @@
           flashElement(submitBtn);
           navigating = true;
           sessionStorage.setItem(ACTIVE_KEY, "1");
-          speak("Đang chuyển sang bước điền thông tin nhận phòng.", {
+          speak("Tuyệt vời! Mình chuyển sang bước điền thông tin người nhận phòng và sẽ hướng dẫn bạn từng ô nhé.", {
             autoListen: false,
             onDone: () => submitBtn.click()
           });
@@ -942,48 +2002,122 @@
 
       const aiBookHref = window.bentoAiConcierge?.getPrimaryBookHref?.();
       if (aiBookHref) {
-        navigateWithVoice(aiBookHref, "Đang mở biểu mẫu đặt phòng với ngày ở và dịch vụ bạn đã chọn.");
+        navigateWithVoice(aiBookHref, "Tuyệt vời! Mình đang mở biểu mẫu đặt phòng với ngày ở và dịch vụ bạn đã chọn.");
         return;
       }
 
       const firstPageRoomLink = document.querySelector('main a[href^="/booking/rooms/"]:not([href*="/detail"])');
       if (firstPageRoomLink) {
         flashElement(firstPageRoomLink);
-        navigateWithVoice(firstPageRoomLink.getAttribute("href"), "Đang mở biểu mẫu đặt phòng đầu tiên trên danh sách.");
+        navigateWithVoice(firstPageRoomLink.getAttribute("href"), "Đang mở biểu mẫu đặt phòng đầu tiên trên danh sách cho bạn.");
         return;
       }
 
-      speak("Chưa có phòng nào đang chọn, mời bạn nói điểm đến và số người trước nhé!");
-      return;
-    }
-
-    if (/^(xem chi tiet|xem chi tiet phong|mo chi tiet phong|chi tiet phong nay)$/.test(norm)) {
-      const aiDetailHref = window.bentoAiConcierge?.getDetailHref?.();
-      if (aiDetailHref) {
-        navigateWithVoice(aiDetailHref, "Đang mở trang chi tiết phòng và bản đồ vị trí.");
-        return;
-      }
-      const firstDetail = document.querySelector('main a[href*="/detail"]');
-      if (firstDetail) {
-        flashElement(firstDetail);
-        navigateWithVoice(firstDetail.getAttribute("href"), "Đang mở chi tiết phòng.");
+      // No room picked yet -> consult AI immediately!
+      if (window.bentoAiConcierge?.ask) {
+        const payload = await window.bentoAiConcierge.ask("Tôi muốn đặt phòng, gợi ý giúp tôi");
+        renderHints();
+        const summary = buildIntelligentAiSpeech(payload, raw, "toi muon dat phong", null);
+        speak(summary.spoken, { displayText: summary.display });
         return;
       }
     }
 
-    // 8. Conversational AI Search / Refinement / Travel Advisory
+    // 14. Conversational AI Search / Refinement / Price Comparison / Destination Switch / Service Pre-Attachment
     if (window.bentoAiConcierge?.ask) {
-      const payload = await window.bentoAiConcierge.ask(raw);
+      const prevRoom = inspectCurrentRoomContext() || readPrevRoomSnapshot();
+      const isBroadBookingIntent = /^(toi |minh |em |anh |chi )?(muon |can |cho )?(dat phong|tim phong|book phong|dat cho|tim khach san|goi y phong|tu van dat phong|chua biet o dau|chua biet di dau)( thoi| giup toi| giup minh| nhe| nha| di| voi)?$/.test(norm);
+
+      let payload = await window.bentoAiConcierge.ask(raw);
+
+      // If user only said "Tôi muốn đặt phòng" without naming a place yet and got no concrete room card,
+      // proactively fetch a featured coastal resort suggestion so they have a real option to consider & compare!
+      if (isBroadBookingIntent && !payload?.recommendations?.top_pick) {
+        const featuredPayload = await window.bentoAiConcierge.ask("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
+        if (featuredPayload?.recommendations?.top_pick) {
+          payload = featuredPayload;
+          const top = featuredPayload.recommendations.top_pick;
+          savePrevRoomSnapshot(top);
+          const hotel = String(top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
+          const roomName = `${top.loaiPhong || "Phòng"} ${top.soPhong || ""}`.trim();
+          const spokenPrice = formatSpokenVnd(top.gia);
+          renderHints();
+          speak(
+            `Rất sẵn lòng hỗ trợ bạn chọn và đặt phòng! Nếu bạn chưa quyết định đi đâu, mình gợi ý mở đầu phương án đang được đánh giá rất cao là ${roomName} tại ${hotel} (Đà Nẵng), giá ${spokenPrice} một đêm. Bạn thích nghỉ biển Đà Nẵng, Vũng Tàu, Phú Quốc hay thích không khí mát mẻ Đà Lạt, đi mấy người và từ ngày nào để mình lọc đúng ý bạn nhất?`,
+            {
+              displayText: `Gợi ý mở đầu: ${roomName} · ${hotel} (${Number(top.gia || 0).toLocaleString("vi-VN")}đ/đêm). Hãy nói Điểm đến, Số người, Ngày ở hoặc “Giới thiệu chi tiết phòng”.`
+            }
+          );
+          return;
+        }
+      }
+
       renderHints();
-      const summary = summarizeAiPayloadForSpeech(payload);
+      const summary = buildIntelligentAiSpeech(payload, raw, norm, prevRoom);
       speak(summary.spoken, { displayText: summary.display });
       return;
     }
 
-    speak("Bạn có thể nói Về trang chủ hoặc Mở tìm phòng nhé.");
+    speak("Mình đang sẵn sàng hỗ trợ bạn. Bạn có thể nói Về trang chủ hoặc Mở tìm phòng để bắt đầu chọn phòng nhé!");
   }
 
-  // ── SpeechRecognition Lifecycle ─────────────────────────────────────────────
+  // ── Proactive Idle Check-In ("Chủ động hỏi khách khi treo máy") ─────────────
+  function buildIdleCheckInPrompt() {
+    const kind = detectPageKind();
+    if (kind === "booking-form" || kind === "multi-form") {
+      const missing = getActiveFormMissingFields();
+      if (missing.length > 0) {
+        expectedSlot = missing[0].key;
+        flashElement(missing[0].el);
+        return {
+          spoken: `Bạn ơi, hiện biểu mẫu còn thiếu ${missing[0].shortLabel}. Bạn có thể đọc lên để mình điền giúp, tự gõ vào màn hình, hoặc nói Điền thông tin mẫu nhé.`,
+          display: `Đang chờ bổ sung ${missing[0].shortLabel} · Bạn có thể đọc giọng nói hoặc tự gõ bàn phím.`
+        };
+      }
+      return {
+        spoken: "Thông tin trên biểu mẫu đã đầy đủ rồi. Bạn muốn hỏi thêm dịch vụ đi kèm, hay nói Tiếp tục để sang bước kiểm tra tổng tiền nhé?",
+        display: "Biểu mẫu đã đủ thông tin · Nói “Có dịch vụ gì?” hoặc “Tiếp tục xem tổng tiền”."
+      };
+    }
+    if (kind === "review") {
+      return {
+        spoken: "Bạn đã kiểm tra xong bảng tổng tiền chưa? Nếu thông tin đã đúng, bạn nói Lấy mã QR để giữ phòng, hoặc nói Sửa thông tin nếu muốn thay đổi nhé.",
+        display: "Đang chờ xác nhận đơn · Nói “Lấy mã QR” hoặc “Đổi số điện thoại / Sửa thông tin”."
+      };
+    }
+    if (kind === "payment") {
+      const isPaid = document.getElementById("paySuccess")?.classList.contains("is-show");
+      if (isPaid) {
+        return {
+          spoken: "Đơn đặt phòng của bạn đã hoàn tất đặt cọc! Bạn có muốn mình mở phiếu xác nhận hóa đơn cho bạn lưu lại không?",
+          display: "Đã đặt phòng thành công · Nói “Xem hóa đơn” để mở phiếu xác nhận."
+        };
+      }
+      return {
+        spoken: "Mã VietQR vẫn đang giữ phòng cho bạn. Bạn có cần mình đọc lại số tiền chuyển khoản, hay muốn đổi số điện thoại người nhận không?",
+        display: "Đang giữ phòng chờ quét QR · Nói “Đọc thông tin chuyển khoản” hoặc “Đổi số điện thoại”."
+      };
+    }
+    if (kind === "room-detail") {
+      return {
+        spoken: "Bạn có muốn nghe mình giới thiệu chi tiết tiện nghi phòng này, tìm phòng giá thấp hơn, hay chọn đặt phòng này luôn không?",
+        display: "Nói “Giới thiệu chi tiết phòng”, “Tìm phòng giá thấp hơn” hoặc “Chọn đặt phòng này”."
+      };
+    }
+    const latest = window.bentoAiConcierge?.getLatestPayload?.();
+    if (latest?.recommendations?.top_pick) {
+      return {
+        spoken: "Bạn thấy phương án phòng mình vừa gợi ý thế nào? Bạn có thể nói Giới thiệu chi tiết phòng, Hỏi lý do đề xuất, Tìm giá thấp hơn, hoặc nói Đặt ngay nhé.",
+        display: "Nói “Giới thiệu chi tiết”, “Vì sao đề xuất?”, “Giá thấp hơn” hoặc “Đặt ngay”."
+      };
+    }
+    return {
+      spoken: "Bạn đang phân vân chưa biết chọn phòng ở đâu phải không? Bạn chỉ cần nói thích đi biển Đà Nẵng, Vũng Tàu hay đi nghỉ mát Đà Lạt và đi mấy người, mình sẽ chọn sẵn phòng tốt nhất cho bạn nhé!",
+      display: "Gợi ý nhanh: Nói “Tìm phòng biển Đà Nẵng 2 người” hoặc “Tôi muốn đặt phòng”."
+    };
+  }
+
+  // ── SpeechRecognition Lifecycle (Patient Listening + Idle Check-In) ─────────
   function startListening() {
     if (!isActive || navigating) return;
     if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
@@ -992,7 +2126,7 @@
     }
     if (!SpeechRecognition) {
       setState("paused", "TRÌNH DUYỆT CHƯA HỖ TRỢ NHẬN GIỌNG NÓI");
-      showTranscript("Trình duyệt hiện tại không hỗ trợ Web Speech API. Bạn hãy mở bằng Google Chrome hoặc Microsoft Edge nhé.");
+      showTranscript("Trình duyệt hiện tại chưa hỗ trợ Web Speech API. Bạn vui lòng mở bằng Google Chrome hoặc Microsoft Edge nhé.");
       return;
     }
 
@@ -1030,7 +2164,8 @@
         }
         gotAnySpeech = true;
         idleNoSpeechCount = 0;
-        showTranscript(`“${display}”`, "Ngừng nói 1 nhịp để Trợ lý Bento thực thi…");
+        idleCheckInDoneForTurn = false;
+        showTranscript(`“${display}”`, "Ngừng nói 1 nhịp để Trợ lý Bento phân tích và thực hiện…");
       }
     };
 
@@ -1044,7 +2179,7 @@
         stopAudioMeter();
         setState("paused", "CHẠM QUẢ CẦU ĐỂ CẤP QUYỀN MICRO");
         if (subEl) {
-          subEl.textContent = "Cho phép quyền Micro trên trình duyệt Chrome rồi bấm vào quả cầu Trợ lý Bento để nói tiếp.";
+          subEl.textContent = "Hãy cho phép quyền Micro trên trình duyệt Chrome rồi bấm quả cầu Trợ lý Bento để nói tiếp.";
           subEl.hidden = false;
         }
         return;
@@ -1060,18 +2195,48 @@
       const normUtterance = normalizeVi(utteranceText);
       if (gotAnySpeech && utteranceText.length >= 2 && !isLikelySpeakerEcho(normUtterance)) {
         idleNoSpeechCount = 0;
+        idleCheckInDoneForTurn = false;
         stopAudioMeter();
         handleVoiceCommand(utteranceText);
       } else if (isActive && state === "listening" && !navigating) {
-        if (idleNoSpeechCount >= 2) {
-          stopAudioMeter();
-          setState("paused", "ĐANG CHỜ BẠN · CHẠM QUẢ CẦU ĐỂ NÓI TIẾP");
-          showTranscript("Mình đang tạm chờ bạn trả lời.", "Chạm quả cầu Trợ lý Bento hoặc nhấn phím Space để nói tiếp.");
+        // Give generous time (~22-25s = 3 SpeechRecognition windows) AND respect manual typing!
+        const recentlyTyped = Date.now() - lastTypingAt < 8000;
+        if (recentlyTyped) {
+          idleNoSpeechCount = 0;
+          restartTimer = window.setTimeout(() => {
+            if (isActive && state === "listening" && !navigating) startListening();
+          }, 500);
           return;
         }
+
+        if (idleNoSpeechCount >= 3 && !idleCheckInDoneForTurn && (Date.now() - lastManualActivityAt > 16000)) {
+          // Gentle, context-aware proactive check-in when user is idle ("treo máy")
+          idleCheckInDoneForTurn = true;
+          idleNoSpeechCount = 0;
+          stopAudioMeter();
+          const checkIn = buildIdleCheckInPrompt();
+          speak(checkIn.spoken, {
+            displayText: checkIn.display,
+            isIdleCheckIn: true,
+            subText: "Mình vẫn đang đồng hành cùng bạn · Nói hoặc gõ trực tiếp bất cứ lúc nào."
+          });
+          return;
+        }
+
+        if (idleNoSpeechCount >= 3 && idleCheckInDoneForTurn) {
+          // After 1 proactive check-in + another ~22s of silence, wait calmly without nagging repeatedly
+          stopAudioMeter();
+          setState("paused", "ĐANG ĐỒNG HÀNH · CHẠM QUẢ CẦU HOẶC SPACE ĐỂ NÓI TIẾP");
+          showTranscript(
+            "Mình đang tạm chờ bạn xem thông tin hoặc nhập liệu.",
+            "Bạn vẫn có thể tự gõ trên trang, hoặc chạm quả cầu / nhấn phím Space để nói tiếp bất cứ lúc nào."
+          );
+          return;
+        }
+
         restartTimer = window.setTimeout(() => {
           if (isActive && state === "listening" && !navigating) startListening();
-        }, 320);
+        }, 350);
       }
     };
 
@@ -1083,50 +2248,124 @@
     }
   }
 
+  // ── Step-by-Step Guided Onboarding Greeting ─────────────────────────────────
   function buildStepGreeting() {
     const kind = detectPageKind();
-    if (kind === "booking-form") {
+
+    if (kind === "booking-form" || kind === "multi-form") {
+      // Check if we arrived here from a mid-payment / mid-review edit jump!
+      let editTarget = "";
+      try {
+        editTarget = sessionStorage.getItem(EDIT_TARGET_KEY) || "";
+        if (editTarget) sessionStorage.removeItem(EDIT_TARGET_KEY);
+      } catch {}
+
+      const form = document.getElementById("bookingForm") || document.getElementById("multiBookingForm");
+      if (editTarget && form) {
+        if (editTarget === "service") {
+          const detailsBox = form.querySelector("details.book-service-box");
+          if (detailsBox) {
+            detailsBox.open = true;
+            flashElement(detailsBox);
+          }
+          expectedSlot = "service";
+          return {
+            spoken: "Đã mở mục Dịch vụ bổ sung cho bạn! Bạn muốn thêm dịch vụ nào và mấy suất, hoặc nói Có dịch vụ gì để mình đọc danh sách lên nhé?",
+            display: "Cập nhật dịch vụ bổ sung · Nói “Có dịch vụ gì?” hoặc đọc tên dịch vụ kèm số suất."
+          };
+        }
+        const targetEl = form.querySelector(`[name="${editTarget}"]`);
+        const fieldNamesMap = {
+          sdt: "Số điện thoại",
+          ten_khach: "Họ và tên người nhận phòng",
+          cccd: "Số căn cước công dân",
+          email: "Địa chỉ Email",
+          ngay_nhan: "Ngày nhận và trả phòng"
+        };
+        const friendly = fieldNamesMap[editTarget] || "thông tin";
+        if (targetEl) {
+          expectedSlot = editTarget;
+          window.setTimeout(() => {
+            flashElement(targetEl);
+            targetEl.focus();
+          }, 180);
+          const curVal = targetEl.value?.trim();
+          return {
+            spoken: `Đã mở lại bước thông tin tại ô ${friendly}${curVal ? ` (hiện đang là ${curVal})` : ""}. Bạn hãy đọc ${friendly} mới hoặc tự gõ vào ô đang sáng, sau đó nói Tiếp tục để lấy lại mã QR nhé!`,
+            display: `Chỉnh sửa ${friendly} · Đọc giá trị mới hoặc tự nhập rồi nói “Tiếp tục”.`
+          };
+        }
+      }
+
       const alertBox = document.querySelector(".book-alert");
       if (alertBox && alertBox.textContent.trim()) {
         const err = alertBox.textContent.trim();
-        return { spoken: toConciseSpokenText(err, 80), display: `Lưu ý: ${err}` };
+        return {
+          spoken: `Lưu ý trên biểu mẫu: ${err} Bạn hãy đọc lại thông tin cần chỉnh để mình điền giúp nhé.`,
+          display: `Lưu ý: ${err}`
+        };
       }
-      const fName = document.getElementById("ten_khach");
-      const hasName = Boolean(fName && fName.value.trim());
-      return hasName
-        ? {
-            spoken: "Đã điền sẵn thông tin, mời bạn nói Tiếp tục.",
-            display: "Đã điền sẵn thông tin của bạn. Nói “Tiếp tục” để xem tổng tiền hoặc đọc thêm dịch vụ."
-          }
-        : {
-            spoken: "Mời bạn đọc tên và số điện thoại, hoặc nói Điền thông tin mẫu.",
-            display: "Mời bạn đọc họ tên, SĐT, CCCD, email hoặc nói “Điền thông tin mẫu”."
-          };
+
+      const missing = getActiveFormMissingFields();
+      if (missing.length === 0) {
+        expectedSlot = null;
+        return {
+          spoken: "Chào mừng bạn đến Bước 3: Điền thông tin nhận phòng. Hiện Họ tên, Số điện thoại, Căn cước, Email và ngày ở của bạn đã được điền sẵn đầy đủ! Bạn có thể nói Có dịch vụ gì để chọn thêm dịch vụ, đổi ngày lưu trú, hoặc nói Tiếp tục để nhấn nút Xem tổng tiền nhé.",
+          display: "Bước 3: Đã điền sẵn đủ thông tin · Nói “Có dịch vụ gì?” hoặc “Tiếp tục xem tổng tiền”."
+        };
+      }
+
+      expectedSlot = missing[0].key;
+      window.setTimeout(() => {
+        flashElement(missing[0].el);
+        missing[0].el.focus();
+      }, 220);
+      return {
+        spoken: `Đây là Bước 3: Điền thông tin người nhận phòng (gồm Họ tên, Số điện thoại, Căn cước, Email, ngày ở và dịch vụ thêm). Bạn có thể đọc từng mục hoặc tự gõ trực tiếp. Trước tiên, ${missing[0].prompt}`,
+        display: `Bước 3 · Cần điền: ${missing.map((m) => m.shortLabel).join(", ")} (hoặc nói “Điền thông tin mẫu”).`
+      };
     }
+
     if (kind === "review") {
+      expectedSlot = null;
       const total = document.querySelector(".review-line--total strong")?.textContent?.trim() || "";
       const dep = document.querySelector(".review-line--deposit strong")?.textContent?.trim() || "";
       return {
-        spoken: "Mời bạn kiểm tra đơn rồi nói Lấy mã QR nhé.",
-        display: `Tổng cộng ${total}, đặt cọc ${dep}. Nói “Lấy mã QR” để chuyển sang quét mã hoặc “Sửa thông tin”.`
+        spoken: `Đây là bước Kiểm tra lại đơn trước khi thanh toán. Tổng hóa đơn của bạn là ${total}, số tiền cần đặt cọc 50 phần trăm là ${dep}. Nếu thông tin đã đúng, bạn nhấn nút màu xanh hoặc nói Lấy mã QR; nếu cần sửa số điện thoại hay thêm dịch vụ thì cứ nói với mình nhé!`,
+        display: `Kiểm tra đơn: Tổng ${total} · Cọc 50%: ${dep}. Nói “Lấy mã QR” hoặc “Đổi số điện thoại”.`
       };
     }
+
     if (kind === "payment") {
+      expectedSlot = null;
       const dep = document.querySelector(".pay-line--deposit strong")?.textContent?.trim() || "";
       return {
-        spoken: "Mã QR đã sẵn sàng, mời bạn quét mã đặt cọc.",
-        display: `Mã VietQR giữ phòng đã sẵn sàng (cọc ${dep}). Mở app ngân hàng quét mã để hoàn tất.`
+        spoken: `Đây là Bước 4: Quét mã VietQR đặt cọc giữ phòng trong 10 phút với số tiền ${dep}. Bạn mở ứng dụng ngân hàng quét mã bên phải màn hình nhé. Nếu phát hiện sai số điện thoại, ngày ở hay muốn hủy đơn, bạn cứ nói Đổi số điện thoại hoặc Hủy đặt phòng mình sẽ xử lý ngay!`,
+        display: `Bước 4: Quét mã VietQR đặt cọc ${dep} · Nói “Đổi số điện thoại” nếu cần sửa lại thông tin.`
       };
     }
+
     if (kind === "room-detail") {
+      expectedSlot = null;
+      const ctx = inspectCurrentRoomContext();
       return {
-        spoken: "Bạn muốn Đặt phòng này hay Xem bản đồ?",
-        display: "Trang chi tiết phòng · Nói “Chọn đặt phòng này” hoặc “Cuộn xuống xem bản đồ”."
+        spoken: `Bạn đang ở Bước 2: Xem chi tiết ${ctx?.title || "phòng"}. Bạn có thể nói Giới thiệu chi tiết phòng để mình thuyết minh đầy đủ, nói Chọn đặt phòng này để sang bước điền thông tin, hoặc nói Tìm phòng giá thấp hơn nhé!`,
+        display: `Bước 2: Chi tiết phòng · Nói “Giới thiệu chi tiết phòng” hoặc “Chọn đặt phòng này”.`
       };
     }
+
+    if (kind === "search") {
+      expectedSlot = null;
+      return {
+        spoken: "Bạn đang ở trang Danh sách tìm kiếm phòng. Bạn có thể nói điểm đến, ngày nhận trả (ví dụ từ ngày 11 đến 15), tầm giá mong muốn, hoặc nói Đặt phòng số 1 nhé!",
+        display: "Trang tìm phòng · Nói điểm đến, ngày ở, tầm giá hoặc “Đặt phòng số 1”."
+      };
+    }
+
+    expectedSlot = null;
     return {
-      spoken: "Mình là Trợ lý Bento, bạn muốn đặt phòng ở đâu?",
-      display: "Xin chào! Mình là Trợ lý Bento. Hãy nói điểm đến, ngày đi, số người hoặc khẩu lệnh thao tác."
+      spoken: "Xin chào! Mình là Trợ lý Bento đồng hành đặt phòng cùng bạn từ lúc chọn phòng đến khi thanh toán xong. Bạn muốn đặt phòng ở khu vực nào, đi mấy người, hay muốn mình gợi ý ngay những phòng tốt nhất hôm nay?",
+      display: "Xin chào! Nói “Tôi muốn đặt phòng”, điểm đến, ngày đi, số người hoặc mức giá mong muốn."
     };
   }
 
@@ -1134,6 +2373,8 @@
     isActive = true;
     navigating = false;
     idleNoSpeechCount = 0;
+    idleCheckInDoneForTurn = false;
+    lastManualActivityAt = Date.now();
     sessionStorage.setItem(ACTIVE_KEY, "1");
     hud.hidden = false;
     renderHints();
@@ -1141,14 +2382,16 @@
     speak(greeting.spoken, {
       displayText: greeting.display,
       subText: isResumeFromNavigation
-        ? "Trợ lý Bento nói ngắn rồi dừng ngay để nghe bạn · Bấm Space để nói liền."
-        : "Trợ lý Bento trả lời ngắn gọn rồi tự dừng để nghe bạn trả lời."
+        ? "Trợ lý Bento đang tiếp tục hướng dẫn bước đặt phòng của bạn · Có thể nói hoặc tự gõ bàn phím."
+        : "Sau khi đọc xong mình sẽ tự mở micro chờ bạn trả lời · Bấm Space nếu muốn nói ngay."
     });
   }
 
   function deactivateAssistant(silent = false) {
     isActive = false;
     navigating = false;
+    pendingConfirmation = null;
+    expectedSlot = null;
     sessionStorage.removeItem(ACTIVE_KEY);
     cancelAllSpeech();
     stopRecognition();
@@ -1160,7 +2403,7 @@
     }
   }
 
-  // Watch #paySuccess for live SePay webhook confirmation
+  // Watch #paySuccess for live SePay webhook confirmation!
   const paySuccessEl = document.getElementById("paySuccess");
   if (paySuccessEl) {
     let announcedPaid = paySuccessEl.classList.contains("is-show");
@@ -1169,16 +2412,19 @@
         announcedPaid = true;
         if (isActive) {
           renderHints();
-          speak("Đã nhận tiền cọc thành công! Bạn nói Xem hóa đơn để mở phiếu xác nhận nhé.", {
-            displayText: "Chúc mừng bạn! Hệ thống đã nhận tiền cọc qua SePay và xác nhận đặt phòng thành công. Nói “Xem hóa đơn” để mở phiếu ngay."
-          });
+          speak(
+            "Chúc mừng bạn! Hệ thống đã nhận đủ tiền đặt cọc qua SePay và hoàn tất đặt phòng thành công, đồng thời gửi phiếu xác nhận tới Email của bạn. Bạn có thể nói Xem hóa đơn để mở phiếu xác nhận ngay nhé!",
+            {
+              displayText: "✓ Hoàn tất đặt phòng thành công! Nói “Xem hóa đơn” để mở phiếu xác nhận."
+            }
+          );
         }
       }
     });
     observer.observe(paySuccessEl, { attributes: true, attributeFilter: ["class"] });
   }
 
-  // Event Listeners
+  // ── UI Event Listeners ──────────────────────────────────────────────────────
   fabBtn.addEventListener("click", () => {
     if (isActive) deactivateAssistant(false);
     else activateAssistant(false);
@@ -1195,9 +2441,10 @@
       stopRecognition();
       stopAudioMeter();
       setState("paused", "ĐÃ TẠM DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
-      showTranscript("Micro đang tạm dừng.", "Bấm lại quả cầu Trợ lý Bento hoặc phím Space khi bạn muốn nói tiếp.");
+      showTranscript("Micro đang tạm dừng (bạn vẫn có thể tự gõ trên trang).", "Bấm lại quả cầu Trợ lý Bento hoặc phím Space khi muốn nói tiếp.");
     } else {
       idleNoSpeechCount = 0;
+      idleCheckInDoneForTurn = false;
       startListening();
     }
   });
@@ -1255,6 +2502,7 @@
       } else if (state === "paused") {
         event.preventDefault();
         idleNoSpeechCount = 0;
+        idleCheckInDoneForTurn = false;
         startListening();
       }
     }
@@ -1266,8 +2514,15 @@
     stopAudioMeter();
   });
 
-  // Auto-resume seamlessly if Trợ lý Bento was active on the previous page
+  // Expose programmatic hook for E2E verification & seamless integration
+  window.bentoVoiceAssistant = {
+    isActive: () => isActive,
+    getState: () => state,
+    runCommand: (text) => handleVoiceCommand(text)
+  };
+
+  // Auto-resume seamlessly across every booking step until payment completes
   if (isActive) {
-    window.setTimeout(() => activateAssistant(true), 280);
+    window.setTimeout(() => activateAssistant(true), 260);
   }
 })();

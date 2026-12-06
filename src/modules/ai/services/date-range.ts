@@ -22,6 +22,27 @@ const SHARED_MONTH_RANGE = new RegExp(
 );
 // After a full check-in date: "... đến ngày 20" / "- 20" (same month as check-in)
 const DAY_ONLY_CHECKOUT = /^\s*(?:,\s*)?(?:den|toi|->|-|~|va\s+tra\s+phong|tra\s+phong)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})(?!\s*(?:\d|thang|\/|dem|nguoi|khach|pax|tr\b|trieu|k\b|nghin|ngay|gio|h\b|phut|lan|phong))/;
+const NON_DATE_UNIT_AHEAD = String.raw`(?!\s*(?:tr\b|trieu|k\b|nghin|dong|vnd|d\b|nguoi|khach|pax|dem|phong|tuoi|sao|gio|h\b|phut|lan|suat|phan|thang|\/))`;
+// "5 ngày bắt đầu từ ngày 11 [tháng 12]", "ở 4 đêm từ ngày 11"
+const DURATION_THEN_START_DAY = new RegExp(
+  String.raw`(?<![\d\/])(\d{1,2})\s*(?:ngay|dem)\s*(?:bat\s*dau\s*)?(?:tu\s*|ke\s*tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:${SEP}(\d{1,2})${YEAR})?(?![\d\/])`
+);
+// "bắt đầu từ ngày 11 ở 5 ngày", "từ ngày 11 trong 4 đêm"
+const START_DAY_THEN_DURATION = new RegExp(
+  String.raw`(?:bat\s*dau\s*)?(?:tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:${SEP}(\d{1,2})${YEAR})?\s*(?:o|luu\s*tru|trong|keo\s*dai)?\s*(\d{1,2})\s*(?:ngay|dem)(?![\d\/])`
+);
+// "tôi muốn từ 11 đến 15", "từ ngày 11 đến ngày 15", "ngày 11 đến 15" (current or next month inferred)
+const IMPLIED_MONTH_DAY_RANGE = new RegExp(
+  String.raw`(?:(?:\btu\s+(?:ngay\s*|mung\s*)?)|(?:\b(?:ngay|mung)\s+))(\d{1,2})\s*(?:den|toi|->|~)\s*(?:het\s*)?(?:ngay\s*|mung\s*)?(\d{1,2})${NON_DATE_UNIT_AHEAD}`
+);
+
+function resolveImpliedMonthDay(day: number, today: Dayjs): Dayjs | null {
+  if (day < 1 || day > 31) return null;
+  const curMonth = buildDate(day, today.month() + 1, today.year());
+  if (curMonth && !curMonth.isBefore(today, "day")) return curMonth;
+  const nextRef = today.add(1, "month");
+  return buildDate(day, nextRef.month() + 1, nextRef.year());
+}
 
 function buildDate(day: number, month: number, year: number): Dayjs | null {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
@@ -72,7 +93,48 @@ export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()):
   }
 
   const dates = [...text.matchAll(FULL_DATE)];
-  if (!dates.length) return null;
+  if (!dates.length) {
+    const durFirst = text.match(DURATION_THEN_START_DAY);
+    if (durFirst) {
+      const span = Math.max(1, Number(durFirst[1]));
+      const day = Number(durFirst[2]);
+      const explicitMonth = durFirst[3] ? Number(durFirst[3]) : null;
+      const explicitYear = durFirst[4] ? Number(durFirst[4]) : null;
+      const checkin = explicitMonth
+        ? resolveCheckin(day, explicitMonth, explicitYear, today)
+        : resolveImpliedMonthDay(day, today);
+      if (checkin) return format({ checkin, checkout: checkin.add(span, "day") });
+    }
+
+    const startFirst = text.match(START_DAY_THEN_DURATION);
+    if (startFirst) {
+      const day = Number(startFirst[1]);
+      const explicitMonth = startFirst[2] ? Number(startFirst[2]) : null;
+      const explicitYear = startFirst[3] ? Number(startFirst[3]) : null;
+      const span = Math.max(1, Number(startFirst[4]));
+      const checkin = explicitMonth
+        ? resolveCheckin(day, explicitMonth, explicitYear, today)
+        : resolveImpliedMonthDay(day, today);
+      if (checkin) return format({ checkin, checkout: checkin.add(span, "day") });
+    }
+
+    const impliedRange = text.match(IMPLIED_MONTH_DAY_RANGE);
+    if (impliedRange) {
+      const d1 = Number(impliedRange[1]);
+      const d2 = Number(impliedRange[2]);
+      const checkin = resolveImpliedMonthDay(d1, today);
+      if (checkin) {
+        const sameMonthCheckout = buildDate(d2, checkin.month() + 1, checkin.year());
+        const nextMonthRef = checkin.add(1, "month");
+        const checkout = sameMonthCheckout && sameMonthCheckout.isAfter(checkin, "day")
+          ? sameMonthCheckout
+          : buildDate(d2, nextMonthRef.month() + 1, nextMonthRef.year());
+        if (checkout) return format({ checkin, checkout });
+      }
+    }
+
+    return null;
+  }
 
   const first = dates[0];
   const firstYear = first[3] ? Number(first[3]) : null;

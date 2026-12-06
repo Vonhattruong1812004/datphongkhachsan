@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261206-bg4" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261205-flow2" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261206-bg8" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261206-bento1" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento2" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -387,17 +387,42 @@
       return `<p class="floating-assist__service-note"><small>🪪 Thông tin khách đã nhớ: <strong>${escapeHtml(parts.join(" · "))}</strong> — tự điền khi mở form đặt phòng.</small></p>`;
     }
 
+    function saveGuestContact(partial) {
+      if (!partial || typeof partial !== "object") return readGuestContact();
+      const next = { ...readGuestContact() };
+      ["ten_khach", "sdt", "cccd", "email"].forEach((k) => {
+        if (typeof partial[k] === "string" && partial[k].trim()) {
+          next[k] = partial[k].trim();
+        }
+      });
+      try { sessionStorage.setItem(GUEST_CONTACT_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    }
+
+    function bindGuestContactSyncOnForms() {
+      applyGuestContactToPage(false);
+      ["ten_khach", "sdt", "cccd", "email"].forEach((fieldName) => {
+        document.querySelectorAll(`#bookingForm [name="${fieldName}"], #multiBookingForm [name="${fieldName}"]`).forEach((el) => {
+          if (el.value && el.value.trim()) saveGuestContact({ [fieldName]: el.value.trim() });
+          el.addEventListener("change", () => {
+            if (el.value && el.value.trim()) saveGuestContact({ [fieldName]: el.value.trim() });
+          });
+        });
+      });
+    }
+
     window.bentoGuestContact = {
       read: readGuestContact,
+      save: saveGuestContact,
       capture: captureGuestContactFromText,
       applyToPage: applyGuestContactToPage,
       clear: () => { try { sessionStorage.removeItem(GUEST_CONTACT_KEY); } catch {} }
     };
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", () => applyGuestContactToPage(false));
+      document.addEventListener("DOMContentLoaded", bindGuestContactSyncOnForms);
     } else {
-      applyGuestContactToPage(false);
+      bindGuestContactSyncOnForms();
     }
     const toggle = document.getElementById("floatingAiToggle");
     const closeButton = document.getElementById("floatingAiClose");
@@ -1851,6 +1876,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261206-bento1" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento2" defer></script><% } %>
 </body>
 </html>

@@ -50,15 +50,19 @@ const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khoi|bo|huy|ko can|ko
 const QUESTION = /(?: co | bao nhieu | gia ).*(?: khong| ko| chua| bao nhieu| nhu the nao| the nao)\s*$/;
 const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin) /;
 const CLEAR_ALL = / (?:bo|huy|khong can|khong lay|khoi|xoa) (?:het |tat ca |cac )?(?:dich vu|dv)(?: di kem| them)? /;
-const NUMBER_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+const NUMBER_WORDS: Record<string, number> = {
+  mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5,
+  sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10
+};
+const NUM_WORD_PAT = String.raw`(?:\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)`;
 const UNIT = String.raw`(?:suat|xuat|lan|phan|chai|cai|bo|goi|nguoi|chiec|chuyen|luot|ve|buoi|ly|coc|tui)`;
-const QTY_BEFORE = new RegExp(String.raw`(\d{1,2}|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s+(?:${UNIT}\s+)?(?:dich vu\s+)?$`);
-const QTY_AFTER = new RegExp(String.raw`^\s*(?:x\s*)?(\d{1,2})\s+${UNIT}\b|^\s*x\s*(\d{1,2})\b`);
+const QTY_BEFORE = new RegExp(String.raw`(${NUM_WORD_PAT})\s+(?:${UNIT}\s+)?(?:dich vu\s+)?$`);
+const QTY_AFTER = new RegExp(String.raw`^\s*(?:x\s*|so luong\s*|voi\s*)?(${NUM_WORD_PAT})\s+${UNIT}\b|^\s*(?:x\s*|so luong\s*)(${NUM_WORD_PAT})\b|^\s+(${NUM_WORD_PAT})(?=\s*(?:$|,|va\b|voi\b))`);
 
 function readQuantity(before: string, after: string): number {
-  const prefix = before.slice(-24);
+  const prefix = before.slice(-28);
   const pre = prefix.match(QTY_BEFORE);
-  const raw = pre?.[1] ?? after.slice(0, 16).match(QTY_AFTER)?.slice(1).find(Boolean);
+  const raw = pre?.[1] ?? after.slice(0, 24).match(QTY_AFTER)?.slice(1).find(Boolean);
   if (!raw) return 1;
   const value = /^\d+$/.test(raw) ? Number(raw) : NUMBER_WORDS[raw] ?? 1;
   return Math.max(1, Math.min(20, value));
