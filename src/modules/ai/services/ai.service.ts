@@ -697,6 +697,7 @@ export class AIService {
       message: input.message,
       hasContext: Boolean(input.filters),
       excludedRoomIds: excludedIds,
+      lastRoomId: input.dialogue_context?.last_room_id ?? null,
       allowRelaxation: false
     });
     if (alternative === "room" && !recommendations.top_pick) {
@@ -761,9 +762,14 @@ export class AIService {
   async recommendRooms(
     rawFilters: unknown,
     user?: SessionUser | null,
-    options?: { sourceLabel?: string; message?: string; hasContext?: boolean; excludedRoomIds?: number[]; allowRelaxation?: boolean }
+    options?: { sourceLabel?: string; message?: string; hasContext?: boolean; excludedRoomIds?: number[]; lastRoomId?: number | null; allowRelaxation?: boolean }
   ) {
     const filters = searchBookingSchema.parse(rawFilters ?? {});
+    if (filters.ngay_nhan && !filters.ngay_tra) {
+      filters.ngay_tra = dayjs(filters.ngay_nhan).add(1, "day").format("YYYY-MM-DD");
+    } else if (!filters.ngay_nhan && filters.ngay_tra) {
+      filters.ngay_nhan = dayjs(filters.ngay_tra).subtract(1, "day").format("YYYY-MM-DD");
+    }
     const nearby = Boolean(filters.user_lat && filters.user_lng);
     const [initialRoomsPayload, memory, activePromotions] = await Promise.all([
       this.bookingService.searchRooms(filters),
@@ -785,17 +791,58 @@ export class AIService {
     }
 
     const decisionProfile = this.buildDecisionProfile(filters, memory, options?.message || "", Boolean(options?.hasContext));
+    const normalizedMsg = this.normalizeForAi(options?.message || "");
+    const isCheaperTurn = Boolean(options?.hasContext && decisionProfile.refinementIntent?.startsWith("Tìm phương án tiết kiệm hơn"));
+    const isCheapestJump = /(re nhat|thap nhat|gia thap nhat|gia re nhat|it tien nhat)/.test(normalizedMsg);
+    const isHigherTurn = Boolean(options?.hasContext && decisionProfile.refinementIntent?.startsWith("Nâng cấp chất lượng phòng"));
 
-    const scoredRooms = roomsPayload.items
+    let lastRoomPrice = 0;
+    if ((isCheaperTurn || isHigherTurn) && options?.lastRoomId) {
+      const inPayload = roomsPayload.items.find((item) => Number(item.id) === Number(options.lastRoomId));
+      if (inPayload) {
+        lastRoomPrice = Number(inPayload.gia || 0);
+      } else {
+        const prevRow = await query<{ gia: string | number }>("SELECT gia FROM phong WHERE id = $1 LIMIT 1", [Number(options.lastRoomId)]);
+        lastRoomPrice = Number(prevRow.rows[0]?.gia || 0);
+      }
+    }
+
+    let candidateItems = roomsPayload.items
       .filter((room) => !options?.excludedRoomIds?.includes(Number(room.id)))
-      .filter((room) => !nearby || (room.userDistanceKm != null && Number(room.userDistanceKm) <= 25))
+      .filter((room) => !nearby || (room.userDistanceKm != null && Number(room.userDistanceKm) <= 25));
+
+    if (isCheaperTurn && lastRoomPrice > 0) {
+      const strictlyCheaper = candidateItems.filter((room) => Number(room.gia || 0) < lastRoomPrice);
+      if (strictlyCheaper.length) {
+        candidateItems = strictlyCheaper;
+      } else if (options?.lastRoomId) {
+        candidateItems = candidateItems.filter((room) => Number(room.id) !== Number(options.lastRoomId));
+      }
+    } else if (isHigherTurn && lastRoomPrice > 0) {
+      const strictlyHigher = candidateItems.filter((room) => Number(room.gia || 0) > lastRoomPrice);
+      if (strictlyHigher.length) {
+        candidateItems = strictlyHigher;
+      }
+    }
+
+    const scoredRooms = candidateItems
       .map((room) => this.scoreRoom(room, filters, memory, decisionProfile, activePromotions))
       .sort((left, right) => {
         if (nearby && filters.sort_by === "distance") {
           return Number(left.userDistanceKm) - Number(right.userDistanceKm) || right.recommendation.score - left.recommendation.score;
         }
-        if (nearby && filters.sort_by === "price_asc") {
-          return Number(left.gia) - Number(right.gia) || Number(left.userDistanceKm) - Number(right.userDistanceKm);
+        if (filters.sort_by === "price_asc") {
+          if (nearby) {
+            return Number(left.gia) - Number(right.gia) || Number(left.userDistanceKm) - Number(right.userDistanceKm);
+          }
+          if (isCheaperTurn && !isCheapestJump && lastRoomPrice > 0) {
+            // Step down cleanly while prioritizing strong fit; remaining cheaper rooms appear sorted right below.
+            const leftStepFit = Number(left.gia) <= lastRoomPrice * 0.88 ? 1 : 0;
+            const rightStepFit = Number(right.gia) <= lastRoomPrice * 0.88 ? 1 : 0;
+            if (leftStepFit !== rightStepFit) return rightStepFit - leftStepFit;
+            return right.recommendation.score - left.recommendation.score || Number(left.gia) - Number(right.gia);
+          }
+          return Number(left.gia) - Number(right.gia) || right.recommendation.score - left.recommendation.score;
         }
         return right.recommendation.score - left.recommendation.score;
       });
@@ -803,7 +850,10 @@ export class AIService {
     const normalPricedRooms = scoredRooms.filter((room) => !this.hasSuspiciousRoomPrice(room));
     const rankedRooms = nearby ? scoredRooms : normalPricedRooms.length ? normalPricedRooms : scoredRooms;
     const topPick = rankedRooms[0] ?? null;
-    const alternatives = rankedRooms.slice(1, 5);
+    const remainingPool = rankedRooms.slice(1);
+    const alternatives = isCheaperTurn
+      ? [...remainingPool].sort((a, b) => Number(a.gia) - Number(b.gia) || b.recommendation.score - a.recommendation.score).slice(0, 4)
+      : remainingPool.slice(0, 4);
     const bookingDecision = await this.buildBookingDecisionPlan(filters, decisionProfile, topPick, alternatives, fallbackLevel);
 
     if (options?.sourceLabel) {
@@ -1065,36 +1115,68 @@ export class AIService {
       filters.hotel_city = namedCity;
     }
 
-    // ── Guest count: "mình và 2 bạn" → 3, "nhóm 8 người", "cả nhà 6 người" ──
-    const guestMatch = text.match(/(\d+)\s*(nguoi|người|khach|khách|pax)/i);
+    // ── Guest count: digits ("2 người") + Vietnamese spoken words ("hai người", "ba người", "mười hai người") ──
+    const vnNumberWords: Record<string, number> = {
+      "một": 1, "mot": 1,
+      "hai": 2,
+      "ba": 3,
+      "bốn": 4, "bon": 4, "tư": 4,
+      "năm": 5, "lăm": 5, "lam": 5,
+      "sáu": 6, "sau": 6,
+      "bảy": 7, "bẩy": 7, "bay": 7,
+      "tám": 8, "tam": 8,
+      "chín": 9, "chin": 9,
+      "mười": 10, "muoi": 10, "chục": 10
+    };
+    const parseSpokenCount = (rawCount: string): number => {
+      const cleaned = rawCount.trim().toLowerCase().replace(/\s+/g, " ");
+      if (/^\d+$/.test(cleaned)) return Number(cleaned);
+      const teen = cleaned.match(/^(?:mười|muoi)\s+(một|mot|hai|ba|bốn|bon|tư|lăm|lam|năm|sáu|sau|bảy|bay|tám|tam|chín|chin)$/);
+      if (teen) return 10 + (vnNumberWords[teen[1]] || 0);
+      const twenty = cleaned.match(/^hai\s+(?:mươi|muoi)(?:\s+(mốt|mot|hai|ba|bốn|bon|tư|lăm|lam|sáu|sau|bảy|bay|tám|tam|chín|chin))?$/);
+      if (twenty) return 20 + (twenty[1] === "mốt" ? 1 : (vnNumberWords[twenty[1] || ""] || 0));
+      return vnNumberWords[cleaned] || 0;
+    };
+    const countToken = String.raw`(?:\d+|hai\s+mươi(?:\s+(?:mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín))?|mười(?:\s+(?:một|hai|ba|bốn|tư|lăm|năm|sáu|bảy|tám|chín))?|một|hai|ba|bốn|tư|năm|sáu|bảy|bẩy|tám|chín)`;
+    const guestMatch = text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:người|nguoi|khách|khach|pax)(?![a-zà-ỹ])`, "iu"));
     // "mình/tôi và N bạn/người" → N+1
-    const meAndFriendsMatch = text.match(/(?:minh|tôi|mình)\s+va\s+(\d+)\s*(?:ban|bạn|nguoi|người)/i);
-    // "cả nhà N người", "nhóm N người"
-    const groupMatch = text.match(/(?:ca nha|nhom|nhóm)\s+(\d+)\s*(?:nguoi|người)/i);
-    if (groupMatch) {
-      filters.so_khach = Number(groupMatch[1]);
-    } else if (meAndFriendsMatch) {
-      filters.so_khach = Number(meAndFriendsMatch[1]) + 1;
-    } else if (guestMatch) {
-      filters.so_khach = Number(guestMatch[1]);
+    const meAndFriendsMatch = text.match(new RegExp(String.raw`(?:minh|tôi|mình)\s+(?:và|va)\s+(${countToken})\s*(?:ban|bạn|nguoi|người)(?![a-zà-ỹ])`, "iu"));
+    // "cả nhà N người", "nhóm N người", "đoàn N người"
+    const groupMatch = text.match(new RegExp(String.raw`(?:cả nhà|ca nha|nhóm|nhom|đoàn|doan|gia đình|gia dinh)\s+(${countToken})\s*(?:nguoi|người|khach|khách)?(?![a-zà-ỹ])`, "iu"));
+    if (groupMatch && parseSpokenCount(groupMatch[1]) > 0) {
+      filters.so_khach = parseSpokenCount(groupMatch[1]);
+    } else if (meAndFriendsMatch && parseSpokenCount(meAndFriendsMatch[1]) > 0) {
+      filters.so_khach = parseSpokenCount(meAndFriendsMatch[1]) + 1;
+    } else if (guestMatch && parseSpokenCount(guestMatch[1]) > 0) {
+      filters.so_khach = parseSpokenCount(guestMatch[1]);
     } else if (/(cap doi|couple|trang mat|honeymoon|hai vo chong|2 vo chong)/.test(normalizedText)) {
       filters.so_khach = 2;
     } else if (/(gia dinh|family|co tre em|có trẻ em|em be|bo me|phu huynh)/.test(normalizedText)) {
       filters.so_khach = 4;
     }
 
-    const budgetMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn|vnd|đ|d)\b/i);
+    const budgetMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn|vnđ|vnd|đồng|dong|đ)(?![a-zà-ỹ])/iu);
+    const spokenHalfMillionMatch = !budgetMatch && text.match(/(?:^|[\s,;(])(một|mot|hai|ba|bốn|năm)\s*(?:triệu|trieu)\s*(?:rưỡi|ruoi)(?![a-zà-ỹ])/iu);
+    const spokenMillionMatch = !budgetMatch && !spokenHalfMillionMatch && text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:triệu|trieu)(?![a-zà-ỹ])`, "iu"));
     let parsedBudget = 0;
     if (budgetMatch) {
-      const raw = Number(budgetMatch[1].replace(",", "."));
+      const raw = Number(budgetMatch[1].replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
       const unit = budgetMatch[2].toLowerCase();
       if (["tr", "triệu", "trieu"].includes(unit)) {
         parsedBudget = Math.round(raw * 1_000_000);
       } else if (["k", "nghin", "nghìn"].includes(unit)) {
         parsedBudget = Math.round(raw * 1_000);
-      } else {
+      } else if (raw >= 1000) {
         parsedBudget = Math.round(raw);
       }
+    } else if (spokenHalfMillionMatch) {
+      const base = parseSpokenCount(spokenHalfMillionMatch[1]);
+      if (base > 0) parsedBudget = base * 1_000_000 + 500_000;
+    } else if (spokenMillionMatch) {
+      const base = parseSpokenCount(spokenMillionMatch[1]);
+      if (base > 0) parsedBudget = base * 1_000_000;
+    }
+    if (parsedBudget > 0) {
       filters.gia_goi_y = parsedBudget;
       if (/(duoi|toi da|khong qua|nho hon|<=|under|max)/.test(normalizedText)) {
         filters.gia_den = parsedBudget;
@@ -1111,8 +1193,13 @@ export class AIService {
       if (spokenRange.checkout) filters.ngay_tra = spokenRange.checkout;
     }
 
-    const nightMatch = normalizedText.match(/(\d+)\s*(dem|night|nights)/);
-    const requestedNights = nightMatch ? Math.max(1, Number(nightMatch[1])) : 0;
+    const nightMatch = text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:đêm|dem|night|nights)(?![a-zà-ỹ])`, "iu"));
+    const dayDurationMatch = !nightMatch && text.match(new RegExp(String.raw`(?<!từ\s)(?<!đến\s)(?<!mùng\s)(?:^|[\s,;(])(${countToken})\s*(?:ngày|ngay)(?!\s*\d)(?![a-zà-ỹ])`, "iu"));
+    const requestedNights = nightMatch
+      ? Math.max(1, parseSpokenCount(nightMatch[1]))
+      : dayDurationMatch
+        ? Math.max(1, parseSpokenCount(dayDurationMatch[1]))
+        : 0;
     const today = dayjs().startOf("day");
     const setRange = (checkin: ReturnType<typeof dayjs>, nights: number) => {
       filters.ngay_nhan = checkin.format("YYYY-MM-DD");
@@ -1188,6 +1275,8 @@ export class AIService {
       filters.ngay_tra = dayjs(filters.ngay_nhan).add(requestedNights, "day").format("YYYY-MM-DD");
     } else if (spokenRange && !filters.ngay_tra && holidayMatch) {
       filters.ngay_tra = dayjs(filters.ngay_nhan).add(3, "day").format("YYYY-MM-DD");
+    } else if (filters.ngay_nhan && !filters.ngay_tra) {
+      filters.ngay_tra = dayjs(filters.ngay_nhan).add(1, "day").format("YYYY-MM-DD");
     }
 
     const parsedNights = filters.ngay_nhan && filters.ngay_tra
@@ -1210,7 +1299,7 @@ export class AIService {
     const text = this.normalizeForAi(message);
     const filters = { ...rawFilters };
     const currentBudget = Number(filters.gia_goi_y || filters.gia_den || 0);
-    const hasExplicitBudget = /(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn|vnd|đ|d)\b/i.test(message);
+    const hasExplicitBudget = /(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghin|nghìn|vnđ|vnd|đồng|dong|đ)(?![a-zà-ỹ])/iu.test(message);
     const isFollowUp = hasContext && this.detectRefinementIntent(message, true) !== null;
 
     if (/(khong can|bo|bỏ|khỏi|khong uu tien|không ưu tiên).*(view|bien|biển)/.test(text)) {
@@ -1225,18 +1314,26 @@ export class AIService {
       return filters;
     }
 
-    if (!hasExplicitBudget && currentBudget > 0 && /(re hon|rẻ hơn|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn)/.test(text)) {
-      const reducedBudget = Math.max(100000, Math.round(currentBudget * 0.85));
-      filters.gia_goi_y = reducedBudget;
-      filters.gia_den = reducedBudget;
+    if (!hasExplicitBudget && /(re hon|rẻ hơn|thap hon|thấp hơn|gia thap|giá thấp|re nhat|rẻ nhất|thap nhat|thấp nhất|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn|it tien hon|ít tiền hơn|binh dan hon|bình dân hơn|giam xuong|giảm xuống)/.test(text)) {
+      if (currentBudget > 0) {
+        const minBudgetFloor = currentBudget < 100000 ? 5000 : 100000;
+        const reducedBudget = Math.max(minBudgetFloor, Math.round(currentBudget * 0.85));
+        filters.gia_goi_y = reducedBudget;
+        filters.gia_den = reducedBudget;
+      }
+      if (!/(villa|suite|penthouse|standard|superior|deluxe|family)/.test(text)) {
+        filters.loai_phong = "";
+      }
       filters.gia_tu = 0;
       filters.sort_by = "price_asc";
     }
 
-    if (!hasExplicitBudget && currentBudget > 0 && /(cao cap hon|cao cấp hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn)/.test(text)) {
-      filters.gia_tu = Math.max(0, Math.round(currentBudget * 0.75));
-      filters.gia_den = Math.round(currentBudget * 1.45);
-      filters.gia_goi_y = Math.round(currentBudget * 1.2);
+    if (!hasExplicitBudget && /(cao cap hon|cao cấp hơn|cao hon|cao hơn|dat hon|đắt hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn|xin hon|xịn hơn)/.test(text)) {
+      if (currentBudget > 0) {
+        filters.gia_tu = Math.max(0, Math.round(currentBudget * 0.75));
+        filters.gia_den = Math.round(currentBudget * 1.45);
+        filters.gia_goi_y = Math.round(currentBudget * 1.2);
+      }
       if (!filters.loai_phong || /standard/i.test(filters.loai_phong)) {
         filters.loai_phong = "Suite";
       }
@@ -1333,11 +1430,11 @@ export class AIService {
     const text = this.normalizeForAi(message);
     if (!hasContext) return null;
 
-    if (/(re hon|rẻ hơn|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn)/.test(text)) {
+    if (/(re hon|rẻ hơn|thap hon|thấp hơn|gia thap|giá thấp|re nhat|rẻ nhất|thap nhat|thấp nhất|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn|it tien hon|ít tiền hơn|binh dan hon|bình dân hơn|giam xuong|giảm xuống)/.test(text)) {
       return "Tìm phương án tiết kiệm hơn từ nhu cầu trước";
     }
 
-    if (/(cao cap hon|cao cấp hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn)/.test(text)) {
+    if (/(cao cap hon|cao cấp hơn|cao hon|cao hơn|dat hon|đắt hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn|xin hon|xịn hơn)/.test(text)) {
       return "Nâng cấp chất lượng phòng từ nhu cầu trước";
     }
 
@@ -1395,7 +1492,7 @@ export class AIService {
       return "luxury";
     }
 
-    if (/(re hon|gia re|tiet kiem|mem hon|budget|duoi|khong qua)/.test(text)) {
+    if (/(re hon|thap hon|gia thap|re nhat|thap nhat|gia re|tiet kiem|mem hon|budget|duoi|khong qua)/.test(text)) {
       return "saving";
     }
 

@@ -35,3 +35,10 @@ test("ignores budgets, guest counts and invalid days", () => {
   assert.equal(parseVietnameseDateRange("ngày 31 tháng 2", today), null);
   assert.equal(parseVietnameseDateRange("đi đà lạt tháng 12", today), null);
 });
+
+test("cleans speech-to-text partial year self-corrections before month", () => {
+  assert.deepEqual(
+    parseVietnameseDateRange("Tôi muốn đi Vũng Tàu từ ngày 10 đến ngày 12 năm 2 tháng 12 năm 2026 với ba người", today),
+    { checkin: "2026-12-10", checkout: "2026-12-12" }
+  );
+});

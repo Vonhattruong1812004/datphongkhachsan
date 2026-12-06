@@ -56,7 +56,8 @@ function format(range: { checkin: Dayjs; checkout: Dayjs | null }): ParsedDateRa
  * "từ 10 đến 20 tháng 12", "ngày 10 tháng 12 đến ngày 20", "10/12/2026".
  */
 export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()): ParsedDateRange | null {
-  const text = normalizeDateText(message);
+  // Clean common speech-to-text self-corrections before "tháng", e.g. "ngày 10 đến ngày 12 năm 2 tháng 12 năm 2026"
+  const text = normalizeDateText(message).replace(/(\d{1,2})\s+nam\s+\d{1,3}(?=\s+thang\s+\d{1,2}\b)/g, "$1");
   const today = now.startOf("day");
 
   const shared = text.match(SHARED_MONTH_RANGE);

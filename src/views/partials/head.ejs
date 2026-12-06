@@ -17,15 +17,49 @@
   <link rel="stylesheet" href="/admin-workspace.css?v=20261206-bg8" />
   <script>
     (() => {
-      const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
-      const nativeFetch = window.fetch;
+      let currentToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+      const nativeFetch = window.fetch ? window.fetch.bind(window) : null;
 
-      if (!token || !nativeFetch || window.__abcCsrfFetchReady) {
+      if (!nativeFetch || window.__abcCsrfFetchReady) {
         return;
       }
 
+      const syncTokenToDom = (nextToken) => {
+        if (!nextToken) return;
+        currentToken = nextToken;
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) meta.setAttribute("content", nextToken);
+        document.querySelectorAll('input[name="_csrf"]').forEach((el) => {
+          el.value = nextToken;
+        });
+      };
+
+      let refreshPromise = null;
+      const refreshCsrfToken = async () => {
+        if (!refreshPromise) {
+          refreshPromise = nativeFetch("/api/csrf-token", {
+            method: "GET",
+            credentials: "same-origin",
+            headers: { Accept: "application/json" }
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (data?.csrfToken) {
+                syncTokenToDom(String(data.csrfToken));
+                return currentToken;
+              }
+              return "";
+            })
+            .catch(() => "")
+            .finally(() => {
+              refreshPromise = null;
+            });
+        }
+        return refreshPromise;
+      };
+
       window.__abcCsrfFetchReady = true;
-      window.fetch = (input, init = {}) => {
+      window.fetch = async (input, init = {}) => {
         const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
         const sameOrigin = typeof input === "string"
           ? input.startsWith("/") || input.startsWith(window.location.origin)
@@ -34,14 +68,26 @@
             : true;
 
         if (sameOrigin && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-          const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
-          if (!headers.has("x-csrf-token")) {
-            headers.set("x-csrf-token", token);
+          if (!currentToken) {
+            await refreshCsrfToken();
           }
-          return nativeFetch(input, { ...init, headers });
+          const buildHeaders = (tok) => {
+            const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+            if (tok) headers.set("x-csrf-token", tok);
+            return headers;
+          };
+          const firstInput = input instanceof Request ? input.clone() : input;
+          let response = await nativeFetch(firstInput, { ...init, headers: buildHeaders(currentToken) });
+          if (response.status === 403 && !(input instanceof Request && input.bodyUsed)) {
+            const refreshed = await refreshCsrfToken();
+            if (refreshed) {
+              response = await nativeFetch(input, { ...init, headers: buildHeaders(refreshed) });
+            }
+          }
+          return response;
         }
 
-      return nativeFetch(input, init);
+        return nativeFetch(input, init);
       };
     })();
 

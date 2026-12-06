@@ -11,6 +11,12 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
     return next();
   }
 
+  if (req.path === "/api/csrf-token" && req.method === "GET") {
+    const freshToken = ensureCsrfToken(req);
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json({ ok: true, csrfToken: freshToken });
+  }
+
   if (req.path.startsWith("/api/") && !UNSAFE_METHODS.has(req.method)) {
     return next();
   }

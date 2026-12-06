@@ -763,10 +763,10 @@
           <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, true))}">Đặt ngay</a><a class="floating-assist__action" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, false))}">Xem chi tiết</a></div>
           ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? `ngày ở ${escapeHtml(formatTripDate(filters.ngay_nhan))} → ${escapeHtml(formatTripDate(filters.ngay_tra))}` : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
           ${serviceNote(payload, true)}
-          <details class="floating-assist__response-details"><summary>Lý do gợi ý & lựa chọn khác</summary>
+          <details class="floating-assist__response-details" ${payload.recommendations?.decision_profile?.refinementIntent ? "open" : ""}><summary>Lý do gợi ý & lựa chọn khác</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
             ${risks.length ? `<p>${escapeHtml(risks.join(" "))}</p>` : ""}
-            ${alternatives.slice(0, 2).map(room => `<p><a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}">${escapeHtml(room.khachSan)} · ${escapeHtml(room.soPhong)}</a><br>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</p>`).join("")}
+            ${alternatives.slice(0, 3).map(room => `<p><a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}">${escapeHtml(room.khachSan)} · ${escapeHtml(room.loaiPhong || "")} ${escapeHtml(room.soPhong)}</a><br><strong>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm</strong>${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</p>`).join("")}
           </details>
         </div>`;
       }
@@ -965,13 +965,30 @@
         }
         const location = currentLocation && Date.now() - currentLocation.capturedAt <= 300000 ? currentLocation : undefined;
         requestTimeout = window.setTimeout(() => requestController.abort(), 25000);
-        const response = await fetch("/api/ai/concierge", {
+        const reqBody = JSON.stringify({ message: trimmed, filters: getLatestConversationFilters(), location, dialogue_context: getDialogueContext(), services: getLatestServiceRequests() });
+        let response = await fetch("/api/ai/concierge", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
           signal: requestController.signal,
-          body: JSON.stringify({ message: trimmed, filters: getLatestConversationFilters(), location, dialogue_context: getDialogueContext(), services: getLatestServiceRequests() })
+          body: reqBody
         });
+
+        if (response.status === 403) {
+          const tokenRes = await fetch("/api/csrf-token", { method: "GET", credentials: "same-origin", signal: requestController.signal }).catch(() => null);
+          const tokenJson = tokenRes && tokenRes.ok ? await tokenRes.json().catch(() => null) : null;
+          if (tokenJson?.csrfToken) {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute("content", String(tokenJson.csrfToken));
+            response = await fetch("/api/ai/concierge", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-csrf-token": String(tokenJson.csrfToken) },
+              credentials: "same-origin",
+              signal: requestController.signal,
+              body: reqBody
+            });
+          }
+        }
 
         if (response.status === 401 || response.status === 403) {
           throw new Error("Phiên làm việc đã thay đổi. Vui lòng tải lại trang trước khi gửi tiếp.");
