@@ -283,9 +283,18 @@
             <div class="adm-dl">
               <div><dt>Tiền phòng</dt><dd><strong><%= String(booking.summary.roomSubtotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
               <div><dt>Dịch vụ bổ sung</dt><dd><strong><%= String(booking.summary.serviceTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
-              <div><dt>Phụ thu phát sinh</dt><dd><%= String(booking.summary.surchargeTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
-              <div><dt>Bồi thường hư hỏng</dt><dd><%= String(booking.summary.damageTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
-              <div style="padding-top:10px;border-top:2px solid #e2e8f0"><dt><strong style="color:#0f172a">Tổng cộng</strong></dt><dd><strong class="adm-money" style="font-size:20px"><%= String(booking.summary.grandTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
+              <% if (Number(booking.summary.surchargeTotal || 0) > 0) { %>
+                <div><dt>Phụ thu phát sinh</dt><dd><%= String(booking.summary.surchargeTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
+              <% } %>
+              <% if (Number(booking.summary.damageTotal || 0) > 0) { %>
+                <div><dt>Bồi thường hư hỏng</dt><dd><%= String(booking.summary.damageTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
+              <% } %>
+              <% if (Number(booking.summary.discountTotal || 0) > 0 || booking.promotion) { %>
+                <div><dt>Giảm giá ưu đãi</dt><dd style="color:#047857;font-weight:800">-<%= String(booking.summary.discountTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
+              <% } %>
+              <div style="padding-top:10px;border-top:2px solid #e2e8f0"><dt><strong style="color:#0f172a">Tổng hóa đơn</strong></dt><dd><strong class="adm-money" style="font-size:19px"><%= String(booking.summary.grandTotalFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
+              <div><dt style="color:#047857;font-weight:700">Đã thanh toán cọc</dt><dd style="color:#047857;font-weight:800">-<%= String(booking.summary.paidDepositFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></dd></div>
+              <div style="padding-top:8px;border-top:1px dashed #cbd5e1"><dt><strong style="color:#0f172a">Còn lại khi trả phòng</strong></dt><dd><strong style="color:#0057b8;font-size:17px"><%= String(booking.summary.remainingAmountFormatted || "0 đ").replace(/\s*VND$/i, " đ") %></strong></dd></div>
             </div>
             <div style="display:grid;gap:8px;margin-top:16px">
               <a class="adm-btn adm-btn--primary adm-btn--block" href="/booking/invoice/<%= booking.id %>">Mở xem &amp; In hóa đơn</a>

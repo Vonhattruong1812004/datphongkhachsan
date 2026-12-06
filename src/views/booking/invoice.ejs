@@ -95,6 +95,33 @@
   .invoice-box--highlight { background: #ecfdf5; border-color: #a7f3d0; }
   .invoice-box--highlight span { color: #065f46; }
   .invoice-box--highlight strong { color: #047857; font-size: 20px; }
+  .invoice-ledger {
+    margin: 18px 0 22px;
+    border-radius: 14px;
+    border: 1px solid #a7f3d0;
+    background: #f0fdf4;
+    padding: 16px 20px;
+    display: grid;
+    gap: 10px;
+  }
+  .invoice-ledger__row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 14.5px;
+    color: #334155;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed #bbf7d0;
+  }
+  .invoice-ledger__row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .invoice-ledger__row strong { color: #0f2442; font-weight: 800; }
+  .invoice-ledger__row--discount strong { color: #047857; }
+  .invoice-ledger__row--total { font-size: 16px; font-weight: 800; color: #0f2442; border-bottom: 1px solid #86efac; }
+  .invoice-ledger__row--paid { color: #065f46; font-weight: 700; }
+  .invoice-ledger__row--paid strong { color: #047857; font-size: 16.5px; }
+  .invoice-ledger__row--remain { font-size: 16.5px; font-weight: 900; color: #0f2442; padding-top: 4px; }
+  .invoice-ledger__row--remain strong { color: #0057b8; font-size: 18.5px; }
   .invoice-section-title { margin: 22px 0 10px; color: #0f2442; font-size: 18px; font-weight: 800; }
   .invoice-room {
     border-radius: 14px;
@@ -148,7 +175,7 @@
     .invoice-table { display: block; overflow-x: auto; white-space: nowrap; }
   }
   @media print {
-    header, footer, .floating-assist, .app-bottom-nav, .invoice-actions, .invoice-room-link { display: none !important; }
+    header, footer, .floating-assist, .app-bottom-nav, .invoice-actions, .invoice-room-link, .bf-steps { display: none !important; }
     body { background: #ffffff !important; }
     .invoice-shell { padding: 0; max-width: 100%; }
     .invoice-card { box-shadow: none; border: 1px solid #cbd5e1; }
@@ -156,6 +183,7 @@
 </style>
 
 <main class="invoice-shell">
+  <%- include("../partials/booking-steps", { current: 5, completedAll: true, step1Href: "/booking/search" }) %>
   <section class="invoice-card">
     <div class="invoice-banner">
       <div>
@@ -175,29 +203,68 @@
     </div>
 
     <div class="invoice-summary">
+      <div class="invoice-box">
+        <span>Người nhận phòng</span>
+        <strong><%= booking.customer.name || "—" %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Số điện thoại · CCCD</span>
+        <strong><%= booking.customer.phone || "—" %><%= booking.customer.cccd ? ` · ${booking.customer.cccd}` : "" %></strong>
+      </div>
+      <div class="invoice-box">
+        <span>Email nhận xác nhận</span>
+        <strong><%= booking.customer.email || "—" %></strong>
+      </div>
       <div class="invoice-box invoice-box--highlight">
         <span>Tổng hóa đơn trọn gói</span>
         <strong><%= fmtMoney(booking.totalFormatted) %></strong>
       </div>
-      <div class="invoice-box">
-        <span>Họ tên người đặt</span>
-        <strong><%= booking.customer.name %></strong>
+      <div class="invoice-box invoice-box--highlight">
+        <span>Đã đặt cọc giữ phòng</span>
+        <strong><%= fmtMoney(booking.summary?.paidDepositFormatted || "0 đ") %></strong>
       </div>
       <div class="invoice-box">
-        <span>Số điện thoại / Email</span>
-        <strong><%= booking.customer.phone || booking.customer.email || "—" %></strong>
+        <span>Còn lại thanh toán khi trả phòng</span>
+        <strong><%= fmtMoney(booking.summary?.remainingAmountFormatted || "0 đ") %></strong>
       </div>
-      <div class="invoice-box">
-        <span>Tiền phòng</span>
+    </div>
+
+    <div class="invoice-ledger" aria-label="Bảng đối soát chi phí & tiền cọc">
+      <div class="invoice-ledger__row">
+        <span>Tiền phòng (<%= booking.rooms.length %> phòng)</span>
         <strong><%= fmtMoney(booking.summary?.roomSubtotalFormatted || "0 đ") %></strong>
       </div>
-      <div class="invoice-box">
-        <span>Dịch vụ đặt thêm</span>
+      <div class="invoice-ledger__row">
+        <span>Dịch vụ bổ sung đi kèm</span>
         <strong><%= fmtMoney(booking.summary?.serviceTotalFormatted || "0 đ") %></strong>
       </div>
-      <div class="invoice-box">
-        <span>Khuyến mãi áp dụng</span>
-        <strong><%= booking.promotion ? booking.promotion.name : "Không áp dụng" %></strong>
+      <% if (Number(booking.summary?.surchargeTotal || 0) > 0) { %>
+        <div class="invoice-ledger__row">
+          <span>Phụ thu phát sinh</span>
+          <strong><%= fmtMoney(booking.summary.surchargeTotalFormatted) %></strong>
+        </div>
+      <% } %>
+      <% if (Number(booking.summary?.damageTotal || 0) > 0) { %>
+        <div class="invoice-ledger__row">
+          <span>Bồi thường hư hỏng</span>
+          <strong><%= fmtMoney(booking.summary.damageTotalFormatted) %></strong>
+        </div>
+      <% } %>
+      <div class="invoice-ledger__row invoice-ledger__row--discount">
+        <span>Khuyến mãi áp dụng (<%= booking.promotion ? `${booking.promotion.code ? `${booking.promotion.code} · ` : ""}${booking.promotion.name}` : "Không áp dụng" %>)</span>
+        <strong>-<%= fmtMoney(booking.summary?.discountTotalFormatted || "0 đ") %></strong>
+      </div>
+      <div class="invoice-ledger__row invoice-ledger__row--total">
+        <span>Tổng giá trị đơn đặt phòng</span>
+        <strong><%= fmtMoney(booking.summary?.grandTotalFormatted || booking.totalFormatted) %></strong>
+      </div>
+      <div class="invoice-ledger__row invoice-ledger__row--paid">
+        <span>✓ Đã thanh toán cọc (<%= booking.paymentMethodLabel || "Chuyển khoản VietQR/SePay" %>)</span>
+        <strong>-<%= fmtMoney(booking.summary?.paidDepositFormatted || "0 đ") %></strong>
+      </div>
+      <div class="invoice-ledger__row invoice-ledger__row--remain">
+        <span><%= booking.summary?.isFullyPaid ? "Trạng thái quyết toán" : "Số tiền còn lại thanh toán khi trả phòng (Check-out)" %></span>
+        <strong><%= booking.summary?.isFullyPaid ? "0 đ (Đã tất toán đủ)" : fmtMoney(booking.summary?.remainingAmountFormatted || "0 đ") %></strong>
       </div>
     </div>
 

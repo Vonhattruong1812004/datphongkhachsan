@@ -19,6 +19,9 @@
   if (booking?.cccd) editParams.set("cccd", String(booking.cccd));
   if (booking?.email) editParams.set("email", String(booking.email));
   if (booking?.ma_km) editParams.set("ma_km", String(booking.ma_km));
+  if (booking?.use_existing_customer) editParams.set("use_existing_customer", "1");
+  const remainingAmount = Math.max(0, Number(summary?.total || 0) - Number(summary?.depositAmount || 0));
+  const remainingFormatted = `${remainingAmount.toLocaleString("vi-VN")} đ`;
   const encodedSvc = Array.isArray(booking?.services)
     ? booking.services.filter((s) => Number(s.service_id) > 0 && Number(s.quantity) > 0).map((s) => `${Number(s.service_id)}:${Number(s.quantity)}`).join(",")
     : "";
@@ -44,7 +47,13 @@
   .pay-line--total{border:1px solid #cbd5e1;border-radius:12px;background:#f1f5f9;padding:13px 15px;color:#0f2442;font-size:16px;font-weight:800}
   .pay-line--deposit{border:1px solid #a7f3d0;border-radius:12px;background:#ecfdf5;padding:13px 15px;color:#065f46;font-size:17px;font-weight:800}
   .pay-line--deposit strong{color:#047857;font-size:18.5px}
-  .pay-qr{width:100%;border-radius:14px;border:1px solid #cbd5e1;background:#ffffff;padding:10px;display:block}
+  .pay-qr-wrap{position:relative}
+  .pay-qr{width:100%;border-radius:14px;border:1px solid #cbd5e1;background:#ffffff;padding:10px;display:block;transition:filter .25s ease,opacity .25s ease}
+  .pay-qr-wrap.is-expired .pay-qr{filter:blur(7px) grayscale(1);opacity:.32;pointer-events:none}
+  .pay-expired-mask{display:none;position:absolute;inset:0;border-radius:14px;background:rgba(15,23,42,.82);color:#ffffff;padding:18px;text-align:center;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+  .pay-qr-wrap.is-expired .pay-expired-mask{display:flex}
+  .pay-expired-mask strong{font-size:16px;line-height:1.35}
+  .pay-expired-mask p{margin:0;font-size:13px;line-height:1.5;color:#e2e8f0}
   .pay-content{font-size:19px;font-weight:900;color:#047857;overflow-wrap:anywhere;margin-top:3px}
   .pay-count{font-size:32px;color:#e11d48;font-weight:900;margin-top:2px}
   .pay-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
@@ -68,7 +77,7 @@
 
 <main class="pay-shell" data-hold-id="<%= hold.holdId %>" data-expires-at="<%= expiresAt %>">
   <%- include("../partials/booking-navigation", { backHref: editFormUrl, backLabel: "Quay lại sửa thông tin đặt phòng" }) %>
-  <%- include("../partials/booking-steps", { current: 4, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl }) %>
+  <%- include("../partials/booking-steps", { current: 5, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl, step4Href: editFormUrl }) %>
   <section class="pay-card">
     <span class="pay-chip">Đang giữ phòng riêng cho bạn <%= holdMinutes %> phút · Đặt cọc 50%</span>
     <h1>Mở ứng dụng ngân hàng quét mã QR để đặt cọc</h1>
@@ -104,12 +113,14 @@
       <h2><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h2>
       <div class="pay-lines">
         <div class="pay-line"><span>Họ tên người ở</span><strong><%= booking.ten_khach %></strong></div>
+        <div class="pay-line"><span>SĐT · Email nhận phiếu</span><strong><%= booking.sdt %> · <%= booking.email %></strong></div>
         <div class="pay-line"><span>Ngày đến → Ngày về</span><strong><%= summary.checkinLabel %> → <%= summary.checkoutLabel %></strong></div>
         <div class="pay-line"><span>Tiền phòng</span><strong><%= summary.subtotalFormatted %></strong></div>
         <div class="pay-line"><span>Dịch vụ thêm</span><strong><%= summary.serviceAmountFormatted %></strong></div>
         <div class="pay-line"><span>Được giảm giá</span><strong>-<%= summary.discountFormatted %></strong></div>
         <div class="pay-line pay-line--total"><span>Tổng hóa đơn</span><strong><%= summary.totalFormatted %></strong></div>
         <div class="pay-line pay-line--deposit"><span>Số tiền cần chuyển khoản ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
+        <div class="pay-line"><span>Còn lại thanh toán khi trả phòng</span><strong><%= remainingFormatted %></strong></div>
       </div>
       <div class="pay-actions">
         <a class="pay-button" href="<%= editFormUrl %>">← Sửa lại thông tin đơn</a>
@@ -119,7 +130,31 @@
     </div>
 
     <aside class="pay-card">
-      <img class="pay-qr" src="<%= transfer.qrImageUrl %>" alt="Mã QR ngân hàng đặt cọc" />
+      <div class="pay-qr-wrap" id="payQrWrap">
+        <img class="pay-qr" src="<%= transfer.qrImageUrl %>" alt="Mã QR ngân hàng đặt cọc" />
+        <div class="pay-expired-mask" id="payExpiredMask" role="alert">
+          <strong>Mã QR giữ phòng đã hết hiệu lực (10 phút)</strong>
+          <p>Vui lòng không quét mã cũ. Bấm nút bên dưới để tạo mã QR mới giữ phòng thêm 10 phút.</p>
+          <form method="post" action="/booking/rooms/<%= room.id %>">
+            <% Object.entries(filters || {}).forEach(([key, value]) => { %>
+              <% if (!["ngay_nhan", "ngay_tra"].includes(key)) { %>
+                <input type="hidden" name="<%= key %>" value="<%= value %>" />
+              <% } %>
+            <% }) %>
+            <input type="hidden" name="ten_khach" value="<%= booking.ten_khach %>" />
+            <input type="hidden" name="cccd" value="<%= booking.cccd %>" />
+            <input type="hidden" name="sdt" value="<%= booking.sdt %>" />
+            <input type="hidden" name="email" value="<%= booking.email %>" />
+            <input type="hidden" name="so_nguoi" value="<%= booking.so_nguoi %>" />
+            <input type="hidden" name="ngay_nhan" value="<%= booking.ngay_nhan %>" />
+            <input type="hidden" name="ngay_tra" value="<%= booking.ngay_tra %>" />
+            <input type="hidden" name="ma_km" value="<%= booking.ma_km || "" %>" />
+            <input type="hidden" name="use_existing_customer" value="<%= booking.use_existing_customer ? "1" : "" %>" />
+            <input type="hidden" name="services_json" value="<%= JSON.stringify(booking.services || []) %>" />
+            <button type="submit" name="btn_action" value="confirm" class="pay-button pay-button--primary">🔄 Tạo mã QR mới (giữ 10 phút)</button>
+          </form>
+        </div>
+      </div>
       <div class="pay-box" style="margin-top:14px">
         <div class="pay-muted">Số tiền cần chuyển</div>
         <div class="pay-content"><%= transfer.amountFormatted %></div>
@@ -151,14 +186,35 @@ document.addEventListener("DOMContentLoaded", function () {
   const accountBox = document.getElementById("accountBox");
   const accountUsername = document.getElementById("accountUsername");
   const accountPassword = document.getElementById("accountPassword");
+  const qrWrap = document.getElementById("payQrWrap");
   let done = false;
 
+  function markExpiredUi() {
+    done = true;
+    qrWrap?.classList.add("is-expired");
+    if (countdown) countdown.textContent = "Hết thời gian giữ chỗ";
+  }
+
+  function markStep5Completed() {
+    document.querySelectorAll(".bf-steps__item").forEach((li) => {
+      li.classList.remove("is-current");
+      li.classList.add("is-done");
+      li.removeAttribute("aria-current");
+      const dot = li.querySelector(".bf-steps__dot");
+      if (dot) dot.textContent = "✓";
+    });
+  }
+
   function renderCountdown() {
+    if (done) return;
     const remain = Math.max(0, expiresAt - Date.now());
     const seconds = Math.ceil(remain / 1000);
     const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
     const ss = String(seconds % 60).padStart(2, "0");
     if (countdown) countdown.textContent = `${mm}:${ss}`;
+    if (remain <= 0) {
+      markExpiredUi();
+    }
   }
 
   async function poll() {
@@ -169,6 +225,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const data = json?.data || {};
       if (data.status === "PAID" && data.transactionId) {
         done = true;
+        markStep5Completed();
         pending?.classList.add("is-hide");
         success?.classList.add("is-show");
         if (invoiceLink) invoiceLink.href = `/booking/invoice/${data.transactionId}`;
@@ -182,11 +239,11 @@ document.addEventListener("DOMContentLoaded", function () {
           if (accountPassword) accountPassword.textContent = data.customerAccount.password;
           if (accountBox) accountBox.hidden = false;
         }
+        success?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
       if (data.status === "EXPIRED" || Date.now() >= expiresAt) {
-        done = true;
-        if (countdown) countdown.textContent = "Hết thời gian giữ chỗ";
+        markExpiredUi();
       }
     } catch {}
   }

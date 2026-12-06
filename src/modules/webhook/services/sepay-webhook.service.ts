@@ -15,6 +15,7 @@ import { customerBookingHoldStore } from "../../payment/customer-booking-hold-st
 import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
 import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
 import { BookingService } from "../../booking/services/booking.service";
+import { sendBookingConfirmationEmail } from "../../../shared/mail/booking-mailer";
 import { timingSafeEqual } from "node:crypto";
 import { SEPAY_API_KEY, SEPAY_ACCOUNT_NO } from "../../payment/sepay";
 import { HttpError } from "../../../shared/http/http-error";
@@ -34,6 +35,7 @@ interface SepayTransactionRow {
 const POSTGRES_INTEGER_MAX = 2147483647;
 // Coalesce concurrent delivery retries within this server process.
 const pendingDeposits = new Map<number, Promise<unknown>>();
+const pendingCheckouts = new Map<string, Promise<unknown>>();
 
 export class SepayWebhookService {
   isAuthorized(headerValue: string | undefined) {
@@ -95,12 +97,24 @@ export class SepayWebhookService {
     }
     const checkoutContent = parseSepayCheckoutContent(payload.content);
     if (checkoutContent?.transactionId && checkoutContent?.roomId) {
-      return this.confirmCheckoutPayment(
+      const checkoutKey = `${checkoutContent.transactionId}:${checkoutContent.roomId}`;
+      const existingCheckout = pendingCheckouts.get(checkoutKey);
+      if (existingCheckout) {
+        await existingCheckout;
+        return this.handleWebhook(body);
+      }
+      const checkoutPromise = this.confirmCheckoutPayment(
         checkoutContent.transactionId,
         checkoutContent.roomId,
         payload.amount,
         payload.content
       );
+      pendingCheckouts.set(checkoutKey, checkoutPromise);
+      try {
+        return await checkoutPromise;
+      } finally {
+        if (pendingCheckouts.get(checkoutKey) === checkoutPromise) pendingCheckouts.delete(checkoutKey);
+      }
     }
 
     const orderId = parseSepayOrderId(payload.content);
@@ -330,7 +344,12 @@ export class SepayWebhookService {
         }
       });
 
-      return { status: "OK", message: "Deposit paid." };
+      void sendBookingConfirmationEmail({
+        transactionId: orderId,
+        paidDepositAmount: Math.round(paidAmount)
+      });
+
+      return { status: "OK", message: "Deposit paid.", transactionId: orderId };
     });
   }
 

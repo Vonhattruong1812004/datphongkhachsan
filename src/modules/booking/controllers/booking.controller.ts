@@ -16,9 +16,10 @@ const RECENT_ROOM_LIMIT = 6;
 export async function renderSearchPage(req: Request, res: Response) {
   let payload: Awaited<ReturnType<BookingService["searchRooms"]>>;
   let errorMessage = "";
+  const ownedHoldIds = getOwnedHoldIds(req);
 
   try {
-    payload = await bookingService.searchRooms(req.query);
+    payload = await bookingService.searchRooms(req.query, ownedHoldIds);
   } catch (error) {
     errorMessage = formatBookingError(error);
     payload = {
@@ -53,7 +54,7 @@ export async function renderSearchPage(req: Request, res: Response) {
 }
 
 export async function searchRoomsApi(req: Request, res: Response) {
-  const payload = await bookingService.searchRooms(req.query);
+  const payload = await bookingService.searchRooms(req.query, getOwnedHoldIds(req));
 
   return res.json({
     ok: true,
@@ -63,8 +64,32 @@ export async function searchRoomsApi(req: Request, res: Response) {
 }
 
 export async function renderMultiRoomBookingPage(req: Request, res: Response) {
-  const payload = await bookingService.searchRooms(req.query);
+  const ownedHoldIds = getOwnedHoldIds(req);
+  const payload = await bookingService.searchRooms(req.query, ownedHoldIds);
   const profile = await bookingService.getCustomerBookingProfile(req.session.user?.maKhachHang);
+  const activeServices = await bookingService.getActiveServices();
+  const activeServiceIds = new Set(activeServices.map((s) => Number(s.id)));
+  const selectedRoomIds = readTextArray(req.query.room_ids);
+  const defaultRoomId = Number(selectedRoomIds[0] || 0);
+  let restoredServicesJson = "[]";
+  const rawServicesJson = readText(req.query.services_json);
+  if (rawServicesJson) {
+    try {
+      const parsed = JSON.parse(rawServicesJson);
+      if (Array.isArray(parsed)) {
+        restoredServicesJson = JSON.stringify(
+          parsed.filter((item) => activeServiceIds.has(Number(item?.service_id)) && Number(item?.quantity) > 0)
+        );
+      }
+    } catch {
+      restoredServicesJson = "[]";
+    }
+  } else if (req.query.dich_vu && defaultRoomId > 0) {
+    const parsedSvc = parseServiceParam(req.query.dich_vu)
+      .filter((item) => activeServiceIds.has(item.service_id))
+      .map((item) => ({ service_id: item.service_id, room_id: defaultRoomId, quantity: item.quantity, note: "" }));
+    restoredServicesJson = JSON.stringify(parsedSvc);
+  }
 
   return res.render("booking/multi", {
     title: "Đặt phòng online",
@@ -72,7 +97,7 @@ export async function renderMultiRoomBookingPage(req: Request, res: Response) {
     filters: payload.filters,
     summary: payload.summary,
     promotions: await bookingService.getActivePromotions(),
-    services: await bookingService.getActiveServices(),
+    services: activeServices,
     accommodationTypes: await bookingService.getAccommodationTypeOptions(),
     hotelCities: await bookingService.getHotelCityOptions(),
     hotelDistricts: await bookingService.getHotelDistrictOptions(),
@@ -87,8 +112,8 @@ export async function renderMultiRoomBookingPage(req: Request, res: Response) {
       ngay_nhan: readText(req.query.ngay_nhan),
       ngay_tra: readText(req.query.ngay_tra),
       ma_km: readText(req.query.ma_km),
-      room_ids: readTextArray(req.query.room_ids),
-      services_json: "[]",
+      room_ids: selectedRoomIds,
+      services_json: restoredServicesJson,
       use_existing_customer: readText(req.query.use_existing_customer)
     },
     errorMessage: ""
@@ -97,8 +122,9 @@ export async function renderMultiRoomBookingPage(req: Request, res: Response) {
 
 export async function submitMultiRoomBooking(req: Request, res: Response) {
   let payload: Awaited<ReturnType<BookingService["searchRooms"]>>;
+  const ownedHoldIds = getOwnedHoldIds(req);
   try {
-    payload = await bookingService.searchRooms(req.body);
+    payload = await bookingService.searchRooms(req.body, ownedHoldIds);
   } catch {
     payload = {
       filters: searchFiltersFromRequest(req.body),
@@ -146,7 +172,7 @@ export async function submitMultiRoomBooking(req: Request, res: Response) {
   };
 
   try {
-    const hold = await bookingService.createCustomerMultiRoomPaymentHold(bookingInput, req.session.user?.maKhachHang ?? 0);
+    const hold = await bookingService.createCustomerMultiRoomPaymentHold(bookingInput, req.session.user?.maKhachHang ?? 0, ownedHoldIds);
     await rememberHoldInSession(req, hold.holdId);
     return res.render("booking/multi-payment", {
       title: "Thanh toán cọc đặt phòng online",
@@ -177,7 +203,7 @@ export async function submitMultiRoomBooking(req: Request, res: Response) {
 }
 
 export async function previewBookingApi(req: Request, res: Response) {
-  const payload = await bookingService.previewBooking(req.body);
+  const payload = await bookingService.previewBooking(req.body, getOwnedHoldIds(req));
 
   return res.json({
     ok: true,
@@ -187,7 +213,7 @@ export async function previewBookingApi(req: Request, res: Response) {
 }
 
 export async function createMultiRoomBookingApi(req: Request, res: Response) {
-  const hold = await bookingService.createCustomerMultiRoomPaymentHold(req.body, req.session.user?.maKhachHang ?? 0);
+  const hold = await bookingService.createCustomerMultiRoomPaymentHold(req.body, req.session.user?.maKhachHang ?? 0, getOwnedHoldIds(req));
   await rememberHoldInSession(req, hold.holdId);
 
   return res.status(202).json({
@@ -210,7 +236,7 @@ export async function recommendationBookingApi(req: Request, res: Response) {
 }
 
 export async function createBookingApi(req: Request, res: Response) {
-  const hold = await bookingService.createCustomerBookingPaymentHold(req.body, req.session.user?.maKhachHang ?? 0);
+  const hold = await bookingService.createCustomerBookingPaymentHold(req.body, req.session.user?.maKhachHang ?? 0, getOwnedHoldIds(req));
   await rememberHoldInSession(req, hold.holdId);
 
   return res.status(202).json({
@@ -223,19 +249,19 @@ export async function createBookingApi(req: Request, res: Response) {
 export async function customerBookingHoldStatusApi(req: Request, res: Response) {
   res.setHeader("Cache-Control", "private, no-store");
   const holdId = Number(req.params.holdId || req.query.hold_id || 0);
-  const ownedHoldIds = new Set<number>([
-    ...(req.session.recentBookingHoldId ? [Number(req.session.recentBookingHoldId)] : []),
-    ...(Array.isArray(req.session.recentBookingHoldIds) ? req.session.recentBookingHoldIds.map(Number) : [])
-  ]);
+  const ownedHoldIds = getOwnedHoldIds(req);
   if (!Number.isSafeInteger(holdId) || holdId <= 0 || !ownedHoldIds.has(holdId)) {
     throw new HttpError(403, "Ban khong co quyen xem ma giu cho nay.");
   }
   const payload = await bookingService.getCustomerBookingHoldStatus(holdId);
   if (payload.status === "PAID" && payload.transactionId) {
-    req.session.recentBookingId = payload.transactionId;
+    rememberPaidBookingInSession(req, payload.transactionId);
 
     if (!req.session.user && payload.customerAccount?.username && payload.customerAccount?.password) {
       req.session.user = await authService.login(payload.customerAccount.username, payload.customerAccount.password);
+    }
+    if (typeof req.session.save === "function") {
+      await new Promise<void>((resolve) => req.session.save(() => resolve()));
     }
   }
 
@@ -269,7 +295,7 @@ export async function lookupBookingApi(req: Request, res: Response) {
 
   const booking = currentCustomerId > 0
     ? await bookingService.getBookingDetailForCustomer(maGiaoDich, currentCustomerId)
-    : (req.session.recentBookingId === maGiaoDich && maGiaoDich > 0
+    : (hasGuestBookingGrant(req, maGiaoDich)
       ? await bookingService.getBookingDetail(maGiaoDich)
       : (() => { throw new HttpError(403, "Ban khong co quyen xem booking nay."); })());
 
@@ -365,9 +391,10 @@ export async function submitBookingForm(req: Request, res: Response) {
     services: formValues.services_json
   };
 
+  const ownedHoldIds = getOwnedHoldIds(req);
   try {
     if (req.body.btn_action !== "confirm") {
-      const preview = await bookingService.previewBooking(bookingInput);
+      const preview = await bookingService.previewBooking(bookingInput, ownedHoldIds);
       return res.render("booking/review", {
         title: `Xac nhan dat phong P${payload.room.soPhong}`,
         preview,
@@ -377,7 +404,7 @@ export async function submitBookingForm(req: Request, res: Response) {
       });
     }
 
-    const hold = await bookingService.createCustomerBookingPaymentHold(bookingInput, req.session.user?.maKhachHang ?? 0);
+    const hold = await bookingService.createCustomerBookingPaymentHold(bookingInput, req.session.user?.maKhachHang ?? 0, ownedHoldIds);
     await rememberHoldInSession(req, hold.holdId);
     return res.render("booking/payment", {
       title: `Thanh toan coc P${payload.room.soPhong}`,
@@ -439,7 +466,7 @@ export async function renderInvoicePage(req: Request, res: Response) {
 
   const booking = customerId > 0
     ? await bookingService.getBookingDetailForCustomer(bookingId, customerId)
-    : (req.session.recentBookingId === bookingId
+    : (hasGuestBookingGrant(req, bookingId)
       ? await bookingService.getBookingDetail(bookingId)
       : (() => {
           throw new HttpError(403, "Ban khong co quyen xem invoice nay.");
@@ -449,6 +476,25 @@ export async function renderInvoicePage(req: Request, res: Response) {
     title: `Invoice ${booking.bookingCode || booking.id}`,
     booking
   });
+}
+
+function getOwnedHoldIds(req: Request): Set<number> {
+  return new Set<number>([
+    ...(req.session?.recentBookingHoldId ? [Number(req.session.recentBookingHoldId)] : []),
+    ...(Array.isArray(req.session?.recentBookingHoldIds) ? req.session.recentBookingHoldIds.map(Number) : [])
+  ].filter((id) => Number.isSafeInteger(id) && id > 0));
+}
+
+function rememberPaidBookingInSession(req: Request, transactionId: number) {
+  req.session.recentBookingId = transactionId;
+  const existing = Array.isArray(req.session.recentBookingIds) ? req.session.recentBookingIds : [];
+  req.session.recentBookingIds = [transactionId, ...existing.filter((id) => Number(id) !== transactionId)].slice(0, 10);
+}
+
+function hasGuestBookingGrant(req: Request, bookingId: number): boolean {
+  if (!Number.isSafeInteger(bookingId) || bookingId <= 0) return false;
+  if (req.session?.recentBookingId === bookingId) return true;
+  return Array.isArray(req.session?.recentBookingIds) && req.session.recentBookingIds.map(Number).includes(bookingId);
 }
 
 async function rememberHoldInSession(req: Request, holdId: number) {

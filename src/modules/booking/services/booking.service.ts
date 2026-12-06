@@ -18,6 +18,16 @@ import { calculatePromotionDiscount, isCustomerCancelableBooking, isCustomerEdit
 const CUSTOMER_ACCOUNT_PASSWORD_HASH_ROUNDS = 12;
 const DEFAULT_ONLINE_CUSTOMER_PASSWORD = "123456";
 const CUSTOMER_CANCEL_GRACE_MINUTES = 120;
+const inFlightCustomerHoldFinalizations = new Map<number, Promise<{
+  transactionId: number;
+  bookingCode?: string | null;
+  total?: number;
+  depositAmount?: number;
+  totalFormatted?: string;
+  depositAmountFormatted?: string;
+  customerAccount?: CustomerBookingAccount | null;
+  message: string;
+}>>();
 
 function firstFormValue(value: unknown) {
   if (Array.isArray(value)) {
@@ -277,6 +287,7 @@ interface BookingLookupRow {
   ghiChu: string | null;
   ngayGiaoDich: string;
   maKhuyenMai: number | null;
+  maGiamGia: string | null;
   tenChuongTrinh: string | null;
   tenKhach: string | null;
   email: string | null;
@@ -668,7 +679,7 @@ export class BookingService {
     }
   }
 
-  async searchRooms(rawFilters: unknown) {
+  async searchRooms(rawFilters: unknown, excludeHoldIds?: number | Iterable<number>) {
     const filters = searchBookingSchema.parse(rawFilters ?? {});
     validateSearchFilters(filters);
     const locationTerm = filters.dia_diem.trim();
@@ -954,7 +965,7 @@ export class BookingService {
     const heldRoomIds = filters.ngay_nhan && filters.ngay_tra
       ? new Set([
           ...directBookingHoldStore.getActiveRoomIds(filters.ngay_nhan, filters.ngay_tra),
-          ...customerBookingHoldStore.getActiveRoomIds(filters.ngay_nhan, filters.ngay_tra)
+          ...customerBookingHoldStore.getActiveRoomIds(filters.ngay_nhan, filters.ngay_tra, excludeHoldIds)
         ])
       : new Set<number>();
     const estimatedNights = calculateSearchNights(filters);
@@ -1156,7 +1167,7 @@ export class BookingService {
     return { services, serviceAmount };
   }
 
-  async previewBooking(rawInput: unknown, excludeHoldId?: number): Promise<BookingPreviewPayload> {
+  async previewBooking(rawInput: unknown, excludeHoldIds?: number | Iterable<number>): Promise<BookingPreviewPayload> {
     const booking = bookingPreviewSchema.parse(rawInput);
     const room = await this.getRoomById(booking.room_id);
 
@@ -1175,7 +1186,7 @@ export class BookingService {
       throw new HttpError(422, "Ngay nhan va ngay tra khong hop le.");
     }
 
-    await this.ensureRoomAvailability(room.id, booking.ngay_nhan, booking.ngay_tra, excludeHoldId);
+    await this.ensureRoomAvailability(room.id, booking.ngay_nhan, booking.ngay_tra, excludeHoldIds);
 
     const nights = nightsBetween(booking.ngay_nhan, booking.ngay_tra);
     const subtotal = Number(room.gia) * nights;
@@ -1213,7 +1224,7 @@ export class BookingService {
     };
   }
 
-  async previewMultiRoomBooking(rawInput: unknown, excludeHoldId?: number) {
+  async previewMultiRoomBooking(rawInput: unknown, excludeHoldIds?: number | Iterable<number>) {
     const booking = bookingMultiRoomSchema.parse(rawInput);
     const roomIds = Array.from(new Set(booking.room_ids.map(Number)));
     const rooms = await this.getRoomsByIds(roomIds);
@@ -1228,7 +1239,7 @@ export class BookingService {
     }
 
     for (const room of rooms) {
-      await this.ensureRoomAvailability(room.id, booking.ngay_nhan, booking.ngay_tra, excludeHoldId);
+      await this.ensureRoomAvailability(room.id, booking.ngay_nhan, booking.ngay_tra, excludeHoldIds);
     }
 
     const nights = nightsBetween(booking.ngay_nhan, booking.ngay_tra);
@@ -1273,8 +1284,24 @@ export class BookingService {
     };
   }
 
-  async createCustomerBookingPaymentHold(rawInput: unknown, preferredCustomerId = 0) {
-    const preview = await this.previewBooking(rawInput);
+  private async expireSupersededCustomerHolds(excludeHoldIds?: number | Iterable<number>, keepHoldId?: number) {
+    if (!excludeHoldIds) return;
+    const ids = typeof excludeHoldIds === "number" ? [excludeHoldIds] : Array.from(excludeHoldIds);
+    for (const rawId of ids) {
+      const id = Number(rawId || 0);
+      if (!id || id === keepHoldId) continue;
+      const existing = customerBookingHoldStore.get(id);
+      if (existing && existing.status === "PENDING") {
+        const expired = customerBookingHoldStore.expire(id);
+        if (expired) {
+          await sepayHoldRepository.saveCustomerHold(expired);
+        }
+      }
+    }
+  }
+
+  async createCustomerBookingPaymentHold(rawInput: unknown, preferredCustomerId = 0, excludeHoldIds?: number | Iterable<number>) {
+    const preview = await this.previewBooking(rawInput, excludeHoldIds);
     const customerDecision = await this.prepareGuestBookingCustomer(preview.booking, preferredCustomerId);
     const previewForHold = {
       ...preview,
@@ -1287,6 +1314,7 @@ export class BookingService {
       total: preview.summary.total,
       depositAmount: preview.summary.depositAmount
     });
+    await this.expireSupersededCustomerHolds(excludeHoldIds, hold.id);
     await sepayHoldRepository.saveCustomerHold(hold);
 
     return {
@@ -1306,8 +1334,8 @@ export class BookingService {
     };
   }
 
-  async createCustomerMultiRoomPaymentHold(rawInput: unknown, preferredCustomerId = 0) {
-    const preview = await this.previewMultiRoomBooking(rawInput);
+  async createCustomerMultiRoomPaymentHold(rawInput: unknown, preferredCustomerId = 0, excludeHoldIds?: number | Iterable<number>) {
+    const preview = await this.previewMultiRoomBooking(rawInput, excludeHoldIds);
     const customerDecision = await this.prepareGuestBookingCustomer(preview.booking, preferredCustomerId);
     const previewForHold = {
       ...preview,
@@ -1320,6 +1348,7 @@ export class BookingService {
       total: preview.summary.total,
       depositAmount: preview.summary.depositAmount
     });
+    await this.expireSupersededCustomerHolds(excludeHoldIds, hold.id);
     await sepayHoldRepository.saveCustomerHold(hold);
 
     return {
@@ -1341,6 +1370,10 @@ export class BookingService {
 
   async getCustomerBookingHoldStatus(holdId: number) {
     const cleanId = Number(holdId || 0);
+    const inFlight = inFlightCustomerHoldFinalizations.get(cleanId);
+    if (inFlight) {
+      await inFlight.catch(() => null);
+    }
     let hold = customerBookingHoldStore.get(cleanId);
     if (!hold || hold.status === "PENDING") {
       const dbHold = await sepayHoldRepository.loadCustomerHold(cleanId);
@@ -1384,86 +1417,105 @@ export class BookingService {
   }
 
   async finalizeCustomerBookingHold(hold: CustomerBookingHold, paidAmount: number) {
-    if (hold.status !== "PENDING") {
+    const existingPromise = inFlightCustomerHoldFinalizations.get(hold.id);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const latestHold = customerBookingHoldStore.get(hold.id) || hold;
+    if (latestHold.status !== "PENDING") {
       return {
-        transactionId: hold.transactionId || 0,
-        bookingCode: hold.bookingCode || "",
+        transactionId: latestHold.transactionId || 0,
+        bookingCode: latestHold.bookingCode || "",
+        customerAccount: latestHold.createdAccount || null,
         message: "Hold already handled."
       };
     }
 
-    if (new Date(hold.expiresAt).getTime() < Date.now()) {
-      customerBookingHoldStore.expire(hold.id);
+    if (new Date(latestHold.expiresAt).getTime() < Date.now()) {
+      const expired = customerBookingHoldStore.expire(latestHold.id);
+      if (expired) await sepayHoldRepository.saveCustomerHold(expired);
       throw new HttpError(409, "Hold thanh toan da het han.");
     }
 
-    if (Math.round(paidAmount) < Math.round(hold.summary.depositAmount)) {
+    if (Math.round(paidAmount) < Math.round(latestHold.summary.depositAmount)) {
       throw new HttpError(422, "So tien coc chua du.");
     }
 
-    const paidMeta = {
-      content: hold.content,
-      expiresAt: hold.expiresAt,
-      depositAmount: hold.summary.depositAmount,
-      paidAmount: Math.round(paidAmount),
-      status: "PAID" as const
-    };
-    const note = appendNote(
-      replaceSepayMetadata("Booking online tao sau khi khach thanh toan coc SePay.", paidMeta),
-      buildSepayPaidNote(paidAmount)
-    );
-    const isMultiRoomHold = Array.isArray((hold.input as BookingMultiRoomInput).room_ids)
-      && (hold.input as BookingMultiRoomInput).room_ids.length > 0;
-    const detail = isMultiRoomHold
-        ? await this.createMultiRoomBooking(hold.input, hold.preferredCustomerId, {
-            paymentMethod: "ChuyenKhoan",
-            note,
-            paymentHold: hold,
-            autoCreateCustomerAccount: true
-          })
-        : await this.createBooking(hold.input, hold.preferredCustomerId, {
-            paymentMethod: "ChuyenKhoan",
-            note,
-            paymentHold: hold,
-            autoCreateCustomerAccount: true
-          });
+    const execution = (async () => {
+      const paidMeta = {
+        content: latestHold.content,
+        expiresAt: latestHold.expiresAt,
+        depositAmount: latestHold.summary.depositAmount,
+        paidAmount: Math.round(paidAmount),
+        status: "PAID" as const
+      };
+      const note = appendNote(
+        replaceSepayMetadata("Booking online tao sau khi khach thanh toan coc SePay.", paidMeta),
+        buildSepayPaidNote(paidAmount)
+      );
+      const isMultiRoomHold = Array.isArray((latestHold.input as BookingMultiRoomInput).room_ids)
+        && (latestHold.input as BookingMultiRoomInput).room_ids.length > 0;
+      const detail = isMultiRoomHold
+          ? await this.createMultiRoomBooking(latestHold.input, latestHold.preferredCustomerId, {
+              paymentMethod: "ChuyenKhoan",
+              note,
+              paymentHold: latestHold,
+              autoCreateCustomerAccount: true
+            })
+          : await this.createBooking(latestHold.input, latestHold.preferredCustomerId, {
+              paymentMethod: "ChuyenKhoan",
+              note,
+              paymentHold: latestHold,
+              autoCreateCustomerAccount: true
+            });
 
-    const completedHold = customerBookingHoldStore.completeSnapshot(hold, detail.id, detail.bookingCode || "", detail.customerAccount || null);
-    void sepayHoldRepository.saveCustomerHold(completedHold);
-    void sendBookingConfirmationEmail({
-      transactionId: detail.id,
-      paidDepositAmount: Math.round(paidAmount),
-      fallbackEmail: (hold.input as any)?.email || detail.customer?.email || "",
-      fallbackCustomerName: detail.customer?.name || (hold.input as any)?.ten_khach || "",
-      createdAccounts: detail.customerAccount ? [detail.customerAccount] : []
-    });
+      const completedHold = customerBookingHoldStore.completeSnapshot(latestHold, detail.id, detail.bookingCode || "", detail.customerAccount || null);
+      await sepayHoldRepository.saveCustomerHold(completedHold);
+      void sendBookingConfirmationEmail({
+        transactionId: detail.id,
+        paidDepositAmount: Math.round(paidAmount),
+        fallbackEmail: (latestHold.input as any)?.email || detail.customer?.email || "",
+        fallbackCustomerName: detail.customer?.name || (latestHold.input as any)?.ten_khach || "",
+        createdAccounts: detail.customerAccount ? [detail.customerAccount] : []
+      });
 
-    realtimeHub.publish({
-      type: "customer_booking_created_after_deposit",
-      scopes: ["admin", "letan", "quanly", "ketoan"],
-      data: {
-        holdId: hold.id,
-        bookingId: detail.id,
+      realtimeHub.publish({
+        type: "customer_booking_created_after_deposit",
+        scopes: ["admin", "letan", "quanly", "ketoan"],
+        data: {
+          holdId: latestHold.id,
+          bookingId: detail.id,
+          bookingCode: detail.bookingCode,
+          customerName: detail.customer.name,
+          total: detail.total,
+          depositAmount: latestHold.summary.depositAmount,
+          totalFormatted: detail.totalFormatted,
+          depositAmountFormatted: formatMoney(latestHold.summary.depositAmount),
+          amount: Math.round(paidAmount)
+        }
+      });
+
+      return {
+        transactionId: detail.id,
         bookingCode: detail.bookingCode,
-        customerName: detail.customer.name,
         total: detail.total,
-        depositAmount: hold.summary.depositAmount,
+        depositAmount: latestHold.summary.depositAmount,
         totalFormatted: detail.totalFormatted,
-        depositAmountFormatted: formatMoney(hold.summary.depositAmount),
-        amount: Math.round(paidAmount)
-      }
-    });
+        depositAmountFormatted: formatMoney(latestHold.summary.depositAmount),
+        customerAccount: detail.customerAccount || null,
+        message: "Deposit paid and customer booking created."
+      };
+    })();
 
-    return {
-      transactionId: detail.id,
-      bookingCode: detail.bookingCode,
-      total: detail.total,
-      depositAmount: hold.summary.depositAmount,
-      totalFormatted: detail.totalFormatted,
-      depositAmountFormatted: formatMoney(hold.summary.depositAmount),
-      customerAccount: detail.customerAccount || null,
-      message: "Deposit paid and customer booking created."
-    };
+    inFlightCustomerHoldFinalizations.set(hold.id, execution);
+    try {
+      return await execution;
+    } finally {
+      if (inFlightCustomerHoldFinalizations.get(hold.id) === execution) {
+        inFlightCustomerHoldFinalizations.delete(hold.id);
+      }
+    }
   }
 
   async createBooking(rawInput: unknown, preferredCustomerId = 0, options: { paymentMethod?: "ChuaThanhToan" | "ChuyenKhoan"; note?: string; autoCreateCustomerAccount?: boolean; paymentHold?: CustomerBookingHold } = {}) {
@@ -1738,7 +1790,8 @@ export class BookingService {
 
       const maGiaoDich = giaoDichResult.rows[0].magiaodich;
 
-      for (const room of preview.rooms) {
+      const orderedRooms = [...preview.rooms].sort((a, b) => Number(a.id) - Number(b.id));
+      for (const room of orderedRooms) {
         const lockedRoom = await client.query(
           `
             UPDATE phong
@@ -1943,6 +1996,7 @@ export class BookingService {
           gd.ghichu AS "ghiChu",
           gd.ngaygiaodich AS "ngayGiaoDich",
           gd.makhuyenmai AS "maKhuyenMai",
+          km.magiamgia AS "maGiamGia",
           km.tenchuongtrinh AS "tenChuongTrinh",
           ct.mactgd AS "maCtGd",
           ct.tenkhach AS "tenKhach",
@@ -1986,6 +2040,14 @@ export class BookingService {
     const surchargeTotal = result.rows.reduce((sum, row) => sum + Number(row.tienPhuThu || 0), 0);
     const damageTotal = result.rows.reduce((sum, row) => sum + Number(row.tienBoiThuong || 0), 0);
     const serviceTotal = services.reduce((sum, item) => sum + item.amount, 0);
+    const grossTotal = roomSubtotal + serviceTotal + surchargeTotal + damageTotal;
+    const grandTotal = Math.max(0, Math.round(Number(first.tongTien || 0)));
+    const discountTotal = Math.max(0, Math.round(grossTotal - grandTotal));
+    const rawPaidDeposit = this.getPaidDepositFromBookingNote(first.ghiChu);
+    const isFullyPaid = ["Paid", "Completed"].includes(String(first.trangThai || ""));
+    const isCancelled = ["DaHuy", "Cancelled"].includes(String(first.trangThai || ""));
+    const paidDeposit = isFullyPaid ? grandTotal : Math.min(grandTotal, rawPaidDeposit);
+    const remainingAmount = (isFullyPaid || isCancelled) ? 0 : Math.max(0, grandTotal - paidDeposit);
 
     return {
       id: first.maGiaoDich,
@@ -1995,8 +2057,8 @@ export class BookingService {
       cancelable: isCustomerCancelableBooking(first.trangThai),
       editable: isCustomerEditableBooking(first.trangThai, first.ngayNhanDuKien),
       cancelPreview: this.buildCustomerCancellationPreview(result.rows, first.ghiChu),
-      total: Number(first.tongTien),
-      totalFormatted: formatMoney(first.tongTien),
+      total: grandTotal,
+      totalFormatted: formatMoney(grandTotal),
       paymentMethod: first.phuongThucThanhToan,
       paymentMethodLabel: formatPaymentMethod(first.phuongThucThanhToan),
       note: first.ghiChu,
@@ -2005,6 +2067,7 @@ export class BookingService {
       promotion: first.maKhuyenMai
         ? {
             id: first.maKhuyenMai,
+            code: first.maGiamGia || "",
             name: first.tenChuongTrinh || `Khuyến mãi #${first.maKhuyenMai}`
           }
         : null,
@@ -2050,8 +2113,15 @@ export class BookingService {
         surchargeTotalFormatted: formatMoney(surchargeTotal),
         damageTotal,
         damageTotalFormatted: formatMoney(damageTotal),
-        grandTotal: Number(first.tongTien),
-        grandTotalFormatted: formatMoney(first.tongTien)
+        discountTotal,
+        discountTotalFormatted: formatMoney(discountTotal),
+        paidDeposit,
+        paidDepositFormatted: formatMoney(paidDeposit),
+        remainingAmount,
+        remainingAmountFormatted: formatMoney(remainingAmount),
+        isFullyPaid,
+        grandTotal,
+        grandTotalFormatted: formatMoney(grandTotal)
       }
     };
   }
@@ -2162,6 +2232,7 @@ export class BookingService {
           gd.ghichu AS "ghiChu",
           gd.ngaygiaodich AS "ngayGiaoDich",
           gd.makhuyenmai AS "maKhuyenMai",
+          km.magiamgia AS "maGiamGia",
           km.tenchuongtrinh AS "tenChuongTrinh",
           room_agg."minCheckin",
           room_agg."maxCheckout",
@@ -2334,8 +2405,25 @@ export class BookingService {
       if (input.ma_km && (!promotion || promotion.trangThai !== "DangApDung")) {
         throw new HttpError(422, "Khuyến mãi đã chọn không tồn tại hoặc không còn áp dụng.");
       }
-      const discount = calculatePromotionDiscount(subtotal, promotion);
-      const roomTotal = Math.max(0, subtotal - discount);
+      const existingExtrasRes = await client.query(
+        `
+          SELECT
+            COALESCE((
+              SELECT SUM(COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
+              FROM chitietgiaodich ct
+              WHERE ct.magiaodich = $1
+            ), 0) +
+            COALESCE((
+              SELECT SUM(COALESCE(ctdv.thanhtien, 0))
+              FROM chitietdichvu ctdv
+              WHERE ctdv.magiaodich = $1
+            ), 0) AS extras
+        `,
+        [maGiaoDich]
+      ) as { rows: Array<{ extras: number | string }> };
+      const extrasTotal = Number(existingExtrasRes.rows[0]?.extras || 0);
+      const discount = calculatePromotionDiscount(subtotal + extrasTotal, promotion);
+      const updatedGrandTotal = Math.max(0, subtotal + extrasTotal - discount);
       const dateChangeNote = this.buildCustomerEditPolicyNote(current.ngayNhanDuKien, current.ngayTraDuKien, input.ngay_nhan, input.ngay_tra);
       const updateNote = appendNote("Khách hàng cập nhật booking online.", dateChangeNote);
 
@@ -2374,7 +2462,7 @@ export class BookingService {
           input.ngay_nhan,
           input.ngay_tra,
           current.gia,
-          roomTotal,
+          subtotal,
           input.ten_khach,
           input.cccd,
           input.sdt,
@@ -2391,31 +2479,15 @@ export class BookingService {
       await client.query(
         `
           UPDATE giaodich gd
-          SET tongtien = COALESCE(total_calc.total, 0),
-              makhuyenmai = $2,
+          SET tongtien = $2,
+              makhuyenmai = $3,
               ghichu = CASE
-                WHEN COALESCE(gd.ghichu, '') = '' THEN $3
-                ELSE CONCAT(gd.ghichu, ' | ', $3)
+                WHEN COALESCE(gd.ghichu, '') = '' THEN $4
+                ELSE CONCAT(gd.ghichu, ' | ', $4)
               END
-          FROM (
-            SELECT
-              gd2.magiaodich,
-              COALESCE((
-                SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
-                FROM chitietgiaodich ct
-                WHERE ct.magiaodich = gd2.magiaodich
-              ), 0) +
-              COALESCE((
-                SELECT SUM(COALESCE(ctdv.thanhtien, 0))
-                FROM chitietdichvu ctdv
-                WHERE ctdv.magiaodich = gd2.magiaodich
-              ), 0) AS total
-            FROM giaodich gd2
-            WHERE gd2.magiaodich = $1
-          ) total_calc
-          WHERE gd.magiaodich = total_calc.magiaodich
+          WHERE gd.magiaodich = $1
         `,
-        [maGiaoDich, input.ma_km ?? null, updateNote]
+        [maGiaoDich, updatedGrandTotal, input.ma_km ?? null, updateNote]
       );
 
       await this.insertCustomerActivityAudit(client, maKhachHang, "UPDATE", {
@@ -2443,7 +2515,9 @@ export class BookingService {
         checkin: input.ngay_nhan,
         checkout: input.ngay_tra,
         promotionId: input.ma_km ?? null,
-        amount: roomTotal,
+        amount: updatedGrandTotal,
+        roomSubtotal: subtotal,
+        discount,
         source: "customer_update_booking"
       }, `Khách hàng tự chỉnh sửa booking online. GD ${maGiaoDich}.`);
 
@@ -3220,11 +3294,11 @@ export class BookingService {
     return result.rows;
   }
 
-  private async ensureRoomAvailability(roomId: number, checkin: string, checkout: string, excludeHoldId?: number) {
+  private async ensureRoomAvailability(roomId: number, checkin: string, checkout: string, excludeHoldIds?: number | Iterable<number>) {
     if (directBookingHoldStore.getActiveRoomIds(checkin, checkout).has(roomId)) {
       throw new HttpError(409, "Phong nay dang duoc le tan giu cho thanh toan coc.");
     }
-    if (customerBookingHoldStore.getActiveRoomIds(checkin, checkout, excludeHoldId).has(roomId)) {
+    if (customerBookingHoldStore.getActiveRoomIds(checkin, checkout, excludeHoldIds).has(roomId)) {
       throw new HttpError(409, "Phong nay dang duoc khach khac giu cho thanh toan coc.");
     }
 
@@ -3320,10 +3394,10 @@ export class BookingService {
       preferredCustomerId: Number(existing.maKhachHang),
       booking: {
         ...booking,
-        ten_khach: existing.tenKhach || booking.ten_khach,
-        cccd: existing.cccd || booking.cccd,
-        sdt: existing.sdt || booking.sdt,
-        email: existing.email || booking.email,
+        ten_khach: booking.ten_khach || existing.tenKhach || "",
+        cccd: booking.cccd || existing.cccd || "",
+        sdt: booking.sdt || existing.sdt || "",
+        email: booking.email || existing.email || "",
         use_existing_customer: true
       }
     };
@@ -3505,7 +3579,18 @@ export class BookingService {
   private async resolveCustomer(client: any, preferredCustomerId: number, booking: BookingPreviewInput | BookingMultiRoomInput) {
     if (preferredCustomerId > 0) {
       await client.query(
-        "UPDATE khachhang SET tenkh = $1, sdt = $2, email = $3, cccd = $4 WHERE makhachhang = $5",
+        `
+          UPDATE khachhang
+          SET tenkh = COALESCE(NULLIF(TRIM(tenkh), ''), $1),
+              sdt = COALESCE(NULLIF(TRIM(sdt), ''), $2),
+              email = CASE
+                WHEN COALESCE(TRIM(email), '') = '' OR email ILIKE '%.test' OR email ILIKE '%.local' OR email ILIKE '%.invalid' OR email ILIKE '%@example.%'
+                THEN $3
+                ELSE email
+              END,
+              cccd = COALESCE(NULLIF(TRIM(cccd), ''), $4)
+          WHERE makhachhang = $5
+        `,
         [booking.ten_khach, booking.sdt, booking.email, booking.cccd, preferredCustomerId]
       );
       return preferredCustomerId;

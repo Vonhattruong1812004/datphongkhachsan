@@ -22,6 +22,7 @@ declare module "express-session" {
   interface SessionData {
     user?: SessionUser;
     recentBookingId?: number;
+    recentBookingIds?: number[];
     recentBookingHoldId?: number;
     recentBookingHoldIds?: number[];
     recentRooms?: RecentRoomSessionItem[];

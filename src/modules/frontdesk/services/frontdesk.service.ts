@@ -23,6 +23,16 @@ import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
 import { sendBookingConfirmationEmail } from "../../../shared/mail/booking-mailer";
 
 type PaymentMethod = "TienMat" | "The" | "ChuyenKhoan" | "ViDienTu";
+const inFlightDirectHoldFinalizations = new Map<number, Promise<{
+  transactionId: number;
+  bookingCode?: string;
+  createdAccounts?: DirectBookingHold["createdAccounts"];
+  total?: number;
+  depositAmount?: number;
+  totalFormatted?: string;
+  depositAmountFormatted?: string;
+  message: string;
+}>>();
 type RoomCondition = "Tot" | "CanVeSinh" | "HuHaiNhe" | "HuHaiNang" | "DangBaoTri";
 type CancelScope = "all" | "partial";
 type CancelRefundPolicy = {
@@ -2759,6 +2769,10 @@ export class FrontdeskService {
 
   async getDirectBookingHoldStatus(holdId: number) {
     const cleanId = Number(holdId || 0);
+    const inFlight = inFlightDirectHoldFinalizations.get(cleanId);
+    if (inFlight) {
+      await inFlight.catch(() => null);
+    }
     let hold = directBookingHoldStore.get(cleanId);
     if (!hold || hold.status === "PENDING") {
       const dbHold = await sepayHoldRepository.loadDirectHold(cleanId);
@@ -2802,60 +2816,80 @@ export class FrontdeskService {
   }
 
   async finalizeDirectBookingHold(hold: DirectBookingHold, paidAmount: number) {
-    if (hold.status !== "PENDING") {
+    const existingPromise = inFlightDirectHoldFinalizations.get(hold.id);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const latestHold = directBookingHoldStore.get(hold.id) || hold;
+    if (latestHold.status !== "PENDING") {
       return {
-        transactionId: hold.transactionId || 0,
+        transactionId: latestHold.transactionId || 0,
+        bookingCode: latestHold.bookingCode || "",
+        createdAccounts: latestHold.createdAccounts || [],
         message: "Hold already handled."
       };
     }
 
-    if (new Date(hold.expiresAt).getTime() < Date.now()) {
-      directBookingHoldStore.expire(hold.id);
+    if (new Date(latestHold.expiresAt).getTime() < Date.now()) {
+      const expired = directBookingHoldStore.expire(latestHold.id);
+      if (expired) await sepayHoldRepository.saveDirectHold(expired);
       throw new HttpError(409, "Hold thanh toan da het han.");
     }
 
-    if (Math.round(paidAmount) < Math.round(hold.summary.depositAmount)) {
+    if (Math.round(paidAmount) < Math.round(latestHold.summary.depositAmount)) {
       throw new HttpError(422, "So tien coc chua du.");
     }
 
-    const created = await this.createDirectBookingV2(hold.input, { hold, paidAmount });
-    const settledHold = directBookingHoldStore.get(hold.id);
-    if (settledHold) {
-      void sepayHoldRepository.saveDirectHold(settledHold);
-    }
-    void sendBookingConfirmationEmail({
-      transactionId: created.transactionId,
-      paidDepositAmount: Math.round(paidAmount),
-      fallbackEmail: hold.input.leader_email || "",
-      fallbackCustomerName: hold.input.leader_ten_kh || "",
-      createdAccounts: created.createdAccounts || []
-    });
+    const execution = (async () => {
+      const created = await this.createDirectBookingV2(latestHold.input, { hold: latestHold, paidAmount });
+      const settledHold = directBookingHoldStore.get(latestHold.id);
+      if (settledHold) {
+        await sepayHoldRepository.saveDirectHold(settledHold);
+      }
+      void sendBookingConfirmationEmail({
+        transactionId: created.transactionId,
+        paidDepositAmount: Math.round(paidAmount),
+        fallbackEmail: latestHold.input.leader_email || "",
+        fallbackCustomerName: latestHold.input.leader_ten_kh || "",
+        createdAccounts: created.createdAccounts || []
+      });
 
-    realtimeHub.publish({
-      type: "booking_created_after_deposit",
-      scopes: ["admin", "letan", "quanly", "ketoan"],
-      data: {
-        holdId: hold.id,
+      realtimeHub.publish({
+        type: "booking_created_after_deposit",
+        scopes: ["admin", "letan", "quanly", "ketoan"],
+        data: {
+          holdId: latestHold.id,
+          transactionId: created.transactionId,
+          bookingCode: created.bookingCode,
+          total: created.total,
+          depositAmount: latestHold.summary.depositAmount,
+          totalFormatted: formatMoney(created.total),
+          depositAmountFormatted: formatMoney(latestHold.summary.depositAmount),
+          amount: Math.round(paidAmount)
+        }
+      });
+
+      return {
         transactionId: created.transactionId,
         bookingCode: created.bookingCode,
+        createdAccounts: created.createdAccounts,
         total: created.total,
-        depositAmount: hold.summary.depositAmount,
+        depositAmount: latestHold.summary.depositAmount,
         totalFormatted: formatMoney(created.total),
-        depositAmountFormatted: formatMoney(hold.summary.depositAmount),
-        amount: Math.round(paidAmount)
-      }
-    });
+        depositAmountFormatted: formatMoney(latestHold.summary.depositAmount),
+        message: "Deposit paid and booking created."
+      };
+    })();
 
-    return {
-      transactionId: created.transactionId,
-      bookingCode: created.bookingCode,
-      createdAccounts: created.createdAccounts,
-      total: created.total,
-      depositAmount: hold.summary.depositAmount,
-      totalFormatted: formatMoney(created.total),
-      depositAmountFormatted: formatMoney(hold.summary.depositAmount),
-      message: "Deposit paid and booking created."
-    };
+    inFlightDirectHoldFinalizations.set(hold.id, execution);
+    try {
+      return await execution;
+    } finally {
+      if (inFlightDirectHoldFinalizations.get(hold.id) === execution) {
+        inFlightDirectHoldFinalizations.delete(hold.id);
+      }
+    }
   }
 
   private async buildDirectBookingQuote(rawInput: DirectBookingHoldInput) {

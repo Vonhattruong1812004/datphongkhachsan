@@ -366,6 +366,7 @@
 
   // ── Page Detection & Active Room / Form Inspection ──────────────────────────
   function detectPageKind() {
+    if (window.location.pathname.startsWith("/booking/invoice/")) return "invoice";
     if (document.getElementById("payPending") || document.getElementById("paySuccess")) return "payment";
     if (document.getElementById("reviewBookingForm")) return "review";
     if (document.getElementById("bookingForm")) return "booking-form";
@@ -377,14 +378,15 @@
 
   function getStepBadgeText() {
     const kind = detectPageKind();
-    if (kind === "search") return "Bước 1/4 · Tìm phòng";
-    if (kind === "room-detail") return "Bước 2/4 · Chi tiết phòng";
-    if (kind === "booking-form" || kind === "multi-form") return "Bước 3/4 · Thông tin khách";
-    if (kind === "review") return "Bước 3/4 · Kiểm tra đơn";
+    if (kind === "search") return "Bước 1/5 · Tìm phòng";
+    if (kind === "room-detail") return "Bước 2/5 · Chi tiết phòng";
+    if (kind === "booking-form" || kind === "multi-form") return "Bước 3/5 · Thông tin khách";
+    if (kind === "review") return "Bước 4/5 · Kiểm tra đơn";
     if (kind === "payment") {
       const isPaid = document.getElementById("paySuccess")?.classList.contains("is-show");
-      return isPaid ? "Hoàn tất đặt phòng" : "Bước 4/4 · Đặt cọc QR";
+      return isPaid ? "Hoàn tất đặt phòng" : "Bước 5/5 · Đặt cọc QR";
     }
+    if (kind === "invoice") return "Hoàn tất · Phiếu xác nhận";
     const hasTop = Boolean(window.bentoAiConcierge?.getLatestPayload?.()?.recommendations?.top_pick);
     return hasTop ? "Đã có phòng gợi ý" : "Tư vấn chọn phòng";
   }
@@ -2649,8 +2651,8 @@
       const total = document.querySelector(".review-line--total strong")?.textContent?.trim() || "";
       const dep = document.querySelector(".review-line--deposit strong")?.textContent?.trim() || "";
       return {
-        spoken: `Đây là bước Kiểm tra lại đơn trước khi thanh toán. Tổng hóa đơn của bạn là ${total}, số tiền cần đặt cọc 50 phần trăm là ${dep}. Nếu thông tin đã đúng, bạn nhấn nút màu xanh hoặc nói Lấy mã QR; nếu cần sửa số điện thoại hay thêm dịch vụ thì cứ nói với mình nhé!`,
-        display: `Kiểm tra đơn: Tổng ${total} · Cọc 50%: ${dep}. Nói “Lấy mã QR” hoặc “Đổi số điện thoại”.`
+        spoken: `Đây là Bước 4: Kiểm tra lại đơn trước khi thanh toán. Tổng hóa đơn của bạn là ${total}, số tiền cần đặt cọc 50 phần trăm là ${dep}. Nếu thông tin đã đúng, bạn nhấn nút màu xanh hoặc nói Lấy mã QR; nếu cần sửa số điện thoại hay thêm dịch vụ thì cứ nói với mình nhé!`,
+        display: `Bước 4 · Kiểm tra đơn: Tổng ${total} · Cọc 50%: ${dep}. Nói “Lấy mã QR” hoặc “Đổi số điện thoại”.`
       };
     }
 
@@ -2658,8 +2660,17 @@
       expectedSlot = null;
       const dep = document.querySelector(".pay-line--deposit strong")?.textContent?.trim() || "";
       return {
-        spoken: `Đây là Bước 4: Quét mã VietQR đặt cọc giữ phòng trong 10 phút với số tiền ${dep}. Bạn mở ứng dụng ngân hàng quét mã bên phải màn hình nhé. Nếu phát hiện sai số điện thoại, ngày ở hay muốn hủy đơn, bạn cứ nói Đổi số điện thoại hoặc Hủy đặt phòng mình sẽ xử lý ngay!`,
-        display: `Bước 4: Quét mã VietQR đặt cọc ${dep} · Nói “Đổi số điện thoại” nếu cần sửa lại thông tin.`
+        spoken: `Đây là Bước 5: Quét mã VietQR đặt cọc giữ phòng trong 10 phút với số tiền ${dep}. Bạn mở ứng dụng ngân hàng quét mã bên phải màn hình nhé. Nếu phát hiện sai số điện thoại, ngày ở hay muốn hủy đơn, bạn cứ nói Đổi số điện thoại hoặc Hủy đặt phòng mình sẽ xử lý ngay!`,
+        display: `Bước 5: Quét mã VietQR đặt cọc ${dep} · Nói “Đổi số điện thoại” nếu cần sửa lại thông tin.`
+      };
+    }
+
+    if (kind === "invoice") {
+      expectedSlot = null;
+      const code = document.querySelector(".invoice-code-box strong")?.textContent?.trim() || "đơn đặt phòng";
+      return {
+        spoken: `Đơn đặt phòng mã ${code} của bạn đã hoàn tất và gửi xác nhận qua Email! Bạn có thể bấm In hoặc Lưu phiếu PDF, hoặc nói Về trang chủ nhé.`,
+        display: `Hoàn tất đơn ${code} · Đã gửi xác nhận qua Email.`
       };
     }
 

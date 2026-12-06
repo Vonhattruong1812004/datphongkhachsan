@@ -78,6 +78,13 @@ class DirectBookingHoldStore {
   }
 
   hydrate(hold: DirectBookingHold) {
+    const existing = this.holds.get(hold.id);
+    if (existing && existing.status === "PAID") {
+      return existing;
+    }
+    if (existing && existing.status === "EXPIRED" && hold.status === "PENDING") {
+      return existing;
+    }
     this.holds.set(hold.id, hold);
     return hold;
   }
@@ -113,11 +120,14 @@ class DirectBookingHoldStore {
     this.holds.delete(id);
   }
 
-  getActiveRoomIds(ngayDen: string, ngayDi: string, excludeHoldId?: number) {
+  getActiveRoomIds(ngayDen: string, ngayDi: string, excludeHoldIds?: number | Iterable<number>) {
     this.purgeExpired();
+    const excluded = typeof excludeHoldIds === "number"
+      ? (excludeHoldIds > 0 ? new Set([excludeHoldIds]) : new Set<number>())
+      : new Set(Array.from(excludeHoldIds || []).map(Number).filter((id) => id > 0));
     const result = new Set<number>();
     for (const hold of this.holds.values()) {
-      if (hold.id === excludeHoldId) continue;
+      if (excluded.has(hold.id)) continue;
       if (hold.status !== "PENDING") continue;
       if (!rangesOverlap(hold.ngayDen, hold.ngayDi, ngayDen, ngayDi)) continue;
       hold.roomIds.forEach((roomId) => result.add(roomId));

@@ -77,6 +77,13 @@ class CustomerBookingHoldStore {
   }
 
   hydrate(hold: CustomerBookingHold) {
+    const existing = this.holds.get(hold.id);
+    if (existing && existing.status === "PAID") {
+      return existing;
+    }
+    if (existing && existing.status === "EXPIRED" && hold.status === "PENDING") {
+      return existing;
+    }
     this.holds.set(hold.id, hold);
     return hold;
   }
@@ -106,11 +113,12 @@ class CustomerBookingHoldStore {
     this.holds.delete(id);
   }
 
-  getActiveRoomIds(ngayNhan: string, ngayTra: string, excludeHoldId?: number) {
+  getActiveRoomIds(ngayNhan: string, ngayTra: string, excludeHoldIds?: number | Iterable<number>) {
     this.purgeExpired();
+    const excluded = normalizeExcludedHoldIds(excludeHoldIds);
     const result = new Set<number>();
     for (const hold of this.holds.values()) {
-      if (hold.id === excludeHoldId) continue;
+      if (excluded.has(hold.id)) continue;
       if (hold.status !== "PENDING") continue;
       if (!rangesOverlap(hold.ngayNhan, hold.ngayTra, ngayNhan, ngayTra)) continue;
       (hold.roomIds?.length ? hold.roomIds : [hold.roomId]).forEach((roomId) => result.add(roomId));
@@ -129,6 +137,21 @@ class CustomerBookingHoldStore {
       }
     }
   }
+}
+
+function normalizeExcludedHoldIds(excludeHoldIds?: number | Iterable<number>): Set<number> {
+  if (typeof excludeHoldIds === "number") {
+    return excludeHoldIds > 0 ? new Set([excludeHoldIds]) : new Set();
+  }
+  if (!excludeHoldIds) {
+    return new Set();
+  }
+  const set = new Set<number>();
+  for (const id of excludeHoldIds) {
+    const clean = Number(id || 0);
+    if (clean > 0) set.add(clean);
+  }
+  return set;
 }
 
 function rangesOverlap(startA: string, endA: string, startB: string, endB: string) {

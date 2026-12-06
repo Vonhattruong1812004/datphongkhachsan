@@ -1,10 +1,12 @@
 <%
-  const stepItems = ["Tìm phòng", "Chọn phòng", "Nhập tên & SĐT", "Quét QR đặt cọc"];
+  const stepItems = ["Tìm phòng", "Chọn phòng", "Điền thông tin", "Kiểm tra đơn", "Đặt cọc QR"];
+  const isCompletedAll = typeof completedAll !== "undefined" && Boolean(completedAll);
   const currentStep = Math.max(1, Math.min(stepItems.length, Number(typeof current !== "undefined" ? current : 1) || 1));
   const stepHrefs = {
     1: typeof step1Href === "string" && step1Href ? step1Href : "/booking/search",
     2: typeof step2Href === "string" && step2Href ? step2Href : "/booking/search",
-    3: typeof step3Href === "string" && step3Href ? step3Href : ""
+    3: typeof step3Href === "string" && step3Href ? step3Href : "",
+    4: typeof step4Href === "string" && step4Href ? step4Href : ""
   };
   const canClickCurrent = typeof allowClickCurrent !== "undefined" && Boolean(allowClickCurrent);
 %>
@@ -12,11 +14,11 @@
   <% stepItems.forEach((label, index) => {
     const step = index + 1;
     const href = stepHrefs[step] || "";
-    const isDone = step < currentStep;
-    const isCurrent = step === currentStep;
+    const isDone = isCompletedAll || step < currentStep;
+    const isCurrent = !isCompletedAll && step === currentStep;
     const isClickable = Boolean(href) && (isDone || (isCurrent && canClickCurrent));
   %>
-    <li class="bf-steps__item <%= isDone ? "is-done" : isCurrent ? "is-current" : "" %>" <%- isCurrent ? 'aria-current="step"' : "" %>>
+    <li class="bf-steps__item <%= isDone ? "is-done" : isCurrent ? "is-current" : "" %>" data-step-index="<%= step %>" <%- isCurrent ? 'aria-current="step"' : "" %>>
       <% if (isClickable) { %>
         <a class="bf-steps__link" href="<%= href %>" data-step-back="<%= step %>" title="Quay lại bước <%= step %>: <%= label %>">
           <span class="bf-steps__dot" aria-hidden="true"><%= isDone ? "✓" : step %></span>

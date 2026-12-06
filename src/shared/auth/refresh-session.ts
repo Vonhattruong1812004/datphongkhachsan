@@ -19,7 +19,9 @@ export async function refreshSessionAccess(req: Request, _res: Response) {
     delete req.session.user;
     // Guest booking grants must not survive account revocation.
     delete req.session.recentBookingId;
+    delete req.session.recentBookingIds;
     delete req.session.recentBookingHoldId;
+    delete req.session.recentBookingHoldIds;
     return;
   }
   user.maVaiTro = account.role;

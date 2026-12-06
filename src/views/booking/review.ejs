@@ -15,6 +15,9 @@
   if (booking.cccd) editParamsObj.set("cccd", String(booking.cccd));
   if (booking.email) editParamsObj.set("email", String(booking.email));
   if (booking.ma_km) editParamsObj.set("ma_km", String(booking.ma_km));
+  if (booking.use_existing_customer) editParamsObj.set("use_existing_customer", "1");
+  const remainingAmount = Math.max(0, Number(summary.total || 0) - Number(summary.depositAmount || 0));
+  const remainingFormatted = `${remainingAmount.toLocaleString("vi-VN")} đ`;
   const encodedSvc = Array.isArray(booking.services)
     ? booking.services.filter((s) => Number(s.service_id) > 0 && Number(s.quantity) > 0).map((s) => `${Number(s.service_id)}:${Number(s.quantity)}`).join(",")
     : "";
@@ -59,7 +62,7 @@
 
 <main class="review-shell">
   <%- include("../partials/booking-navigation", { backHref: editFormUrl, backLabel: "Quay lại sửa thông tin" }) %>
-  <%- include("../partials/booking-steps", { current: 3, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl, allowClickCurrent: true }) %>
+  <%- include("../partials/booking-steps", { current: 4, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl }) %>
   <section class="review-card review-hero">
     <div>
       <span class="review-chip"><%= isCskhAssist ? "Nhân viên hỗ trợ · Kiểm tra đơn" : "Kiểm tra lại trước khi thanh toán" %></span>
@@ -100,6 +103,7 @@
       <div class="review-line"><span>Được giảm giá</span><strong><%= preview.promotion ? `${preview.promotion.maGiamGia ? `${preview.promotion.maGiamGia} · ` : ""}${preview.promotion.tenChuongTrinh}` : "Không áp dụng" %> · -<%= summary.discountFormatted %></strong></div>
       <div class="review-line review-line--total"><span>Tổng hóa đơn trọn gói</span><strong><%= summary.totalFormatted %></strong></div>
       <div class="review-line review-line--deposit"><span>Số tiền cần đặt cọc ngay (50%)</span><strong><%= summary.depositAmountFormatted %></strong></div>
+      <div class="review-line"><span>Số tiền còn lại thanh toán khi trả phòng (Check-out)</span><strong><%= remainingFormatted %></strong></div>
     </div>
 
     <form method="post" action="/booking/rooms/<%= room.id %>" id="reviewBookingForm">

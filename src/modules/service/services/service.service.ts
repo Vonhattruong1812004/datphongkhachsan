@@ -1375,26 +1375,41 @@ export class ServiceModuleService {
       await client.query(
         `
           UPDATE giaodich gd
-          SET tongtien = COALESCE(total_calc.total, gd.tongtien)
+          SET tongtien = GREATEST(0, COALESCE(total_calc.gross_total, 0) - COALESCE(total_calc.preserved_discount, 0))
           FROM (
             SELECT
               gd2.magiaodich,
-              COALESCE((
-                SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
-                FROM chitietgiaodich ct
-                WHERE ct.magiaodich = gd2.magiaodich
-              ), 0) +
-              COALESCE((
-                SELECT SUM(COALESCE(ctdv.thanhtien, 0))
-                FROM chitietdichvu ctdv
-                WHERE ctdv.magiaodich = gd2.magiaodich
-              ), 0) AS total
+              (
+                COALESCE((
+                  SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
+                  FROM chitietgiaodich ct
+                  WHERE ct.magiaodich = gd2.magiaodich
+                ), 0) +
+                COALESCE((
+                  SELECT SUM(COALESCE(ctdv.thanhtien, 0))
+                  FROM chitietdichvu ctdv
+                  WHERE ctdv.magiaodich = gd2.magiaodich
+                ), 0)
+              ) AS gross_total,
+              GREATEST(0, (
+                COALESCE((
+                  SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
+                  FROM chitietgiaodich ct
+                  WHERE ct.magiaodich = gd2.magiaodich
+                ), 0) +
+                COALESCE((
+                  SELECT SUM(COALESCE(ctdv.thanhtien, 0))
+                  FROM chitietdichvu ctdv
+                  WHERE ctdv.magiaodich = gd2.magiaodich
+                    AND ctdv.mactdv <> $2
+                ), 0)
+              ) - COALESCE(gd2.tongtien, 0)) AS preserved_discount
             FROM giaodich gd2
             WHERE gd2.magiaodich = $1
           ) total_calc
           WHERE gd.magiaodich = total_calc.magiaodich
         `,
-        [input.transaction_id]
+        [input.transaction_id, orderResult.rows[0].id]
       );
 
       return {
@@ -1535,26 +1550,41 @@ export class ServiceModuleService {
       await client.query(
         `
           UPDATE giaodich gd
-          SET tongtien = COALESCE(total_calc.total, 0)
+          SET tongtien = GREATEST(0, COALESCE(total_calc.gross_total, 0) - COALESCE(total_calc.preserved_discount, 0))
           FROM (
             SELECT
               gd2.magiaodich,
-              COALESCE((
-                SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
-                FROM chitietgiaodich ct
-                WHERE ct.magiaodich = gd2.magiaodich
-              ), 0) +
-              COALESCE((
-                SELECT SUM(COALESCE(ctdv.thanhtien, 0))
-                FROM chitietdichvu ctdv
-                WHERE ctdv.magiaodich = gd2.magiaodich
-              ), 0) AS total
+              (
+                COALESCE((
+                  SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
+                  FROM chitietgiaodich ct
+                  WHERE ct.magiaodich = gd2.magiaodich
+                ), 0) +
+                COALESCE((
+                  SELECT SUM(COALESCE(ctdv.thanhtien, 0))
+                  FROM chitietdichvu ctdv
+                  WHERE ctdv.magiaodich = gd2.magiaodich
+                ), 0)
+              ) AS gross_total,
+              GREATEST(0, (
+                COALESCE((
+                  SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
+                  FROM chitietgiaodich ct
+                  WHERE ct.magiaodich = gd2.magiaodich
+                ), 0) +
+                COALESCE((
+                  SELECT SUM(COALESCE(ctdv.thanhtien, 0))
+                  FROM chitietdichvu ctdv
+                  WHERE ctdv.magiaodich = gd2.magiaodich
+                    AND NOT (ctdv.mactdv = ANY($2::int[]))
+                ), 0)
+              ) - COALESCE(gd2.tongtien, 0)) AS preserved_discount
             FROM giaodich gd2
             WHERE gd2.magiaodich = $1
           ) total_calc
           WHERE gd.magiaodich = total_calc.magiaodich
         `,
-        [transactionId]
+        [transactionId, orderIds]
       );
 
       return {

@@ -5,7 +5,7 @@ import { SepayWebhookService } from "./sepay-webhook.service";
 import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
 import { BookingService } from "../../booking/services/booking.service";
 import { directBookingHoldStore } from "../../payment/direct-booking-hold-store";
-import { customerBookingHoldStore } from "../../payment/customer-booking-hold-store";
+import { customerBookingHoldStore, type CustomerBookingHold } from "../../payment/customer-booking-hold-store";
 import { SEPAY_AUTH_HEADER, SEPAY_ACCOUNT_NO, parseSepayOrderId, parseSepayCheckoutContent, parseSepayMetadata, buildSepayMetadata } from "../../payment/sepay";
 import { realtimeHub } from "../../realtime/services/realtime.service";
 
@@ -170,4 +170,57 @@ test("direct deposit commits with the booking and remains paid if the following 
   const retried = await webhook.handleWebhook({ content: hold.content, amount: 10000 });
   assert.equal(retried.transactionId, 123);
   assert.equal(statements.filter(sql => sql.includes("INSERT INTO giaodich")).length, 1);
+});
+
+test("customer hold store supports excluding a set of session-owned holds when editing an order", t => {
+  const hold1 = customerBookingHoldStore.create({ room_id: 999993, ngay_nhan: "2035-02-01", ngay_tra: "2035-02-04" } as never, 0, summary);
+  const hold2 = customerBookingHoldStore.create({ room_id: 999994, ngay_nhan: "2035-02-01", ngay_tra: "2035-02-04" } as never, 0, summary);
+  t.after(() => {
+    customerBookingHoldStore.remove(hold1.id);
+    customerBookingHoldStore.remove(hold2.id);
+  });
+
+  assert.equal(customerBookingHoldStore.getActiveRoomIds("2035-02-01", "2035-02-04").has(999993), true);
+  assert.equal(customerBookingHoldStore.getActiveRoomIds("2035-02-01", "2035-02-04", new Set([hold1.id])).has(999993), false);
+  assert.equal(customerBookingHoldStore.getActiveRoomIds("2035-02-01", "2035-02-04", new Set([hold1.id])).has(999994), true);
+
+  // Hydrating a stale PENDING snapshot must never downgrade a PAID hold in memory.
+  customerBookingHoldStore.completeSnapshot(hold1, 777, "BENTO-777");
+  const hydrated = customerBookingHoldStore.hydrate({ ...hold1, status: "PENDING" });
+  assert.equal(hydrated.status, "PAID");
+  assert.equal(hydrated.transactionId, 777);
+});
+
+test("concurrent webhook and hold status poll coalesce into a single finalizeCustomerBookingHold execution", async t => {
+  const hold = customerBookingHoldStore.create({ room_id: 999995, ngay_nhan: "2035-03-01", ngay_tra: "2035-03-03" } as never, 0, summary);
+  t.after(() => customerBookingHoldStore.remove(hold.id));
+  const bookingSvc = new BookingService();
+  let createCalls = 0;
+  let releaseCreate!: () => void;
+  const gate = new Promise<void>(resolve => { releaseCreate = resolve; });
+
+  t.mock.method(bookingSvc, "createBooking", async (_input: unknown, _cid: number, opts: { paymentHold?: CustomerBookingHold }) => {
+    createCalls += 1;
+    await gate;
+    if (opts?.paymentHold) {
+      customerBookingHoldStore.completeSnapshot(opts.paymentHold, 888, "BENTO-888", { username: "0911222333", password: "123456" });
+    }
+    return {
+      id: 888,
+      bookingCode: "BENTO-888",
+      total: 20000,
+      totalFormatted: "20.000 VND",
+      customer: { name: "Test Guest", email: "guest@bento.test", phone: "0911222333", cccd: "079204001122" },
+      customerAccount: { username: "0911222333", password: "123456" }
+    } as never;
+  });
+
+  const first = bookingSvc.finalizeCustomerBookingHold(hold, 10000);
+  const second = bookingSvc.finalizeCustomerBookingHold(hold, 10000);
+  releaseCreate();
+  const [res1, res2] = await Promise.all([first, second]);
+  assert.equal(createCalls, 1);
+  assert.equal(res1.transactionId, 888);
+  assert.equal(res2.transactionId, 888);
+  assert.equal(res2.customerAccount?.username, "0911222333");
 });
