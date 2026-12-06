@@ -809,7 +809,7 @@ export class AIService {
       if (inPayload) {
         lastRoomPrice = Number(inPayload.gia || 0);
       } else {
-        const prevRow = await query<{ gia: string | number }>("SELECT gia FROM phong WHERE id = $1 LIMIT 1", [Number(options.lastRoomId)]);
+        const prevRow = await query<{ gia: string | number }>("SELECT gia FROM phong WHERE maphong = $1 LIMIT 1", [Number(options.lastRoomId)]);
         lastRoomPrice = Number(prevRow.rows[0]?.gia || 0);
       }
     }

@@ -1,5 +1,6 @@
 import { logger } from "../../config/logger";
 import { query } from "../../config/database";
+import { syncDemoRoomAndHotelContent } from "./demo-content-polish";
 
 /**
  * Ensures room, service, tour, and active fixed-discount prices stay within the
@@ -84,6 +85,8 @@ export async function syncDemoMicroPricing() {
         AND UPPER(COALESCE(loaiuudai, '')) = 'FIXED'
         AND mucuudai > 30000
     `).catch(() => undefined);
+
+    await syncDemoRoomAndHotelContent();
   } catch (error) {
     logger.warn({ err: error }, "Skipped demo micro-pricing sync.");
   }

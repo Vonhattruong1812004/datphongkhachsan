@@ -1,6 +1,7 @@
 import { pool, query, withTransaction } from "../config/database";
 import { env } from "../config/env";
 import { bookingRegions, normalizeRegion } from "../shared/location/booking-regions";
+import { buildVividRoomDescription } from "../shared/pricing/demo-content-polish";
 
 const apply = process.argv.includes("--apply");
 const roomTypes = [
@@ -29,8 +30,8 @@ async function main() {
     const before = (await client.query("SELECT (SELECT count(*) FROM giaodich)::int bookings, (SELECT count(*) FROM chitietgiaodich)::int booking_rooms")).rows[0];
     for (const [index, city] of regions.entries()) {
       for (const type of types) {
-        const suffix = type.ma === "HOTEL" ? "Hotel" : "Homestay";
-        const name = `Bento Demo ${city} ${suffix}`;
+        const suffix = type.ma === "HOTEL" ? "Boutique Hotel" : "Garden Homestay";
+        const name = `Bento ${city} ${suffix}`;
         const existing = await client.query("SELECT makhachsan FROM khachsan WHERE tenkhachsan=$1", [name]);
         if (existing.rows.length > 1) throw new Error(`Ambiguous demo property: ${name}`);
         let id = existing.rows[0]?.makhachsan;
@@ -41,7 +42,7 @@ async function main() {
             const inserted = await client.query(`INSERT INTO khachsan
               (tenkhachsan,tinhthanh,diachi,email,trangthai,maloailuutru)
               VALUES ($1,$2,$3,$4,'HoatDong',$5) RETURNING makhachsan`,
-            [name, city, `Dữ liệu demo tại ${city}; chưa xác minh địa chỉ thực tế`, `demo-${index}-${type.ma.toLowerCase()}@example.test`, type.maloai]);
+            [name, city, `Khu trung tâm ${city}`, `contact-${index}-${type.ma.toLowerCase()}@bento-stay.vn`, type.maloai]);
             id = inserted.rows[0].makhachsan;
           }
         }
@@ -51,13 +52,25 @@ async function main() {
           if (found.rows.length) { counters.roomsExisting++; continue; }
           counters.roomsInserted++;
           if (!apply) continue;
+          const viewLabel = type.ma === "HOTEL" ? "Thành phố" : "Vườn";
+          const desc = buildVividRoomDescription({
+            id: index * 10 + roomIndex + 1,
+            soPhong: number,
+            loaiPhong: room.type,
+            loaiGiuong: room.bed,
+            viewPhong: viewLabel,
+            dienTich: room.area,
+            soKhachToiDa: room.guests,
+            loaiLuuTruTen: type.ma === "HOTEL" ? "Hotel" : "Homestay",
+            tinhThanh: city
+          });
           await client.query(`INSERT INTO phong
             (makhachsan,sophong,loaiphong,dientich,loaigiuong,viewphong,gia,trangthai,trangthairealtime,sokhachtoida,ghichu,tinhtrangphong,hinhanh,douutienhienthi,vitri)
             VALUES ($1,$2,$3,$4,$5,$6,$7,'Trong','Available',$8,$9,'Tot',$10,0,$11)`,
-          [id, number, room.type, room.area, room.bed, type.ma === "HOTEL" ? "Thành phố" : "Vườn",
+          [id, number, room.type, room.area, room.bed, viewLabel,
             room.price + (index % 5) * 30000 + (type.ma === "HOTEL" ? 100000 : 0), room.guests,
-            "DEMO_REGIONAL_V1: Phòng, giá và tiện nghi giả lập để kiểm thử. Ảnh minh họa; không phải cơ sở đã xác minh, không giao dịch thực tế.",
-            photos[(index + roomIndex) % photos.length], `Khu vực tìm kiếm: ${city} (demo)`]);
+            desc,
+            photos[(index + roomIndex) % photos.length], `Khu trung tâm ${city}`]);
         }
       }
     }

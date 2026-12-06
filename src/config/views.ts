@@ -2,6 +2,11 @@ import type { Express } from "express";
 import path from "node:path";
 import { roomImageSource } from "../shared/media/room-images";
 import {
+  buildVividRoomDescription,
+  isSyntheticRoomNote,
+  type RoomCopyInput
+} from "../shared/pricing/demo-content-polish";
+import {
   formatVietnameseAddress,
   formatVietnameseBedType,
   formatVietnameseHotelName,
@@ -20,6 +25,8 @@ export function configureViews(app: Express) {
   app.locals.viBed = formatVietnameseBedType;
   app.locals.viView = formatVietnameseViewType;
   app.locals.viRoomType = formatVietnameseRoomType;
+  app.locals.viRoomDesc = (rawNote: string | null | undefined, room?: RoomCopyInput) =>
+    isSyntheticRoomNote(rawNote) ? buildVividRoomDescription(room || {}) : String(rawNote || "").trim();
   app.set("view engine", "ejs");
   app.set("views", path.resolve(process.cwd(), "src/views"));
 }

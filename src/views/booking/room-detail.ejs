@@ -7,8 +7,20 @@
   const queryText = queryParams.toString();
   const backUrl = `/booking/multi${queryText ? `?${queryText}` : ""}`;
   const bookingUrl = `/booking/rooms/${room.id}${queryText ? `?${queryText}` : ""}`;
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
+  const fmtRoomDesc = typeof viRoomDesc === "function" ? viRoomDesc : (v) => String(v || "");
+  const hasHotelCoords = room.hotelLatitude != null && room.hotelLongitude != null
+    && String(room.hotelLatitude).trim() !== "" && String(room.hotelLongitude).trim() !== ""
+    && Number.isFinite(Number(room.hotelLatitude)) && Number.isFinite(Number(room.hotelLongitude))
+    && Math.abs(Number(room.hotelLatitude)) > 0.01 && Math.abs(Number(room.hotelLongitude)) > 0.01;
   const directionsHref = (() => {
-    if (!room.hotelLatitude || !room.hotelLongitude) return "";
+    if (!hasHotelCoords) return "";
     const params = new URLSearchParams({
       api: "1",
       destination: `${room.hotelLatitude},${room.hotelLongitude}`
@@ -18,17 +30,17 @@
     }
     return `https://www.google.com/maps/dir/?${params.toString()}`;
   })();
-  const roomLat = Number(room.hotelLatitude);
-  const roomLng = Number(room.hotelLongitude);
+  const roomLat = hasHotelCoords ? Number(room.hotelLatitude) : NaN;
+  const roomLng = hasHotelCoords ? Number(room.hotelLongitude) : NaN;
   const userLat = Number(filters.user_lat || 0);
   const userLng = Number(filters.user_lng || 0);
   const detailMapJson = JSON.stringify({
-    hotel: Number.isFinite(roomLat) && Number.isFinite(roomLng) ? {
-      title: room.khachSan,
-      type: room.loaiLuuTruTen || "Hotel",
-      roomLabel: `${room.loaiPhong || "Phòng"} · P${room.soPhong || ""}`,
-      address: room.diaChi || "",
-      city: room.tinhThanh || "",
+    hotel: hasHotelCoords ? {
+      title: fmtHotel(room.khachSan),
+      type: fmtStayType(room.loaiLuuTruTen || "Hotel"),
+      roomLabel: `${fmtRoomType(room.loaiPhong) || "Phòng"} · P.${room.soPhong || ""}`,
+      address: fmtAddr(room.diaChi, room.tinhThanh),
+      city: fmtLoc(room.tinhThanh || ""),
       lat: roomLat,
       lng: roomLng,
       directionsUrl: directionsHref
@@ -62,13 +74,6 @@
     && String(room.tinhTrangPhong || "") === "Tot"
     && !["Stayed", "Cleaning", "Maintenance"].includes(String(room.trangThaiRealtime || ""));
   const latestBooking = room.latestBooking || null;
-  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
-  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
-  const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
-  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
-  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
-  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
-  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
 %>
 <style>
   .room-detail-shell{max-width:1200px;margin:0 auto;padding:16px 18px 72px}
@@ -95,7 +100,10 @@
   .rd-fact__icon{flex:0 0 36px;width:36px;height:36px;border-radius:10px;background:#fff;display:grid;place-items:center;font-size:18px;box-shadow:0 1px 3px rgba(15,23,42,.08)}
   .rd-fact span{display:block;font-size:12px;color:#5b6b7f}
   .rd-fact strong{display:block;font-size:14px;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
-  .rd-desc{margin:0;color:#334155;font-size:15px;line-height:1.7}
+  .rd-desc{margin:0;color:#334155;font-size:15px;line-height:1.75}
+  .rd-highlights-label{margin:16px 0 10px;font-size:13px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;color:#475569}
+  .rd-highlights{display:flex;flex-wrap:wrap;gap:8px}
+  .rd-highlight{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:#f4f8fd;border:1px solid #dbe7f6;color:#1e3a5f;font-size:13px;font-weight:600;line-height:1.4}
   .rd-policies{display:grid;gap:14px}
   .rd-policy{display:flex;gap:12px;align-items:flex-start}
   .rd-policy__icon{flex:0 0 34px;width:34px;height:34px;border-radius:10px;background:#eef4ff;display:grid;place-items:center;font-size:16px}
@@ -189,9 +197,29 @@
         </div>
       </section>
 
+      <%
+        const vividDescription = fmtRoomDesc(room.ghiChu, room) || "Không gian nghỉ dưỡng thoáng sáng, sạch thơm với đầy đủ điều hòa, nước nóng 24/7, Wi-Fi tốc độ cao và chăn ga trắng mịn sẵn sàng đón bạn.";
+        const viewLabelClean = fmtView(room.viewPhong);
+        const roomHighlights = [
+          "❄️ Điều hòa 2 chiều êm ái",
+          "📶 Wi-Fi tốc độ cao miễn phí",
+          "🚿 Phòng tắm riêng nước nóng 24/7",
+          "📺 Smart TV màn hình phẳng",
+          "🍵 Trà, cà phê & nước suối mỗi ngày",
+          "🛏️ Chăn ga cotton trắng sạch"
+        ];
+        if (viewLabelClean) roomHighlights.push(`🌿 ${viewLabelClean} thoáng sáng`);
+        if (Number(room.soKhachToiDa || 0) >= 4) roomHighlights.push("👨‍👩‍👧‍👦 Không gian sinh hoạt chung rộng rãi");
+      %>
       <section class="rd-card" aria-labelledby="rdDescTitle">
         <h2 id="rdDescTitle">Giới thiệu phòng</h2>
-        <p class="rd-desc"><%= room.ghiChu || "Phòng sạch sẽ, yên tĩnh, trang bị sẵn máy lạnh, nước nóng, khăn tắm và các tiện nghi cần thiết cho gia đình hoặc chuyến đi nghỉ ngơi. Bạn hãy chọn ngày đến – ngày về ở cột bên phải để xem ngay tổng tiền." %></p>
+        <p class="rd-desc"><%= vividDescription %></p>
+        <p class="rd-highlights-label">Tiện nghi có sẵn trong phòng</p>
+        <div class="rd-highlights">
+          <% roomHighlights.forEach((perk) => { %>
+            <span class="rd-highlight"><%= perk %></span>
+          <% }) %>
+        </div>
       </section>
 
       <section class="rd-card" aria-labelledby="rdMapTitle">

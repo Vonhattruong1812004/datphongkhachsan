@@ -144,7 +144,25 @@ const PROVINCE_AND_PLACE_MAP: Record<string, string> = {
   "tam dao": "Tam Đảo",
   "dai lai": "Đại Lải",
   "yen bai": "Yên Bái",
-  "mu cang chai": "Mù Cang Chải"
+  "mu cang chai": "Mù Cang Chải",
+  "long xuyen": "Long Xuyên",
+  "chau doc": "Châu Đốc",
+  "thu dau mot": "Thủ Dầu Một",
+  "dong xoai": "Đồng Xoài",
+  "gia nghia": "Gia Nghĩa",
+  "dien bien phu": "Điện Biên Phủ",
+  "bien hoa": "Biên Hòa",
+  "cao lanh": "Cao Lãnh",
+  "sa dec": "Sa Đéc",
+  "phu ly": "Phủ Lý",
+  "hong bang": "Hồng Bàng",
+  "vi thanh": "Vị Thanh",
+  "tan an": "Tân An",
+  "viet tri": "Việt Trì",
+  "dong ha": "Đông Hà",
+  "long dien": "Long Điền",
+  "long hai": "Long Hải",
+  "ho tram": "Hồ Tràm"
 };
 
 const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
@@ -288,7 +306,7 @@ export function formatVietnameseLocation(raw: string | null | undefined): string
 export function formatVietnameseHotelName(raw: string | null | undefined): string {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return "";
-  let formatted = trimmed;
+  let formatted = trimmed.replace(/^Bento\s+Demo\s+/i, "Bento ");
   for (const [pattern, replacement] of PHRASE_REPLACEMENTS) {
     formatted = formatted.replace(pattern, replacement);
   }
@@ -299,7 +317,9 @@ export function formatVietnameseAddress(
   diaChi: string | null | undefined,
   tinhThanh?: string | null | undefined
 ): string {
-  const rawAddress = String(diaChi ?? "").trim();
+  const rawAddress = String(diaChi ?? "")
+    .replace(/^Dữ liệu demo tại\s+([^;]+);\s*chưa xác minh địa chỉ thực tế$/i, "Khu trung tâm $1")
+    .trim();
   const cityFormatted = formatVietnameseLocation(tinhThanh);
 
   if (!rawAddress) {

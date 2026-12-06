@@ -61,23 +61,32 @@
     { name: "Hạ Long", subtitle: "Vịnh biển đẹp & khách sạn hướng biển", image: "/uploads/destinations/ha-long.jpg", query: "Hạ Long" },
     { name: "Cần Thơ", subtitle: "Chợ nổi Cái Răng & miền Tây sông nước", image: "/uploads/destinations/can-tho-cai-rang.jpg", query: "Cần Thơ" }
   ];
+  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
+  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
+  const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
+  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
   const roomMapItems = [];
   const seenMapKeys = new Set();
   (rooms || []).forEach((room) => {
+    if (room.hotelLatitude == null || room.hotelLongitude == null) return;
+    if (String(room.hotelLatitude).trim() === "" || String(room.hotelLongitude).trim() === "") return;
     const lat = Number(room.hotelLatitude);
     const lng = Number(room.hotelLongitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.01 || Math.abs(lng) < 0.01) return;
     const key = String(room.maKhachSan || `${lat},${lng},${room.khachSan}`);
     if (seenMapKeys.has(key)) return;
     seenMapKeys.add(key);
     roomMapItems.push({
       id: room.id,
-      title: room.khachSan,
-      type: room.loaiLuuTruTen || "Hotel",
-      city: room.tinhThanh || "",
-      district: room.quanHuyen || "",
-      address: room.diaChi || "",
-      roomLabel: `${room.loaiPhong || "Phòng"} · P${room.soPhong || ""}`,
+      title: fmtHotel(room.khachSan),
+      type: fmtStayType(room.loaiLuuTruTen || "Hotel"),
+      city: fmtLoc(room.tinhThanh || ""),
+      district: fmtLoc(room.quanHuyen || ""),
+      address: fmtAddr(room.diaChi, room.tinhThanh),
+      roomLabel: `${fmtRoomType(room.loaiPhong) || "Phòng"} · P.${room.soPhong || ""}`,
       price: room.priceFormatted || `${Number(room.gia || 0).toLocaleString("vi-VN")} đ`,
       lat,
       lng,
@@ -90,13 +99,6 @@
   });
   const roomMapJson = JSON.stringify(roomMapItems).replace(/</g, "\\u003c");
   const numberFilterValue = (value) => Number(value || 0) > 0 ? value : "";
-  const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
-  const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
-  const fmtAddr = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
-  const fmtStayType = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
-  const fmtBed = typeof viBed === "function" ? viBed : (v) => String(v || "");
-  const fmtView = typeof viView === "function" ? viView : (v) => String(v || "");
-  const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
   const activeDestinationLabel = fmtLoc(filters.dia_diem || filters.hotel_city || "Toàn quốc");
   const promoTypeLabel = (value) => value === "PERCENT" ? "Giảm %" : "Giảm tiền";
   const formatPromoDate = (value) => {
