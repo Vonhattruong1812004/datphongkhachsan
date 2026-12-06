@@ -593,9 +593,16 @@ export class AIService {
         };
       }
     }
-    const locationAwareFilters = this.resetStaleLocationContext(input.filters ?? {}, extractedFilters);
+    const rawPrev = input.filters ?? {};
+    const sanitizedPrev: Partial<SearchBookingInput> = {
+      ...rawPrev,
+      gia_goi_y: Number(rawPrev.gia_goi_y || 0) >= 1000 ? Number(rawPrev.gia_goi_y) : 0,
+      gia_den: Number(rawPrev.gia_den || 0) >= 1000 ? Number(rawPrev.gia_den) : 0,
+      gia_tu: Number(rawPrev.gia_tu || 0) >= 1000 ? Number(rawPrev.gia_tu) : 0
+    };
+    const locationAwareFilters = this.resetStaleLocationContext(sanitizedPrev, extractedFilters);
     const mergedFilters = searchBookingSchema.parse(this.applyConversationalRefinement(input.message, {
-      ...(input.filters ?? {}),
+      ...sanitizedPrev,
       ...locationAwareFilters
     }, Boolean(input.filters)));
 
@@ -1411,6 +1418,8 @@ export class AIService {
       nextFilters.user_lng = 0;
       nextFilters.hotel_district = "";
       nextFilters.hotel_name = "";
+      nextFilters.loai_phong = extractedFilters.loai_phong || "";
+      nextFilters.loai_giuong = extractedFilters.loai_giuong || "";
       nextFilters.view_phong = extractedFilters.view_phong || "";
       nextFilters.loai_luu_tru = extractedFilters.loai_luu_tru || "";
     }

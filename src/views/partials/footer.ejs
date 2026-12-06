@@ -102,6 +102,9 @@
         <p class="floating-assist__subtitle">Nhập tiếng Việt tự nhiên hoặc giọng nói</p></div>
       </div>
       <div class="floating-assist__head-tools">
+        <button class="assistant-icon-button" type="button" id="floatingAiReset" aria-label="Làm mới hội thoại" title="Làm mới hội thoại">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
         <button class="assistant-icon-button" type="button" id="floatingAiExpand" aria-label="Mở rộng hội thoại" title="Mở rộng hội thoại" aria-pressed="false"><img src="/vendor/lucide/maximize-2.svg" alt="" /></button>
         <button class="assistant-icon-button" type="button" id="floatingAiClose" aria-label="Đóng trợ lý đặt phòng" title="Đóng"><img src="/vendor/lucide/x.svg" alt="" /></button>
       </div>
@@ -255,10 +258,11 @@
 
 <script>
   (function registerFloatingAiConcierge() {
-    const HISTORY_KEY = "abc_booking_assistant_history_v4";
+    const HISTORY_KEY = "abc_booking_assistant_history_v5";
     const OPEN_KEY = "abc_ai_widget_open_v1";
     const toggle = document.getElementById("floatingAiToggle");
     const closeButton = document.getElementById("floatingAiClose");
+    const resetButtonEl = document.getElementById("floatingAiReset");
     const drawer = document.getElementById("floatingAiDrawer");
     const messages = document.getElementById("floatingAiMessages");
     const form = document.getElementById("floatingAiForm");
@@ -295,7 +299,7 @@
     }
 
     try {
-      ["abc_ai_widget_history_v1", "abc_ai_widget_history_v2", "abc_booking_assistant_history_v3"].forEach((key) => sessionStorage.removeItem(key));
+      ["abc_ai_widget_history_v1", "abc_ai_widget_history_v2", "abc_booking_assistant_history_v3", "abc_booking_assistant_history_v4"].forEach((key) => sessionStorage.removeItem(key));
     } catch {}
 
     function readHistory() {
@@ -1041,6 +1045,15 @@
 
     closeButton?.addEventListener("click", closeWidget);
 
+    resetButtonEl?.addEventListener("click", () => {
+      cancelVoiceInput();
+      sessionStorage.removeItem(HISTORY_KEY);
+      input.value = "";
+      resizeInput();
+      renderHistory();
+      input.focus();
+    });
+
     expandButton?.addEventListener("click", () => {
       const expanded = drawer.classList.toggle("is-expanded");
       const label = expanded ? "Thu gọn hội thoại" : "Mở rộng hội thoại";
@@ -1286,9 +1299,6 @@
         });
         form.addEventListener("submit", () => save(snapshot(form)));
       });
-      if (filledAny) {
-        window.bentoToast?.("Đã điền sẵn ngày ở và số khách theo lần tìm gần nhất. Bạn có thể đổi bất cứ lúc nào.", "info", 4500);
-      }
     }
 
     if (document.readyState === "loading") {
