@@ -23,6 +23,7 @@ declare module "express-session" {
     user?: SessionUser;
     recentBookingId?: number;
     recentBookingHoldId?: number;
+    recentBookingHoldIds?: number[];
     recentRooms?: RecentRoomSessionItem[];
     csrfToken?: string;
   }

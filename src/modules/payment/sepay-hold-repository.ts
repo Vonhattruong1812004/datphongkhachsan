@@ -161,6 +161,35 @@ export class SepayHoldRepository {
     }
   }
 
+  async findPendingHoldByPrefix(holdType: "customer" | "direct", orderIdPrefix: number): Promise<any | null> {
+    const prefixStr = String(orderIdPrefix || "");
+    if (prefixStr.length < 7 || !(await ensureHoldTable())) return null;
+    try {
+      const result = await query<{ id: string; payload: any; status: string }>(
+        `
+          SELECT id::text AS id, payload, status
+          FROM sepay_payment_holds
+          WHERE hold_type = $1
+            AND status = 'PENDING'
+            AND expires_at >= NOW()
+            AND id::text LIKE $2 || '%'
+          ORDER BY created_at DESC
+          LIMIT 2
+        `,
+        [holdType, prefixStr]
+      );
+      if (result.rows.length !== 1) return null;
+      const row = result.rows[0];
+      return {
+        ...row.payload,
+        id: Number(row.id),
+        status: (row.status as any) || row.payload.status
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async checkSepayUserApiTransfer(holdId: number, requiredAmount: number): Promise<number> {
     if (isTestEnv()) return 0;
     const apiToken = String(process.env.SEPAY_API_TOKEN || "").trim();

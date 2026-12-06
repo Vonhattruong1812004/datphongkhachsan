@@ -124,13 +124,13 @@ export function buildSepayTransferPayload(orderId: number, amount: number) {
 }
 
 export function parseSepayOrderId(content: string) {
-  const match = String(content || "").match(/\bROOM_?(\d+)\b/i);
+  const match = String(content || "").match(/(?:^|[^A-Z0-9]|SEVQR)ROOM_?(\d{1,16})(?!\d)/i);
   const id = match ? Number(match[1]) : 0;
   return Number.isSafeInteger(id) && id > 0 ? id : 0;
 }
 
 export function parseSepayCheckoutContent(content: string) {
-  const match = String(content || "").match(/\bOUT_?(\d+)P_?(\d+)\b/i);
+  const match = String(content || "").match(/(?:^|[^A-Z0-9]|SEVQR)OUT_?(\d+)P_?(\d+)(?!\d)/i);
   return match && [Number(match[1]), Number(match[2])].every(id => Number.isInteger(id) && id > 0 && id <= 2147483647)
     ? {
         transactionId: Number(match[1] || 0),

@@ -47,7 +47,8 @@ class CustomerBookingHoldStore {
   private createInternal(input: BookingPreviewInput | BookingMultiRoomInput, preferredCustomerId: number, summary: CustomerBookingHoldSummary, roomIds: number[]) {
     this.purgeExpired();
     const now = Date.now();
-    let id = (now * 100) + Math.floor(Math.random() * 90 + 10);
+    // 10-digit ID (> 2_147_483_647) keeps VietQR memo <= 20 chars ("SEVQR ROOM3xxxxxxxxx") so Napas247 never truncates it.
+    let id = 3_000_000_000 + ((Math.floor(now / 100) % 50_000_000) * 100) + Math.floor(Math.random() * 90 + 10);
     while (this.holds.has(id)) {
       id += 1;
     }

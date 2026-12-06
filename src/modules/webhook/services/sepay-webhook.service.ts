@@ -162,7 +162,8 @@ export class SepayWebhookService {
   private async confirmDeposit(orderId: number, paidAmount: number) {
     let customerHold = customerBookingHoldStore.get(orderId);
     if (!customerHold) {
-      const dbCustomerHold = await sepayHoldRepository.loadCustomerHold(orderId);
+      const dbCustomerHold = await sepayHoldRepository.loadCustomerHold(orderId)
+        || await sepayHoldRepository.findPendingHoldByPrefix("customer", orderId);
       if (dbCustomerHold) {
         customerHold = customerBookingHoldStore.hydrate(dbCustomerHold);
       }
@@ -199,7 +200,8 @@ export class SepayWebhookService {
 
     let hold = directBookingHoldStore.get(orderId);
     if (!hold) {
-      const dbDirectHold = await sepayHoldRepository.loadDirectHold(orderId);
+      const dbDirectHold = await sepayHoldRepository.loadDirectHold(orderId)
+        || await sepayHoldRepository.findPendingHoldByPrefix("direct", orderId);
       if (dbDirectHold) {
         hold = directBookingHoldStore.hydrate(dbDirectHold);
       }

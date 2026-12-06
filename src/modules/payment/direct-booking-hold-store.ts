@@ -51,7 +51,7 @@ class DirectBookingHoldStore {
   create(input: DirectBookingHoldInput, summary: DirectBookingHoldSummary) {
     this.purgeExpired();
     const now = Date.now();
-    let id = Number(`${now}${Math.floor(Math.random() * 900 + 100)}`);
+    let id = 3_000_000_000 + ((Math.floor(now / 100) % 50_000_000) * 100) + Math.floor(Math.random() * 90 + 10);
     while (this.holds.has(id)) {
       id += 1;
     }

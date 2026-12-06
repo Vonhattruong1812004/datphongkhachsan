@@ -1,14 +1,17 @@
 import type { Request, Response } from "express";
+import { logger } from "../../../config/logger";
 import { sepayWebhookService } from "../services/sepay-webhook.service";
 import { SEPAY_ACCOUNT_NO } from "../../payment/sepay";
 
 export async function sepayWebhook(req: Request, res: Response) {
   const authorization = req.get("authorization");
   if (!sepayWebhookService.isAuthorized(authorization)) {
+    logger.warn({ hasAuthHeader: Boolean(authorization) }, "SePay webhook rejected: API key mismatch");
     return res.status(403).json({ ok: false, message: "Invalid SePay API key." });
   }
 
   const result = await sepayWebhookService.handleWebhook(req.body);
+  logger.info({ status: result.status, message: result.message, transactionId: result.transactionId }, "SePay webhook handled");
   return res.json({
     ok: true,
     message: result.message,
