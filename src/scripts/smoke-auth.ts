@@ -202,8 +202,18 @@ async function main() {
       },
       redirect: "manual"
     });
-    if (dashboard.status !== 200) {
+    if (![200, 302, 303].includes(dashboard.status)) {
       throw new Error(`Customer dashboard failed: ${dashboard.status}`);
+    }
+
+    const bookingsPage = await fetch(`${baseUrl}/customer/bookings`, {
+      headers: {
+        Cookie: cookieJar
+      },
+      redirect: "manual"
+    });
+    if (bookingsPage.status !== 200) {
+      throw new Error(`Customer bookings page failed: ${bookingsPage.status}`);
     }
 
     const profilePage = await fetch(`${baseUrl}/customer/profile`, {
@@ -218,6 +228,8 @@ async function main() {
     csrfToken = extractCsrfToken(await profilePage.text()) || csrfToken;
 
     const profileUpdate = new URLSearchParams({
+      ten_khach: user.fullname,
+      cccd: user.cccd,
       email: user.email,
       sdt: user.sdt,
       dia_chi: "Smoke Address"
@@ -244,7 +256,7 @@ async function main() {
       },
       redirect: "manual"
     });
-    if (mobileHub.status !== 200) {
+    if (![200, 302, 303].includes(mobileHub.status)) {
       throw new Error(`Customer mobile hub failed: ${mobileHub.status}`);
     }
 

@@ -675,7 +675,7 @@ export class ServiceModuleService {
           WHERE ct.maphong = rb.maphong
             AND ct.trangthai IN ('Booked', 'CheckedIn')
             AND gd.trangthai IN ('Booked', 'Stayed')
-          ORDER BY ct.mactgd DESC
+          ORDER BY CASE WHEN ct.trangthai = 'CheckedIn' THEN 0 ELSE 1 END, ct.mactgd DESC
           LIMIT 1
         ) active ON TRUE
         ORDER BY
@@ -693,7 +693,7 @@ export class ServiceModuleService {
     const items = result.rows.map((item) => {
       const realtime = item.trangThaiRealtime || item.trangThai || "Unknown";
       const condition = item.tinhTrangPhong || "Tot";
-      const isLocked = Boolean(item.transactionId) || ["Stayed", "Booked"].includes(realtime);
+      const isLocked = item.stayStatus === "CheckedIn" || ["Stayed", "Booked"].includes(realtime);
       const priority =
         realtime === "Maintenance"
           ? {
@@ -1708,7 +1708,7 @@ export class ServiceModuleService {
             WHERE ct.maphong = p.maphong
               AND ct.trangthai IN ('Booked', 'CheckedIn')
               AND gd.trangthai IN ('Booked', 'Stayed')
-            ORDER BY ct.mactgd DESC
+            ORDER BY CASE WHEN ct.trangthai = 'CheckedIn' THEN 0 ELSE 1 END, ct.mactgd DESC
             LIMIT 1
           ) active ON TRUE
           WHERE p.maphong = $1
@@ -1722,14 +1722,26 @@ export class ServiceModuleService {
         throw new HttpError(404, "Khong tim thay phong can cap nhat.");
       }
 
-      if (room.activeTransactionId || ["Booked", "Stayed"].includes(room.trangThai)) {
+      const currentCondition = String(room.roomCondition || "Tot").trim() || "Tot";
+      const needsHousekeepingOrRepair = currentCondition !== "Tot" || room.trangThai === "BaoTri";
+      if (
+        room.activeStayStatus === "CheckedIn"
+        || room.trangThai === "Stayed"
+        || (!needsHousekeepingOrRepair && (room.activeStayStatus === "Booked" || room.trangThai === "Booked"))
+      ) {
         throw new HttpError(409, `Phòng ${room.soPhong} đang có booking/khách ở, không thể cập nhật inspection sang trạng thái mở bán.`);
       }
 
-      const nextRoomStatus = input.room_condition === "Tot" || input.room_condition === "CanVeSinh" ? "Trong" : "BaoTri";
+      const hasUpcomingBooking = room.activeStayStatus === "Booked";
+      const nextRoomStatus =
+        input.room_condition === "Tot"
+          ? (hasUpcomingBooking ? "Booked" : "Trong")
+          : input.room_condition === "CanVeSinh"
+            ? "Trong"
+            : "BaoTri";
       const realtimeStatus =
         input.room_condition === "Tot"
-          ? "Available"
+          ? (hasUpcomingBooking ? "Booked" : "Available")
           : input.room_condition === "CanVeSinh"
             ? "Cleaning"
             : "Maintenance";

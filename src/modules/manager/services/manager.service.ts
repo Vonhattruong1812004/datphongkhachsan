@@ -18,7 +18,7 @@ const CUSTOMER_PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d).{6,72}$/;
 const CUSTOMER_USERNAME_REGEX = /^[A-Za-z0-9_]{5,30}$/;
 const ROOM_NUMBER_REGEX = /^[A-Za-z0-9-]{1,32}$/;
 const ROOM_TEXT_REGEX = /^[^<>{}[\]\\]{1,120}$/u;
-const ROOM_NOTE_REGEX = /^[^<>{}[\]\\]{0,500}$/u;
+const ROOM_NOTE_REGEX = /^[^<>{}[\]\\]{0,2000}$/u;
 const ROOM_IMAGE_REGEX = /^(?:https?:\/\/[^\s<>"']{1,240}|(?:\/?uploads\/phong\/)?[A-Za-z0-9_.-]{1,180})$/i;
 const PROMOTION_TEXT_REGEX = /^[^<>{}[\]\\]{0,500}$/u;
 const PROMOTION_CHANNELS = ["Direct", "Website", "Frontdesk", "CSKH", "All"] as const;
@@ -194,18 +194,20 @@ const roomSchema = z.object({
   so_phong: z.string()
     .trim()
     .regex(ROOM_NUMBER_REGEX, "Số phòng chỉ được gồm chữ, số hoặc dấu gạch ngang, tối đa 32 ký tự."),
-  loai_phong: z.enum(["Standard", "Deluxe", "Superior", "Suite", "VIP"]),
+  loai_phong: z.enum(["Standard", "Deluxe", "Superior", "Suite", "VIP", "Family", "Studio", "Villa", "Penthouse", "Homestay", "Bungalow", "Dorm"]),
   dien_tich: z.coerce.number().min(15, "Diện tích phòng tối thiểu 15 m².").max(500, "Diện tích phòng không được vượt quá 500 m²."),
   loai_giuong: z.string()
     .trim()
     .regex(ROOM_TEXT_REGEX, "Loại giường không được để trống và không chứa ký tự không an toàn."),
-  view_phong: z.enum(["Bien", "Thanh pho", "Vuon", "Biển", "Thành phố", "Vườn"]),
+  view_phong: z.string()
+    .trim()
+    .regex(ROOM_TEXT_REGEX, "Hướng nhìn không hợp lệ."),
   gia: z.coerce.number().min(1000, "Giá phòng phải lớn hơn hoặc bằng 1.000 VND.").max(100000000, "Giá phòng vượt quá giới hạn hợp lệ."),
   so_khach_toi_da: z.coerce.number().int().min(1, "Sức chứa tối thiểu là 1 khách.").max(20, "Sức chứa một phòng không nên vượt quá 20 khách."),
   tinh_trang_phong: z.enum(["Tot", "CanVeSinh", "HuHaiNhe", "HuHaiNang", "DangBaoTri"]).default("Tot"),
   ghi_chu: z.string()
     .trim()
-    .max(500, "Ghi chú không được vượt quá 500 ký tự.")
+    .max(2000, "Ghi chú không được vượt quá 2000 ký tự.")
     .regex(ROOM_NOTE_REGEX, "Ghi chú chứa ký tự không an toàn.")
     .optional()
     .default(""),

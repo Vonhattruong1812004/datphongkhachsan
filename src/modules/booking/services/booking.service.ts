@@ -1054,6 +1054,32 @@ export class BookingService {
     };
   }
 
+  async isRoomBookable(
+    room: SearchRoomRow,
+    checkin?: string,
+    checkout?: string,
+    excludeHoldIds?: number | Iterable<number>
+  ): Promise<boolean> {
+    const statusOk = ["Trong", "Booked"].includes(String(room.trangThai || "Trong"));
+    const conditionOk = (String(room.tinhTrangPhong || "").trim() || "Tot") === "Tot";
+    const realtimeOk = !["Stayed", "Cleaning", "Maintenance"].includes(String(room.trangThaiRealtime || ""));
+    if (!statusOk || !conditionOk || !realtimeOk) {
+      return false;
+    }
+
+    const start = parseDateOnly(checkin || "");
+    const end = parseDateOnly(checkout || "");
+    if (start && end && end.isAfter(start, "day") && checkin && checkout) {
+      try {
+        await this.ensureRoomAvailability(Number(room.id), checkin, checkout, excludeHoldIds);
+      } catch {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   async getRoomsByIds(roomIds: number[]) {
     const uniqueIds = Array.from(new Set(roomIds.map(Number).filter((id) => Number.isFinite(id) && id > 0)));
     if (!uniqueIds.length) {
@@ -2482,8 +2508,8 @@ export class BookingService {
           SET tongtien = $2,
               makhuyenmai = $3,
               ghichu = CASE
-                WHEN COALESCE(gd.ghichu, '') = '' THEN $4
-                ELSE CONCAT(gd.ghichu, ' | ', $4)
+                WHEN COALESCE(gd.ghichu, '') = '' THEN $4::text
+                ELSE CONCAT(gd.ghichu, ' | ', $4::text)
               END
           WHERE gd.magiaodich = $1
         `,

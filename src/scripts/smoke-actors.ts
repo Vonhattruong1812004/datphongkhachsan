@@ -67,7 +67,7 @@ const allowedRoutes: Record<number, string[]> = {
     "/feedback/manage",
     "/feedback/advisory/manage",
     "/feedback/broadcast/manage",
-    "/manager/promotions",
+    "/api/manager/promotions",
     "/api/feedback"
   ],
   [ROLE.QUAN_LY]: [
@@ -101,7 +101,7 @@ const forbiddenRoutes: Record<number, string[]> = {
   [ROLE.LE_TAN]: ["/admin/users", "/accounting", "/manager/customers", "/customer/dashboard"],
   [ROLE.KE_TOAN]: ["/admin/users", "/frontdesk", "/manager/customers", "/customer/dashboard"],
   [ROLE.DICH_VU]: ["/admin/users", "/accounting", "/manager/customers", "/customer/dashboard"],
-  [ROLE.CSKH]: ["/admin/users", "/accounting", "/frontdesk", "/customer/dashboard"],
+  [ROLE.CSKH]: ["/admin/users", "/accounting", "/frontdesk", "/manager/promotions", "/customer/dashboard"],
   [ROLE.QUAN_LY]: ["/admin/users", "/accounting", "/frontdesk", "/customer/dashboard"],
   [ROLE.KHACH_HANG]: ["/admin/users", "/accounting", "/frontdesk", "/manager/customers", "/service/catalog/manage"]
 };
@@ -242,12 +242,14 @@ async function assertRoute(baseUrl: string, session: ActorSession, route: string
     });
   }
 
-  if (expected === "allowed" && response.status >= 300 && response.status < 400) {
+  let redirectHops = 0;
+  while (expected === "allowed" && response.status >= 300 && response.status < 400 && redirectHops < 4) {
     const location = response.headers.get("location") || "";
     if (!location || location.startsWith("/auth/login")) {
       throw new Error(`${session.roleName} (${session.username}) should open ${route}, redirected to ${location || "unknown"}`);
     }
 
+    redirectHops += 1;
     response = await fetch(`${baseUrl}${location}`, {
       headers: {
         Cookie: session.cookieJar

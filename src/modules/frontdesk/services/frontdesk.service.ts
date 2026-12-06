@@ -2107,11 +2107,14 @@ export class FrontdeskService {
       };
     }
 
+    const postStayCondition = ["HuHaiNhe", "HuHaiNang", "DangBaoTri"].includes(String(preview.room.checkoutCondition || ""))
+      ? preview.room.checkoutCondition
+      : "CanVeSinh";
     const snapshot = await this.checkoutRoom(
       transactionId,
       roomId,
       "ChuyenKhoan",
-      preview.room.checkoutCondition,
+      postStayCondition,
       `SePay checkout content="${content || preview.paymentTransfer.content}" paid=${Math.round(paidAmount)}`,
       paidAmount
     );

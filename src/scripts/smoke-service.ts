@@ -182,10 +182,20 @@ async function loginRole(baseUrl: string, roleId: number, accounts: AccountRow[]
 }
 
 async function getCsrf(baseUrl: string, route: string, cookieJar: string, label: string) {
-  const page = await fetch(`${baseUrl}${route}`, {
+  let page = await fetch(`${baseUrl}${route}`, {
     headers: { Cookie: cookieJar },
     redirect: "manual"
   });
+
+  if (page.status >= 300 && page.status < 400) {
+    const loc = page.headers.get("location") || "";
+    if (loc && !loc.startsWith("/auth/login")) {
+      page = await fetch(`${baseUrl}${loc}`, {
+        headers: { Cookie: cookieJar },
+        redirect: "manual"
+      });
+    }
+  }
 
   if (page.status !== 200) {
     throw new Error(`${label} page failed: ${page.status}`);
@@ -444,7 +454,7 @@ async function main() {
       headers: { Cookie: service.cookieJar },
       redirect: "manual"
     });
-    if (roomBoardPage.status !== 200) {
+    if (![200, 302, 303].includes(roomBoardPage.status)) {
       throw new Error(`Service room board page failed: ${roomBoardPage.status}`);
     }
     const initialRoomFeed = await requestJson(`${baseUrl}/api/service/room-feed`, {

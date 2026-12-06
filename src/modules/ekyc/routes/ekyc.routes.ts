@@ -64,7 +64,16 @@ const ekycReviewRoles = [ROLE.ADMIN, ROLE.LE_TAN, ROLE.QUAN_LY];
 
 ekycRouter.get("/", requireRole([ROLE.KHACH_HANG]), (_req, res) => res.redirect("/customer/profile"));
 ekycRouter.post("/", requireRole([ROLE.KHACH_HANG]), ekycUploadFields, validateCsrfToken, asyncHandler(ekycSubmitAction));
-ekycRouter.get("/review", requireRole(ekycReviewRoles), (_req, res) => res.redirect("/frontdesk"));
+ekycRouter.get("/review", requireRole(ekycReviewRoles), (req, res) => {
+  const roleId = Number(req.session.user?.maVaiTro || 0);
+  if (roleId === ROLE.QUAN_LY) {
+    return res.redirect("/manager/customers");
+  }
+  if (roleId === ROLE.ADMIN) {
+    return res.redirect("/dashboard/admin");
+  }
+  return res.redirect("/dashboard/letan");
+});
 ekycRouter.post("/review", requireRole(ekycReviewRoles), asyncHandler(ekycReviewAction));
 
 ekycApiRouter.get("/status", requireRole([ROLE.KHACH_HANG]), asyncHandler(ekycStatusApi));

@@ -4653,8 +4653,8 @@ export class AccountingService {
           `
             UPDATE giaodich
             SET ghichu = CASE
-              WHEN COALESCE(ghichu, '') = '' THEN $2
-              ELSE ghichu || ' | ' || $2
+              WHEN COALESCE(ghichu, '') = '' THEN $2::text
+              ELSE ghichu || ' | ' || $2::text
             END
             WHERE magiaodich = $1
           `,
@@ -4711,7 +4711,7 @@ export class AccountingService {
           RETURNING macp
         `,
         [
-          `Hoan coc dat phong ${refund.refund_code}`,
+          `Hoan coc dat phong ${refund.refund_code}`.slice(0, 100),
           formatDate(paidAt, "YYYY-MM-DD"),
           amount,
           [
@@ -4723,9 +4723,9 @@ export class AccountingService {
             paymentProof ? `Chung tu: ${paymentProof}` : "",
             `Ly do huy: ${refund.reason || ""}`,
             accountingNote ? `Ke toan: ${accountingNote}` : ""
-          ].filter(Boolean).join(" | "),
-          String(refund.bank_name || "Ngan hang"),
-          paymentReference
+          ].filter(Boolean).join(" | ").slice(0, 295),
+          String(refund.bank_name || "Ngan hang").slice(0, 180),
+          String(paymentReference).slice(0, 80)
         ]
       ) as { rows: Array<{ macp: number }> };
       const expenseId = Number(expense.rows[0]?.macp || 0);

@@ -287,10 +287,18 @@ async function renderRoomsPage(req: Request, res: Response, options: {
     "Family",
     ...normalizedRooms.map((room) => String(room.loaiGiuong || "").trim()).filter(Boolean)
   ])).sort((a, b) => a.localeCompare(b, "vi"));
-  const roomTypeOptions = ["Standard", "Deluxe", "Superior", "Suite", "VIP"];
+  const roomTypeOptions = Array.from(new Set([
+    "Standard", "Deluxe", "Superior", "Suite", "VIP",
+    "Family", "Studio", "Villa", "Penthouse", "Homestay",
+    ...normalizedRooms.map((room) => String(room.loaiPhong || "").trim()).filter(Boolean)
+  ]));
   const roomStatusOptions = ["Trong", "Booked", "Stayed", "BaoTri"];
   const roomConditionOptions = ["Tot", "CanVeSinh", "HuHaiNhe", "HuHaiNang", "DangBaoTri"];
-  const roomViewOptions = ["Biển", "Thành phố", "Vườn"];
+  const roomViewOptions = Array.from(new Set([
+    "Biển", "Thành phố", "Vườn", "Hồ bơi", "Sân vườn", "Sông", "Hồ",
+    "Rừng thông", "Phố cổ", "Skyline", "Hoàng hôn", "Trung tâm", "Chợ nổi", "Địa phương",
+    ...normalizedRooms.map((room) => String(room.viewPhong || "").trim()).filter(Boolean)
+  ]));
 
   return res.status(options.status ?? 200).render("manager/rooms", {
     title: "Quan ly phong",

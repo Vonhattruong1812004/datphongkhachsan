@@ -70,9 +70,11 @@
     HuHaiNang: "Hư hại nặng",
     DangBaoTri: "Đang bảo trì"
   };
-  const canBook = String(room.trangThai || "") === "Trong"
-    && String(room.tinhTrangPhong || "") === "Tot"
-    && !["Stayed", "Cleaning", "Maintenance"].includes(String(room.trangThaiRealtime || ""));
+  const canBook = typeof canBookRoom === "boolean"
+    ? canBookRoom
+    : (["Trong", "Booked"].includes(String(room.trangThai || "Trong"))
+      && (String(room.tinhTrangPhong || "").trim() || "Tot") === "Tot"
+      && !["Stayed", "Cleaning", "Maintenance"].includes(String(room.trangThaiRealtime || "")));
   const latestBooking = room.latestBooking || null;
 %>
 <style>

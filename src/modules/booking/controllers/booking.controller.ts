@@ -351,11 +351,18 @@ export async function renderRoomDetailPage(req: Request, res: Response) {
   const filters = searchParamsFromRequest(req.query);
   attachUserDistance(room, filters);
   rememberRecentRoom(req, room, filters);
+  const canBookRoom = await bookingService.isRoomBookable(
+    room,
+    filters.ngay_nhan,
+    filters.ngay_tra,
+    getOwnedHoldIds(req)
+  );
 
   return res.render("booking/room-detail", {
     title: `Chi tiết phòng ${room.soPhong}`,
     room,
     filters,
+    canBookRoom,
     user: req.session.user
   });
 }

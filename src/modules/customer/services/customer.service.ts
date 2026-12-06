@@ -782,6 +782,7 @@ export class CustomerService {
         throw new HttpError(409, "Dịch vụ này không thuộc cùng cơ sở với phòng trong booking.");
       }
 
+      const preservedDiscount = await this.readPreservedDiscount(client, input.transactionId);
       const lineTotal = Number(service.giaDichVu || 0) * input.quantity;
       const orderResult = await client.query(
         `
@@ -809,7 +810,7 @@ export class CustomerService {
         ]
       ) as { rows: Array<{ id: number }> };
 
-      await this.recalculateTransactionTotal(client, input.transactionId);
+      await this.recalculateTransactionTotal(client, input.transactionId, preservedDiscount);
 
       return {
         id: orderResult.rows[0].id,
@@ -911,9 +912,11 @@ export class CustomerService {
         throw new HttpError(409, "Dịch vụ đã qua hạn tự hủy. Vui lòng liên hệ CSKH hoặc lễ tân để được hỗ trợ.");
       }
 
+      const preservedDiscount = await this.readPreservedDiscount(client, order.transactionId);
+
       await client.query("DELETE FROM chitietdichvu WHERE mactdv = $1", [orderId]);
 
-      await this.recalculateTransactionTotal(client, order.transactionId);
+      await this.recalculateTransactionTotal(client, order.transactionId, preservedDiscount);
 
       return {
         ...order
@@ -1149,11 +1152,36 @@ export class CustomerService {
     return String(value ?? "");
   }
 
-  private async recalculateTransactionTotal(client: any, transactionId: number) {
+  private async readPreservedDiscount(client: any, transactionId: number): Promise<number> {
+    const res = await client.query(
+      `
+        SELECT
+          GREATEST(0, (
+            COALESCE((
+              SELECT SUM(COALESCE(ct.thanhtien, 0) + COALESCE(ct.tienphuthu, 0) + COALESCE(ct.tienboithuong, 0))
+              FROM chitietgiaodich ct
+              WHERE ct.magiaodich = gd.magiaodich
+            ), 0) +
+            COALESCE((
+              SELECT SUM(COALESCE(ctdv.thanhtien, 0))
+              FROM chitietdichvu ctdv
+              WHERE ctdv.magiaodich = gd.magiaodich
+            ), 0)
+          ) - COALESCE(gd.tongtien, 0)) AS discount
+        FROM giaodich gd
+        WHERE gd.magiaodich = $1
+        LIMIT 1
+      `,
+      [transactionId]
+    ) as { rows: Array<{ discount: number | string }> };
+    return Math.max(0, Number(res.rows[0]?.discount || 0));
+  }
+
+  private async recalculateTransactionTotal(client: any, transactionId: number, preservedDiscount = 0) {
     await client.query(
       `
         UPDATE giaodich gd
-        SET tongtien = COALESCE(total_calc.total, 0)
+        SET tongtien = GREATEST(0, COALESCE(total_calc.total, 0) - $2)
         FROM (
           SELECT
             gd2.magiaodich,
@@ -1172,7 +1200,7 @@ export class CustomerService {
         ) total_calc
         WHERE gd.magiaodich = total_calc.magiaodich
       `,
-      [transactionId]
+      [transactionId, Math.max(0, Number(preservedDiscount || 0))]
     );
   }
 
