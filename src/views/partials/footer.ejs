@@ -610,11 +610,16 @@
       const recognition = new Recognition();
       recognition.lang = "vi-VN";
       recognition.interimResults = true;
-      recognition.continuous = false;
+      recognition.continuous = true;
       let baseText = "";
-      let finalTranscript = "";
+      let committedChunks = [];
+      let liveChunk = "";
       let hadVoiceResult = false;
       let voiceHadError = false;
+      let userManuallyStopped = false;
+      let lastDrawerSpeechAt = 0;
+      let requiredDrawerSilenceMs = 2150;
+      let voiceSettleTimer = 0;
       let voiceSubmitTimer = 0;
       let phase = "idle";
       let session = 0;
@@ -628,6 +633,7 @@
 
       function releaseMicrophone() {
         window.clearTimeout(listenTimer);
+        window.clearTimeout(voiceSettleTimer);
         cancelAnimationFrame(audioFrame);
         stream?.getTracks().forEach((track) => track.stop());
         stream = null;
@@ -657,15 +663,34 @@
         return "Chưa nhận được chữ từ dịch vụ giọng nói; chưa xác định được tín hiệu micro. Bạn có thể nhập yêu cầu bằng bàn phím.";
       }
 
+      function finishDrawerVoiceTurn() {
+        window.clearTimeout(voiceSettleTimer);
+        voiceSettleTimer = 0;
+        if (phase === "idle") return;
+        userManuallyStopped = true;
+        const prevPhase = phase;
+        phase = "finishing";
+        try { recognition.stop(); } catch {}
+        if (prevPhase === "continuing") {
+          window.setTimeout(() => {
+            if (phase === "finishing") recognition.onend?.();
+          }, 220);
+        }
+      }
+
       cancelVoiceInput = () => {
         session += 1;
         window.clearTimeout(voiceSubmitTimer);
+        window.clearTimeout(voiceSettleTimer);
         voiceHadError = true;
+        userManuallyStopped = true;
+        committedChunks = [];
+        liveChunk = "";
         const previousPhase = phase;
         resetButton();
         releaseMicrophone();
         if (previousPhase !== "idle") setVoiceStatus("");
-        if (["starting", "listening", "stopping"].includes(previousPhase)) {
+        if (["starting", "listening", "stopping", "finishing"].includes(previousPhase)) {
           phase = "stopping";
           if (previousPhase !== "stopping") recognition.abort();
         }
@@ -698,34 +723,57 @@
       }
 
       recognition.onstart = () => {
-        if (phase !== "starting") { recognition.abort(); return; }
+        if (phase !== "starting" && phase !== "continuing") { recognition.abort(); return; }
         phase = "listening";
         openWidget();
         voiceButton.classList.add("is-listening");
         voiceButton.setAttribute("aria-pressed", "true");
-        voiceButton.title = "Đang nghe, bấm để dừng";
+        voiceButton.title = "Đang nghe, bấm để gửi ngay";
         setVoiceLabel("Đang nghe");
-        setVoiceStatus("Đang nghe…", "hot");
-        listenTimer = window.setTimeout(() => recognition.stop(), 20000);
+        setVoiceStatus(hadVoiceResult ? "Đang nghe tiếp câu nói của bạn…" : "Đang nghe…", "hot");
+        window.clearTimeout(listenTimer);
+        if (!hadVoiceResult) {
+          listenTimer = window.setTimeout(() => {
+            if (!hadVoiceResult && phase === "listening") recognition.stop();
+          }, 20000);
+        }
+      };
+
+      recognition.onspeechstart = () => {
+        if (phase !== "listening" || voiceHadError) return;
+        if (hadVoiceResult) {
+          lastDrawerSpeechAt = Date.now();
+          window.clearTimeout(voiceSettleTimer);
+          voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, Math.max(requiredDrawerSilenceMs, 2200));
+        }
       };
 
       recognition.onresult = (event) => {
         if (phase !== "listening" || voiceHadError) return;
-        // Each event contains previous results too; rebuild instead of appending duplicates.
+        window.clearTimeout(listenTimer);
+        // Each event contains results of the current segment; combine with committedChunks from prior pause segments.
         const results = Array.from(event.results);
-        finalTranscript = results.filter((result) => result.isFinal).map((result) => result[0]?.transcript || "").join(" ").trim();
-        const transcript = results.map((result) => result[0]?.transcript || "").join(" ").trim();
-        hadVoiceResult = Boolean(transcript || finalTranscript);
-        input.value = [baseText, transcript || finalTranscript].filter(Boolean).join(" ").trim();
+        liveChunk = results.map((result) => result[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+        const combinedSpoken = [...committedChunks, liveChunk].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+        hadVoiceResult = Boolean(combinedSpoken);
+        input.value = [baseText, combinedSpoken].filter(Boolean).join(" ").trim();
         resizeInput();
         input.focus();
-        if (transcript || finalTranscript) {
-          setVoiceStatus("Đang nghe…", "hot");
+        if (combinedSpoken) {
+          lastDrawerSpeechAt = Date.now();
+          const allFinal = results.every((r) => r.isFinal);
+          const normTail = combinedSpoken.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
+          const hasDangling = /\b(o|tai|di|den|tu|ngay|thang|cho|len|xuong|thanh|sang|duoi|tren|tam|khoang|them|bo|xoa|voi|va|a|a nham|a quen|so|sdt|cccd|email)\s*$/.test(normTail) || /\d/.test(combinedSpoken);
+          requiredDrawerSilenceMs = !allFinal ? 2800 : (hasDangling ? 2650 : 2150);
+          setVoiceStatus("Đang nghe trọn câu (tự gửi khi bạn ngừng nói)…", "hot");
+          window.clearTimeout(voiceSettleTimer);
+          voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, requiredDrawerSilenceMs);
         }
       };
 
       recognition.onerror = (event) => {
         if (phase === "idle" || phase === "stopping") return;
+        if (event.error === "no-speech" && hadVoiceResult) return;
         const messages = {
           "not-allowed": "Trình duyệt hoặc macOS đang chặn nhận giọng nói. Kiểm tra quyền micro của trang và ứng dụng.",
           "service-not-allowed": "Micro đã được cấp quyền nhưng dịch vụ nhận giọng nói bị từ chối. Hãy thử bằng Chrome hoặc Edge.",
@@ -741,6 +789,22 @@
       recognition.onend = () => {
         if (phase === "idle") return;
         const cancelled = phase === "stopping";
+        if (!cancelled && !voiceHadError && !userManuallyStopped && hadVoiceResult) {
+          if (liveChunk) {
+            committedChunks.push(liveChunk);
+            liveChunk = "";
+          }
+          const remaining = requiredDrawerSilenceMs - (Date.now() - lastDrawerSpeechAt);
+          if (remaining > 200) {
+            phase = "continuing";
+            window.clearTimeout(voiceSettleTimer);
+            voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, remaining);
+            try {
+              recognition.start();
+              return;
+            } catch {}
+          }
+        }
         releaseMicrophone();
         resetButton();
         if (cancelled) return;
@@ -748,7 +812,7 @@
         const shouldAutoSubmit = Boolean(voiceAuto?.checked) && !voiceHadError && hadVoiceResult && spokenText.length >= 2;
         if (shouldAutoSubmit) {
           setVoiceStatus("");
-          voiceSubmitTimer = window.setTimeout(() => submitMessage(spokenText), 360);
+          voiceSubmitTimer = window.setTimeout(() => submitMessage(spokenText), 180);
         } else if (!voiceHadError && hadVoiceResult) {
           setVoiceStatus("");
         } else if (!voiceHadError) {
@@ -757,19 +821,24 @@
       };
 
       voiceButton.addEventListener("click", async () => {
-        if (phase === "listening") {
+        if (phase === "listening" || phase === "continuing") {
+          userManuallyStopped = true;
+          window.clearTimeout(voiceSettleTimer);
           recognition.stop();
           return;
         }
         if (phase !== "idle") return;
         window.clearTimeout(voiceSubmitTimer);
+        window.clearTimeout(voiceSettleTimer);
         const currentSession = ++session;
         phase = "checking";
         soundDetected = false;
         meterAvailable = false;
         voiceHadError = false;
         hadVoiceResult = false;
-        finalTranscript = "";
+        userManuallyStopped = false;
+        committedChunks = [];
+        liveChunk = "";
         try {
           setVoiceLabel("Kiểm tra mic");
           setVoiceStatus("Đang mở micro…", "hot");
@@ -1990,6 +2059,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento8" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento10" defer></script><% } %>
 </body>
 </html>

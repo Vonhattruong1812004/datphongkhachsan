@@ -934,6 +934,10 @@
   let manualTypingTimer = 0;
   let partialDigitsBuffer = "";
   let partialDigitsAt = 0;
+  let pendingSpeechChunks = [];
+  let currentLiveChunk = "";
+  let lastSpeechEventAt = 0;
+  let activeRequiredSilenceMs = 2100;
   let navigating = false;
 
   let expectedSlot = null;
@@ -1240,6 +1244,31 @@
     }
   }
 
+  function isGenuineHumanSpeechBargeIn(rawTranscript, normTranscript, results = []) {
+    if (!normTranscript || isLikelySpeakerEcho(normTranscript, true)) return false;
+    const cleanTokens = normTranscript
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!cleanTokens.length) return false;
+    // Ignore isolated cough/breath/sigh filler syllables ("ờ", "à", "ư", "ơ", "hả", "hmm")
+    const noiseFillers = new Set(["a", "o", "u", "e", "i", "uh", "um", "hm", "hmm", "ha", "ho", "hi", "he", "er", "ah", "oh"]);
+    const meaningful = cleanTokens.filter((w) => !noiseFillers.has(w) && (/[a-z]{2,}/.test(w) || /^\d+$/.test(w)));
+    if (!meaningful.length) return false;
+    // Immediate interrupt on 2+ real words OR explicit single-word Vietnamese voice command
+    if (meaningful.length >= 2) return true;
+    const first = meaningful[0];
+    if (/^(dung|thoi|khoan|im|ngung|huy|tiep|quay|alo|xoa|bo|chinh|sua|doi|them|tim|dat|chon|khong|dong|co)$/.test(first)) {
+      return true;
+    }
+    const anyFinal = Array.isArray(results) && results.some((r) => r?.isFinal);
+    const topConf = Number(results?.[results.length - 1]?.[0]?.confidence || 0);
+    if (anyFinal && first.length >= 3 && (topConf === 0 || topConf >= 0.5)) {
+      return true;
+    }
+    return false;
+  }
+
   async function attachAudioMeter() {
     if (mediaStream || !navigator.mediaDevices?.getUserMedia) return;
     try {
@@ -1270,45 +1299,33 @@
         const rawRms = Math.sqrt(sum / samples.length);
         const uiLevel = Math.min(1, rawRms * 5.2);
         hud.style.setProperty("--bento-voice-level", uiLevel.toFixed(2));
-
-        // Adaptive voice-activity barge-in while TTS is speaking (echo-cancelled stream)
-        if (state === "speaking") {
-          const speakElapsed = Date.now() - currentSpeakStartedAt;
-          if (speakElapsed < 420) {
-            ambientRmsFloor = ambientRmsFloor * 0.85 + rawRms * 0.15;
-            sustainedVoiceFrames = 0;
-          } else {
-            const threshold = Math.max(0.085, ambientRmsFloor * 2.85 + 0.042);
-            if (rawRms > threshold) {
-              sustainedVoiceFrames += 1;
-              // ~12 frames (~200ms) of continuous vocal energy filters out short clicks/taps
-              if (sustainedVoiceFrames >= 12) {
-                sustainedVoiceFrames = 0;
-                triggerHandsFreeBargeIn("");
-              }
-            } else {
-              sustainedVoiceFrames = Math.max(0, sustainedVoiceFrames - 1);
-              ambientRmsFloor = ambientRmsFloor * 0.96 + rawRms * 0.04;
-            }
-          }
-        } else {
-          sustainedVoiceFrames = 0;
-        }
+        // Visual meter only: raw acoustic noise NEVER stops TTS without recognized Vietnamese words!
         meterFrame = window.requestAnimationFrame(tick);
       };
       tick();
     } catch {}
   }
 
-  function stopRecognition() {
-    window.clearTimeout(restartTimer);
+  function clearPendingSpeechBuffer() {
     window.clearTimeout(utteranceSettleTimer);
+    utteranceSettleTimer = 0;
+    pendingSpeechChunks = [];
+    currentLiveChunk = "";
+    lastSpeechEventAt = 0;
+  }
+
+  function stopRecognition(opts = {}) {
+    window.clearTimeout(restartTimer);
     window.clearTimeout(maxListenTimer);
+    if (!opts.preservePending) {
+      clearPendingSpeechBuffer();
+    }
     if (recognition) {
       try {
         recognition.onend = null;
         recognition.onerror = null;
         recognition.onresult = null;
+        recognition.onspeechstart = null;
         recognition.abort();
       } catch {}
       recognition = null;
@@ -1491,7 +1508,7 @@
         if (token === speakSeq && isActive && !navigating && state === "speaking") {
           startListening({ duringSpeech: true });
         }
-      }, 240);
+      }, 120);
     }
 
     try {
@@ -4038,12 +4055,74 @@
     };
   }
 
-  // ── Pause-Tolerant SpeechRecognition Lifecycle ──────────────────────────────
+  // ── Pause-Tolerant Cross-Chunk SpeechRecognition Lifecycle ──────────────────
+  function getFullAccumulatedSpeech() {
+    return [...pendingSpeechChunks, currentLiveChunk]
+      .map((s) => String(s || "").trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function computeNaturalPauseDelayMs(fullText, normFull, allFinal) {
+    if (!allFinal) return 2800;
+    const isStopOnly = /^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normFull);
+    if (isStopOnly) return 900;
+    const hasDanglingConnector =
+      /\b(o|tai|di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|con|duoi|tren|tam|khoang|gia|them|bo|xoa|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|y minh|y toi|sua lai|doi sang|so|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|phong|khach san|loai|view|huong)\s*$/.test(
+        normFull
+      );
+    const isDictatingContactOrMultiDigits =
+      /\d{3,}/.test(fullText) ||
+      /\b(so dien thoai|dien thoai|sdt|can cuoc|cccd|cmnd|email|mail|a cong)\b/.test(normFull) ||
+      expectedSlot === "sdt" ||
+      expectedSlot === "cccd" ||
+      expectedSlot === "email";
+    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 2650;
+    return 2000;
+  }
+
+  function finalizeAccumulatedUtterance() {
+    utteranceSettleTimer = 0;
+    if (!isActive || navigating) {
+      clearPendingSpeechBuffer();
+      return;
+    }
+    const elapsedSinceLastSpeech = Date.now() - lastSpeechEventAt;
+    if (lastSpeechEventAt > 0 && elapsedSinceLastSpeech < activeRequiredSilenceMs - 100) {
+      const remaining = Math.max(250, activeRequiredSilenceMs - elapsedSinceLastSpeech);
+      utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, remaining);
+      return;
+    }
+    const clean = getFullAccumulatedSpeech();
+    const normClean = normalizeVi(clean);
+    clearPendingSpeechBuffer();
+    if (clean.length < 2 || isLikelySpeakerEcho(normClean, false)) {
+      if (isActive && state === "listening" && !navigating && !recognition) {
+        startListening();
+      }
+      return;
+    }
+    stopRecognition();
+    idleNoSpeechCount = 0;
+    idleCheckInDoneForTurn = false;
+    if (/^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normClean)) {
+      showTranscript("Mình đã dừng đọc, mời bạn nói yêu cầu tiếp theo…", "Đang lắng nghe bạn…");
+      restartTimer = window.setTimeout(() => {
+        if (isActive && !navigating) startListening();
+      }, 120);
+      return;
+    }
+    handleVoiceCommand(clean);
+  }
+
   function startListening(listenOpts = {}) {
     if (!isActive || navigating) return;
     const duringSpeech = Boolean(listenOpts.duringSpeech);
+    const preservePending = Boolean(listenOpts.preservePending);
     if (!duringSpeech && window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
-      restartTimer = window.setTimeout(() => startListening(), 220);
+      restartTimer = window.setTimeout(() => startListening(listenOpts), 220);
       return;
     }
     if (!SpeechRecognition) {
@@ -4055,97 +4134,97 @@
     }
 
     window.bentoAiConcierge?.stopDrawerMic?.();
-    stopRecognition();
+    stopRecognition({ preservePending });
     attachAudioMeter();
 
     const rec = new SpeechRecognition();
     recognition = rec;
     rec.lang = "vi-VN";
-    // continuous=true + 1050ms settle timer lets users pause naturally while dictating phone/CCCD/dates!
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
-    let combinedTranscript = "";
-    let gotAnySpeech = false;
-    let committed = false;
-
-    const commitSpokenIfValid = () => {
-      if (committed || recognition !== rec) return;
-      const clean = combinedTranscript.trim();
-      const normClean = normalizeVi(clean);
-      const isStopOnlyWord = /^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normClean);
-      if (!gotAnySpeech || clean.length < 2 || isLikelySpeakerEcho(normClean, false)) return;
-      committed = true;
-      window.clearTimeout(utteranceSettleTimer);
-      window.clearTimeout(maxListenTimer);
-      recognition = null;
-      try { rec.stop(); } catch {}
-      idleNoSpeechCount = 0;
-      idleCheckInDoneForTurn = false;
-      if (isStopOnlyWord) {
-        showTranscript("Mình đã dừng đọc, mời bạn nói yêu cầu tiếp theo…", "Đang lắng nghe bạn…");
-        restartTimer = window.setTimeout(() => {
-          if (isActive && !navigating) startListening();
-        }, 120);
-        return;
-      }
-      handleVoiceCommand(clean);
-    };
+    let gotAnySpeechInThisSession = false;
 
     rec.onstart = () => {
       if (recognition !== rec) return;
       if (state !== "speaking") {
         setState("listening", "TRỢ LÝ BENTO · MỜI BẠN NÓI");
       }
-      // Recycle recognition session cleanly every 14s if no speech occurred
+      // Recycle recognition ONLY when completely idle (never cut off an active or paused speaker!)
       maxListenTimer = window.setTimeout(() => {
-        if (recognition === rec && !gotAnySpeech) {
+        if (recognition === rec && !gotAnySpeechInThisSession && pendingSpeechChunks.length === 0 && !currentLiveChunk) {
           if (state !== "speaking") idleNoSpeechCount += 1;
           try { rec.stop(); } catch {}
-        } else if (recognition === rec && gotAnySpeech) {
-          commitSpokenIfValid();
         }
-      }, 14000);
+      }, 15000);
+    };
+
+    rec.onspeechstart = () => {
+      if (recognition !== rec || state === "speaking") return;
+      // User just started vocalizing again during a thinking pause -> extend settle timer so we never cut them off!
+      if (pendingSpeechChunks.length > 0 || currentLiveChunk) {
+        lastSpeechEventAt = Date.now();
+        activeRequiredSilenceMs = Math.max(activeRequiredSilenceMs, 2200);
+        window.clearTimeout(utteranceSettleTimer);
+        utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, activeRequiredSilenceMs);
+      }
     };
 
     rec.onresult = (event) => {
-      if (recognition !== rec || committed) return;
+      if (recognition !== rec) return;
       const results = Array.from(event.results || []);
-      const fullText = results.map((r) => r[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
-      if (!fullText) return;
-      const normFull = normalizeVi(fullText);
+      const chunkText = results.map((r) => r[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+      if (!chunkText) return;
+      const normChunk = normalizeVi(chunkText);
       const currentlySpeaking = state === "speaking";
-      if (isLikelySpeakerEcho(normFull, currentlySpeaking)) {
-        combinedTranscript = "";
+
+      if (currentlySpeaking) {
+        // Require verified spoken Vietnamese words (never interrupt on ambient noise, coughs, or echo!)
+        if (!isGenuineHumanSpeechBargeIn(chunkText, normChunk, results)) {
+          return;
+        }
+        triggerHandsFreeBargeIn(chunkText);
+      } else if (isLikelySpeakerEcho(normChunk, false)) {
+        currentLiveChunk = "";
         return;
       }
-      // Automatic hands-free barge-in: user spoke while Bento was reading -> stop TTS immediately and keep capturing!
-      if (currentlySpeaking) {
-        triggerHandsFreeBargeIn(fullText);
-      }
-      combinedTranscript = fullText;
-      gotAnySpeech = true;
+
+      // Never allow idle recycle timer to interrupt once user has begun speaking
+      window.clearTimeout(maxListenTimer);
+      maxListenTimer = 0;
+      lastSpokenNorm = "";
+
+      currentLiveChunk = chunkText;
+      gotAnySpeechInThisSession = true;
+      lastSpeechEventAt = Date.now();
       idleNoSpeechCount = 0;
       idleCheckInDoneForTurn = false;
-      const allFinal = results.every((r) => r.isFinal);
-      showTranscript(`“${fullText}”`, "Đang lắng nghe trọn câu nói của bạn…");
 
-      // Give user ~1050ms (or 1300ms while dictating digits/emails) so natural breathing pauses never cut off!
-      const isDictatingDigits = /\d/.test(fullText) || expectedSlot === "sdt" || expectedSlot === "cccd" || expectedSlot === "email";
-      const settleDelay = isDictatingDigits ? 1300 : (allFinal ? 950 : 1200);
+      const combinedDisplay = getFullAccumulatedSpeech();
+      const normCombined = normalizeVi(combinedDisplay);
+      const allFinal = results.every((r) => r.isFinal);
+      showTranscript(
+        `“${combinedDisplay}”`,
+        "Bạn cứ nói tiếp thoải mái — khi bạn ngừng nói một nhịp mình mới phản hồi."
+      );
+
+      activeRequiredSilenceMs = computeNaturalPauseDelayMs(combinedDisplay, normCombined, allFinal);
       window.clearTimeout(utteranceSettleTimer);
-      utteranceSettleTimer = window.setTimeout(commitSpokenIfValid, settleDelay);
+      utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, activeRequiredSilenceMs);
     };
 
     rec.onerror = (event) => {
-      if (recognition !== rec || committed) return;
+      if (recognition !== rec) return;
       if (event.error === "no-speech") {
-        idleNoSpeechCount += 1;
+        if (pendingSpeechChunks.length === 0 && !currentLiveChunk) {
+          idleNoSpeechCount += 1;
+        }
         return;
       }
       if (event.error === "aborted") return;
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        clearPendingSpeechBuffer();
         stopAudioMeter();
         setState("paused", "CHẠM QUẢ CẦU ĐỂ CẤP QUYỀN MICRO");
         if (subEl) {
@@ -4154,29 +4233,46 @@
         }
         return;
       }
+      if (pendingSpeechChunks.length > 0 || currentLiveChunk) {
+        return;
+      }
       stopAudioMeter();
       setState("paused", "BẤM QUẢ CẦU ĐỂ TIẾP TỤC NÓI");
     };
 
     rec.onend = () => {
-      window.clearTimeout(utteranceSettleTimer);
       window.clearTimeout(maxListenTimer);
-      if (recognition !== rec || committed) return;
+      if (recognition !== rec) return;
       recognition = null;
-      const utteranceText = combinedTranscript.trim();
-      const normUtterance = normalizeVi(utteranceText);
-      if (gotAnySpeech && utteranceText.length >= 2 && !isLikelySpeakerEcho(normUtterance)) {
-        idleNoSpeechCount = 0;
-        idleCheckInDoneForTurn = false;
-        stopAudioMeter();
-        handleVoiceCommand(utteranceText);
+
+      if (currentLiveChunk.trim()) {
+        pendingSpeechChunks.push(currentLiveChunk.trim());
+        currentLiveChunk = "";
+      }
+
+      // If user already spoke and we are still inside the post-speech pause window,
+      // DO NOT cut them off immediately! Keep listening seamlessly until the full silence pause elapses.
+      if (pendingSpeechChunks.length > 0 && isActive && !navigating) {
+        const elapsed = Date.now() - lastSpeechEventAt;
+        const remaining = activeRequiredSilenceMs - elapsed;
+        if (remaining > 180) {
+          window.clearTimeout(utteranceSettleTimer);
+          utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, remaining);
+          restartTimer = window.setTimeout(() => {
+            if (isActive && !navigating && pendingSpeechChunks.length > 0) {
+              startListening({ preservePending: true });
+            }
+          }, 80);
+          return;
+        }
+        finalizeAccumulatedUtterance();
         return;
       }
 
       if (isActive && state === "speaking" && !navigating) {
         restartTimer = window.setTimeout(() => {
           if (isActive && state === "speaking" && !navigating) startListening({ duringSpeech: true });
-        }, 280);
+        }, 120);
         return;
       }
 
