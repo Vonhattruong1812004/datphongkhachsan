@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import dayjs from "dayjs";
 import type { SearchBookingInput } from "../../booking/services/booking.service";
 import { AIService } from "./ai.service";
+import { parseVietnameseDateRange } from "./date-range";
 import { matchServiceRequests, type ServiceCatalogItem } from "./service-request";
+import { splitSelfCorrectionSegments } from "./spoken-self-correction";
 
 type Internals = {
   getKnownCities(): Promise<string[]>;
@@ -118,4 +121,100 @@ test("matchServiceRequests understands STT phonetic service names and compound o
   assert.equal(byId.get(1), 3);
   assert.equal(byId.get(2), 2);
   assert.equal(byId.get(4), 1);
+});
+
+test("extractFiltersFromMessage resolves mid-utterance Vietnamese self-corrections cleanly", async (t) => {
+  const service = new AIService();
+  const internals = service as unknown as Internals;
+  t.mock.method(internals, "getKnownCities", async () => ["Da Nang", "Khanh Hoa", "Ba Ria - Vung Tau", "Lam Dong"]);
+
+  const cityPivot = await internals.extractFiltersFromMessage(
+    "Tìm phòng Đà Nẵng à nhầm Nha Trang cho 2 người"
+  );
+  assert.equal(cityPivot.hotel_city, "Khanh Hoa");
+  assert.equal(cityPivot.so_khach, 2);
+
+  const slotPreservePivot = await internals.extractFiltersFromMessage(
+    "Tìm phòng Đà Nẵng cho 2 người từ 1 triệu đến 2 triệu à quên 4 người dưới 800 ngàn"
+  );
+  assert.equal(slotPreservePivot.hotel_city, "Da Nang");
+  assert.equal(slotPreservePivot.so_khach, 4);
+  assert.equal(slotPreservePivot.gia_den, 800_000);
+  assert.equal(slotPreservePivot.gia_tu, undefined);
+
+  const inlineNotXButY = await internals.extractFiltersFromMessage(
+    "Tìm phòng không phải Đà Nẵng mà là Vũng Tàu cuối tuần này"
+  );
+  assert.equal(inlineNotXButY.hotel_city, "Ba Ria - Vung Tau");
+
+  const trailingNotX = await internals.extractFiltersFromMessage(
+    "Tìm phòng Đà Lạt chứ không phải Đà Nẵng cho 2 vợ chồng"
+  );
+  assert.equal(trailingNotX.hotel_city, "Lam Dong");
+  assert.equal(trailingNotX.so_khach, 2);
+
+  assert.equal(splitSelfCorrectionSegments("A à nhầm B thôi đổi sang C").length, 3);
+});
+
+test("extractFiltersFromMessage computes composite family/couple/solo guest counts and Southern budgets", async (t) => {
+  const service = new AIService();
+  const internals = service as unknown as Internals;
+  t.mock.method(internals, "getKnownCities", async () => ["Da Nang", "Kien Giang"]);
+
+  const adultsAndChild = await internals.extractFiltersFromMessage(
+    "Tìm phòng Phú Quốc cho 2 người lớn 1 trẻ em dưới nửa triệu"
+  );
+  assert.equal(adultsAndChild.hotel_city, "Kien Giang");
+  assert.equal(adultsAndChild.so_khach, 3);
+  assert.equal(adultsAndChild.gia_den, 500_000);
+
+  const coupleAndTwoKids = await internals.extractFiltersFromMessage(
+    "Tìm phòng Đà Nẵng cho hai vợ chồng và hai bé từ 500 ngàn đến 1 triệu rưỡi"
+  );
+  assert.equal(coupleAndTwoKids.so_khach, 4);
+  assert.equal(coupleAndTwoKids.gia_tu, 500_000);
+  assert.equal(coupleAndTwoKids.gia_den, 1_500_000);
+
+  const twoCouples = await internals.extractFiltersFromMessage("Đặt phòng cho hai cặp vợ chồng");
+  assert.equal(twoCouples.so_khach, 4);
+
+  const soloTrip = await internals.extractFiltersFromMessage("Tìm phòng công tác một mình dưới hai mươi lăm ngàn");
+  assert.equal(soloTrip.so_khach, 1);
+  assert.equal(soloTrip.gia_den, 25_000);
+});
+
+test("parseVietnameseDateRange and extractFiltersFromMessage support spoken Vietnamese dates and holidays", async (t) => {
+  const ref = dayjs("2026-12-07");
+  const chapRange = parseVietnameseDateRange("từ ngày mười lăm đến ngày mười tám tháng chạp", ref);
+  assert.deepEqual(chapRange, { checkin: "2026-12-15", checkout: "2026-12-18" });
+
+  const giengDate = parseVietnameseDateRange("ngày mùng năm tháng giêng ở ba đêm", ref);
+  assert.deepEqual(giengDate, { checkin: "2027-01-05", checkout: "2027-01-08" });
+
+  const service = new AIService();
+  const internals = service as unknown as Internals;
+  t.mock.method(internals, "getKnownCities", async () => ["Lam Dong"]);
+
+  const noel = await internals.extractFiltersFromMessage("Tìm phòng Đà Lạt dịp Noel cho cặp đôi");
+  assert.ok(noel.ngay_nhan?.endsWith("-12-24"));
+  assert.ok(noel.ngay_tra?.endsWith("-12-26"));
+  assert.equal(noel.so_khach, 2);
+});
+
+test("matchServiceRequests handles teen/tens spoken quantities and mid-sentence service self-corrections", () => {
+  const catalog: ServiceCatalogItem[] = [
+    { id: 1, tenDichVu: "Buffet ăn sáng", giaDichVu: 120000 },
+    { id: 3, tenDichVu: "Đưa đón sân bay", giaDichVu: 250000 }
+  ];
+
+  const twelveBreakfasts = matchServiceRequests("Cho đoàn thêm mười hai suất ăn sáng", catalog);
+  assert.equal(twelveBreakfasts.matches[0]?.quantity, 12);
+
+  const corrected = matchServiceRequests(
+    "Thêm 4 suất ăn sáng à nhầm 2 suất ăn sáng và một chuyến xe đón sân bay",
+    catalog
+  );
+  const byId = new Map(corrected.matches.map((m) => [m.service_id, m.quantity]));
+  assert.equal(byId.get(1), 2);
+  assert.equal(byId.get(3), 1);
 });

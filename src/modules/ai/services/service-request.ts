@@ -1,3 +1,5 @@
+import { splitSelfCorrectionSegments } from "./spoken-self-correction";
+
 export type ServiceCatalogItem = { id: number; tenDichVu: string; giaDichVu?: number };
 export type ServiceRequestItem = { service_id: number; quantity: number };
 export type ResolvedServiceRequest = ServiceRequestItem & { name: string; price: number };
@@ -8,8 +10,29 @@ export type ServiceRequestMatch = {
   clearAll: boolean;
 };
 
+const NUMBER_WORDS: Record<string, number> = {
+  mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5,
+  sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10
+};
+
+const TENS_WORDS: Record<string, number> = {
+  hai: 20, ba: 30, bon: 40, tu: 40, nam: 50
+};
+
+function expandSpokenQuantities(normSpaces: string): string {
+  return normSpaces
+    .replace(/ mot (?:cap|doi) /g, " 2 ")
+    .replace(/ (hai|ba|bon|tu|nam) muoi (mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin) /g, (_, tens, ones) =>
+      ` ${(TENS_WORDS[tens] || 20) + (NUMBER_WORDS[ones] || 0)} `
+    )
+    .replace(/ (hai|ba|bon|tu|nam) muoi /g, (_, tens) => ` ${TENS_WORDS[tens] || 20} `)
+    .replace(/ muoi (mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin) /g, (_, ones) =>
+      ` ${10 + (NUMBER_WORDS[ones] || 0)} `
+    );
+}
+
 export function normalizeServiceText(value: string): string {
-  return ` ${String(value || "")
+  const base = ` ${String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
@@ -18,6 +41,7 @@ export function normalizeServiceText(value: string): string {
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()} `;
+  return expandSpokenQuantities(base);
 }
 
 /**
@@ -48,16 +72,12 @@ const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
 
 const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khoi|bo|huy|ko can|ko|khong)\s+(?:them\s+|dich vu\s+|dat\s+)?$/;
 const QUESTION = /(?: co | bao nhieu | gia ).*(?: khong| ko| chua| bao nhieu| nhu the nao| the nao)\s*$/;
-const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin) /;
+const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin|doi|sua|tang|giam) /;
 const CLEAR_ALL = / (?:bo|huy|khong can|khong lay|khoi|xoa) (?:het |tat ca |cac )?(?:dich vu|dv)(?: di kem| them)? /;
-const NUMBER_WORDS: Record<string, number> = {
-  mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5,
-  sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10
-};
 const NUM_WORD_PAT = String.raw`(?:\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)`;
-const UNIT = String.raw`(?:suat|xuat|lan|phan|chai|cai|bo|goi|nguoi|chiec|chuyen|luot|ve|buoi|ly|coc|tui)`;
+const UNIT = String.raw`(?:suat|xuat|lan|phan|chai|cai|bo|goi|nguoi|chiec|chuyen|luot|ve|buoi|ly|coc|tui|cap|doi)`;
 const QTY_BEFORE = new RegExp(String.raw`(${NUM_WORD_PAT})\s+(?:${UNIT}\s+)?(?:dich vu\s+)?$`);
-const QTY_AFTER = new RegExp(String.raw`^\s*(?:x\s*|so luong\s*|voi\s*)?(${NUM_WORD_PAT})\s+${UNIT}\b|^\s*(?:x\s*|so luong\s*)(${NUM_WORD_PAT})\b|^\s+(${NUM_WORD_PAT})(?=\s*(?:$|,|va\b|voi\b))`);
+const QTY_AFTER = new RegExp(String.raw`^\s*(?:x\s*|so luong\s*|voi\s*|thanh\s*|sang\s*|len\s*|con\s*)?(${NUM_WORD_PAT})\s+${UNIT}\b|^\s*(?:x\s*|so luong\s*|thanh\s*|len\s*|con\s*)(${NUM_WORD_PAT})\b|^\s+(${NUM_WORD_PAT})(?=\s*(?:$|,|va\b|voi\b))`);
 
 function readQuantity(before: string, after: string): number {
   const prefix = before.slice(-28);
@@ -78,13 +98,12 @@ function tokenOverlap(text: string, name: string): number {
   return score;
 }
 
-/** Finds which catalog services a chat message asks for (or cancels), with quantities. */
-export function matchServiceRequests(message: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
-  const text = normalizeServiceText(message);
+function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
+  const text = normalizeServiceText(segment);
   const result: ServiceRequestMatch = { matches: [], removedIds: [], clearAll: CLEAR_ALL.test(text) };
   if (!catalog.length) return result;
   // "Khách sạn có spa không?" is a question, not an order.
-  const asksOnly = (QUESTION.test(text) || String(message).trim().endsWith("?")) && !REQUEST_VERB.test(text);
+  const asksOnly = (QUESTION.test(text) || String(segment).trim().endsWith("?")) && !REQUEST_VERB.test(text);
   if (asksOnly) return result;
 
   const named = catalog.map((item) => ({ item, name: normalizeServiceText(item.tenDichVu) }));
@@ -127,6 +146,37 @@ export function matchServiceRequests(message: string, catalog: ServiceCatalogIte
     else result.matches.push({ service_id: serviceId, quantity: value.quantity });
   }
   return result;
+}
+
+/** Finds which catalog services a chat message asks for (or cancels), with quantities and self-correction support. */
+export function matchServiceRequests(message: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
+  const segments = splitSelfCorrectionSegments(message);
+  if (segments.length <= 1) {
+    return matchSingleServiceSegment(segments[0] ?? message, catalog);
+  }
+  const merged = new Map<number, number>();
+  const removed = new Set<number>();
+  let clearAll = false;
+  for (const seg of segments) {
+    const sub = matchSingleServiceSegment(seg, catalog);
+    if (sub.clearAll) {
+      merged.clear();
+      clearAll = true;
+    }
+    for (const rId of sub.removedIds) {
+      merged.delete(rId);
+      removed.add(rId);
+    }
+    for (const item of sub.matches) {
+      removed.delete(item.service_id);
+      merged.set(item.service_id, item.quantity);
+    }
+  }
+  return {
+    matches: [...merged.entries()].map(([service_id, quantity]) => ({ service_id, quantity })),
+    removedIds: [...removed],
+    clearAll
+  };
 }
 
 /** Combines what the guest asked earlier in the chat with the newest message. */

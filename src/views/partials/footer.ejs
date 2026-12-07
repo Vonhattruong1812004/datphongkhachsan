@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento5" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento6" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -298,9 +298,19 @@
       return touched;
     }
 
-    function captureGuestContactFromText(rawText) {
-      const raw = String(rawText || "").trim();
-      if (!raw) return false;
+    function captureGuestContactFromText(rawInputText) {
+      const rawFull = String(rawInputText || "").trim();
+      if (!rawFull) return false;
+      const pivotRe = /\s*(?:[,;.-]\s*)?(?:^|(?<=[\s,;.!?()\-:]))(?:à\s+nhầm|a\s+nham|à\s+quên|a\s+quen|nhầm\s+rồi|nói\s+nhầm|ý\s+mình\s+là|ý\s+tôi\s+là|sửa\s+lại\s+thành|sửa\s+lại\s+là|thôi\s+đổi\s+sang|thôi\s+đổi\s+thành)(?=$|[\s,;.!?()\-:])\s*(?:[,;:-]\s*)?/iu;
+      const segments = rawFull.split(pivotRe).map((s) => s.trim()).filter(Boolean);
+      if (segments.length > 1) {
+        let anySegChanged = false;
+        for (const seg of segments) {
+          if (captureGuestContactFromText(seg)) anySegChanged = true;
+        }
+        return anySegChanged;
+      }
+      const raw = rawFull;
       const next = { ...readGuestContact() };
       let changed = false;
 
@@ -1914,6 +1924,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento5" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento6" defer></script><% } %>
 </body>
 </html>

@@ -2,14 +2,51 @@ import dayjs, { type Dayjs } from "dayjs";
 
 export type ParsedDateRange = { checkin: string; checkout: string | null };
 
-/** Lowercase, strip Vietnamese accents so "Tháng 12" and "thang 12" match the same rules. */
+const SPOKEN_DATE_ONES: Record<string, number> = {
+  mot: 1, nhat: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5,
+  sau: 6, bay: 7, tam: 8, chin: 9
+};
+
+/** Lowercase, strip Vietnamese accents, and convert spoken date numbers ("mùng năm tháng giêng", "ngày mười lăm tháng chạp") into digits. */
 export function normalizeDateText(value: string): string {
-  return value
+  let s = value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
     .replace(/Đ/g, "D")
     .toLowerCase();
+
+  // Traditional Vietnamese month names & mid-month "rằm"
+  s = s
+    .replace(/\bthang\s+gieng\b/g, "thang 1")
+    .replace(/\bthang\s+chap\b/g, "thang 12")
+    .replace(/\bthang\s+tu\b/g, "thang 4")
+    .replace(/\bram\s+thang\b/g, "ngay 15 thang");
+
+  // Compound numbers 20..31 & 10..19
+  s = s.replace(/\b(hai|ba)\s+muoi\s+(mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, (_, tens, ones) => {
+    const base = tens === "ba" ? 30 : 20;
+    return String(base + (SPOKEN_DATE_ONES[ones] || 0));
+  });
+  s = s.replace(/\b(hai|ba)\s+muoi\b/g, (_, tens) => (tens === "ba" ? "30" : "20"));
+  s = s.replace(/\bmuoi\s+(mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, (_, ones) => {
+    return String(10 + (SPOKEN_DATE_ONES[ones] || 0));
+  });
+  s = s.replace(/(?<=\b(?:ngay|mung|thang|den|toi|trong|o)\s)muoi\b/g, "10");
+  s = s.replace(/\bmuoi(?=\s*(?:ngay|dem|thang)\b)/g, "10");
+
+  // Single-digit spoken numbers strictly in date/duration context (never touch standalone "tu" = "từ")
+  s = s.replace(/(?<=\b(?:ngay|mung|thang)\s)(mot|nhat|hai|ba|bon|tu|nam|sau|bay|tam|chin)\b/g, (_, w) =>
+    String(SPOKEN_DATE_ONES[w] || w)
+  );
+  s = s.replace(/(?<=\b(?:den|toi)\s)(mot|hai|ba|bon|nam|sau|bay|tam|chin)\b(?=\s*(?:thang|\/|\d))/g, (_, w) =>
+    String(SPOKEN_DATE_ONES[w] || w)
+  );
+  s = s.replace(/\b(mot|hai|ba|bon|nam|sau|bay|tam|chin)\b(?=\s*(?:ngay|dem)\b)/g, (_, w) =>
+    String(SPOKEN_DATE_ONES[w] || w)
+  );
+
+  return s;
 }
 
 const SEP = String.raw`(?:\s*thang\s*|\s*\/\s*|\s*-\s*(?=\d{1,2}\s*(?:-|\/|nam)\s*\d{4}))`;
@@ -158,6 +195,12 @@ export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()):
       ? sameMonth
       : buildDate(day, checkin.add(1, "month").month() + 1, checkin.add(1, "month").year());
     return format({ checkin, checkout });
+  }
+
+  const trailingDuration = rest.match(/^\s*(?:,\s*)?(?:o|luu\s*tru|trong|keo\s*dai)?\s*(\d{1,2})\s*(?:ngay|dem)\b/);
+  if (trailingDuration) {
+    const span = Math.max(1, Number(trailingDuration[1]));
+    return format({ checkin, checkout: checkin.add(span, "day") });
   }
 
   return format({ checkin, checkout: null });

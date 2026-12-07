@@ -5,6 +5,7 @@
   const ACTIVE_KEY = "bento_voice_active_v1";
   const MUTE_KEY = "bento_voice_muted_v1";
   const MIN_KEY = "bento_voice_minimized_v1";
+  const RATE_KEY = "bento_voice_rate_v1";
   const EDIT_TARGET_KEY = "bento_voice_edit_target_v1";
   const PREV_ROOM_KEY = "bento_voice_prev_room_v1";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -53,6 +54,32 @@
       .toLowerCase()
       .replace(/\s+/g, " ")
       .trim();
+  }
+
+  const CLIENT_WB_START = String.raw`(?:^|(?<=[\s,;.!?()\-:]))`;
+  const CLIENT_WB_END = String.raw`(?=$|[\s,;.!?()\-:])`;
+  const CLIENT_INLINE_NEGATION_RE = new RegExp(
+    String.raw`${CLIENT_WB_START}(?:không\s+phải|khong\s+phai|chứ\s+đừng\s+lấy|đừng\s+lấy|dung\s+lay)\s+([^,;.!?]{1,42}?)\s+(?:mà\s+là|ma\s+la|mà\s+lấy|ma\s+lay|mà\s+chọn|ma\s+chon|mà\s+ở|ma\s+o|mà|ma)${CLIENT_WB_END}\s*`,
+    "giu"
+  );
+  const CLIENT_TRAILING_NOT_RE = new RegExp(
+    String.raw`\s*,?\s*${CLIENT_WB_START}(?:chứ\s+không\s+phải|chu\s+khong\s+phai|không\s+phải\s+ở|khong\s+phai\s+o)\s+([^,;.!?]{1,36}?)(?=\s+(?:cho|từ|tu|vào|vao|ngày|ngay|mùng|mung|dưới|duoi|trên|tren|tầm|tam|khoảng|khoang|với|voi|kèm|kem|thêm|them)${CLIENT_WB_END}|[,;.!?]|$)`,
+    "giu"
+  );
+  const CLIENT_PIVOT_RE = new RegExp(
+    String.raw`\s*(?:[,;.-]\s*)?${CLIENT_WB_START}(?:à\s+nhầm|a\s+nham|ơ\s+nhầm|o\s+nham|à\s+quên|a\s+quen|à\s+lộn|a\s+lon|nhầm\s+rồi|nham\s+roi|nói\s+nhầm|noi\s+nham|nói\s+lộn|noi\s+lon|ý\s+mình\s+là|y\s+minh\s+la|ý\s+tôi\s+là|y\s+toi\s+la|ý\s+em\s+là|y\s+em\s+la|sửa\s+lại\s+thành|sua\s+lai\s+thanh|sửa\s+lại\s+là|sua\s+lai\s+la|thôi\s+đổi\s+sang|thoi\s+doi\s+sang|thôi\s+đổi\s+thành|thoi\s+doi\s+thanh|thôi\s+lấy|thoi\s+lay|đổi\s+ý\s+sang|doi\s+y\s+sang)${CLIENT_WB_END}\s*(?:[,;:-]\s*)?`,
+    "iu"
+  );
+
+  function splitClientSelfCorrectionSegments(rawText) {
+    const cleaned = String(rawText || "")
+      .replace(CLIENT_INLINE_NEGATION_RE, " ")
+      .replace(CLIENT_TRAILING_NOT_RE, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return [];
+    const parts = cleaned.split(CLIENT_PIVOT_RE).map((p) => p.trim()).filter(Boolean);
+    return parts.length ? parts : [cleaned];
   }
 
   function escapeHtml(value) {
@@ -159,6 +186,7 @@
 
   function parseSpokenBudgetVnd(rawText, normText) {
     const expanded = replaceSpokenNumbersInText(normText);
+    if (/\b(?:nua)\s*(?:trieu|cu)\b/.test(expanded)) return 500000;
     const shortM = expanded.match(/\b(\d{1,2})\s*(?:tr|trieu|cu)\s*(ruoi|\d{1,3})\b/);
     if (shortM) {
       const whole = Number(shortM[1]);
@@ -169,13 +197,13 @@
         : Number(tail) * 1000;
       return whole * 1000000 + extra;
     }
-    const unitM = String(rawText || "").match(/(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|cu|k|nghìn|nghin|cành|canh|xị|xi)\b/i)
-      || expanded.match(/\b(\d+(?:[.,]\d+)?)\s*(tr|trieu|cu|k|nghin|canh|xi)\b/);
+    const unitM = String(rawText || "").match(/(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|cu|k|nghìn|nghin|ngàn|ngan|cành|canh|xị|xi)\b/i)
+      || expanded.match(/\b(\d+(?:[.,]\d+)?)\s*(tr|trieu|cu|k|nghin|ngan|canh|xi)\b/);
     if (unitM) {
       const n = Number(String(unitM[1]).replace(",", "."));
       const u = normalizeVi(unitM[2]);
       if (["tr", "trieu", "cu"].includes(u)) return Math.round(n * 1000000);
-      if (["k", "nghin", "canh"].includes(u)) return Math.round(n * 1000);
+      if (["k", "nghin", "ngan", "canh"].includes(u)) return Math.round(n * 1000);
       if (u === "xi") return Math.round(n * 100000);
     }
     return 0;
@@ -229,7 +257,28 @@
     return `${num} đồng`;
   }
 
-  // Normalizes abbreviations, dates, currencies, and symbols into smooth spoken Vietnamese
+  const VI_DIGIT_WORDS = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+
+  function speakDigitGroups(digitsStr, groupSizes) {
+    const clean = String(digitsStr || "").replace(/\D/g, "");
+    if (!clean) return "";
+    const groups = [];
+    let cursor = 0;
+    for (const size of groupSizes) {
+      if (cursor >= clean.length) break;
+      groups.push(clean.slice(cursor, cursor + size));
+      cursor += size;
+    }
+    while (cursor < clean.length) {
+      groups.push(clean.slice(cursor, cursor + 3));
+      cursor += 3;
+    }
+    return groups
+      .map((grp) => grp.split("").map((ch) => VI_DIGIT_WORDS[Number(ch)] ?? ch).join(" "))
+      .join(", ");
+  }
+
+  // Normalizes abbreviations, dates, currencies, phone/CCCD digit groups, and codes into smooth spoken Vietnamese
   function humanizeForVietnameseTts(rawText) {
     let s = String(rawText || "")
       .replace(/[*#`_~•]/g, " ")
@@ -250,6 +299,15 @@
         const numeric = Number(String(numStr).replace(/\./g, ""));
         return formatSpokenVnd(numeric) || `${numStr} đồng`;
       })
+      // Booking & transfer codes (GD-1234, BENTO123456) -> clear character-by-character digits
+      .replace(/\bGD-(\d{2,10})\b/gi, (_, numPart) => `G D, ${speakDigitGroups(numPart, [4, 3, 3])}`)
+      .replace(/\bBENTO(\d{3,12})\b/gi, (_, numPart) => `Bento, ${speakDigitGroups(numPart, [4, 4, 4])}`)
+      // 12-digit CCCD -> 3-3-3-3 natural spoken cadence
+      .replace(/(?<!\d)(\d{12})(?!\d)/g, (_, d12) => speakDigitGroups(d12, [3, 3, 3, 3]))
+      // 10-digit Vietnamese phone numbers -> 4-3-3 natural spoken cadence (never read as hundreds of millions!)
+      .replace(/(?<!\d)(0[235789]\d{8})(?!\d)/g, (_, ph10) => speakDigitGroups(ph10, [4, 3, 3]))
+      // 9-digit CMND -> 3-3-3 spoken cadence
+      .replace(/(?<!\d)(\d{9})(?!\d)/g, (_, d9) => speakDigitGroups(d9, [3, 3, 3]))
       .replace(/;\s*/g, ", ")
       .replace(/\.\s*\./g, ".")
       .replace(/\s+/g, " ")
@@ -304,13 +362,17 @@
     }
 
     // Never replace unaccented "tu" ("từ") as 4
-    let expanded = replaceSpokenNumbersInText(normText);
+    let expanded = replaceSpokenNumbersInText(normText)
+      .replace(/\bthang\s+gieng\b/g, "thang 1")
+      .replace(/\bthang\s+chap\b/g, "thang 12")
+      .replace(/\bthang\s+tu\b/g, "thang 4")
+      .replace(/\bram\s+thang\b/g, "ngay 15 thang");
     expanded = expanded.replace(
       /\b(mot|hai|ba|bon|nam|lam|sau|bay|tam|chin)\b(?=\s*(?:ngay|dem|tuan)\b)/g,
       (m) => String(SPOKEN_SMALL_NUMBERS[m] || m)
     );
     expanded = expanded.replace(
-      /(?<=\b(?:ngay|mung|tu|den|toi)\s)(mot|hai|ba|bon|nam|lam|sau|bay|tam|chin)\b/g,
+      /(?<=\b(?:ngay|mung|thang|tu|den|toi)\s)(mot|hai|ba|bon|nam|lam|sau|bay|tam|chin)\b/g,
       (m) => String(SPOKEN_SMALL_NUMBERS[m] || m)
     );
 
@@ -385,22 +447,38 @@
       }
     }
 
-    if (/\b(hom nay)\b/.test(expanded) && /\b(nhan phong|dat phong|o|dem)\b/.test(expanded)) {
+    if (/\b(toi nay|dem nay)\b/.test(expanded) || (/\b(hom nay)\b/.test(expanded) && /\b(nhan phong|dat phong|o|dem)\b/.test(expanded))) {
       const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
       const nights = nightsMatch ? Math.max(1, Number(nightsMatch[1])) : 1;
       return { checkin: toIsoDate(today), checkout: toIsoDate(addDays(today, nights)) };
     }
-    if (/\b(ngay mai)\b/.test(expanded)) {
+    if (/\b(ngay mai|toi mai|dem mai|bua mai)\b/.test(expanded)) {
       const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
       const nights = nightsMatch ? Math.max(1, Number(nightsMatch[1])) : 1;
       const ci = addDays(today, 1);
       return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nights)) };
     }
-    if (/\b(ngay kia|ngay mot)\b/.test(expanded)) {
+    if (/\b(ngay kia|ngay mot|bua kia)\b/.test(expanded)) {
       const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
       const nights = nightsMatch ? Math.max(1, Number(nightsMatch[1])) : 1;
       const ci = addDays(today, 2);
       return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nights)) };
+    }
+    const namedHolidayM = expanded.match(/\b(noel|giang sinh|tet duong lich|tet tay|valentine|le tinh nhan|quoc khanh|le 30\/4|dip 30\/4|giai phong)\b/);
+    if (namedHolidayM) {
+      const hMap = {
+        noel: [12, 24, 2], "giang sinh": [12, 24, 2],
+        "tet duong lich": [1, 1, 2], "tet tay": [1, 1, 2],
+        valentine: [2, 14, 1], "le tinh nhan": [2, 14, 1],
+        "quoc khanh": [9, 2, 3],
+        "le 30/4": [4, 30, 3], "dip 30/4": [4, 30, 3], "giai phong": [4, 30, 3]
+      };
+      const [hMon, hDay, defNights] = hMap[namedHolidayM[1]] || [];
+      if (hMon) {
+        const ci = resolveMonthDay(hDay, hMon, 0);
+        const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
+        if (ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nightsMatch ? Math.max(1, Number(nightsMatch[1])) : defNights)) };
+      }
     }
     if (/\b(cuoi tuan nay)\b/.test(expanded)) {
       const daysUntilSat = (6 - today.getDay() + 7) % 7 || 7;
@@ -702,6 +780,7 @@
       </div>
       <div class="bento-voice-hud__tools">
         <button type="button" class="bento-voice-skip" id="bentoVoiceSkipSpeakBtn" hidden title="Ngắt lời để bạn nói ngay (Phím cách Space)">⏹ Dừng nói · Trả lời</button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceReplayBtn" title="Nghe lại câu hướng dẫn vừa rồi (Nói: Nhắc lại)" aria-label="Nghe lại câu vừa rồi">↺</button>
         <button type="button" class="bento-voice-tool" id="bentoVoiceCmdToggleBtn" title="Gõ nhanh câu lệnh cho Trợ lý Bento" aria-label="Gõ câu lệnh nhanh">⌨</button>
         <button type="button" class="bento-voice-tool" id="bentoVoiceMuteBtn" title="Bật/tắt giọng đọc phản hồi" aria-label="Bật hoặc tắt giọng đọc">🔊</button>
         <button type="button" class="bento-voice-tool" id="bentoVoiceMinBtn" title="Thu gọn / Mở rộng thanh Trợ lý Bento" aria-label="Thu gọn hoặc mở rộng">–</button>
@@ -725,6 +804,7 @@
   const subEl = document.getElementById("bentoVoiceSub");
   const roomCardEl = document.getElementById("bentoVoiceRoomCard");
   const skipSpeakBtn = document.getElementById("bentoVoiceSkipSpeakBtn");
+  const replayBtn = document.getElementById("bentoVoiceReplayBtn");
   const cmdToggleBtn = document.getElementById("bentoVoiceCmdToggleBtn");
   const quickFormEl = document.getElementById("bentoVoiceQuickForm");
   const quickInputEl = document.getElementById("bentoVoiceQuickInput");
@@ -736,7 +816,10 @@
   // ── Runtime State & Dialogue Memory ─────────────────────────────────────────
   let isActive = sessionStorage.getItem(ACTIVE_KEY) === "1";
   let isMuted = localStorage.getItem(MUTE_KEY) === "1";
-  let isMinimized = sessionStorage.getItem(MIN_KEY) === "1";
+  let isMinimized = localStorage.getItem(MIN_KEY) === "1";
+  const savedRate = Number(localStorage.getItem(RATE_KEY));
+  let voiceRate = Number.isFinite(savedRate) && savedRate >= 0.75 && savedRate <= 1.35 ? savedRate : 1.03;
+  let lastSpokenPayload = { raw: "", display: "" };
   let state = "idle"; // idle | listening | thinking | speaking | paused
   let recognition = null;
   let audioContext = null;
@@ -1174,9 +1257,32 @@
     checkSilent();
   }
 
+  function setVoiceRate(nextRate) {
+    voiceRate = Math.max(0.75, Math.min(1.35, Number(nextRate) || 1.03));
+    try {
+      localStorage.setItem(RATE_KEY, voiceRate.toFixed(2));
+    } catch {}
+    return voiceRate;
+  }
+
+  function replayLastSpeech() {
+    if (!lastSpokenPayload.raw) {
+      speak("Hiện chưa có câu hướng dẫn trước đó để nhắc lại. Bạn hãy nói nhu cầu tìm phòng hoặc câu hỏi nhé!", { skipHistory: true });
+      return true;
+    }
+    speak(lastSpokenPayload.raw, {
+      displayText: lastSpokenPayload.display || lastSpokenPayload.raw,
+      skipHistory: true
+    });
+    return true;
+  }
+
   function speak(text, options = {}) {
     const rawClean = String(text || "").replace(/[*#`_~•]/g, " ").replace(/\s+/g, " ").trim();
     const displayClean = String(options.displayText || rawClean).replace(/\.\s*\./g, ".").replace(/\s+/g, " ").trim();
+    if (rawClean && !options.skipHistory && !options.isIdleCheckIn) {
+      lastSpokenPayload = { raw: rawClean, display: displayClean || rawClean };
+    }
 
     cancelAllSpeech();
     const token = speakSeq;
@@ -1245,7 +1351,7 @@
       const chunkText = chunks[chunkIdx++];
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = "vi-VN";
-      utterance.rate = 1.04;
+      utterance.rate = voiceRate;
       utterance.pitch = 1.01;
       if (viVoice) utterance.voice = viVoice;
 
@@ -1566,6 +1672,15 @@
     const fCheckin = form.querySelector('[name="ngay_nhan"]');
     const fCheckout = form.querySelector('[name="ngay_tra"]');
     const fPromo = form.querySelector('[name="ma_km"]');
+    const fExistingCustomer = form.querySelector('[name="use_existing_customer"]');
+
+    if (fExistingCustomer && /\b(da tung dat|tung dat phong|khach cu|lay thong tin cu)\b/.test(normText)) {
+      fExistingCustomer.checked = true;
+      fExistingCustomer.dispatchEvent(new Event("change", { bubbles: true }));
+      flashElement(fExistingCustomer);
+      speak("Đã bật tùy chọn khách từng đặt phòng để tự động đồng bộ hồ sơ khách hàng cũ của bạn!");
+      return true;
+    }
 
     // 0a. Courtesy "Wait a moment"
     if (/^(cho minh|doi minh|cho chut|doi chut|doi xiu|cho xiu|tu tu|de minh tim|de toi tim)(\s+(nhe|nha|chut|xiu|cccd|so dien thoai))?$/.test(normText)) {
@@ -1651,7 +1766,12 @@
     }
 
     // 1. Quick Demo Auto-Fill Command (supports chained "điền mẫu rồi tiếp tục luôn"!)
-    const wantsChainedSubmit = /\b(tiep tuc|xem tong tien|kiem tra don|hoan tat|xong roi|lay ma qr|dat coc|qua buoc tiep|luu cap nhat|luu don)\b/.test(normText);
+    const isPolicyOrQuestion =
+      /\?$/.test(String(rawText || "").trim()) ||
+      /\b(bao nhieu|may phan tram|may gio|nhu the nao|the nao|la sao|chinh sach|hoan coc|hoan tien|mat coc|co phai|co can)\b/.test(normText);
+    const wantsChainedSubmit =
+      !isPolicyOrQuestion &&
+      /\b(tiep tuc|xem tong tien|kiem tra don|hoan tat|xong roi|lay ma qr|dat coc|qua buoc tiep|luu cap nhat|luu don)\b/.test(normText);
 
     if (/\b(dien thong tin mau|dien mau|dien nhanh|tu dien thong tin|dung thong tin mau|dien giup toi|dien ho toi)\b/.test(normText)) {
       const suffix6 = String(Math.floor(100000 + (Date.now() % 899999)));
@@ -1695,49 +1815,11 @@
       return true;
     }
 
-    // ── COMPOUND MULTI-SLOT EXTRACTION PASS ───────────────────────────────────
-    const filledLabels = [];
+    // ── COMPOUND MULTI-SLOT EXTRACTION PASS (WITH MID-SENTENCE SELF-CORRECTION) ─
+    const labelMap = new Map();
+    const serviceLabelSet = new Set();
     let capacityWarning = "";
-    const expandedNorm = replaceSpokenNumbersInText(normText);
-
-    // A. Multi-room checkbox selection on multi.ejs ("chọn phòng 1 và phòng 2", "chọn 2 phòng đầu", "bỏ chọn hết phòng")
-    if (form.id === "multiBookingForm") {
-      const roomChecks = Array.from(form.querySelectorAll("input[data-room-id]"));
-      if (roomChecks.length > 0) {
-        if (/\b(bo chon het|bo chon tat ca|xoa chon)\s+phong\b/.test(expandedNorm)) {
-          roomChecks.forEach((c) => {
-            c.checked = false;
-            c.dispatchEvent(new Event("change", { bubbles: true }));
-          });
-          filledLabels.push("bỏ chọn tất cả phòng");
-        } else {
-          const firstNMatch = expandedNorm.match(/\bchon\s+(\d{1,2})\s+phong\s+dau\b/);
-          if (firstNMatch) {
-            const count = Math.min(roomChecks.length, Math.max(1, Number(firstNMatch[1])));
-            roomChecks.slice(0, count).forEach((c) => {
-              c.checked = true;
-              c.dispatchEvent(new Event("change", { bubbles: true }));
-              flashElement(c.closest(".room-card") || c);
-            });
-            filledLabels.push(`chọn ${count} phòng đầu tiên`);
-          }
-          const multiRoomNums = [...expandedNorm.matchAll(/\b(bo chon|chon|them)\s+phong\s+(?:so\s+|thu\s+)?(\d{1,2})(?:\s*(?:va|,)\s*(?:phong\s+(?:so\s+|thu\s+)?)?(\d{1,2}))?/g)];
-          for (const m of multiRoomNums) {
-            const uncheck = m[1].includes("bo");
-            const indices = [Number(m[2]), m[3] ? Number(m[3]) : 0].filter((n) => n > 0);
-            for (const rawIdx of indices) {
-              const targetCheck = roomChecks[rawIdx - 1];
-              if (targetCheck) {
-                targetCheck.checked = !uncheck;
-                targetCheck.dispatchEvent(new Event("change", { bubbles: true }));
-                flashElement(targetCheck.closest(".room-card") || targetCheck);
-                filledLabels.push(`${uncheck ? "bỏ chọn" : "chọn"} ${targetCheck.dataset.roomName || `phòng số ${rawIdx}`}`);
-              }
-            }
-          }
-        }
-      }
-    }
+    let lastTouchedSlot = "";
 
     // B. Field Clearing ("xóa ô email", "xóa số điện thoại", "xóa họ tên")
     if (/\b(xoa|lam trong)\s+(?:o\s+)?(ho ten|ten nguoi nhan)\b/.test(normText) && fName) {
@@ -1765,163 +1847,268 @@
       return true;
     }
 
-    // C. Stay Dates (combines seamlessly with contact & services!)
-    const parsedDates = parseNaturalStayDates(rawText, normText, fCheckin?.value || "");
-    if (parsedDates && fCheckin && fCheckout) {
-      setInputValue(fCheckin, parsedDates.checkin);
-      setInputValue(fCheckout, parsedDates.checkout);
-      const nights = diffNights(parsedDates.checkin, parsedDates.checkout);
-      filledLabels.push(`lịch ở ${formatViDateLabel(parsedDates.checkin)} → ${formatViDateLabel(parsedDates.checkout)} (${nights} đêm)`);
-    }
+    const correctionSegments = splitClientSelfCorrectionSegments(rawText);
+    for (let segIdx = 0; segIdx < correctionSegments.length; segIdx += 1) {
+      const segRaw = correctionSegments[segIdx];
+      const segNorm = normalizeVi(segRaw);
+      const segExpanded = replaceSpokenNumbersInText(segNorm);
+      const isRepairFollowup = segIdx > 0;
+      const prevSegSlot = lastTouchedSlot;
+      let segFilledCount = 0;
 
-    // D. Services (multi-service silent extraction!)
-    if (!/\b(co dich vu gi|nhung dich vu nao|danh sach dich vu)\b/.test(normText)) {
-      const svcApplied = tryMatchAndApplyDomServices(rawText, normText, true);
-      if (Array.isArray(svcApplied) && svcApplied.length > 0) {
-        filledLabels.push(...svcApplied);
+      // A. Multi-room checkbox selection on multi.ejs
+      if (form.id === "multiBookingForm") {
+        const roomChecks = Array.from(form.querySelectorAll("input[data-room-id]"));
+        if (roomChecks.length > 0) {
+          if (/\b(bo chon het|bo chon tat ca|xoa chon)\s+phong\b/.test(segExpanded)) {
+            roomChecks.forEach((c) => {
+              c.checked = false;
+              c.dispatchEvent(new Event("change", { bubbles: true }));
+            });
+            labelMap.set("rooms", "bỏ chọn tất cả phòng");
+            segFilledCount += 1;
+          } else {
+            const firstNMatch = segExpanded.match(/\bchon\s+(\d{1,2})\s+phong\s+dau\b/);
+            if (firstNMatch) {
+              const count = Math.min(roomChecks.length, Math.max(1, Number(firstNMatch[1])));
+              roomChecks.slice(0, count).forEach((c) => {
+                c.checked = true;
+                c.dispatchEvent(new Event("change", { bubbles: true }));
+                flashElement(c.closest(".room-card") || c);
+              });
+              labelMap.set("rooms", `chọn ${count} phòng đầu tiên`);
+              segFilledCount += 1;
+            }
+            const multiRoomNums = [...segExpanded.matchAll(/\b(bo chon|chon|them)\s+phong\s+(?:so\s+|thu\s+)?(\d{1,2})(?:\s*(?:va|,)\s*(?:phong\s+(?:so\s+|thu\s+)?)?(\d{1,2}))?/g)];
+            const roomTexts = [];
+            for (const m of multiRoomNums) {
+              const uncheck = m[1].includes("bo");
+              const indices = [Number(m[2]), m[3] ? Number(m[3]) : 0].filter((n) => n > 0);
+              for (const rawIdx of indices) {
+                const targetCheck = roomChecks[rawIdx - 1];
+                if (targetCheck) {
+                  targetCheck.checked = !uncheck;
+                  targetCheck.dispatchEvent(new Event("change", { bubbles: true }));
+                  flashElement(targetCheck.closest(".room-card") || targetCheck);
+                  roomTexts.push(`${uncheck ? "bỏ chọn" : "chọn"} ${targetCheck.dataset.roomName || `phòng số ${rawIdx}`}`);
+                  segFilledCount += 1;
+                }
+              }
+            }
+            if (roomTexts.length) labelMap.set("rooms", roomTexts.join(", "));
+          }
+        }
       }
-    }
 
-    // E. Email
-    const emailMatch = rawText.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:là|:)?\s*(.+?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bhọ\s*tên\b|\bthêm\b|\bở\s*từ\b|\btừ\s*ngày\b|\btiếp\s*tục\b|\bxong\b|$))/i);
-    const bareEmailCandidate = !emailMatch && (/@|a\s*còng|a\s*cong|gmail\s*(?:chấm|cham|\.)\s*com/i.test(rawText))
-      ? parseSpokenEmail(rawText.split(/[,;]/).find((part) => /@|a\s*còng|a\s*cong|gmail/i.test(part)) || rawText)
-      : "";
-    const finalEmail = emailMatch?.[1] ? parseSpokenEmail(emailMatch[1]) : bareEmailCandidate;
-    if (finalEmail && fEmail) {
-      setInputValue(fEmail, finalEmail);
-      window.bentoGuestContact?.save?.({ email: finalEmail });
-      filledLabels.push(`email ${finalEmail}`);
-    }
-
-    // F. CCCD & Phone (supports compound sentence + repeated digits "hai số 8" + partial stitching!)
-    const cccdMatch = rawText.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:số\s*|là\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s.-]{8,75}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bđiện\s*thoại\b|\bsđt\b|\bsdt\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/i);
-    if (cccdMatch && cccdMatch[1] && fCccd) {
-      const digits = parseSpokenDigits(cccdMatch[1]);
-      if (digits.length === 9 || digits.length === 12) {
-        setInputValue(fCccd, digits);
-        window.bentoGuestContact?.save?.({ cccd: digits });
-        partialDigitsBuffer = "";
-        filledLabels.push(`căn cước ${digits}`);
+      // C. Stay Dates
+      const parsedDates = parseNaturalStayDates(segRaw, segNorm, fCheckin?.value || "");
+      if (parsedDates && fCheckin && fCheckout) {
+        setInputValue(fCheckin, parsedDates.checkin);
+        setInputValue(fCheckout, parsedDates.checkout);
+        const nights = diffNights(parsedDates.checkin, parsedDates.checkout);
+        labelMap.set("dates", `lịch ở ${formatViDateLabel(parsedDates.checkin)} → ${formatViDateLabel(parsedDates.checkout)} (${nights} đêm)`);
+        lastTouchedSlot = "dates";
+        segFilledCount += 1;
       }
-    }
 
-    const phoneMatch = rawText.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|liên\s*hệ)\s*(?:là\s*|số\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s+.-]{8,65}?)(?=\s*(?:,|;|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/i);
-    if (phoneMatch && phoneMatch[1] && fPhone) {
-      const digits = parseSpokenDigits(phoneMatch[1]);
-      if (/^0\d{8,10}$/.test(digits)) {
-        setInputValue(fPhone, digits);
-        window.bentoGuestContact?.save?.({ sdt: digits });
-        partialDigitsBuffer = "";
-        filledLabels.push(`số điện thoại ${digits}`);
+      // D. Services
+      if (!/\b(co dich vu gi|nhung dich vu nao|danh sach dich vu)\b/.test(segNorm)) {
+        const svcApplied = tryMatchAndApplyDomServices(segRaw, segNorm, true);
+        if (Array.isArray(svcApplied) && svcApplied.length > 0) {
+          if (isRepairFollowup) serviceLabelSet.clear();
+          svcApplied.forEach((lbl) => serviceLabelSet.add(lbl));
+          lastTouchedSlot = "service";
+          segFilledCount += 1;
+        }
       }
-    }
 
-    // Also catch unlabeled 12-digit CCCD or 10-digit 09x phone inside a compound sentence!
-    if (!cccdMatch && fCccd) {
-      const bare12 = rawText.match(/\b(\d{12})\b/);
-      if (bare12) {
-        setInputValue(fCccd, bare12[1]);
-        window.bentoGuestContact?.save?.({ cccd: bare12[1] });
-        filledLabels.push(`căn cước ${bare12[1]}`);
+      // E. Email
+      const emailMatch = segRaw.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:là|:)?\s*(.+?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bhọ\s*tên\b|\bthêm\b|\bở\s*từ\b|\btừ\s*ngày\b|\btiếp\s*tục\b|\bxong\b|$))/i);
+      const bareEmailCandidate = !emailMatch && (/@|a\s*còng|a\s*cong|gmail\s*(?:chấm|cham|\.)\s*com/i.test(segRaw))
+        ? parseSpokenEmail(segRaw.split(/[,;]/).find((part) => /@|a\s*còng|a\s*cong|gmail/i.test(part)) || segRaw)
+        : "";
+      const finalEmail = emailMatch?.[1] ? parseSpokenEmail(emailMatch[1]) : bareEmailCandidate;
+      if (finalEmail && fEmail) {
+        setInputValue(fEmail, finalEmail);
+        window.bentoGuestContact?.save?.({ email: finalEmail });
+        labelMap.set("email", `email ${finalEmail}`);
+        lastTouchedSlot = "email";
+        segFilledCount += 1;
       }
-    }
-    if (!phoneMatch && fPhone) {
-      const withoutCccd = fCccd?.value ? rawText.replace(fCccd.value, " ") : rawText;
-      const bare10 = withoutCccd.match(/\b(0[35789]\d{8})\b/);
-      if (bare10) {
-        setInputValue(fPhone, bare10[1]);
-        window.bentoGuestContact?.save?.({ sdt: bare10[1] });
-        filledLabels.push(`số điện thoại ${bare10[1]}`);
+
+      // F. CCCD & Phone
+      const cccdMatch = segRaw.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:số\s*|là\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s.-]{8,75}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bđiện\s*thoại\b|\bsđt\b|\bsdt\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/i);
+      if (cccdMatch && cccdMatch[1] && fCccd) {
+        const digits = parseSpokenDigits(cccdMatch[1]);
+        if (digits.length === 9 || digits.length === 12) {
+          setInputValue(fCccd, digits);
+          window.bentoGuestContact?.save?.({ cccd: digits });
+          partialDigitsBuffer = "";
+          labelMap.set("cccd", `căn cước ${digits}`);
+          lastTouchedSlot = "cccd";
+          segFilledCount += 1;
+        }
       }
-    }
 
-    if (!cccdMatch && !phoneMatch && filledLabels.length === 0) {
-      const rawDigits = parseSpokenDigits(rawText);
-      const combinedDigits = (Date.now() - partialDigitsAt < 18000 && partialDigitsBuffer)
-        ? `${partialDigitsBuffer}${rawDigits}`
-        : rawDigits;
-      const wordCount = normText.split(/\s+/).length;
+      const phoneMatch = segRaw.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|liên\s*hệ)\s*(?:là\s*|số\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s+.-]{8,65}?)(?=\s*(?:,|;|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/i);
+      if (phoneMatch && phoneMatch[1] && fPhone) {
+        const digits = parseSpokenDigits(phoneMatch[1]);
+        if (/^0\d{8,10}$/.test(digits)) {
+          setInputValue(fPhone, digits);
+          window.bentoGuestContact?.save?.({ sdt: digits });
+          partialDigitsBuffer = "";
+          labelMap.set("sdt", `số điện thoại ${digits}`);
+          lastTouchedSlot = "sdt";
+          segFilledCount += 1;
+        }
+      }
 
-      if (wordCount <= 18 && rawDigits.length >= 3) {
-        if (combinedDigits.length === 12 && fCccd) {
-          setInputValue(fCccd, combinedDigits);
-          window.bentoGuestContact?.save?.({ cccd: combinedDigits });
-          partialDigitsBuffer = "";
-          filledLabels.push(`căn cước ${combinedDigits}`);
-        } else if (/^0\d{9}$/.test(combinedDigits) && expectedSlot !== "cccd" && fPhone) {
-          setInputValue(fPhone, combinedDigits);
-          window.bentoGuestContact?.save?.({ sdt: combinedDigits });
-          partialDigitsBuffer = "";
-          filledLabels.push(`số điện thoại ${combinedDigits}`);
-        } else if (rawDigits.length === 12 && fCccd) {
-          setInputValue(fCccd, rawDigits);
-          window.bentoGuestContact?.save?.({ cccd: rawDigits });
-          partialDigitsBuffer = "";
-          filledLabels.push(`căn cước ${rawDigits}`);
-        } else if (/^0\d{9}$/.test(rawDigits) && expectedSlot !== "cccd" && fPhone) {
-          setInputValue(fPhone, rawDigits);
-          window.bentoGuestContact?.save?.({ sdt: rawDigits });
-          partialDigitsBuffer = "";
-          filledLabels.push(`số điện thoại ${rawDigits}`);
-        } else if (rawDigits.length === 9 && fCccd && expectedSlot === "cccd") {
-          setInputValue(fCccd, rawDigits);
-          window.bentoGuestContact?.save?.({ cccd: rawDigits });
-          partialDigitsBuffer = "";
-          filledLabels.push(`CMND ${rawDigits}`);
-        } else if (rawDigits.length >= 3 && rawDigits.length <= 11 && !/[a-z]{4}/.test(normText.replace(/\b(khong|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|linh|le|so|dien|thoai|cccd|can|cuoc|cap|kep)\b/g, ""))) {
-          partialDigitsBuffer = combinedDigits.length <= 12 ? combinedDigits : rawDigits;
-          partialDigitsAt = Date.now();
-          const targetLabel = expectedSlot === "cccd" ? "12 chữ số căn cước" : "10 chữ số điện thoại";
-          speak(
-            `Mình đã ghi nhận ${partialDigitsBuffer.length} số đầu là ${partialDigitsBuffer.split("").join(" ")}. Bạn đọc tiếp các số còn lại cho đủ ${targetLabel} nhé!`,
-            { displayText: `Đang ghép dãy số: ${partialDigitsBuffer}… (Cần đủ ${targetLabel})` }
-          );
-          return true;
+      if (!cccdMatch && fCccd) {
+        const bare12 = segRaw.match(/\b(\d{12})\b/);
+        if (bare12) {
+          setInputValue(fCccd, bare12[1]);
+          window.bentoGuestContact?.save?.({ cccd: bare12[1] });
+          labelMap.set("cccd", `căn cước ${bare12[1]}`);
+          lastTouchedSlot = "cccd";
+          segFilledCount += 1;
+        }
+      }
+      if (!phoneMatch && fPhone) {
+        const withoutCccd = fCccd?.value ? segRaw.replace(fCccd.value, " ") : segRaw;
+        const bare10 = withoutCccd.match(/\b(0[35789]\d{8})\b/);
+        if (bare10) {
+          setInputValue(fPhone, bare10[1]);
+          window.bentoGuestContact?.save?.({ sdt: bare10[1] });
+          labelMap.set("sdt", `số điện thoại ${bare10[1]}`);
+          lastTouchedSlot = "sdt";
+          segFilledCount += 1;
+        }
+      }
+
+      if (!cccdMatch && !phoneMatch && segFilledCount === 0) {
+        const rawDigits = parseSpokenDigits(segRaw);
+        const combinedDigits = (!isRepairFollowup && Date.now() - partialDigitsAt < 18000 && partialDigitsBuffer)
+          ? `${partialDigitsBuffer}${rawDigits}`
+          : rawDigits;
+        const wordCount = segNorm.split(/\s+/).length;
+
+        if (wordCount <= 18 && rawDigits.length >= 3) {
+          const preferCccd = expectedSlot === "cccd" || (isRepairFollowup && prevSegSlot === "cccd");
+          if (combinedDigits.length === 12 && fCccd) {
+            setInputValue(fCccd, combinedDigits);
+            window.bentoGuestContact?.save?.({ cccd: combinedDigits });
+            partialDigitsBuffer = "";
+            labelMap.set("cccd", `căn cước ${combinedDigits}`);
+            lastTouchedSlot = "cccd";
+            segFilledCount += 1;
+          } else if (/^0\d{9}$/.test(combinedDigits) && !preferCccd && fPhone) {
+            setInputValue(fPhone, combinedDigits);
+            window.bentoGuestContact?.save?.({ sdt: combinedDigits });
+            partialDigitsBuffer = "";
+            labelMap.set("sdt", `số điện thoại ${combinedDigits}`);
+            lastTouchedSlot = "sdt";
+            segFilledCount += 1;
+          } else if (rawDigits.length === 12 && fCccd) {
+            setInputValue(fCccd, rawDigits);
+            window.bentoGuestContact?.save?.({ cccd: rawDigits });
+            partialDigitsBuffer = "";
+            labelMap.set("cccd", `căn cước ${rawDigits}`);
+            lastTouchedSlot = "cccd";
+            segFilledCount += 1;
+          } else if (/^0\d{9}$/.test(rawDigits) && !preferCccd && fPhone) {
+            setInputValue(fPhone, rawDigits);
+            window.bentoGuestContact?.save?.({ sdt: rawDigits });
+            partialDigitsBuffer = "";
+            labelMap.set("sdt", `số điện thoại ${rawDigits}`);
+            lastTouchedSlot = "sdt";
+            segFilledCount += 1;
+          } else if (rawDigits.length === 9 && fCccd && preferCccd) {
+            setInputValue(fCccd, rawDigits);
+            window.bentoGuestContact?.save?.({ cccd: rawDigits });
+            partialDigitsBuffer = "";
+            labelMap.set("cccd", `CMND ${rawDigits}`);
+            lastTouchedSlot = "cccd";
+            segFilledCount += 1;
+          } else if (correctionSegments.length === 1 && rawDigits.length >= 3 && rawDigits.length <= 11 && !/[a-z]{4}/.test(segNorm.replace(/\b(khong|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|linh|le|so|dien|thoai|cccd|can|cuoc|cap|kep)\b/g, ""))) {
+            partialDigitsBuffer = combinedDigits.length <= 12 ? combinedDigits : rawDigits;
+            partialDigitsAt = Date.now();
+            const targetLabel = expectedSlot === "cccd" ? "12 chữ số căn cước" : "10 chữ số điện thoại";
+            speak(
+              `Mình đã ghi nhận ${partialDigitsBuffer.length} số đầu là ${partialDigitsBuffer.split("").join(" ")}. Bạn đọc tiếp các số còn lại cho đủ ${targetLabel} nhé!`,
+              { displayText: `Đang ghép dãy số: ${partialDigitsBuffer}… (Cần đủ ${targetLabel})` }
+            );
+            return true;
+          }
+        }
+      }
+
+      // G. Guest Name (labeled, repair-followup leading name, OR bare Vietnamese full name)
+      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc)\b/;
+      const nameMatch = segRaw.match(/(?:họ\s*(?:và\s*)?tên|mình\s*tên|đổi\s*tên\s*(?:thành|sang)?|\btên(?:\s+(?:người\s*nhận|khách|tôi|mình))?)\s*(?:là|:)?\s*([A-Za-zÀ-ỹ][^\d,@;]{1,45}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bđiện\s*thoại\b|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bchứng\s*minh\b|\bemail\b|\bmail\b|\bthư\s*điện\s*tử\b|\bsố\s*người\b|\bở\s*từ\b|\btừ\s*ngày\b|\bthêm\b|\btiếp\s*tục\b|$))/i);
+      const repairLeadingNameM = (!nameMatch && isRepairFollowup && prevSegSlot === "ten_khach")
+        ? segRaw.match(/^([A-Za-zÀ-ỹ]+(?:\s+[A-Za-zÀ-ỹ]+){1,4})(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bemail\b|$))/i)
+        : null;
+      if ((nameMatch?.[1] || repairLeadingNameM?.[1]) && fName) {
+        const rawCandidate = (nameMatch?.[1] || repairLeadingNameM?.[1] || "").replace(/\b(la|là|cua toi|của tôi|thanh|thành|sang|nhé|nha)\b/gi, "").trim();
+        const candidateName = toTitleCaseVi(rawCandidate);
+        if (candidateName.length >= 2 && !reservedPhrases.test(normalizeVi(candidateName))) {
+          setInputValue(fName, candidateName);
+          window.bentoGuestContact?.save?.({ ten_khach: candidateName });
+          labelMap.set("ten_khach", `họ tên ${candidateName}`);
+          lastTouchedSlot = "ten_khach";
+          segFilledCount += 1;
+        }
+      } else if (
+        segFilledCount === 0 &&
+        !wantsChainedSubmit &&
+        fName &&
+        (expectedSlot === "ten_khach" || !fName.value.trim() || (isRepairFollowup && prevSegSlot === "ten_khach"))
+      ) {
+        const words = String(segRaw || "").trim().replace(/[.!?,]/g, "").split(/\s+/).filter(Boolean);
+        const allLetters = words.length >= 2 && words.length <= 5 && words.every((w) => /^[A-Za-zÀ-ỹ]+$/.test(w));
+        if (allLetters && !reservedPhrases.test(segNorm)) {
+          const candidateName = toTitleCaseVi(words.join(" "));
+          setInputValue(fName, candidateName);
+          window.bentoGuestContact?.save?.({ ten_khach: candidateName });
+          labelMap.set("ten_khach", `họ tên ${candidateName}`);
+          lastTouchedSlot = "ten_khach";
+          segFilledCount += 1;
+        }
+      }
+
+      // H. Guest Count on Form (supports composite family "2 vợ chồng 1 trẻ em" + max-capacity guard!)
+      let requestedGuests = 0;
+      const famComboM = segExpanded.match(/\b(?:(\d{1,2})\s*nguoi\s+lon|(?:2\s+)?vo\s+chong(?:\s+minh)?)\s*(?:va|voi|cung|kem|,|\+)?\s*(\d{1,2})\s*(?:tre\s+em|tre\s+nho|em\s+be|be|con)\b/);
+      const guestMatch = segExpanded.match(/\b(?:so nguoi|doi thanh|doi sang|di|o|cho)\s*(?:la\s*)?(\d{1,2})\s*(?:nguoi|khach)\b/)
+        || (isRepairFollowup && prevSegSlot === "so_nguoi" ? segExpanded.match(/\b(\d{1,2})\s*(?:nguoi|khach)\b/) : null);
+      if (famComboM) {
+        requestedGuests = (famComboM[1] ? Number(famComboM[1]) : 2) + Number(famComboM[2]);
+      } else if (guestMatch) {
+        requestedGuests = Math.max(1, Number(guestMatch[1]));
+      } else if (/\b(di\s+1\s+minh|o\s+1\s+minh)\b/.test(segExpanded)) {
+        requestedGuests = 1;
+      } else if (/\b(2\s+vo\s+chong|vo\s+chong\s+minh|cap\s+doi)\b/.test(segExpanded)) {
+        requestedGuests = 2;
+      }
+      if (requestedGuests > 0 && fGuests) {
+        const maxG = Number(fGuests.getAttribute("max") || 20);
+        lastTouchedSlot = "so_nguoi";
+        if (requestedGuests > maxG) {
+          setInputValue(fGuests, String(maxG));
+          capacityWarning = ` Lưu ý phòng này tối đa ${maxG} người nên mình để mức tối đa ${maxG} khách; nếu đoàn bạn đi ${requestedGuests} người, bạn có thể nói Đặt nhiều phòng hoặc Tìm phòng gia đình rộng hơn nhé.`;
+          labelMap.set("so_nguoi", `${maxG} người (tối đa của phòng)`);
+        } else {
+          setInputValue(fGuests, String(requestedGuests));
+          capacityWarning = "";
+          labelMap.set("so_nguoi", `${requestedGuests} người ở`);
         }
       }
     }
 
-    // G. Guest Name (labeled with or without "là" OR bare Vietnamese full name)
-    const nameMatch = rawText.match(/(?:họ\s*(?:và\s*)?tên|mình\s*tên|đổi\s*tên\s*(?:thành|sang)?|\btên(?:\s+(?:người\s*nhận|khách|tôi|mình))?)\s*(?:là|:)?\s*([A-Za-zÀ-ỹ][^\d,@;]{1,45}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bđiện\s*thoại\b|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bchứng\s*minh\b|\bemail\b|\bmail\b|\bthư\s*điện\s*tử\b|\bsố\s*người\b|\bở\s*từ\b|\btừ\s*ngày\b|\bthêm\b|\btiếp\s*tục\b|$))/i);
-    if (nameMatch && nameMatch[1] && fName) {
-      const candidateName = toTitleCaseVi(nameMatch[1].replace(/\b(la|là|cua toi|của tôi|thanh|thành|sang|nhé|nha)\b/gi, "").trim());
-      if (candidateName.length >= 2) {
-        setInputValue(fName, candidateName);
-        window.bentoGuestContact?.save?.({ ten_khach: candidateName });
-        filledLabels.push(`họ tên ${candidateName}`);
-      }
-    } else if (
-      !filledLabels.length &&
-      !wantsChainedSubmit &&
-      fName &&
-      (expectedSlot === "ten_khach" || !fName.value.trim())
-    ) {
-      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat)\b/;
-      const words = String(rawText || "").trim().replace(/[.!?,]/g, "").split(/\s+/).filter(Boolean);
-      const allLetters = words.length >= 2 && words.length <= 5 && words.every((w) => /^[A-Za-zÀ-ỹ]+$/.test(w));
-      if (allLetters && !reservedPhrases.test(normText)) {
-        const candidateName = toTitleCaseVi(words.join(" "));
-        setInputValue(fName, candidateName);
-        window.bentoGuestContact?.save?.({ ten_khach: candidateName });
-        filledLabels.push(`họ tên ${candidateName}`);
-      }
+    if (serviceLabelSet.size > 0) {
+      labelMap.set("services", [...serviceLabelSet].join(", "));
     }
-
-    // H. Guest Count on Form (with intelligent max-capacity guard!)
-    const guestMatch = expandedNorm.match(/\b(?:so nguoi|doi thanh|doi sang|di|o|cho)\s*(?:la\s*)?(\d{1,2})\s*(?:nguoi|khach)\b/);
-    if (guestMatch && fGuests) {
-      const requestedGuests = Math.max(1, Number(guestMatch[1]));
-      const maxG = Number(fGuests.getAttribute("max") || 20);
-      if (requestedGuests > maxG) {
-        setInputValue(fGuests, String(maxG));
-        capacityWarning = ` Lưu ý phòng này tối đa ${maxG} người nên mình để mức tối đa ${maxG} khách; nếu đoàn bạn đi ${requestedGuests} người, bạn có thể nói Đặt nhiều phòng hoặc Tìm phòng gia đình rộng hơn nhé.`;
-        filledLabels.push(`${maxG} người (tối đa của phòng)`);
-      } else {
-        setInputValue(fGuests, String(requestedGuests));
-        filledLabels.push(`${requestedGuests} người ở`);
-      }
-    }
+    const filledLabels = [...labelMap.values()];
 
     // Summary & Optional Chained Submit!
     if (filledLabels.length > 0) {
@@ -2649,6 +2836,22 @@
           return true;
         }
       }
+      if (/\b(mo hoa don|xem hoa don|phieu xac nhan)\b/.test(normText)) {
+        const invLink = document.querySelector('main a[href^="/booking/invoice/"]');
+        if (invLink) {
+          navigateWithVoice(invLink.getAttribute("href"), "Đang mở phiếu xác nhận và hóa đơn của đơn đặt phòng.");
+          return true;
+        }
+      }
+      if (/\b(yeu cau huy|huy don nay|yeu cau hoan tien|hoan coc)\b/.test(normText)) {
+        const cancelForm = document.querySelector('main form[action*="cancel"], main form[action*="refund"], main details');
+        if (cancelForm) {
+          if (cancelForm.tagName.toLowerCase() === "details") cancelForm.open = true;
+          flashElement(cancelForm);
+          speak("Mình đã mở khu vực yêu cầu hủy đơn và hoàn tiền trên màn hình. Bạn kiểm tra lý do và xác nhận nếu chắc chắn muốn gửi yêu cầu nhé!");
+          return true;
+        }
+      }
       if (/\b(dat them dich vu|goi them dich vu)\b/.test(normText)) {
         const svcLink = document.querySelector('main a[href^="/customer/services"]') || { getAttribute: () => "/customer/services" };
         navigateWithVoice(svcLink.getAttribute("href"), "Đang mở trang đặt thêm dịch vụ cho phòng của bạn.");
@@ -2919,6 +3122,27 @@
     if (/^(mo rong|hien day du)$/.test(norm)) {
       setMinimized(false);
       speak("Đã mở rộng thanh Trợ lý Bento.");
+      return;
+    }
+
+    // Replay last response & Speech speed controls
+    if (/^(nhac lai|lap lai|nghe lai|noi lai|doc lai cau vua roi|nhac lai cau vua roi|ban vua noi gi|em vua noi gi)(\s+(nhe|nha|di|giup minh|voi))?$/.test(norm)) {
+      replayLastSpeech();
+      return;
+    }
+    if (/^(doc cham lai|noi cham lai|noi cham thoi|doc cham thoi|cham lai mot chut|noi cham hon|doc cham hon)(\s+(nhe|nha|di))?$/.test(norm)) {
+      setVoiceRate(0.86);
+      speak("Mình đã giảm tốc độ đọc chậm rãi và rõ ràng hơn cho bạn. Bạn nói Nhắc lại nếu muốn nghe lại câu hướng dẫn trước nhé!", { skipHistory: true });
+      return;
+    }
+    if (/^(doc nhanh hon|noi nhanh hon|doc nhanh len|noi nhanh len|nhanh hon mot chut)(\s+(nhe|nha|di))?$/.test(norm)) {
+      setVoiceRate(1.18);
+      speak("Mình đã tăng tốc độ đọc nhanh gọn hơn cho bạn!", { skipHistory: true });
+      return;
+    }
+    if (/^(toc do binh thuong|toc do mac dinh|doc binh thuong|noi binh thuong)(\s+(nhe|nha|di))?$/.test(norm)) {
+      setVoiceRate(1.03);
+      speak("Đã đưa tốc độ đọc của Trợ lý Bento về mức tiêu chuẩn.", { skipHistory: true });
       return;
     }
 
@@ -3339,10 +3563,32 @@
       }
     }
 
-    // 15. Guard unrecognised utterances on booking-form from accidentally triggering a travel chat query
+    // 15. Mid-Form Policy Q&A, Room Switch Pass-Through, & Guard on booking-form / multi-form
     if (pageKind === "booking-form" || pageKind === "multi-form") {
       const missing = getActiveFormMissingFields();
-      if (missing.length > 0) {
+      const nextPromptTail = missing.length > 0
+        ? ` Hiện biểu mẫu còn cần ${missing[0].shortLabel}, bạn đọc tiếp để mình điền luôn nhé!`
+        : " Các ô bắt buộc đã đủ, bạn nói Tiếp tục để sang bước kiểm tra đơn nhé!";
+
+      if (/\b(nhan phong may gio|check\s*in may gio|gio nhan phong|tra phong may gio|check\s*out may gio|gio tra phong|nhan phong som|tra phong muon)\b/.test(norm)) {
+        speak(`Giờ nhận phòng tiêu chuẩn từ 14 giờ chiều và trả phòng trước 12 giờ trưa. Nếu cần nhận sớm hoặc trả muộn, bạn có thể chọn thêm dịch vụ Nhận phòng sớm ngay bên dưới.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(chinh sach huy|huy phong|hoan coc|hoan tien|mat coc|dat coc bao nhieu|coc may phan tram|coc bao nhieu|thanh toan nhu the nao|thanh toan sao)\b/.test(norm)) {
+        speak(`Đơn đặt phòng giữ chỗ bằng đặt cọc 50 phần trăm qua mã VietQR tự động trong 10 phút, 50 phần trăm còn lại thanh toán khi trả phòng. Nếu thay đổi kế hoạch trước ngày nhận phòng theo quy định, bạn có thể gửi yêu cầu hoàn cọc trực tuyến trong mục Đơn đã đặt.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(gia phong nay|phong nay gia|bao nhieu mot dem|co ho boi|co wifi|co an sang|co bai dau xe|co thang may|dia chi o dau|khach san o dau|toi da may nguoi)\b/.test(norm)) {
+        const roomCtx = inspectCurrentRoomContext();
+        const priceInfo = roomCtx?.gia ? `giá niêm yết ${formatSpokenVnd(roomCtx.gia)} một đêm` : "giá hiển thị trực tiếp trên bảng tạm tính";
+        const capInfo = roomCtx?.soKhachToiDa ? `, sức chứa tối đa ${roomCtx.soKhachToiDa} khách` : "";
+        const hotelInfo = roomCtx?.khachSan ? ` tại ${roomCtx.khachSan}` : "";
+        speak(`Phòng bạn đang chọn${hotelInfo} có ${priceInfo}${capInfo}, trang bị đầy đủ tiện nghi nghỉ dưỡng, Wi-Fi tốc độ cao và hỗ trợ lễ tân 24 trên 7.${nextPromptTail}`);
+        return;
+      }
+
+      const wantsSwitchRoomOrSearch = /\b(doi sang phong|tim phong khac|chon phong khac|doi dia diem|tim phong o|chuyen sang o|tim resort|tim villa|tim homestay|tim khach san|phong re hon|phong rong hon|phong cao cap hon)\b/.test(norm);
+      if (!wantsSwitchRoomOrSearch && missing.length > 0) {
         expectedSlot = missing[0].key;
         flashElement(missing[0].el);
         speak(
@@ -3903,6 +4149,10 @@
     interruptSpeakingAndListen();
   });
 
+  replayBtn?.addEventListener("click", () => {
+    replayLastSpeech();
+  });
+
   cmdToggleBtn?.addEventListener("click", () => {
     if (!quickFormEl) return;
     if (isMinimized) setMinimized(false);
@@ -4003,6 +4253,10 @@
   window.bentoVoiceAssistant = {
     isActive: () => isActive,
     getState: () => state,
+    getVoiceRate: () => voiceRate,
+    getLastSpoken: () => ({ ...lastSpokenPayload }),
+    humanizeTts: (text) => humanizeForVietnameseTts(text),
+    replayLast: () => replayLastSpeech(),
     runCommand: (text) => handleVoiceCommand(text)
   };
 
