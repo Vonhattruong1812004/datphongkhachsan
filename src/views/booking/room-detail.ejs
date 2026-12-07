@@ -143,7 +143,8 @@
   .rd-support-pill span{display:block;font-size:11px;color:#64748b}
   .rd-support-pill strong{display:block;margin-top:2px;color:#0f172a;font-size:13px}
   .rd-support-note{margin:0;font-size:12.5px;color:#475569;line-height:1.5}
-  .room-map{min-height:300px;border-radius:12px;border:1px solid #e3e9f1;background:#e2e8f0;overflow:hidden}
+  .room-map{position:relative;z-index:1;isolation:isolate;min-height:300px;border-radius:12px;border:1px solid #e3e9f1;background:#e2e8f0;overflow:hidden}
+  .room-map img.leaflet-tile,.room-map .leaflet-marker-icon,.room-map .leaflet-marker-shadow{max-width:none!important;max-height:none!important}
   .rd-map-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center;color:#5b6b7f;font-size:13px}
   .rd-link-btn{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border-radius:10px;border:1px solid #cfd8e3;background:#fff;color:#0f172a;font-weight:700;text-decoration:none}
   .rd-link-btn:hover{background:#f6f8fb}
@@ -365,10 +366,20 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   const map = L.map(mapNode, { scrollWheelZoom: false });
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const primaryTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "&copy; OpenStreetMap"
   }).addTo(map);
+  let switchedTileFallback = false;
+  primaryTiles.on("tileerror", function () {
+    if (switchedTileFallback) return;
+    switchedTileFallback = true;
+    map.removeLayer(primaryTiles);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap &copy; CARTO"
+    }).addTo(map);
+  });
 
   const hotelIcon = L.divIcon({
     className: "",
@@ -387,7 +398,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const bounds = [];
   const hotelLatLng = [Number(payload.hotel.lat), Number(payload.hotel.lng)];
   bounds.push(hotelLatLng);
-  L.marker(hotelLatLng, { icon: hotelIcon }).addTo(map).bindPopup(`
+  const hotelMarker = L.marker(hotelLatLng, { icon: hotelIcon }).addTo(map).bindPopup(`
     <div class="map-popup">
       <strong>${escapeMapText(payload.hotel.title)}</strong>
       <p>${escapeMapText(payload.hotel.type)} · ${escapeMapText(payload.hotel.city)}</p>
@@ -395,7 +406,7 @@ document.addEventListener("DOMContentLoaded", function () {
       <p>${escapeMapText(payload.hotel.address)}</p>
       ${payload.hotel.directionsUrl ? `<a href="${escapeMapAttr(payload.hotel.directionsUrl)}" target="_blank" rel="noopener">Xem đường đi</a>` : ""}
     </div>
-  `).openPopup();
+  `);
 
   if (payload.user) {
     const userLatLng = [Number(payload.user.lat), Number(payload.user.lng)];
@@ -411,8 +422,12 @@ document.addEventListener("DOMContentLoaded", function () {
   } else {
     map.setView(hotelLatLng, 15);
   }
+  hotelMarker.openPopup();
 
   setTimeout(() => map.invalidateSize(), 120);
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => map.invalidateSize()).observe(mapNode);
+  }
 
   function escapeMapText(value) {
     return String(value || "").replace(/[&<>"']/g, (char) => ({

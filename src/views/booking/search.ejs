@@ -234,9 +234,42 @@
   .guest-hero::after,
   .guest-hero p,
   .guest-journey,
-  .guest-summary-grid,
-  .map-panel {
+  .guest-summary-grid {
     display: none !important;
+  }
+
+  .map-panel {
+    display: none;
+    position: relative;
+    z-index: 1;
+    isolation: isolate;
+    grid-template-columns: minmax(0, 1.6fr) minmax(250px, 0.9fr);
+    gap: 14px;
+    margin: 12px 0 16px;
+  }
+  .map-panel.is-open {
+    display: grid;
+  }
+  .map-canvas {
+    position: relative;
+    z-index: 1;
+    isolation: isolate;
+    min-height: 350px;
+    border-radius: 14px;
+  }
+  .map-canvas img.leaflet-tile,
+  .map-canvas .leaflet-marker-icon,
+  .map-canvas .leaflet-marker-shadow {
+    max-width: none !important;
+    max-height: none !important;
+  }
+  .map-marker--user {
+    background: #10b981;
+  }
+  @media (max-width: 860px) {
+    .map-panel.is-open {
+      grid-template-columns: 1fr;
+    }
   }
 
   .guest-hero {
@@ -1174,13 +1207,21 @@
 
   <section class="guest-panel guest-results-panel">
     <% const sortOptions = [{ value: "ai", label: "Phù hợp nhất" }, { value: "price_asc", label: "Giá rẻ trước" }, { value: "price_desc", label: "Giá cao trước" }, { value: "capacity_fit", label: "Đủ số người" }].concat(filters.user_lat && filters.user_lng ? [{ value: "distance", label: "Gần bạn nhất" }] : []); %>
+    <% const hasUserCoords = Boolean(Number(filters.user_lat) && Number(filters.user_lng)); %>
     <div class="guest-results-head">
       <h2><%= !hasSearchScope && !rooms.length ? "Chọn thành phố bạn muốn đi" : `Có ${rooms.length} phòng đang trống` %></h2>
-      <% if (rooms.length > 1) { %>
+      <% if (rooms.length > 0) { %>
         <nav class="guest-sort-chips" aria-label="Sắp xếp kết quả">
-          <% sortOptions.forEach((option) => { const sortParams = new URLSearchParams(searchQueryParams); sortParams.set("sort_by", option.value); const isActiveSort = (filters.sort_by || "ai") === option.value; %>
-            <a class="guest-sort-chip <%= isActiveSort ? "is-active" : "" %>" href="/booking/search?<%= sortParams.toString() %>" <%- isActiveSort ? 'aria-current="true"' : "" %>><%= option.label %></a>
-          <% }) %>
+          <% if (roomMapItems.length) { %>
+            <button type="button" class="guest-sort-chip <%= hasUserCoords ? "is-active" : "" %>" id="toggleSearchMapBtn" aria-expanded="<%= hasUserCoords ? "true" : "false" %>" style="cursor:pointer;font-family:inherit">
+              🗺️ <%= hasUserCoords ? "Ẩn bản đồ" : `Xem bản đồ (${roomMapItems.length})` %>
+            </button>
+          <% } %>
+          <% if (rooms.length > 1) { %>
+            <% sortOptions.forEach((option) => { const sortParams = new URLSearchParams(searchQueryParams); sortParams.set("sort_by", option.value); const isActiveSort = (filters.sort_by || "ai") === option.value; %>
+              <a class="guest-sort-chip <%= isActiveSort ? "is-active" : "" %>" href="/booking/search?<%= sortParams.toString() %>" <%- isActiveSort ? 'aria-current="true"' : "" %>><%= option.label %></a>
+            <% }) %>
+          <% } %>
         </nav>
       <% } %>
     </div>
@@ -1207,8 +1248,8 @@
     <% } else if (!rooms.length) { %>
       <div class="guest-empty" style="margin-top:16px">Chưa tìm thấy phòng trống theo yêu cầu này. Bạn thử đổi ngày khác, bấm <strong>Xóa lọc</strong> hoặc bấm nút <strong>Tư vấn phòng</strong> ở góc phải màn hình nhé.</div>
     <% } else { %>
-      <% if (false && roomMapItems.length) { %>
-        <div class="map-panel" aria-label="Bản đồ vị trí cơ sở lưu trú">
+      <% if (roomMapItems.length) { %>
+        <div class="map-panel <%= hasUserCoords ? "is-open" : "" %>" id="bookingSearchMapPanel" aria-label="Bản đồ vị trí cơ sở lưu trú" data-user-lat="<%= Number(filters.user_lat) || "" %>" data-user-lng="<%= Number(filters.user_lng) || "" %>">
           <div class="map-canvas" id="bookingSearchMap"></div>
           <aside class="map-side">
             <h3>Vị trí trên bản đồ</h3>
@@ -1497,9 +1538,11 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+  const mapPanel = document.getElementById("bookingSearchMapPanel");
+  const toggleBtn = document.getElementById("toggleSearchMapBtn");
   const mapNode = document.getElementById("bookingSearchMap");
   const dataNode = document.getElementById("bookingSearchMapData");
-  if (!mapNode || !dataNode) return;
+  if (!mapNode || !dataNode || !mapPanel) return;
 
   let items = [];
   try {
@@ -1508,55 +1551,116 @@ document.addEventListener("DOMContentLoaded", function () {
     items = [];
   }
 
-  if (!items.length) {
-    mapNode.innerHTML = '<div class="map-fallback">Chưa có tọa độ cơ sở lưu trú để hiển thị bản đồ.</div>';
-    return;
+  let mapInstance = null;
+  let savedBounds = [];
+
+  function initSearchMapIfNeeded() {
+    if (mapInstance) {
+      setTimeout(() => {
+        mapInstance.invalidateSize();
+        if (savedBounds.length > 1) {
+          mapInstance.fitBounds(savedBounds, { padding: [34, 34], maxZoom: 14 });
+        } else if (savedBounds.length === 1) {
+          mapInstance.setView(savedBounds[0], 14);
+        }
+      }, 60);
+      return;
+    }
+
+    if (!items.length) {
+      mapNode.innerHTML = '<div class="map-fallback">Chưa có tọa độ cơ sở lưu trú để hiển thị bản đồ.</div>';
+      return;
+    }
+
+    if (!window.L) {
+      mapNode.innerHTML = '<div class="map-fallback">Không tải được bản đồ. Bạn vẫn có thể bấm "Xem đường đi" trong từng phòng.</div>';
+      return;
+    }
+
+    const map = L.map(mapNode, { scrollWheelZoom: false });
+    mapInstance = map;
+    const primaryTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+    let switchedFallback = false;
+    primaryTiles.on("tileerror", function () {
+      if (switchedFallback) return;
+      switchedFallback = true;
+      map.removeLayer(primaryTiles);
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap &copy; CARTO"
+      }).addTo(map);
+    });
+
+    const markerIcon = L.divIcon({
+      className: "",
+      html: '<div class="map-marker">B</div>',
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+      popupAnchor: [0, -16]
+    });
+    const userIcon = L.divIcon({
+      className: "",
+      html: '<div class="map-marker map-marker--user">Bạn</div>',
+      iconSize: [42, 34],
+      iconAnchor: [21, 17],
+      popupAnchor: [0, -16]
+    });
+    const bounds = [];
+
+    const userLat = Number(mapPanel.dataset.userLat || 0);
+    const userLng = Number(mapPanel.dataset.userLng || 0);
+    if (Number.isFinite(userLat) && Number.isFinite(userLng) && Math.abs(userLat) > 0.01 && Math.abs(userLng) > 0.01) {
+      bounds.push([userLat, userLng]);
+      L.marker([userLat, userLng], { icon: userIcon }).addTo(map).bindPopup('<div class="map-popup"><strong>Vị trí của bạn</strong><p>Các chỗ nghỉ gần bạn được ưu tiên hiển thị.</p></div>');
+    }
+
+    items.forEach((item, idx) => {
+      const latLng = [Number(item.lat), Number(item.lng)];
+      if (!Number.isFinite(latLng[0]) || !Number.isFinite(latLng[1])) return;
+      bounds.push(latLng);
+      const popup = `
+        <div class="map-popup">
+          <strong>${escapeMapText(item.title)}</strong>
+          <p>${escapeMapText(item.type)} · ${escapeMapText(item.city)}</p>
+          <p>${escapeMapText(item.roomLabel)} · ${escapeMapText(item.price)}</p>
+          ${item.nearbyName ? `<p>Gần ${escapeMapText(item.nearbyName)}${item.nearbyDistance ? ` · ${escapeMapText(item.nearbyDistance)}` : ""}</p>` : ""}
+          ${item.userDistance ? `<p>Cách bạn khoảng ${escapeMapText(item.userDistance)}</p>` : ""}
+          <a href="${escapeMapAttr(item.detailUrl)}">Xem chi tiết</a>
+        </div>
+      `;
+      const m = L.marker(latLng, { icon: markerIcon }).addTo(map).bindPopup(popup);
+      if (idx === 0 && items.length === 1) m.openPopup();
+    });
+
+    savedBounds = bounds;
+    if (bounds.length > 1) {
+      map.fitBounds(bounds, { padding: [34, 34], maxZoom: 14 });
+    } else if (bounds.length === 1) {
+      map.setView(bounds[0], 14);
+    }
+
+    setTimeout(() => map.invalidateSize(), 120);
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => map.invalidateSize()).observe(mapNode);
+    }
   }
 
-  if (!window.L) {
-    mapNode.innerHTML = '<div class="map-fallback">Không tải được bản đồ. Bạn vẫn có thể bấm "Xem đường đi" trong từng phòng.</div>';
-    return;
-  }
-
-  const map = L.map(mapNode, { scrollWheelZoom: false });
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: "&copy; OpenStreetMap"
-  }).addTo(map);
-
-  const markerIcon = L.divIcon({
-    className: "",
-    html: '<div class="map-marker">B</div>',
-    iconSize: [34, 34],
-    iconAnchor: [17, 17],
-    popupAnchor: [0, -16]
+  toggleBtn?.addEventListener("click", function () {
+    const isOpen = mapPanel.classList.toggle("is-open");
+    toggleBtn.classList.toggle("is-active", isOpen);
+    toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    toggleBtn.textContent = isOpen ? "🗺️ Ẩn bản đồ" : `🗺️ Xem bản đồ (${items.length})`;
+    if (isOpen) {
+      initSearchMapIfNeeded();
+    }
   });
-  const bounds = [];
 
-  items.forEach((item) => {
-    const latLng = [Number(item.lat), Number(item.lng)];
-    if (!Number.isFinite(latLng[0]) || !Number.isFinite(latLng[1])) return;
-    bounds.push(latLng);
-    const popup = `
-      <div class="map-popup">
-        <strong>${escapeMapText(item.title)}</strong>
-        <p>${escapeMapText(item.type)} · ${escapeMapText(item.city)}</p>
-        <p>${escapeMapText(item.roomLabel)} · ${escapeMapText(item.price)}</p>
-        ${item.nearbyName ? `<p>Gần ${escapeMapText(item.nearbyName)}${item.nearbyDistance ? ` · ${escapeMapText(item.nearbyDistance)}` : ""}</p>` : ""}
-        ${item.userDistance ? `<p>Cách bạn khoảng ${escapeMapText(item.userDistance)}</p>` : ""}
-        <a href="${escapeMapAttr(item.detailUrl)}">Xem chi tiết</a>
-      </div>
-    `;
-    L.marker(latLng, { icon: markerIcon }).addTo(map).bindPopup(popup);
-  });
-
-  if (bounds.length > 1) {
-    map.fitBounds(bounds, { padding: [34, 34], maxZoom: 13 });
-  } else {
-    map.setView(bounds[0], 14);
+  if (mapPanel.classList.contains("is-open")) {
+    initSearchMapIfNeeded();
   }
-
-  setTimeout(() => map.invalidateSize(), 120);
 
   function escapeMapText(value) {
     return String(value || "").replace(/[&<>"']/g, (char) => ({

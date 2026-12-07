@@ -332,10 +332,13 @@ export interface AiInventorySeedSummary {
  */
 export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise<AiInventorySeedSummary> {
   if (!forceFullCheck) {
-    const quick = await query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt FROM phong WHERE sophong LIKE 'B%-%'`
-    ).catch(() => ({ rows: [{ cnt: 0 }] }));
-    if ((quick.rows[0]?.cnt ?? 0) >= 880) {
+    const quick = await query<{ cnt: number; offshore: number }>(`
+      SELECT
+        COUNT(*) FILTER (WHERE sophong LIKE 'B%-%')::int AS cnt,
+        (SELECT COUNT(*)::int FROM khachsan WHERE tinhthanh ILIKE '%Da Nang%' AND kinhdo > 108.2445) AS offshore
+      FROM phong
+    `).catch(() => ({ rows: [{ cnt: 0, offshore: 1 }] }));
+    if ((quick.rows[0]?.cnt ?? 0) >= 880 && (quick.rows[0]?.offshore ?? 0) === 0) {
       const totals = await query<{ hotels: number; ready_rooms: number }>(`
         SELECT
           (SELECT COUNT(*)::int FROM khachsan WHERE trangthai = 'HoatDong') AS hotels,
@@ -725,7 +728,87 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
     );
     const vipRoomsRestored = restoredVip.rowCount ?? 0;
 
-    // 5. Link hotels in each city to their city's landmarks in khachsan_diadiem so AI proximity & landmark search work everywhere
+    // 5. Sanitize any offshore / river / lake / stacked hotel coordinates so every map pin sits accurately on land streets
+    await cQuery(`
+      UPDATE khachsan
+      SET
+        vido = CASE
+          -- Ha Noi: Ho Guom water -> Hang Trong / Ly Thuong Kiet land; Tay Ho -> Quang An peninsula land
+          WHEN makhachsan = 144 THEN 21.0289
+          WHEN tenkhachsan ILIKE '%West Lake%' OR tenkhachsan ILIKE '%Hồ Tây%' THEN 21.0642
+          -- Ho Chi Minh: Thao Dien Villas -> real Thao Dien land; Q1 riverfront -> Ton Duc Thang land
+          WHEN tenkhachsan ILIKE '%Thảo Điền%' THEN 10.8118
+          WHEN tinhthanh ILIKE '%Ho Chi Minh%' AND kinhdo > 106.7052 AND vido BETWEEN 10.770 AND 10.782 THEN vido
+          -- Da Lat: Ho Xuan Huong water -> Tuyen Lam pine hill / Tran Hung Dao street land
+          WHEN tenkhachsan ILIKE '%Pine Forest%' THEN 11.9038
+          WHEN tenkhachsan ILIKE '%Hồ Xuân Hương%' THEN 11.9385
+          -- Hue: Perfume River channel -> Le Loi / Kim Long / Nguyen Truong To / Chu Van An land
+          WHEN tenkhachsan ILIKE '%Hương Giang%' THEN 16.4648
+          WHEN tenkhachsan ILIKE '%Kinh Thành Huế%' THEN 16.4654
+          WHEN tenkhachsan ILIKE '%Perfume River%' THEN 16.4628
+          WHEN tenkhachsan ILIKE '%Đại Nội%' THEN 16.4662
+          -- Can Tho: Hau River water -> Hai Ba Trung / Cai Rang land
+          WHEN tenkhachsan ILIKE '%Cái Răng%' THEN 10.0056
+          -- Con Dao & Ha Tien dedicated coordinates
+          WHEN tenkhachsan ILIKE '%Côn Đảo%' THEN 8.6858
+          WHEN tenkhachsan ILIKE '%Hà Tiên%' AND vido < 10.30 THEN 10.3808
+          -- Quang Ninh: Tuan Chau & Cam Pha water -> Tuan Chau / Bai Chay land
+          WHEN tenkhachsan ILIKE '%Tuần Châu%' THEN 20.9315
+          WHEN makhachsan = 122 THEN 20.9595
+          -- Hai Phong: Do Son vs Cat Ba land
+          WHEN tenkhachsan ILIKE '%Đồ Sơn%' THEN 20.7035
+          WHEN tinhthanh ILIKE '%Hai Phong%' AND vido BETWEEN 20.720 AND 20.735 THEN 20.7284
+          -- Binh Thuan Mui Ne coastal strip land
+          WHEN tinhthanh ILIKE '%Binh Thuan%' AND vido < 10.9518 AND kinhdo > 108.215 THEN 10.9536
+          ELSE vido
+        END,
+        kinhdo = CASE
+          WHEN makhachsan = 144 THEN 105.8504
+          WHEN tenkhachsan ILIKE '%West Lake%' THEN 105.8246
+          WHEN tenkhachsan ILIKE '%Hồ Tây%' THEN 105.8268
+          WHEN tenkhachsan ILIKE '%Thảo Điền%' THEN 106.7315
+          WHEN tinhthanh ILIKE '%Ho Chi Minh%' AND kinhdo > 106.7052 AND vido BETWEEN 10.770 AND 10.782 THEN 106.7048
+          WHEN tenkhachsan ILIKE '%Pine Forest%' THEN 108.4328
+          WHEN tenkhachsan ILIKE '%Hồ Xuân Hương%' THEN 108.4446
+          WHEN tenkhachsan ILIKE '%Hương Giang%' THEN 107.5868
+          WHEN tenkhachsan ILIKE '%Kinh Thành Huế%' THEN 107.5718
+          WHEN tenkhachsan ILIKE '%Perfume River%' THEN 107.5882
+          WHEN tenkhachsan ILIKE '%Đại Nội%' THEN 107.5924
+          WHEN tenkhachsan ILIKE '%Cái Răng%' THEN 105.7464
+          WHEN tinhthanh ILIKE '%Can Tho%' AND kinhdo > 105.7876 THEN 105.7868 - ((makhachsan % 4) * 0.0005)
+          WHEN tenkhachsan ILIKE '%Côn Đảo%' THEN 106.6082
+          WHEN tenkhachsan ILIKE '%Hà Tiên%' AND kinhdo < 104.20 THEN 104.4848
+          WHEN tenkhachsan ILIKE '%Tuần Châu%' THEN 106.9885
+          WHEN makhachsan = 122 THEN 107.0462
+          WHEN tinhthanh ILIKE '%Quang Ninh%' AND vido BETWEEN 20.950 AND 20.960 AND kinhdo > 107.0485 THEN 107.0458 - ((makhachsan % 3) * 0.0006)
+          WHEN tenkhachsan ILIKE '%Đồ Sơn%' THEN 106.7912
+          WHEN tinhthanh ILIKE '%Hai Phong%' AND vido BETWEEN 20.720 AND 20.735 AND kinhdo > 107.0472 THEN 107.0462 - ((makhachsan % 3) * 0.0005)
+          -- East-coast beachfront cities: clamp longitude west of surf line onto Vo Nguyen Giap / Tran Phu / Thuy Van / An Duong Vuong / Doc Lap avenues
+          WHEN tinhthanh ILIKE '%Da Nang%' AND vido BETWEEN 16.030 AND 16.090 AND kinhdo > 108.2443 THEN 108.2439 - ((makhachsan % 5) * 0.0004)
+          WHEN tinhthanh ILIKE '%Khanh Hoa%' AND vido BETWEEN 12.210 AND 12.260 AND kinhdo > 109.1961 THEN 109.1956 - ((makhachsan % 5) * 0.0004)
+          WHEN tinhthanh ILIKE '%Binh Dinh%' AND vido BETWEEN 13.755 AND 13.785 AND kinhdo > 109.2282 THEN 109.2275 - ((makhachsan % 4) * 0.0005)
+          WHEN tinhthanh ILIKE '%Phu Yen%' AND vido BETWEEN 13.080 AND 13.110 AND kinhdo > 109.3186 THEN 109.3178 - ((makhachsan % 4) * 0.0005)
+          WHEN tinhthanh ILIKE '%Vung Tau%' AND vido BETWEEN 10.330 AND 10.355 AND kinhdo > 107.0916 THEN 107.0908 - ((makhachsan % 4) * 0.0005)
+          ELSE kinhdo
+        END
+    `);
+
+    // Spread any remaining exact-duplicate coordinate pairs slightly so markers never stack invisibly
+    await cQuery(`
+      WITH ranked AS (
+        SELECT makhachsan,
+               ROW_NUMBER() OVER (PARTITION BY ROUND(vido::numeric, 5), ROUND(kinhdo::numeric, 5) ORDER BY makhachsan) AS rn
+        FROM khachsan
+        WHERE vido IS NOT NULL AND kinhdo IS NOT NULL
+      )
+      UPDATE khachsan ks
+      SET vido = ks.vido + ((ranked.rn - 1) * 0.0007),
+          kinhdo = ks.kinhdo - ((ranked.rn - 1) * 0.0007)
+      FROM ranked
+      WHERE ks.makhachsan = ranked.makhachsan AND ranked.rn > 1
+    `);
+
+    // 6. Link hotels in each city to their city's landmarks in khachsan_diadiem so AI proximity & landmark search work everywhere
     const allCityLandmarks = await cQuery<{
       madiadiem: number;
       tinhthanh: string;
