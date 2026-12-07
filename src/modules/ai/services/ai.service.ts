@@ -19,7 +19,7 @@ import { intentClassifier, intentModelMode, predictIntent, type IntentPrediction
 import { semanticShadow } from "./semantic-intent";
 import { parseVietnameseDateRange } from "./date-range";
 import { getRegionalSeasonGuide, matchHotelPolicyFaq } from "./hotel-policy-faq";
-import { matchServiceRequests, mergeServiceRequests } from "./service-request";
+import { isServiceRemovalUtterance, matchServiceRequests, mergeServiceRequests } from "./service-request";
 import { pickLatestSegmentMatch, splitSelfCorrectionSegments } from "./spoken-self-correction";
 
 const aiConciergeSchema = z.object({
@@ -759,9 +759,13 @@ export class AIService {
     // "thêm thuê xe máy" / "bỏ đưa đón" while booking: keep the room card so "Đặt ngay" carries the new services.
     const bookingContext = input.dialogue_context?.topic === "booking" && Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
     const providedContact = this.hasProvidedGuestContactInfo(input.message);
+    const removingServicesOnly = isServiceRemovalUtterance(input.message);
     const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
-    if (intent === "service" && bookingContext && / (them|can|dat|lay|muon|kem|bo|huy|khong can|khoi) /.test(normalizedMessage) && !input.message.trim().endsWith("?")) {
+    if (intent === "service" && bookingContext && / (them|can|dat|lay|muon|kem|bo|huy|xoa|tat|khong can|khong lay|khong dung|khong them|khoi) /.test(normalizedMessage) && !input.message.trim().endsWith("?")) {
       intent = "booking";
+    }
+    if (removingServicesOnly && intent === "general") {
+      intent = bookingContext ? "booking" : "service";
     }
     if (providedContact && (bookingContext || Object.values(extractedFilters).some(Boolean))) {
       intent = "booking";
@@ -830,18 +834,35 @@ export class AIService {
         external_discovery: discovery, context_cards: [], quick_actions: [], follow_up_prompts: []
       };
     }
-    const assistant = await this.buildSmartAnswer(input.message, intent, mergedFilters, recommendations, sentiment, recommendations.profile_memory);
+    const assistant = removingServicesOnly && intent === "service"
+      ? {
+          answer: {
+            title: "Đã bỏ dịch vụ bổ sung khỏi yêu cầu đặt phòng.",
+            body: "Mình đã gỡ toàn bộ dịch vụ đi kèm ra khỏi đơn — hiện chỉ giữ tiền phòng tiêu chuẩn. Bạn có thể tiếp tục chọn phòng, chỉnh lại số người, ngày ở hoặc báo mình bất cứ lúc nào nếu muốn thêm lại dịch vụ nhé.",
+            bullets: [
+              "Đơn đặt phòng sẽ chỉ tính chi phí phòng lưu trú cơ bản.",
+              "Có thể thêm lại ăn sáng, xe đón sân bay hoặc spa bất cứ lúc nào."
+            ]
+          },
+          contextCards: [],
+          quickActions: [
+            { label: "Tìm phòng phù hợp", href: this.buildBookingSearchHref(mergedFilters), primary: true }
+          ]
+        }
+      : await this.buildSmartAnswer(input.message, intent, mergedFilters, recommendations, sentiment, recommendations.profile_memory);
 
     await this.logApiRequest("/api/ai/concierge", "POST", user?.maTaiKhoan ?? null, 200);
 
     return {
       message: input.message,
       requires_location: false,
-      reply_intro: providedContact
-        ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
-        : hasGreetingPrefix(input.message)
-          ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
-          : "",
+      reply_intro: removingServicesOnly && intent === "booking"
+        ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
+        : providedContact
+          ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
+          : hasGreetingPrefix(input.message)
+            ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
+            : "",
       intent,
       sentiment,
       answer: assistant.answer,
@@ -1365,7 +1386,20 @@ export class AIService {
       )
     );
     const multiCouplesMatch = text.match(new RegExp(String.raw`(${countToken})\s*(?:cặp\s+vợ\s+chồng|cap\s+vo\s+chong|cặp\s+đôi|cap\s+doi)(?![a-zà-ỹ])`, "iu"));
-    const guestMatch = text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:người(?:\s+lớn)?|nguoi(?:\s+lon)?|khách|khach|pax)(?![a-zà-ỹ])`, "iu"));
+    const guestMatch = text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:người(?:\s+lớn|\s+ở)?|nguoi(?:\s+lon|\s+o)?|khách|khach|pax)(?![a-zà-ỹ])`, "iu"));
+    // Noun-first & verb-preposition forms: "chỉnh lại số người ở lên ba", "chỉnh lại số người ở thành 3", "sửa số khách xuống hai", "số người là 4"
+    const nounFirstGuestMatch = text.match(
+      new RegExp(
+        String.raw`(?:số\s*(?:lượng\s*)?(?:người|khách)(?:\s*(?:ở|đi|lưu\s*trú))?|so\s*(?:luong\s*)?(?:nguoi|khach)(?:\s*(?:o|di|luu\s*tru))?|lượng\s*khách|luong\s*khach)\s*(?:chỉnh(?:\s*lại)?|chinh(?:\s*lai)?|sửa(?:\s*lại)?|sua(?:\s*lai)?|đổi(?:\s*lại)?|doi(?:\s*lai)?|tăng|tang|nâng|nang|giảm|giam|hạ|ha|cập\s*nhật|cap\s*nhat)?\s*(?:lên|len|xuống|xuong|thành|thanh|sang|còn|con|là|la|:|=)?\s*(${countToken})(?![\s]*(?:triệu|trieu|tr\b|củ|cu\b|k\b|nghìn|nghin|ngàn|ngan|đêm|dem|ngày|ngay|phòng|phong|sao|tháng|thang|%))(?![a-zà-ỹ0-9])`,
+        "iu"
+      )
+    );
+    const verbFirstGuestMatch = text.match(
+      new RegExp(
+        String.raw`(?:chỉnh|chinh|sửa|sua|đổi|doi|cập\s*nhật|cap\s*nhat|tăng|tang|nâng|nang|giảm|giam|hạ|ha)(?:\s*lại|\s*lai)?\s*(?:lên|len|xuống|xuong|thành|thanh|sang|còn|con)\s*(${countToken})\s*(?:người(?:\s*ở)?|nguoi(?:\s*o)?|khách|khach|pax)(?![a-zà-ỹ])`,
+        "iu"
+      )
+    );
     // "mình/tôi và N bạn/người" → N+1
     const meAndFriendsMatch = text.match(new RegExp(String.raw`(?:minh|tôi|mình)\s+(?:và|va|với|voi|cùng|cung)\s+(${countToken})\s*(?:ban|bạn|nguoi|người)(?![a-zà-ỹ])`, "iu"));
     // "cả nhà N người", "nhóm N người", "đoàn N người"
@@ -1380,6 +1414,10 @@ export class AIService {
       filters.so_khach = parseExtendedSpokenCount(groupMatch[1]);
     } else if (meAndFriendsMatch && parseExtendedSpokenCount(meAndFriendsMatch[1]) > 0) {
       filters.so_khach = parseExtendedSpokenCount(meAndFriendsMatch[1]) + 1;
+    } else if (nounFirstGuestMatch && parseExtendedSpokenCount(nounFirstGuestMatch[1]) > 0) {
+      filters.so_khach = parseExtendedSpokenCount(nounFirstGuestMatch[1]);
+    } else if (verbFirstGuestMatch && parseExtendedSpokenCount(verbFirstGuestMatch[1]) > 0) {
+      filters.so_khach = parseExtendedSpokenCount(verbFirstGuestMatch[1]);
     } else if (guestMatch && parseExtendedSpokenCount(guestMatch[1]) > 0) {
       filters.so_khach = parseExtendedSpokenCount(guestMatch[1]);
     } else if (/\b(di mot minh|di 1 minh|o mot minh|o 1 minh|doc hanh|cong tac mot minh|cong tac 1 minh)\b/.test(normalizedText)) {
@@ -1678,9 +1716,10 @@ export class AIService {
       }
     }
 
-    const addGuestMatch = text.match(new RegExp(String.raw`\b(them|thêm|tang them)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
-    const subGuestMatch = text.match(new RegExp(String.raw`\b(bot|bớt|giam|giảm)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
-    const setGuestMatch = text.match(new RegExp(String.raw`\b(doi sang|đổi sang|doi thanh|đổi thành|chuyen sang)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
+    const addGuestMatch = text.match(new RegExp(String.raw`\b(them|thêm|tang them|tăng thêm)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
+    const subGuestMatch = text.match(new RegExp(String.raw`\b(bot|bớt|giam bot|giảm bớt)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
+    const setGuestMatch = text.match(new RegExp(String.raw`\b(doi sang|đổi sang|doi thanh|đổi thành|chuyen sang|chinh lai|chỉnh lại|sua lai|sửa lại|tang len|tăng lên|nang len|giam xuong|giảm xuống|con)\s+${numTokPat}\s*(nguoi|người|khach|khách)\b`));
+    const setNounGuestMatch = text.match(new RegExp(String.raw`\b(?:so nguoi|số người|so khach|số khách)(?:\s*(?:o|ở|di|đi))?\s*(?:len|lên|xuong|xuống|thanh|thành|sang|con|còn|la|là)?\s*${numTokPat}\b`));
 
     const curGuests = Number(filters.so_khach || 0);
     if (addGuestMatch && parseDeltaNum(addGuestMatch[2]) > 0) {
@@ -1689,6 +1728,8 @@ export class AIService {
       filters.so_khach = Math.max(1, curGuests - parseDeltaNum(subGuestMatch[2]));
     } else if (setGuestMatch && parseDeltaNum(setGuestMatch[2]) > 0) {
       filters.so_khach = Math.max(1, parseDeltaNum(setGuestMatch[2]));
+    } else if (setNounGuestMatch && parseDeltaNum(setNounGuestMatch[1]) > 0) {
+      filters.so_khach = Math.max(1, parseDeltaNum(setNounGuestMatch[1]));
     }
 
     return filters;
@@ -1744,7 +1785,7 @@ export class AIService {
       return "Ưu tiên vị trí gần hơn từ nhu cầu trước";
     }
 
-    if (/(doi ngay|đổi ngày|doi sang|đổi sang|doi thanh|chuyen sang|them\s+(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:dem|ngay|nguoi|khach)|bot\s+(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:dem|ngay|nguoi|khach)|cuoi tuan|cuối tuần|ngay mai|ngày mai|ngay kia|ngày kia)/.test(text)) {
+    if (/(doi ngay|đổi ngày|doi sang|đổi sang|doi thanh|chuyen sang|chinh lai|chỉnh lại|sua lai|sửa lại|so nguoi|số người|so khach|số khách|them\s+(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:dem|ngay|nguoi|khach)|bot\s+(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:dem|ngay|nguoi|khach)|cuoi tuan|cuối tuần|ngay mai|ngày mai|ngay kia|ngày kia)/.test(text)) {
       return "Đổi thời gian hoặc quy mô lưu trú từ nhu cầu trước";
     }
 

@@ -70,10 +70,11 @@ const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
   { phrases: ["bua sang", "an sang", "buffet sang", "buffet", "bup phe", "bup be", "breakfast", "floating breakfast"], anchors: ["buffet an sang", "bua sang", "an sang"] }
 ];
 
-const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khoi|bo|huy|ko can|ko|khong)\s+(?:them\s+|dich vu\s+|dat\s+)?$/;
+const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khong dung|khong them|khoi|bo|huy|xoa|tat|ko can|ko lay|ko)\s+(?:them\s+|phan\s+|muc\s+|dich vu\s+|dat\s+)?$/;
 const QUESTION = /(?: co | bao nhieu | gia ).*(?: khong| ko| chua| bao nhieu| nhu the nao| the nao)\s*$/;
-const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin|doi|sua|tang|giam) /;
-const CLEAR_ALL = / (?:bo|huy|khong can|khong lay|khoi|xoa) (?:het |tat ca |cac )?(?:dich vu|dv)(?: di kem| them)? /;
+const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin|doi|sua|tang|giam|bo|xoa|huy) /;
+const EXPLICIT_CLEAR_ALL = / (?:bo|huy|khong can|khong lay|khong dung|khong them|khoi|xoa|tat) (?:het|tat ca|toan bo) (?:cac |phan )?(?:dich vu|dv)(?: di kem| them| bo sung| ra| di| nua)? /;
+const GENERIC_CLEAR_SERVICE = / (?:bo|huy|khong can|khong lay|khong dung|khong them|khong muon|khoi|xoa|tat) (?:cac |phan |muc )?(?:dich vu|dv)(?: di kem| them| bo sung)?(?: ra| di| nua| nhe| nha)? | (?:dich vu|dv)(?: di kem| bo sung| them)? (?:bo|xoa|huy)(?: ra| di| het)? /;
 const NUM_WORD_PAT = String.raw`(?:\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)`;
 const UNIT = String.raw`(?:suat|xuat|lan|phan|chai|cai|bo|goi|nguoi|chiec|chuyen|luot|ve|buoi|ly|coc|tui|cap|doi)`;
 const QTY_BEFORE = new RegExp(String.raw`(${NUM_WORD_PAT})\s+(?:${UNIT}\s+)?(?:dich vu\s+)?$`);
@@ -100,8 +101,13 @@ function tokenOverlap(text: string, name: string): number {
 
 function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
   const text = normalizeServiceText(segment);
-  const result: ServiceRequestMatch = { matches: [], removedIds: [], clearAll: CLEAR_ALL.test(text) };
-  if (!catalog.length) return result;
+  const explicitClearAll = EXPLICIT_CLEAR_ALL.test(text);
+  const genericClearService = explicitClearAll || GENERIC_CLEAR_SERVICE.test(text);
+  const result: ServiceRequestMatch = { matches: [], removedIds: [], clearAll: explicitClearAll };
+  if (!catalog.length) {
+    result.clearAll = genericClearService;
+    return result;
+  }
   // "Khách sạn có spa không?" is a question, not an order.
   const asksOnly = (QUESTION.test(text) || String(segment).trim().endsWith("?")) && !REQUEST_VERB.test(text);
   if (asksOnly) return result;
@@ -145,7 +151,15 @@ function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[
     if (value.negated) result.removedIds.push(serviceId);
     else result.matches.push({ service_id: serviceId, quantity: value.quantity });
   }
+  if (found.size === 0 && genericClearService) {
+    result.clearAll = true;
+  }
   return result;
+}
+
+export function isServiceRemovalUtterance(message: string, catalog: ServiceCatalogItem[] = []): boolean {
+  const matched = matchServiceRequests(message, catalog);
+  return matched.clearAll || (matched.removedIds.length > 0 && matched.matches.length === 0);
 }
 
 /** Finds which catalog services a chat message asks for (or cancels), with quantities and self-correction support. */

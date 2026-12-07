@@ -309,4 +309,30 @@ test("implicit social relationships, bare weekend, hotel policy FAQs, and season
   );
   assert.equal(explicitAroundResetsBound.gia_den, undefined);
   assert.equal(explicitAroundResetsBound.gia_goi_y, 3_000_000);
+
+  // 6. Noun-first & verb-first natural guest count edits ("chỉnh lại số người ở Lên Ba", "chỉnh lại số người ở thành 3")
+  const upToThreeWords = await internals.extractFiltersFromMessage("chỉnh lại số người ở Lên Ba");
+  assert.equal(upToThreeWords.so_khach, 3);
+
+  const toThreeDigits = await internals.extractFiltersFromMessage("chỉnh lại số người ở thành 3");
+  assert.equal(toThreeDigits.so_khach, 3);
+
+  const downToTwo = await internals.extractFiltersFromMessage("sửa số khách xuống hai");
+  assert.equal(downToTwo.so_khach, 2);
+
+  const verbFirstFour = await internals.extractFiltersFromMessage("chỉnh lên 4 người");
+  assert.equal(verbFirstFour.so_khach, 4);
+
+  // 7. Generic service removal ("bỏ dịch vụ ra") vs specific service removal ("bỏ dịch vụ ăn sáng ra")
+  const svcCatalog: ServiceCatalogItem[] = [
+    { id: 1, tenDichVu: "Buffet ăn sáng", giaDichVu: 12000 },
+    { id: 3, tenDichVu: "Đưa đón sân bay", giaDichVu: 18000 }
+  ];
+  const genericDrop = matchServiceRequests("bỏ dịch vụ ra", svcCatalog);
+  assert.equal(genericDrop.clearAll, true);
+  assert.equal(genericDrop.matches.length, 0);
+
+  const specificDrop = matchServiceRequests("bỏ dịch vụ ăn sáng ra", svcCatalog);
+  assert.equal(specificDrop.clearAll, false);
+  assert.deepEqual(specificDrop.removedIds, [1]);
 });

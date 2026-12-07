@@ -488,6 +488,33 @@
       sessionStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(-14)));
     }
 
+    let ambientSuppressedByReset = false;
+
+    function readAmbientPageFilters() {
+      if (ambientSuppressedByReset || !window.location.pathname.startsWith("/booking")) {
+        return undefined;
+      }
+      const params = new URLSearchParams(window.location.search || "");
+      const formGuestEl = document.querySelector('#bookingForm [name="so_nguoi"], #multiBookingForm [name="so_nguoi"], #rdGuests, #search_so_khach');
+      const formCheckinEl = document.querySelector('#bookingForm [name="ngay_nhan"], #multiBookingForm [name="ngay_nhan"], #rdCheckin, #search_ngay_nhan');
+      const formCheckoutEl = document.querySelector('#bookingForm [name="ngay_tra"], #multiBookingForm [name="ngay_tra"], #rdCheckout, #search_ngay_tra');
+      const ambient = {
+        hotel_city: params.get("hotel_city") || "",
+        dia_diem: params.get("dia_diem") || "",
+        loai_phong: params.get("loai_phong") || "",
+        loai_giuong: params.get("loai_giuong") || "",
+        view_phong: params.get("view_phong") || "",
+        loai_luu_tru: params.get("loai_luu_tru") || "",
+        ngay_nhan: formCheckinEl?.value || params.get("ngay_nhan") || "",
+        ngay_tra: formCheckoutEl?.value || params.get("ngay_tra") || "",
+        so_khach: Number(formGuestEl?.value || params.get("so_khach") || params.get("so_nguoi") || 0) || 0,
+        gia_goi_y: Number(params.get("gia_goi_y") || 0) || 0,
+        gia_tu: Number(params.get("gia_tu") || 0) || 0,
+        gia_den: Number(params.get("gia_den") || 0) || 0
+      };
+      return Object.values(ambient).some(Boolean) ? ambient : undefined;
+    }
+
     function getLatestConversationFilters() {
       const items = readHistory();
       for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -498,7 +525,7 @@
         }
       }
 
-      return undefined;
+      return readAmbientPageFilters();
     }
 
     function getLatestAssistantPayload() {
@@ -538,6 +565,11 @@
         if (payload.intent === "conversation") continue;
         const isRoom = ["booking", "general"].includes(payload.intent) && payload.recommendations?.top_pick;
         return { topic: isRoom ? "booking" : "clarification", last_room_id: payload.recommendations?.top_pick ? Number(payload.recommendations.top_pick.id) : null, excluded_room_ids: [] };
+      }
+      const ambient = readAmbientPageFilters();
+      if (ambient && (ambient.hotel_city || ambient.dia_diem || ambient.ngay_nhan || window.location.pathname.startsWith("/booking/rooms/"))) {
+        const roomPathM = window.location.pathname.match(/^\/booking\/rooms\/(\d+)/);
+        return { topic: "booking", last_room_id: roomPathM ? Number(roomPathM[1]) : null, excluded_room_ids: [] };
       }
       return undefined;
     }
@@ -1199,6 +1231,36 @@
         items.pop();
         writeHistory(items);
         window.bentoTrip?.save(json.data?.extracted_filters);
+        try {
+          const ef = json.data?.extracted_filters || {};
+          if (Number(ef.so_khach) > 0) {
+            const guestField = document.querySelector('#bookingForm [name="so_nguoi"], #multiBookingForm [name="so_nguoi"], #rdGuests, #search_so_khach');
+            if (guestField) {
+              const maxG = Number(guestField.getAttribute("max") || 99);
+              guestField.value = String(Math.min(maxG, Math.max(1, Number(ef.so_khach))));
+              guestField.dispatchEvent(new Event("input", { bubbles: true }));
+              guestField.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+          }
+          if (Array.isArray(json.data?.service_requests)) {
+            const svcRows = Array.from(document.querySelectorAll("[data-service-row]"));
+            if (svcRows.length > 0 && (json.data.service_requests_changed || (json.data.service_requests.length === 0 && /\b(bỏ|xóa|hủy|không\s+(?:lấy|dùng|cần|thêm))\b/i.test(trimmed) && /\b(dịch\s*vụ|dv|ăn\s*sáng|buffet|sân\s*bay|spa|massage|xe\s*đạp|xe\s*máy|bbq|giặt)\b/i.test(trimmed)))) {
+              const qtyById = new Map(json.data.service_requests.map((s) => [Number(s.service_id), Number(s.quantity) || 0]));
+              svcRows.forEach((row) => {
+                const sid = Number(row.dataset.serviceId || 0);
+                const qtyInput = row.querySelector("[data-service-qty], .js-service-qty");
+                if (qtyInput && sid > 0) {
+                  const nextQty = qtyById.get(sid) || 0;
+                  if (Number(qtyInput.value || 0) !== nextQty) {
+                    qtyInput.value = String(nextQty);
+                    qtyInput.dispatchEvent(new Event("input", { bubbles: true }));
+                    qtyInput.dispatchEvent(new Event("change", { bubbles: true }));
+                  }
+                }
+              });
+            }
+          }
+        } catch {}
         const finalPayload = { ...json.data, location_issue: locationIssue };
         pushHistory({ role: "assistant", payload: finalPayload });
         return finalPayload;
@@ -1319,6 +1381,7 @@
       stopDrawerMic: cancelVoiceInput,
       reset: () => {
         cancelVoiceInput();
+        ambientSuppressedByReset = true;
         sessionStorage.removeItem(HISTORY_KEY);
         input.value = "";
         resizeInput();

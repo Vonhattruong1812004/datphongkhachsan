@@ -920,6 +920,10 @@
   let speakPollTimer = 0;
   let speakHardCapTimer = 0;
   let speakSeq = 0;
+  let currentSpeakStartedAt = 0;
+  let bargeInListenTimer = 0;
+  let ambientRmsFloor = 0.03;
+  let sustainedVoiceFrames = 0;
   let lastSpokenNorm = "";
   let lastSpeakEndedAt = 0;
   let idleNoSpeechCount = 0;
@@ -1199,10 +1203,11 @@
     });
   }
 
-  // ── Audio Meter & Echo-Protected Natural TTS Engine ─────────────────────────
+  // ── Audio Meter & Echo-Protected Full-Duplex Barge-In Engine ────────────────
   function stopAudioMeter() {
     if (meterFrame) window.cancelAnimationFrame(meterFrame);
     meterFrame = 0;
+    sustainedVoiceFrames = 0;
     hud.style.setProperty("--bento-voice-level", "0");
     if (mediaStream) {
       mediaStream.getTracks().forEach((t) => t.stop());
@@ -1211,6 +1216,27 @@
     if (audioContext) {
       audioContext.close().catch(() => {});
       audioContext = null;
+    }
+  }
+
+  function triggerHandsFreeBargeIn(existingTranscript = "") {
+    if (!isActive || navigating || state !== "speaking") return;
+    cancelAllSpeech();
+    if (existingTranscript) {
+      lastSpokenNorm = "";
+    }
+    idleNoSpeechCount = 0;
+    idleCheckInDoneForTurn = false;
+    setState("listening", "TRỢ LÝ BENTO · ĐANG NGHE BẠN");
+    if (existingTranscript) {
+      showTranscript(`“${existingTranscript}”`, "Đã tự dừng đọc để lắng nghe trọn câu nói của bạn…");
+    } else {
+      showTranscript("Mình đã dừng đọc, mời bạn nói tiếp…", "Bạn cứ nói tự nhiên, mình đang nghe đây.");
+    }
+    if (!recognition) {
+      restartTimer = window.setTimeout(() => {
+        if (isActive && !navigating) startListening();
+      }, 60);
     }
   }
 
@@ -1231,6 +1257,8 @@
       analyser.fftSize = 256;
       audioContext.createMediaStreamSource(mediaStream).connect(analyser);
       const samples = new Uint8Array(analyser.fftSize);
+      ambientRmsFloor = 0.035;
+      sustainedVoiceFrames = 0;
       const tick = () => {
         if (!isActive || !mediaStream) return;
         analyser.getByteTimeDomainData(samples);
@@ -1239,8 +1267,33 @@
           const d = (samples[i] - 128) / 128;
           sum += d * d;
         }
-        const rms = Math.min(1, Math.sqrt(sum / samples.length) * 5.2);
-        hud.style.setProperty("--bento-voice-level", rms.toFixed(2));
+        const rawRms = Math.sqrt(sum / samples.length);
+        const uiLevel = Math.min(1, rawRms * 5.2);
+        hud.style.setProperty("--bento-voice-level", uiLevel.toFixed(2));
+
+        // Adaptive voice-activity barge-in while TTS is speaking (echo-cancelled stream)
+        if (state === "speaking") {
+          const speakElapsed = Date.now() - currentSpeakStartedAt;
+          if (speakElapsed < 420) {
+            ambientRmsFloor = ambientRmsFloor * 0.85 + rawRms * 0.15;
+            sustainedVoiceFrames = 0;
+          } else {
+            const threshold = Math.max(0.085, ambientRmsFloor * 2.85 + 0.042);
+            if (rawRms > threshold) {
+              sustainedVoiceFrames += 1;
+              // ~12 frames (~200ms) of continuous vocal energy filters out short clicks/taps
+              if (sustainedVoiceFrames >= 12) {
+                sustainedVoiceFrames = 0;
+                triggerHandsFreeBargeIn("");
+              }
+            } else {
+              sustainedVoiceFrames = Math.max(0, sustainedVoiceFrames - 1);
+              ambientRmsFloor = ambientRmsFloor * 0.96 + rawRms * 0.04;
+            }
+          }
+        } else {
+          sustainedVoiceFrames = 0;
+        }
         meterFrame = window.requestAnimationFrame(tick);
       };
       tick();
@@ -1266,8 +1319,11 @@
     speakSeq += 1;
     window.clearInterval(speakPollTimer);
     window.clearTimeout(speakHardCapTimer);
+    window.clearTimeout(bargeInListenTimer);
     speakPollTimer = 0;
     speakHardCapTimer = 0;
+    bargeInListenTimer = 0;
+    sustainedVoiceFrames = 0;
     try {
       window.speechSynthesis?.cancel();
     } catch {}
@@ -1308,16 +1364,25 @@
     return chunks;
   }
 
-  function isLikelySpeakerEcho(normTranscript) {
+  function isLikelySpeakerEcho(normTranscript, whileSpeaking = false) {
     if (!normTranscript || !lastSpokenNorm) return false;
-    const elapsed = Date.now() - lastSpeakEndedAt;
-    if (elapsed > 2600) return false;
-    if (normTranscript.length >= 5 && lastSpokenNorm.includes(normTranscript)) return true;
+    if (!whileSpeaking) {
+      const elapsed = Date.now() - lastSpeakEndedAt;
+      if (elapsed > 2600) return false;
+    }
+    // Explicit user barge-in / edit / removal commands must NEVER be dropped as echo
+    if (
+      normTranscript.split(" ").length <= 12 &&
+      /^(dung|thoi|khoan|ngung|im|chinh|sua|doi|bo|xoa|huy|khong lay|khong dung|khong can|tiep tuc|quay lai|nhac lai|them|chon|dat|co dich vu|dien mau|dien thong tin mau)\b/.test(normTranscript)
+    ) {
+      if (!lastSpokenNorm.startsWith(normTranscript)) return false;
+    }
+    if (normTranscript.length >= 4 && lastSpokenNorm.includes(normTranscript)) return true;
     const spokenSet = new Set(lastSpokenNorm.split(" ").filter((w) => w.length >= 2));
     const heardWords = normTranscript.split(" ").filter((w) => w.length >= 2);
-    if (heardWords.length >= 3 && spokenSet.size > 0) {
+    if (heardWords.length >= (whileSpeaking ? 2 : 3) && spokenSet.size > 0) {
       const matched = heardWords.filter((w) => spokenSet.has(w)).length;
-      if (matched / heardWords.length >= 0.72) return true;
+      if (matched / heardWords.length >= (whileSpeaking ? 0.68 : 0.72)) return true;
     }
     return false;
   }
@@ -1385,13 +1450,18 @@
       if (typeof options.onDone === "function") {
         options.onDone();
       } else if (isActive && !navigating && options.autoListen !== false) {
-        scheduleListenAfterSpeech(token);
+        if (recognition) {
+          idleNoSpeechCount = 0;
+          setState("listening", "TRỢ LÝ BENTO · MỜI BẠN NÓI");
+        } else {
+          scheduleListenAfterSpeech(token);
+        }
       }
     };
 
     showTranscript(
       displayClean || rawClean,
-      options.subText || "Đọc xong mình sẽ tự mở micro chờ bạn trả lời · Nhấn phím Space nếu muốn nói liền."
+      options.subText || "Bạn cứ nói chen vào bất cứ lúc nào — mình sẽ tự dừng đọc để nghe bạn ngay."
     );
     if (!rawClean || isMuted || !window.speechSynthesis) {
       afterSpeak();
@@ -1399,7 +1469,11 @@
     }
 
     stopRecognition();
-    stopAudioMeter();
+    if (options.autoListen === false) {
+      stopAudioMeter();
+    } else {
+      attachAudioMeter();
+    }
 
     const chunks = splitSpeechChunks(rawClean);
     if (!chunks.length) {
@@ -1408,7 +1482,17 @@
     }
 
     lastSpokenNorm = normalizeVi(chunks.join(" "));
+    currentSpeakStartedAt = Date.now();
+    sustainedVoiceFrames = 0;
     setState("speaking", "TRỢ LÝ BENTO · ĐANG TRÌNH BÀY");
+
+    if (options.autoListen !== false && isActive && !navigating) {
+      bargeInListenTimer = window.setTimeout(() => {
+        if (token === speakSeq && isActive && !navigating && state === "speaking") {
+          startListening({ duringSpeech: true });
+        }
+      }, 240);
+    }
 
     try {
       window.speechSynthesis.resume?.();
@@ -1578,18 +1662,71 @@
     setInputValue(target.qtyInput, String(qty));
   }
 
+  function extractSpokenGuestAdjustment(expandedText, currentGuests = 0) {
+    const numTok = String.raw`(\d{1,2}|mot|hai|ba|bon|nam|lam|sau|bay|tam|chin|muoi)`;
+    const famComboM = expandedText.match(
+      new RegExp(String.raw`\b(?:${numTok}\s*nguoi\s+lon|(?:(?:2|hai)\s+)?vo\s+chong(?:\s+minh)?)\s*(?:va|voi|cung|kem|,|\+)?\s*${numTok}\s*(?:tre\s+em|tre\s+nho|em\s+be|be|con)\b`)
+    );
+    if (famComboM) {
+      const adults = famComboM[1] ? parseSpokenWordOrInt(famComboM[1]) : 2;
+      const kids = parseSpokenWordOrInt(famComboM[2]);
+      if (adults + kids > 0) return adults + kids;
+    }
+
+    const addDeltaM = expandedText.match(new RegExp(String.raw`\b(?:them|tang\s+them)\s+${numTok}\s*(?:nguoi|khach)\b`));
+    if (addDeltaM) {
+      const d = parseSpokenWordOrInt(addDeltaM[1]);
+      if (d > 0) return Math.max(1, (Number(currentGuests) || 1) + d);
+    }
+
+    const subDeltaM = expandedText.match(new RegExp(String.raw`\b(?:bot|giam\s+bot)\s+${numTok}\s*(?:nguoi|khach)\b`));
+    if (subDeltaM) {
+      const d = parseSpokenWordOrInt(subDeltaM[1]);
+      if (d > 0) return Math.max(1, (Number(currentGuests) || 2) - d);
+    }
+
+    // Noun-first: "chỉnh lại số người ở lên ba", "chỉnh lại số người ở thành 3", "số khách xuống hai", "số người là 4"
+    const nounFirstM = expandedText.match(
+      new RegExp(
+        String.raw`\b(?:so\s*(?:luong\s*)?(?:nguoi|khach)(?:\s*(?:o|di|luu\s*tru))?|luong\s*khach)\s*(?:cho\s*minh|giup\s*minh|cho\s*toi|giup\s*toi)?\s*(?:chinh(?:\s*lai)?|sua(?:\s*lai)?|doi(?:\s*lai)?|tang|nang|giam|ha|cap\s*nhat)?\s*(?:len|xuong|thanh|sang|con|la)?\s*${numTok}(?!\s*(?:trieu|tr\b|cu\b|k\b|nghin|ngan|dem|ngay|phong|sao|thang|%))\b`
+      )
+    );
+    if (nounFirstM) {
+      const parsed = parseSpokenWordOrInt(nounFirstM[1]);
+      if (parsed > 0) return Math.max(1, parsed);
+    }
+
+    // Verb-first with trailing unit: "chỉnh lên ba người", "đổi thành 4 khách", "ở ba người"
+    const verbFirstM = expandedText.match(
+      new RegExp(
+        String.raw`\b(?:chinh(?:\s*lai)?|sua(?:\s*lai)?|doi(?:\s*lai)?|cap\s*nhat|tang|nang|giam|ha|di|o|cho)\s*(?:cho\s*minh|giup\s*minh|cho\s*toi|giup\s*toi)?\s*(?:len|xuong|thanh|sang|con|la)?\s*${numTok}\s*(?:nguoi(?:\s*o)?|khach|pax)\b`
+      )
+    );
+    if (verbFirstM) {
+      const parsed = parseSpokenWordOrInt(verbFirstM[1]);
+      if (parsed > 0) return Math.max(1, parsed);
+    }
+
+    return 0;
+  }
+
   function tryMatchAndApplyDomServices(rawText, normText, silentMode = false) {
     const domServices = getDomServicesList();
     if (!domServices.length) return silentMode ? [] : false;
 
     const expanded = replaceSpokenNumbersInText(normText);
-    const isRemoveAll = /\b(bo het|xoa het|huy het|khong dung)\s+(?:cac\s+|tat ca\s+)?dich vu\b/.test(expanded);
-    if (isRemoveAll) {
+    const isExplicitRemoveAll = /\b(bo|xoa|huy|khong\s*(?:lay|dung|can|them))\s+(?:het|tat\s+ca|toan\s+bo)\s+(?:cac\s+|phan\s+)?(?:dich\s+vu|dv)\b/.test(expanded);
+    const isGenericRemoveService =
+      isExplicitRemoveAll ||
+      /\b(bo|xoa|huy|tat|khong\s*(?:lay|dung|can|them|dat|muon)|khoi\s*(?:lay|dung|can|them))\s+(?:cac\s+|phan\s+|muc\s+)?(?:dich\s+vu|dv)(?:\s+(?:bo\s+sung|di\s+kem|them|ra|di|nay|do|nua))?\b/.test(expanded) ||
+      /\b(?:dich\s+vu|dv)(?:\s+(?:bo\s+sung|di\s+kem|them))?\s+(?:bo|xoa|huy)(?:\s+(?:ra|di|het))?\b/.test(expanded);
+    if (isExplicitRemoveAll) {
       domServices.forEach((s) => {
         if (s.qtyInput && Number(s.qtyInput.value) > 0) applyServiceRowQuantity(s, 0);
       });
-      if (silentMode) return ["xóa hết dịch vụ bổ sung"];
-      speak("Đã xóa toàn bộ các dịch vụ bổ sung khỏi đơn. Bạn nói Tiếp tục nếu muốn kiểm tra tổng tiền nhé.");
+      if (silentMode) return ["bỏ toàn bộ dịch vụ bổ sung"];
+      const totalTxt = getLiveEstimateTotalText();
+      speak(`Đã bỏ toàn bộ các dịch vụ bổ sung ra khỏi đơn${totalTxt ? `, tổng tạm tính hiện còn ${totalTxt}` : ""}. Bạn nói Tiếp tục nếu muốn kiểm tra tổng tiền nhé.`);
       return true;
     }
 
@@ -1673,6 +1810,21 @@
       }
     }
 
+    if (applied.length === 0 && isGenericRemoveService) {
+      domServices.forEach((s) => {
+        if (s.qtyInput && Number(s.qtyInput.value) > 0) applyServiceRowQuantity(s, 0);
+      });
+      if (silentMode) return ["bỏ dịch vụ bổ sung"];
+      window.setTimeout(() => {
+        const totalTxt = getLiveEstimateTotalText();
+        speak(
+          `Đã bỏ toàn bộ dịch vụ bổ sung ra khỏi đơn đặt phòng${totalTxt ? `, tổng tạm tính hiện còn ${totalTxt}` : ""}. Bạn cần điều chỉnh gì thêm hay nói Tiếp tục nhé?`,
+          { displayText: `✓ Đã bỏ dịch vụ bổ sung${totalTxt ? ` · Tổng tạm tính: ${totalTxt}` : ""}.` }
+        );
+      }, 60);
+      return true;
+    }
+
     if (silentMode) return applied;
 
     if (applied.length > 0) {
@@ -1734,6 +1886,16 @@
         url.searchParams.set("ngay_nhan", parsedDates.checkin);
         url.searchParams.set("ngay_tra", parsedDates.checkout);
       }
+    } else if (fieldKey === "so_nguoi") {
+      const curG = Number(url.searchParams.get("so_nguoi") || url.searchParams.get("so_khach") || 2);
+      const nextG = extractSpokenGuestAdjustment(replaceSpokenNumbersInText(normText), curG);
+      if (nextG > 0) {
+        url.searchParams.set("so_nguoi", String(nextG));
+        url.searchParams.set("so_khach", String(nextG));
+      }
+    } else if (fieldKey === "service" && /\b(bo|xoa|huy|khong\s*(?:lay|dung|can|them))\b/.test(normText)) {
+      url.searchParams.delete("dich_vu");
+      url.searchParams.delete("services_json");
     }
 
     try {
@@ -2139,7 +2301,7 @@
       }
 
       // G. Guest Name (labeled, repair-followup leading name, OR strictly validated Vietnamese surname full name)
-      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc)\b/;
+      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc|so nguoi|so khach|luong khach|nguoi o|chinh lai|sua lai)\b/;
       const nonNameTokensRe = /\b(khong|ko|chua|sao|gi|nao|may|dau|bao|nhieu|vay|nhi|alo|hello|xin|chao|cam|oi|nhe|nha|vang|ok|oke|oki|khoan|doi|nghe|ro|thay|biet|co|cua|voi|di|den|ve|tai|can|muon|tim|dat|chon|lay|xem|mo|dong|tat|bat|xoa|sua|huy|giu|doc|noi|nhac|hoi|giup|phong|giuong|bien|boi|trua|toi|dem|ngay|thang|tuan|gio|phut|tien|gia|coc|wifi|voucher|buoi|san)\b/;
       const viSurnameStartRe = /^(nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|do|ho|ngo|duong|ly|dinh|doan|truong|luong|trinh|mai|dao|cao|ta|to|thai|chau|ha|kieu|lam|phung|quach|tu|vuong|tang|luu|nghiem|mac|diep|dam|la|ton|trieu|chu|au|bach|khong|banh|cat|chung|cu|danh|giang|giap|han|hua|khuat|kim|lac|lai|lieu|lo|luc|ma|manh|ninh|nong|ong|phi|pho|phu|quan|quang|sam|su|thach|than|thieu|thoi|tieu|tong|trang|uong|van|vi|vien)\b/;
 
@@ -2181,21 +2343,21 @@
         }
       }
 
-      // H. Guest Count on Form (supports composite family "2 vợ chồng 1 trẻ em" + max-capacity guard!)
-      let requestedGuests = 0;
-      const famComboM = segExpanded.match(/\b(?:(\d{1,2})\s*nguoi\s+lon|(?:2\s+)?vo\s+chong(?:\s+minh)?)\s*(?:va|voi|cung|kem|,|\+)?\s*(\d{1,2})\s*(?:tre\s+em|tre\s+nho|em\s+be|be|con)\b/);
-      const guestMatch = segExpanded.match(/\b(?:so nguoi|doi thanh|doi sang|di|o|cho)\s*(?:la\s*)?(\d{1,2})\s*(?:nguoi|khach)\b/)
-        || (isRepairFollowup && prevSegSlot === "so_nguoi" ? segExpanded.match(/\b(\d{1,2})\s*(?:nguoi|khach)\b/) : null);
-      if (famComboM) {
-        requestedGuests = (famComboM[1] ? Number(famComboM[1]) : 2) + Number(famComboM[2]);
-      } else if (guestMatch) {
-        requestedGuests = Math.max(1, Number(guestMatch[1]));
-      } else if (/\b(di\s+1\s+minh|o\s+1\s+minh|cong\s+tac\s+1\s+minh)\b/.test(segExpanded)) {
-        requestedGuests = 1;
-      } else if (/\b(dan|dua|cung)\s+(?:bo me|ba ma|ong ba)\b/.test(segExpanded)) {
-        requestedGuests = 3;
-      } else if (/\b(2\s+vo\s+chong|vo\s+chong\s+minh|cap\s+doi|nguoi\s+yeu|ban\s+gai|ban\s+trai|ba\s+xa|ong\s+xa|cho\s+bo\s+me|cho\s+ong\s+ba)\b/.test(segExpanded)) {
-        requestedGuests = 2;
+      // H. Guest Count on Form (supports "chỉnh lại số người ở lên ba / thành 3", composite family, delta +/- & max-capacity guard!)
+      const curFormGuests = Number(fGuests?.value || 0);
+      let requestedGuests = extractSpokenGuestAdjustment(segExpanded, curFormGuests);
+      if (!requestedGuests && isRepairFollowup && prevSegSlot === "so_nguoi") {
+        const repGM = segExpanded.match(/\b(\d{1,2}|mot|hai|ba|bon|nam|lam|sau|bay|tam|chin|muoi)\s*(?:nguoi|khach)?\b/);
+        if (repGM) requestedGuests = Math.max(1, parseSpokenWordOrInt(repGM[1]));
+      }
+      if (!requestedGuests) {
+        if (/\b(di\s+1\s+minh|o\s+1\s+minh|cong\s+tac\s+1\s+minh)\b/.test(segExpanded)) {
+          requestedGuests = 1;
+        } else if (/\b(dan|dua|cung)\s+(?:bo me|ba ma|ong ba)\b/.test(segExpanded)) {
+          requestedGuests = 3;
+        } else if (/\b(2\s+vo\s+chong|vo\s+chong\s+minh|cap\s+doi|nguoi\s+yeu|ban\s+gai|ban\s+trai|ba\s+xa|ong\s+xa|cho\s+bo\s+me|cho\s+ong\s+ba)\b/.test(segExpanded)) {
+          requestedGuests = 2;
+        }
       }
       if (requestedGuests > 0 && fGuests) {
         const maxG = Number(fGuests.getAttribute("max") || 20);
@@ -3423,8 +3585,12 @@
         jumpBackToEditField("email", "Địa chỉ Email", raw, norm);
         return;
       }
-      if (/\b(doi|sua|them|bot|chon)\b.*\b(dich vu|an sang|buffet|xe dap|dua don|bbq|spa|giat)\b/.test(norm)) {
+      if (/\b(doi|sua|them|bot|chon|bo|xoa|huy|khong lay|khong dung)\b.*\b(dich vu|dv|an sang|buffet|xe dap|dua don|bbq|spa|giat)\b/.test(norm)) {
         jumpBackToEditField("service", "dịch vụ bổ sung", raw, norm);
+        return;
+      }
+      if (extractSpokenGuestAdjustment(replaceSpokenNumbersInText(norm), 2) > 0) {
+        jumpBackToEditField("so_nguoi", "số người lưu trú", raw, norm);
         return;
       }
       if (/\b(doi ngay|doi lich|lui ngay|them dem|doi sang)\b/.test(norm) || parseNaturalStayDates(raw, norm, "")) {
@@ -3567,6 +3733,35 @@
     }
 
     if (pageKind === "room-detail" || pageKind === "search") {
+      const guestInput = document.getElementById("rdGuests") || document.getElementById("search_so_khach");
+      const expandedForGuest = replaceSpokenNumbersInText(norm);
+      const nextGuestCount = extractSpokenGuestAdjustment(expandedForGuest, Number(guestInput?.value || 0));
+      if (
+        nextGuestCount > 0 &&
+        guestInput &&
+        !/\b(da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|can tho|ha noi|sai gon|quy nhon|hue|mui ne|sa pa)\b/.test(norm)
+      ) {
+        const maxG = Number(guestInput.getAttribute("max") || 99);
+        const appliedGuests = Math.min(maxG, nextGuestCount);
+        setInputValue(guestInput, String(appliedGuests));
+        flashElement(guestInput);
+        if (pageKind === "search") {
+          const searchForm = guestInput.closest("form");
+          if (searchForm) {
+            navigateWithVoice(
+              `/booking/search?${new URLSearchParams(new FormData(searchForm)).toString()}`,
+              `Đã chỉnh lại số người ở thành ${appliedGuests} khách. Đang lọc lại danh sách phòng phù hợp cho bạn!`
+            );
+            return;
+          }
+        }
+        const capNote = nextGuestCount > maxG
+          ? ` Phòng này tối đa ${maxG} người nên mình để mức tối đa ${maxG} khách.`
+          : "";
+        speak(`Đã chỉnh số người ở thành ${appliedGuests} khách.${capNote} Bạn nói Chọn đặt phòng này để sang bước điền thông tin nhé!`);
+        return;
+      }
+
       const curInInput = document.querySelector('input[name="ngay_nhan"]');
       const curOutInput = document.querySelector('input[name="ngay_tra"]');
       const parsedDates = parseNaturalStayDates(raw, norm, curInInput?.value || "");
@@ -3844,15 +4039,18 @@
   }
 
   // ── Pause-Tolerant SpeechRecognition Lifecycle ──────────────────────────────
-  function startListening() {
+  function startListening(listenOpts = {}) {
     if (!isActive || navigating) return;
-    if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+    const duringSpeech = Boolean(listenOpts.duringSpeech);
+    if (!duringSpeech && window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
       restartTimer = window.setTimeout(() => startListening(), 220);
       return;
     }
     if (!SpeechRecognition) {
-      setState("paused", "TRÌNH DUYỆT CHƯA HỖ TRỢ NHẬN GIỌNG NÓI");
-      showTranscript("Trình duyệt hiện tại chưa hỗ trợ Web Speech API. Bạn vui lòng mở bằng Google Chrome hoặc Microsoft Edge nhé.");
+      if (!duringSpeech) {
+        setState("paused", "TRÌNH DUYỆT CHƯA HỖ TRỢ NHẬN GIỌNG NÓI");
+        showTranscript("Trình duyệt hiện tại chưa hỗ trợ Web Speech API. Bạn vui lòng mở bằng Google Chrome hoặc Microsoft Edge nhé.");
+      }
       return;
     }
 
@@ -3876,7 +4074,8 @@
       if (committed || recognition !== rec) return;
       const clean = combinedTranscript.trim();
       const normClean = normalizeVi(clean);
-      if (!gotAnySpeech || clean.length < 2 || isLikelySpeakerEcho(normClean)) return;
+      const isStopOnlyWord = /^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normClean);
+      if (!gotAnySpeech || clean.length < 2 || isLikelySpeakerEcho(normClean, false)) return;
       committed = true;
       window.clearTimeout(utteranceSettleTimer);
       window.clearTimeout(maxListenTimer);
@@ -3884,17 +4083,25 @@
       try { rec.stop(); } catch {}
       idleNoSpeechCount = 0;
       idleCheckInDoneForTurn = false;
-      stopAudioMeter();
+      if (isStopOnlyWord) {
+        showTranscript("Mình đã dừng đọc, mời bạn nói yêu cầu tiếp theo…", "Đang lắng nghe bạn…");
+        restartTimer = window.setTimeout(() => {
+          if (isActive && !navigating) startListening();
+        }, 120);
+        return;
+      }
       handleVoiceCommand(clean);
     };
 
     rec.onstart = () => {
       if (recognition !== rec) return;
-      setState("listening", "TRỢ LÝ BENTO · MỜI BẠN NÓI");
+      if (state !== "speaking") {
+        setState("listening", "TRỢ LÝ BENTO · MỜI BẠN NÓI");
+      }
       // Recycle recognition session cleanly every 14s if no speech occurred
       maxListenTimer = window.setTimeout(() => {
         if (recognition === rec && !gotAnySpeech) {
-          idleNoSpeechCount += 1;
+          if (state !== "speaking") idleNoSpeechCount += 1;
           try { rec.stop(); } catch {}
         } else if (recognition === rec && gotAnySpeech) {
           commitSpokenIfValid();
@@ -3907,9 +4114,15 @@
       const results = Array.from(event.results || []);
       const fullText = results.map((r) => r[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
       if (!fullText) return;
-      if (isLikelySpeakerEcho(normalizeVi(fullText))) {
+      const normFull = normalizeVi(fullText);
+      const currentlySpeaking = state === "speaking";
+      if (isLikelySpeakerEcho(normFull, currentlySpeaking)) {
         combinedTranscript = "";
         return;
+      }
+      // Automatic hands-free barge-in: user spoke while Bento was reading -> stop TTS immediately and keep capturing!
+      if (currentlySpeaking) {
+        triggerHandsFreeBargeIn(fullText);
       }
       combinedTranscript = fullText;
       gotAnySpeech = true;
@@ -3957,6 +4170,13 @@
         idleCheckInDoneForTurn = false;
         stopAudioMeter();
         handleVoiceCommand(utteranceText);
+        return;
+      }
+
+      if (isActive && state === "speaking" && !navigating) {
+        restartTimer = window.setTimeout(() => {
+          if (isActive && state === "speaking" && !navigating) startListening({ duringSpeech: true });
+        }, 280);
         return;
       }
 
@@ -4390,10 +4610,21 @@
   window.bentoVoiceAssistant = {
     isActive: () => isActive,
     getState: () => state,
+    isSpeaking: () => state === "speaking",
     getVoiceRate: () => voiceRate,
     getLastSpoken: () => ({ ...lastSpokenPayload }),
     humanizeTts: (text) => humanizeForVietnameseTts(text),
     replayLast: () => replayLastSpeech(),
+    bargeInWithSpeech: (text) => {
+      if (state === "speaking") {
+        triggerHandsFreeBargeIn(text);
+      }
+      const normClean = normalizeVi(String(text || "").trim());
+      if (/^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normClean)) {
+        return true;
+      }
+      return handleVoiceCommand(text);
+    },
     runCommand: (text) => handleVoiceCommand(text)
   };
 
