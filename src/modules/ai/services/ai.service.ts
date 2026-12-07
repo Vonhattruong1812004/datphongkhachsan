@@ -1152,6 +1152,19 @@ export class AIService {
     for (const seg of segments) {
       const segFilters = this.extractSingleSegmentFilters(seg, cities);
       const locationAdjusted = this.resetStaleLocationContext(accumulated, segFilters);
+      const hadOnlyUpperBound = Boolean(accumulated.gia_den && !accumulated.gia_tu);
+      const hadOnlyLowerBound = Boolean(accumulated.gia_tu && !accumulated.gia_den);
+      const hasBareReplacementPrice = Boolean(
+        segFilters.gia_goi_y &&
+        !segFilters.gia_den &&
+        !segFilters.gia_tu &&
+        !/\b(tam|khoang|co|quanh|xap xi|around)\b/.test(this.normalizeForAi(seg))
+      );
+      if (hasBareReplacementPrice && hadOnlyUpperBound) {
+        locationAdjusted.gia_den = segFilters.gia_goi_y;
+      } else if (hasBareReplacementPrice && hadOnlyLowerBound) {
+        locationAdjusted.gia_tu = segFilters.gia_goi_y;
+      }
       const nextAcc: Partial<SearchBookingInput> = { ...accumulated };
       if (segFilters.gia_goi_y || segFilters.gia_den || segFilters.gia_tu) {
         delete nextAcc.gia_tu;

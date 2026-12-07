@@ -2,10 +2,11 @@ import { query } from "../../config/database";
 import { logger } from "../../config/logger";
 import type { DirectBookingHold } from "./direct-booking-hold-store";
 import type { CustomerBookingHold } from "./customer-booking-hold-store";
-import { SEPAY_ACCOUNT_NO, parseSepayOrderId } from "./sepay";
+import { SEPAY_ACCOUNT_NO, parseSepayCheckoutContent, parseSepayOrderId } from "./sepay";
 
 let schemaEnsured: Promise<boolean> | null = null;
 const lastSepayPollByHold = new Map<number, number>();
+const lastSepayCheckoutPollByKey = new Map<string, number>();
 
 function isTestEnv() {
   return process.env.NODE_ENV === "test"
@@ -201,6 +202,7 @@ export class SepayHoldRepository {
     lastSepayPollByHold.set(holdId, now);
 
     try {
+      const holdStr = String(holdId);
       const url = `https://my.sepay.vn/userapi/transactions/list?account_number=${encodeURIComponent(SEPAY_ACCOUNT_NO)}&limit=20`;
       const response = await fetch(url, {
         headers: {
@@ -215,13 +217,59 @@ export class SepayHoldRepository {
       for (const tx of transactions) {
         const txContent = String(tx.transaction_content || tx.content || "");
         const parsedOrderId = parseSepayOrderId(txContent);
+        const parsedStr = parsedOrderId > 0 ? String(parsedOrderId) : "";
+        const isOrderMatch =
+          parsedOrderId === holdId ||
+          (parsedStr.length >= 7 && holdStr.startsWith(parsedStr));
         const amountIn = Math.round(Number(tx.amount_in ?? tx.transferAmount ?? 0));
-        if (parsedOrderId === holdId && amountIn >= Math.round(requiredAmount)) {
+        if (isOrderMatch && amountIn >= Math.round(requiredAmount)) {
           return amountIn;
         }
       }
     } catch (error) {
       logger.debug({ err: error, holdId }, "SePay userapi poll skipped");
+    }
+    return 0;
+  }
+
+  async checkSepayUserApiCheckoutTransfer(transactionId: number, roomId: number, requiredAmount: number): Promise<number> {
+    if (isTestEnv()) return 0;
+    const apiToken = String(process.env.SEPAY_API_TOKEN || "").trim();
+    if (!apiToken || requiredAmount <= 0) return 0;
+
+    const pollKey = `${transactionId}:${roomId}`;
+    const now = Date.now();
+    const lastChecked = lastSepayCheckoutPollByKey.get(pollKey) || 0;
+    if (now - lastChecked < 4000) return 0;
+    lastSepayCheckoutPollByKey.set(pollKey, now);
+
+    try {
+      const url = `https://my.sepay.vn/userapi/transactions/list?account_number=${encodeURIComponent(SEPAY_ACCOUNT_NO)}&limit=20`;
+      const response = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          Accept: "application/json"
+        },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) return 0;
+      const json = (await response.json()) as { transactions?: Array<Record<string, unknown>> };
+      const transactions = Array.isArray(json?.transactions) ? json.transactions : [];
+      for (const tx of transactions) {
+        const txContent = String(tx.transaction_content || tx.content || "");
+        const parsedCheckout = parseSepayCheckoutContent(txContent);
+        const amountIn = Math.round(Number(tx.amount_in ?? tx.transferAmount ?? 0));
+        if (
+          parsedCheckout &&
+          parsedCheckout.transactionId === transactionId &&
+          parsedCheckout.roomId === roomId &&
+          amountIn >= Math.round(requiredAmount)
+        ) {
+          return amountIn;
+        }
+      }
+    } catch (error) {
+      logger.debug({ err: error, transactionId, roomId }, "SePay userapi checkout poll skipped");
     }
     return 0;
   }

@@ -445,6 +445,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     checkoutPaymentPollTimer = setInterval(pollCheckoutPayment, 1000);
     pollCheckoutPayment();
+    const wakeCheckoutPoll = () => {
+      if (!checkoutPaymentHandled && document.visibilityState !== "hidden") {
+        pollCheckoutPayment();
+      }
+    };
+    document.addEventListener("visibilitychange", wakeCheckoutPoll);
+    window.addEventListener("focus", wakeCheckoutPoll);
+    window.addEventListener("pageshow", wakeCheckoutPoll);
   }
 
   formSearch?.addEventListener("submit", function (event) {

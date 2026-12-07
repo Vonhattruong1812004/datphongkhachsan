@@ -1140,6 +1140,14 @@
 
       paymentPollTimer = setInterval(pollPaymentStatus, 1000);
       pollPaymentStatus();
+      const wakeDirectPoll = () => {
+        if (!paymentHandled && document.visibilityState !== "hidden") {
+          pollPaymentStatus();
+        }
+      };
+      document.addEventListener("visibilitychange", wakeDirectPoll);
+      window.addEventListener("focus", wakeDirectPoll);
+      window.addEventListener("pageshow", wakeDirectPoll);
     }
 
     function validateField(name, fromSubmit = false, action = "book") {

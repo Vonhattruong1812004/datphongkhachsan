@@ -290,4 +290,23 @@ test("implicit social relationships, bare weekend, hotel policy FAQs, and season
   // 4. Weather / seasonal travel question routing
   assert.equal(travelQuestion("Đà Nẵng tháng này có mưa bão không bạn?"), "weather");
   assert.equal(travelQuestion("Tìm phòng Đà Nẵng mùa mưa giá rẻ"), null);
+
+  // 5. Bare self-correction price preserves prior single bound ("dưới 2 triệu à quên 3 triệu" -> gia_den = 3_000_000)
+  const upperInherited = await internals.extractFiltersFromMessage(
+    "Đà Nẵng 3 ngày 2 đêm cho 2 người lớn 1 trẻ em dưới 2 triệu à quên 3 triệu"
+  );
+  assert.equal(upperInherited.gia_den, 3_000_000);
+  assert.equal(upperInherited.gia_tu, undefined);
+
+  const lowerInherited = await internals.extractFiltersFromMessage(
+    "Tìm phòng Đà Nẵng trên 1 triệu à nhầm 2 triệu"
+  );
+  assert.equal(lowerInherited.gia_tu, 2_000_000);
+  assert.equal(lowerInherited.gia_den, undefined);
+
+  const explicitAroundResetsBound = await internals.extractFiltersFromMessage(
+    "Tìm phòng Đà Nẵng dưới 2 triệu à quên tầm 3 triệu"
+  );
+  assert.equal(explicitAroundResetsBound.gia_den, undefined);
+  assert.equal(explicitAroundResetsBound.gia_goi_y, 3_000_000);
 });

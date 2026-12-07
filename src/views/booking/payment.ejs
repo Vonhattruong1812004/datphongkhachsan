@@ -196,12 +196,18 @@ document.addEventListener("DOMContentLoaded", function () {
   const accountUsername = document.getElementById("accountUsername");
   const accountPassword = document.getElementById("accountPassword");
   const qrWrap = document.getElementById("payQrWrap");
-  let done = false;
+  let paidDone = false;
+  let stopPolling = false;
+  let expiredUiShown = false;
+  let pollInFlight = false;
 
-  function markExpiredUi() {
-    done = true;
+  function markExpiredUi(serverConfirmed) {
+    expiredUiShown = true;
     qrWrap?.classList.add("is-expired");
     if (countdown) countdown.textContent = "Hết thời gian giữ chỗ";
+    if (serverConfirmed && Date.now() >= expiresAt + 90000) {
+      stopPolling = true;
+    }
   }
 
   function markStep5Completed() {
@@ -215,25 +221,31 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function renderCountdown() {
-    if (done) return;
+    if (paidDone || expiredUiShown) return;
     const remain = Math.max(0, expiresAt - Date.now());
     const seconds = Math.ceil(remain / 1000);
     const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
     const ss = String(seconds % 60).padStart(2, "0");
     if (countdown) countdown.textContent = `${mm}:${ss}`;
     if (remain <= 0) {
-      markExpiredUi();
+      markExpiredUi(false);
     }
   }
 
   async function poll() {
-    if (done || !holdId) return;
+    if (paidDone || stopPolling || pollInFlight || !holdId) return;
+    pollInFlight = true;
     try {
-      const response = await fetch(`/api/booking/holds/${holdId}`, { credentials: "same-origin" });
+      const response = await fetch(`/api/booking/holds/${holdId}?_t=${Date.now()}`, {
+        credentials: "same-origin",
+        cache: "no-store"
+      });
       const json = await response.json();
       const data = json?.data || {};
       if (data.status === "PAID" && data.transactionId) {
-        done = true;
+        paidDone = true;
+        stopPolling = true;
+        qrWrap?.classList.remove("is-expired");
         markStep5Completed();
         pending?.classList.add("is-hide");
         success?.classList.add("is-show");
@@ -251,16 +263,29 @@ document.addEventListener("DOMContentLoaded", function () {
         success?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
-      if (data.status === "EXPIRED" || Date.now() >= expiresAt) {
-        markExpiredUi();
+      if (data.status === "EXPIRED" || data.status === "UNKNOWN") {
+        markExpiredUi(true);
+      } else if (Date.now() >= expiresAt) {
+        markExpiredUi(false);
       }
-    } catch {}
+    } catch {} finally {
+      pollInFlight = false;
+    }
+  }
+
+  function wakePoll() {
+    if (!paidDone && !stopPolling && document.visibilityState !== "hidden") {
+      poll();
+    }
   }
 
   renderCountdown();
   poll();
   setInterval(renderCountdown, 1000);
   setInterval(poll, 2500);
+  document.addEventListener("visibilitychange", wakePoll);
+  window.addEventListener("focus", wakePoll);
+  window.addEventListener("pageshow", wakePoll);
 });
 </script>
 <%- include("../partials/customer-background") %>

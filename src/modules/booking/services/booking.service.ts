@@ -1420,7 +1420,7 @@ export class BookingService {
       await inFlight.catch(() => null);
     }
     let hold = customerBookingHoldStore.get(cleanId);
-    if (!hold || hold.status === "PENDING") {
+    if (!hold || hold.status !== "PAID") {
       const dbHold = await sepayHoldRepository.loadCustomerHold(cleanId);
       if (dbHold) {
         hold = customerBookingHoldStore.hydrate(dbHold);
@@ -1439,6 +1439,12 @@ export class BookingService {
       if (apiPaidAmount >= Math.round(hold.summary.depositAmount)) {
         await this.finalizeCustomerBookingHold(hold, apiPaidAmount);
         hold = customerBookingHoldStore.get(cleanId) || hold;
+      }
+    } else if (hold.status === "PENDING" && new Date(hold.expiresAt).getTime() < Date.now()) {
+      const expired = customerBookingHoldStore.expire(hold.id);
+      if (expired) {
+        hold = expired;
+        await sepayHoldRepository.saveCustomerHold(expired);
       }
     }
 

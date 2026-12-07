@@ -6,6 +6,7 @@ import { FrontdeskService } from "../../frontdesk/services/frontdesk.service";
 import { BookingService } from "../../booking/services/booking.service";
 import { directBookingHoldStore } from "../../payment/direct-booking-hold-store";
 import { customerBookingHoldStore, type CustomerBookingHold } from "../../payment/customer-booking-hold-store";
+import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
 import { SEPAY_AUTH_HEADER, SEPAY_ACCOUNT_NO, parseSepayOrderId, parseSepayCheckoutContent, parseSepayMetadata, buildSepayMetadata } from "../../payment/sepay";
 import { realtimeHub } from "../../realtime/services/realtime.service";
 
@@ -223,4 +224,51 @@ test("concurrent webhook and hold status poll coalesce into a single finalizeCus
   assert.equal(res1.transactionId, 888);
   assert.equal(res2.transactionId, 888);
   assert.equal(res2.customerAccount?.username, "0911222333");
+});
+
+test("hold status poll still reloads PAID state from DB even after local memory clock expired the hold", async t => {
+  const hold = customerBookingHoldStore.create({ room_id: 999996, ngay_nhan: "2035-04-01", ngay_tra: "2035-04-03" } as never, 0, summary);
+  t.after(() => customerBookingHoldStore.remove(hold.id));
+  // Simulate local memory purge marking hold EXPIRED while DB already settled it as PAID via webhook
+  hold.expiresAt = new Date(Date.now() - 2000).toISOString();
+  customerBookingHoldStore.purgeExpired();
+  assert.equal(hold.status, "EXPIRED");
+
+  t.mock.method(sepayHoldRepository, "loadCustomerHold", async (id: number) => ({
+    ...hold,
+    id,
+    status: "PAID",
+    transactionId: 991,
+    bookingCode: "BENTO-991"
+  }));
+
+  const bookingSvc = new BookingService();
+  const status = await bookingSvc.getCustomerBookingHoldStatus(hold.id);
+  assert.equal(status.status, "PAID");
+  assert.equal(status.transactionId, 991);
+  assert.equal(status.bookingCode, "BENTO-991");
+});
+
+test("frontdesk checkout QR status poll falls back to SePay userapi when webhook delivery was missed", async t => {
+  const frontdeskSvc = new FrontdeskService();
+  const internals = frontdeskSvc as any;
+  let checkedOut = false;
+  t.mock.method(internals, "getRoomDetail", async () => ({
+    soPhong: "305",
+    trangThai: checkedOut ? "CheckedOut" : "CheckedIn"
+  } as never));
+  t.mock.method(frontdeskSvc, "getCheckoutPreview", async () => ({
+    room: { soPhong: "305", checkoutCondition: "CanVeSinh" },
+    summary: { total: 450000 },
+    paymentTransfer: { content: "SEVQR OUT555P305" }
+  } as never));
+  t.mock.method(sepayHoldRepository, "checkSepayUserApiCheckoutTransfer", async () => 450000);
+  t.mock.method(frontdeskSvc, "checkoutRoom", async () => {
+    checkedOut = true;
+    return {} as never;
+  });
+
+  const status = await frontdeskSvc.getCheckoutPaymentStatus(555, 305);
+  assert.equal(status.status, "PAID");
+  assert.equal(checkedOut, true);
 });

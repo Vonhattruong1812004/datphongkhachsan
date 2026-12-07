@@ -195,7 +195,7 @@ export class SepayWebhookService {
         return { status: "Expired", message: "Expired" };
       }
       if (new Date(customerHold.expiresAt).getTime() < Date.now()) {
-        const expired = customerBookingHoldStore.expire(orderId);
+        const expired = customerBookingHoldStore.expire(customerHold.id);
         if (expired) void sepayHoldRepository.saveCustomerHold(expired);
         return { status: "Expired", message: "Expired" };
       }
@@ -233,7 +233,7 @@ export class SepayWebhookService {
         return { status: "Expired", message: "Expired" };
       }
       if (new Date(hold.expiresAt).getTime() < Date.now()) {
-        const expired = directBookingHoldStore.expire(orderId);
+        const expired = directBookingHoldStore.expire(hold.id);
         if (expired) void sepayHoldRepository.saveDirectHold(expired);
         return { status: "Expired", message: "Expired" };
       }

@@ -23,6 +23,7 @@ import { sepayHoldRepository } from "../../payment/sepay-hold-repository";
 import { sendBookingConfirmationEmail } from "../../../shared/mail/booking-mailer";
 
 type PaymentMethod = "TienMat" | "The" | "ChuyenKhoan" | "ViDienTu";
+const inFlightCheckoutFinalizations = new Map<string, Promise<unknown>>();
 const inFlightDirectHoldFinalizations = new Map<number, Promise<{
   transactionId: number;
   bookingCode?: string;
@@ -2063,6 +2064,42 @@ export class FrontdeskService {
       };
     }
 
+    if (room.trangThai === "CheckedIn") {
+      const checkoutKey = `${transactionId}:${roomId}`;
+      const existingCheckout = inFlightCheckoutFinalizations.get(checkoutKey);
+      if (existingCheckout) {
+        await existingCheckout.catch(() => null);
+      }
+      const latestRoom = existingCheckout ? await this.getRoomDetail(transactionId, roomId) : room;
+      if (latestRoom?.trangThai === "CheckedOut") {
+        return {
+          status: "PAID",
+          transactionId,
+          roomId,
+          roomNumber: latestRoom.soPhong,
+          message: "Checkout da thanh toan va hoan tat."
+        };
+      }
+      const preview = await this.getCheckoutPreview(transactionId, roomId).catch(() => null);
+      const requiredAmount = preview ? Math.max(0, Math.round(preview.summary.total)) : 0;
+      if (requiredAmount > 0) {
+        const apiPaidAmount = await sepayHoldRepository.checkSepayUserApiCheckoutTransfer(transactionId, roomId, requiredAmount);
+        if (apiPaidAmount >= requiredAmount) {
+          await this.confirmCheckoutPaymentFromSepay(transactionId, roomId, apiPaidAmount, preview?.paymentTransfer?.content || "");
+          const refreshedRoom = await this.getRoomDetail(transactionId, roomId);
+          if (refreshedRoom?.trangThai === "CheckedOut") {
+            return {
+              status: "PAID",
+              transactionId,
+              roomId,
+              roomNumber: refreshedRoom.soPhong,
+              message: "Checkout da thanh toan va hoan tat."
+            };
+          }
+        }
+      }
+    }
+
     return {
       status: "PENDING",
       transactionId,
@@ -2076,6 +2113,23 @@ export class FrontdeskService {
     if (!transactionId || transactionId <= 0 || !roomId || roomId <= 0) {
       return { status: "OK", message: "Invalid checkout content." };
     }
+    const checkoutKey = `${transactionId}:${roomId}`;
+    const existingPromise = inFlightCheckoutFinalizations.get(checkoutKey);
+    if (existingPromise) {
+      return existingPromise as ReturnType<FrontdeskService["confirmCheckoutPaymentFromSepayInternal"]>;
+    }
+    const execution = this.confirmCheckoutPaymentFromSepayInternal(transactionId, roomId, paidAmount, content);
+    inFlightCheckoutFinalizations.set(checkoutKey, execution);
+    try {
+      return await execution;
+    } finally {
+      if (inFlightCheckoutFinalizations.get(checkoutKey) === execution) {
+        inFlightCheckoutFinalizations.delete(checkoutKey);
+      }
+    }
+  }
+
+  private async confirmCheckoutPaymentFromSepayInternal(transactionId: number, roomId: number, paidAmount: number, content = "") {
 
     const room = await this.getRoomDetail(transactionId, roomId);
     if (!room) {
@@ -2777,7 +2831,7 @@ export class FrontdeskService {
       await inFlight.catch(() => null);
     }
     let hold = directBookingHoldStore.get(cleanId);
-    if (!hold || hold.status === "PENDING") {
+    if (!hold || hold.status !== "PAID") {
       const dbHold = await sepayHoldRepository.loadDirectHold(cleanId);
       if (dbHold) {
         hold = directBookingHoldStore.hydrate(dbHold);
@@ -2796,6 +2850,12 @@ export class FrontdeskService {
       if (apiPaidAmount >= Math.round(hold.summary.depositAmount)) {
         await this.finalizeDirectBookingHold(hold, apiPaidAmount);
         hold = directBookingHoldStore.get(cleanId) || hold;
+      }
+    } else if (hold.status === "PENDING" && new Date(hold.expiresAt).getTime() < Date.now()) {
+      const expired = directBookingHoldStore.expire(hold.id);
+      if (expired) {
+        hold = expired;
+        await sepayHoldRepository.saveDirectHold(expired);
       }
     }
 
