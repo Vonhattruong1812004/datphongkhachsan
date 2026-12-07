@@ -164,7 +164,15 @@
   }
 
   function parseSpokenDigits(segment) {
+    const rawStr = String(segment || "");
+    const direct12 = rawStr.match(/(?<!\d)(\d{12})(?!\d)/);
+    if (direct12) return direct12[1];
+    const directMobile = rawStr.replace(/[\s.-]/g, "").match(/(?<!\d)(?:\+?84|0)([235789]\d{8})(?!\d)/);
+    if (directMobile) return `0${directMobile[1]}`;
+
     let norm = normalizeVi(segment)
+      // Strip conversational preamble before "là" when followed by leading zero/digit ("số thứ hai của anh Ba là không chín...")
+      .replace(/^.*\bla\s+(?=(?:\d|khong|zero)\b)/, "")
       .replace(/^\+?84\b/, "0 ")
       .replace(/\b(?:hai\s+so|cap|kep)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, "$1 $1")
       .replace(/\b(?:ba\s+so)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, "$1 $1 $1")
@@ -349,6 +357,71 @@
     return Math.max(1, Math.round((b.getTime() - a.getTime()) / 86400000));
   }
 
+  function detectInvalidStayDateReason(rawText, normText) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    let exp = replaceSpokenNumbersInText(normText)
+      .replace(/\bthang\s+gieng\b/g, "thang 1")
+      .replace(/\bthang\s+chap\b/g, "thang 12")
+      .replace(/\bthang\s+tu\b/g, "thang 4");
+
+    // 1. Explicit past relative words or past years
+    if (/\b(hom qua|tuan truoc|thang truoc|nam ngoai)\b/.test(exp)) {
+      return "Hệ thống chỉ nhận đặt phòng từ ngày hôm nay trở đi, không thể đặt cho ngày trong quá khứ. Bạn đọc lại ngày nhận phòng sắp tới giúp mình nhé!";
+    }
+    const yearMatches = [...exp.matchAll(/\b(?:nam|\/|-)\s*(20\d{2})\b/g)].map((m) => Number(m[1]));
+    if (yearMatches.some((y) => y < today.getFullYear())) {
+      return "Năm lưu trú bạn vừa đọc đã qua. Bạn vui lòng chọn ngày nhận và trả phòng từ hôm nay trở đi nhé!";
+    }
+
+    // 2. Impossible calendar day/month (e.g., 31/2, 30/2, 31/4, month > 12, day > 31)
+    const dmPairs = [...exp.matchAll(/(?<![\d\/])(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?(?![\d\/])/g)];
+    for (const m of dmPairs) {
+      const d = Number(m[1]);
+      const mo = Number(m[2]);
+      const yr = Number(m[3] || today.getFullYear());
+      if (mo < 1 || mo > 12 || d < 1 || d > 31 || !buildValidDate(yr, mo, d)) {
+        return `Ngày ${d} tháng ${mo} không tồn tại trên dương lịch. Bạn kiểm tra và đọc lại ngày nhận, ngày trả phòng hợp lệ giúp mình nhé!`;
+      }
+      if (m[3]) {
+        const explicitD = buildValidDate(yr, mo, d);
+        if (explicitD && explicitD < today) {
+          return `Ngày ${d}/${mo}/${yr} đã qua nên không thể đặt phòng. Bạn chọn lại ngày từ hôm nay trở đi nhé!`;
+        }
+      }
+    }
+
+    // 3. Inverted or zero-night explicit ranges ("từ 20/12 đến 15/12", "từ 20 đến 15 tháng 12")
+    if (dmPairs.length >= 2) {
+      const d1 = dmPairs[0];
+      const d2 = dmPairs[1];
+      const yr1 = Number(d1[3] || d2[3] || today.getFullYear());
+      const yr2 = Number(d2[3] || yr1);
+      const ci = buildValidDate(yr1, Number(d1[2]), Number(d1[1]));
+      const co = buildValidDate(yr2, Number(d2[2]), Number(d2[1]));
+      if (ci && co && co <= ci) {
+        const roll = !d2[3] ? buildValidDate(yr1 + 1, Number(d2[2]), Number(d2[1])) : null;
+        if (!roll || diffNights(toIsoDate(ci), toIsoDate(roll)) > 60) {
+          return "Ngày trả phòng bạn vừa đọc đang trùng hoặc sớm hơn ngày nhận phòng. Bạn đọc lại ngày nhận trước, ngày trả sau giúp mình nhé!";
+        }
+      }
+    }
+
+    const sharedM = exp.match(/(?<![\d\/])\b(?:tu\s+)?(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:den|toi|-|~)\s*(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})\b/);
+    if (sharedM) {
+      const day1 = Number(sharedM[1]);
+      const day2 = Number(sharedM[2]);
+      const mon = Number(sharedM[3]);
+      if (!buildValidDate(today.getFullYear(), mon, day1) || !buildValidDate(today.getFullYear(), mon, day2)) {
+        return `Tháng ${mon} không có ngày bạn vừa nêu. Bạn kiểm tra và đọc lại lịch ở giúp mình nhé!`;
+      }
+      if (day2 <= day1) {
+        return "Ngày trả phòng đang trùng hoặc sớm hơn ngày nhận phòng trong cùng tháng. Bạn đọc lại ngày nhận trước, ngày trả sau nhé!";
+      }
+    }
+    return "";
+  }
+
   function parseNaturalStayDates(rawText, normText, referenceCheckinIso = "") {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -375,12 +448,18 @@
       /(?<=\b(?:ngay|mung|thang|tu|den|toi)\s)(mot|hai|ba|bon|nam|lam|sau|bay|tam|chin)\b/g,
       (m) => String(SPOKEN_SMALL_NUMBERS[m] || m)
     );
+    // "3 ngày 2 đêm" / "4 ngày 3 đêm" -> canonical stay length is Y đêm (nights), never X ngày!
+    expanded = expanded.replace(/\b(\d{1,2})\s*ngay\s*(\d{1,2})\s*dem\b/g, "$2 dem");
 
     const resolveMonthDay = (day, explicitMonth, explicitYear) => {
       if (explicitMonth) {
-        const y = explicitYear || today.getFullYear();
+        if (explicitYear) {
+          const explicitDate = buildValidDate(explicitYear, explicitMonth, day);
+          return explicitDate && explicitDate >= today ? explicitDate : null;
+        }
+        const y = today.getFullYear();
         let d = buildValidDate(y, explicitMonth, day);
-        if (d && !explicitYear && d < today) d = buildValidDate(y + 1, explicitMonth, day);
+        if (d && d < today) d = buildValidDate(y + 1, explicitMonth, day);
         return d;
       }
       let d = buildValidDate(refBase.getFullYear(), refBase.getMonth() + 1, day);
@@ -393,19 +472,15 @@
 
     const isoMatches = [...String(rawText || "").matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map((m) => m[1]);
     if (isoMatches.length >= 2) {
-      return { checkin: isoMatches[0], checkout: isoMatches[1] };
-    }
-
-    const sharedMonth = expanded.match(/\b(?:tu\s+)?(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:den|toi|-|~)\s*(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?\b/);
-    if (sharedMonth) {
-      const ci = resolveMonthDay(Number(sharedMonth[1]), Number(sharedMonth[3]), Number(sharedMonth[4] || 0));
-      if (ci) {
-        let co = buildValidDate(ci.getFullYear(), Number(sharedMonth[3]), Number(sharedMonth[2]));
-        if (!co || co <= ci) co = buildValidDate(ci.getFullYear() + 1, Number(sharedMonth[3]), Number(sharedMonth[2]));
-        if (co && co > ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(co) };
+      const ciIso = new Date(`${isoMatches[0]}T00:00:00`);
+      const coIso = new Date(`${isoMatches[1]}T00:00:00`);
+      if (ciIso >= today && coIso > ciIso) {
+        return { checkin: isoMatches[0], checkout: isoMatches[1] };
       }
+      return null;
     }
 
+    // Parse two explicit dd/mm dates BEFORE sharedMonth so "20/12 đến ngày 15/12" never splits "20/12" at the slash!
     const slashDates = [...expanded.matchAll(/(?<![\d\/])(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?(?![\d\/])/g)];
     if (slashDates.length >= 2) {
       const d1 = slashDates[0];
@@ -413,9 +488,23 @@
       const ci = resolveMonthDay(Number(d1[1]), Number(d1[2]), Number(d1[3] || d2[3] || 0));
       if (ci) {
         let co = buildValidDate(Number(d2[3] || ci.getFullYear()), Number(d2[2]), Number(d2[1]));
-        if (!co || co <= ci) co = buildValidDate(ci.getFullYear() + 1, Number(d2[2]), Number(d2[1]));
+        if ((!co || co <= ci) && !d2[3]) {
+          const rollover = buildValidDate(ci.getFullYear() + 1, Number(d2[2]), Number(d2[1]));
+          co = rollover && diffNights(toIsoDate(ci), toIsoDate(rollover)) <= 60 ? rollover : null;
+        }
         if (co && co > ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(co) };
       }
+      return null;
+    }
+
+    const sharedMonth = expanded.match(/(?<![\d\/])\b(?:tu\s+)?(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:den|toi|-|~)\s*(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?\b/);
+    if (sharedMonth) {
+      const ci = resolveMonthDay(Number(sharedMonth[1]), Number(sharedMonth[3]), Number(sharedMonth[4] || 0));
+      if (ci) {
+        const co = buildValidDate(ci.getFullYear(), Number(sharedMonth[3]), Number(sharedMonth[2]));
+        if (co && co > ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(co) };
+      }
+      return null;
     }
 
     const durThenStart = expanded.match(/\b(\d{1,2})\s*(?:ngay|dem)\s*(?:bat\s*dau\s*)?(?:tu\s*|ke\s*tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:\s*(?:thang|\/)\s*(\d{1,2}))?(?:\s*(?:nam|\/)\s*(\d{4}))?\b/);
@@ -1900,7 +1989,7 @@
         }
       }
 
-      // C. Stay Dates
+      // C. Stay Dates (with explicit invalid/inverted/past date detection!)
       const parsedDates = parseNaturalStayDates(segRaw, segNorm, fCheckin?.value || "");
       if (parsedDates && fCheckin && fCheckout) {
         setInputValue(fCheckin, parsedDates.checkin);
@@ -1909,6 +1998,13 @@
         labelMap.set("dates", `lịch ở ${formatViDateLabel(parsedDates.checkin)} → ${formatViDateLabel(parsedDates.checkout)} (${nights} đêm)`);
         lastTouchedSlot = "dates";
         segFilledCount += 1;
+      } else if (segIdx === correctionSegments.length - 1) {
+        const invalidDateReason = detectInvalidStayDateReason(segRaw, segNorm);
+        if (invalidDateReason) {
+          if (fCheckin) flashElement(fCheckin);
+          speak(invalidDateReason);
+          return true;
+        }
       }
 
       // D. Services
@@ -2042,8 +2138,11 @@
         }
       }
 
-      // G. Guest Name (labeled, repair-followup leading name, OR bare Vietnamese full name)
+      // G. Guest Name (labeled, repair-followup leading name, OR strictly validated Vietnamese surname full name)
       const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc)\b/;
+      const nonNameTokensRe = /\b(khong|ko|chua|sao|gi|nao|may|dau|bao|nhieu|vay|nhi|alo|hello|xin|chao|cam|oi|nhe|nha|vang|ok|oke|oki|khoan|doi|nghe|ro|thay|biet|co|cua|voi|di|den|ve|tai|can|muon|tim|dat|chon|lay|xem|mo|dong|tat|bat|xoa|sua|huy|giu|doc|noi|nhac|hoi|giup|phong|giuong|bien|boi|trua|toi|dem|ngay|thang|tuan|gio|phut|tien|gia|coc|wifi|voucher|buoi|san)\b/;
+      const viSurnameStartRe = /^(nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|do|ho|ngo|duong|ly|dinh|doan|truong|luong|trinh|mai|dao|cao|ta|to|thai|chau|ha|kieu|lam|phung|quach|tu|vuong|tang|luu|nghiem|mac|diep|dam|la|ton|trieu|chu|au|bach|khong|banh|cat|chung|cu|danh|giang|giap|han|hua|khuat|kim|lac|lai|lieu|lo|luc|ma|manh|ninh|nong|ong|phi|pho|phu|quan|quang|sam|su|thach|than|thieu|thoi|tieu|tong|trang|uong|van|vi|vien)\b/;
+
       const nameMatch = segRaw.match(/(?:họ\s*(?:và\s*)?tên|mình\s*tên|đổi\s*tên\s*(?:thành|sang)?|\btên(?:\s+(?:người\s*nhận|khách|tôi|mình))?)\s*(?:là|:)?\s*([A-Za-zÀ-ỹ][^\d,@;]{1,45}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bđiện\s*thoại\b|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bchứng\s*minh\b|\bemail\b|\bmail\b|\bthư\s*điện\s*tử\b|\bsố\s*người\b|\bở\s*từ\b|\btừ\s*ngày\b|\bthêm\b|\btiếp\s*tục\b|$))/i);
       const repairLeadingNameM = (!nameMatch && isRepairFollowup && prevSegSlot === "ten_khach")
         ? segRaw.match(/^([A-Za-zÀ-ỹ]+(?:\s+[A-Za-zÀ-ỹ]+){1,4})(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bemail\b|$))/i)
@@ -2061,12 +2160,18 @@
       } else if (
         segFilledCount === 0 &&
         !wantsChainedSubmit &&
+        !isPolicyOrQuestion &&
         fName &&
         (expectedSlot === "ten_khach" || !fName.value.trim() || (isRepairFollowup && prevSegSlot === "ten_khach"))
       ) {
         const words = String(segRaw || "").trim().replace(/[.!?,]/g, "").split(/\s+/).filter(Boolean);
         const allLetters = words.length >= 2 && words.length <= 5 && words.every((w) => /^[A-Za-zÀ-ỹ]+$/.test(w));
-        if (allLetters && !reservedPhrases.test(segNorm)) {
+        const looksLikeGenuinePersonName =
+          allLetters &&
+          !reservedPhrases.test(segNorm) &&
+          !nonNameTokensRe.test(segNorm) &&
+          (viSurnameStartRe.test(segNorm) || (isRepairFollowup && prevSegSlot === "ten_khach"));
+        if (looksLikeGenuinePersonName) {
           const candidateName = toTitleCaseVi(words.join(" "));
           setInputValue(fName, candidateName);
           window.bentoGuestContact?.save?.({ ten_khach: candidateName });
@@ -3143,6 +3248,16 @@
     if (/^(toc do binh thuong|toc do mac dinh|doc binh thuong|noi binh thuong)(\s+(nhe|nha|di))?$/.test(norm)) {
       setVoiceRate(1.03);
       speak("Đã đưa tốc độ đọc của Trợ lý Bento về mức tiêu chuẩn.", { skipHistory: true });
+      return;
+    }
+
+    // Mic check & direct voice greeting on any page (never treated as form field data!)
+    if (/^(alo|alo alo|alo nghe ro khong|nghe ro khong|ban nghe ro khong|co nghe minh noi khong|nghe minh noi khong|thu mic|test mic)(\s+(a|oi|nhe|nha))?$/.test(norm)) {
+      const missingNow = (pageKind === "booking-form" || pageKind === "multi-form") ? getActiveFormMissingFields() : [];
+      const tail = missingNow.length > 0
+        ? ` Hiện biểu mẫu đang chờ ${missingNow[0].shortLabel}, mời bạn đọc tiếp nhé!`
+        : " Mời bạn nói yêu cầu tìm phòng hoặc câu lệnh thao tác nhé!";
+      speak(`Mình đang nghe rất rõ giọng của bạn đây!${tail}`, { skipHistory: true });
       return;
     }
 

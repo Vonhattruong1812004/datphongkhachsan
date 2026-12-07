@@ -46,6 +46,9 @@ export function normalizeDateText(value: string): string {
     String(SPOKEN_DATE_ONES[w] || w)
   );
 
+  // "3 ngày 2 đêm" / "4 ngày 3 đêm" -> canonical stay duration is Y đêm (nights), never X ngày!
+  s = s.replace(/\b(\d{1,2})\s*ngay\s*(\d{1,2})\s*dem\b/g, "$2 dem");
+
   return s;
 }
 
@@ -88,19 +91,27 @@ function buildDate(day: number, month: number, year: number): Dayjs | null {
   return date;
 }
 
-/** Year is inferred so a date without a year never lands in the past. */
+/** Year is inferred so a date without a year never lands in the past; explicit past dates are rejected. */
 function resolveCheckin(day: number, month: number, year: number | null, today: Dayjs): Dayjs | null {
-  if (year) return buildDate(day, month, year);
+  if (year) {
+    const explicit = buildDate(day, month, year);
+    return explicit && !explicit.isBefore(today, "day") ? explicit : null;
+  }
   const thisYear = buildDate(day, month, today.year());
   if (!thisYear) return buildDate(day, month, today.year() + 1);
   return thisYear.isBefore(today, "day") ? buildDate(day, month, today.year() + 1) : thisYear;
 }
 
 function resolveCheckout(day: number, month: number, year: number | null, checkin: Dayjs): Dayjs | null {
-  if (year) return buildDate(day, month, year);
+  if (year) {
+    const explicit = buildDate(day, month, year);
+    return explicit && explicit.isAfter(checkin, "day") ? explicit : null;
+  }
   const sameYear = buildDate(day, month, checkin.year());
   if (sameYear && sameYear.isAfter(checkin, "day")) return sameYear;
-  return buildDate(day, month, checkin.year() + 1); // e.g. 28/12 -> 02/01
+  const rollover = buildDate(day, month, checkin.year() + 1); // e.g. 28/12 -> 02/01
+  if (rollover && rollover.diff(checkin, "day") <= 60) return rollover;
+  return null;
 }
 
 function format(range: { checkin: Dayjs; checkout: Dayjs | null }): ParsedDateRange {
@@ -124,7 +135,8 @@ export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()):
     const year = shared[4] ? Number(shared[4]) : null;
     const checkin = resolveCheckin(Number(shared[1]), month, year, today);
     if (checkin) {
-      const checkout = resolveCheckout(Number(shared[2]), month, year ?? checkin.year(), checkin);
+      const checkout = resolveCheckout(Number(shared[2]), month, year, checkin);
+      if (!checkout) return null;
       return format({ checkin, checkout });
     }
   }
@@ -163,9 +175,12 @@ export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()):
       if (checkin) {
         const sameMonthCheckout = buildDate(d2, checkin.month() + 1, checkin.year());
         const nextMonthRef = checkin.add(1, "month");
+        const nextMonthCandidate = buildDate(d2, nextMonthRef.month() + 1, nextMonthRef.year());
         const checkout = sameMonthCheckout && sameMonthCheckout.isAfter(checkin, "day")
           ? sameMonthCheckout
-          : buildDate(d2, nextMonthRef.month() + 1, nextMonthRef.year());
+          : nextMonthCandidate && nextMonthCandidate.diff(checkin, "day") <= 45
+            ? nextMonthCandidate
+            : null;
         if (checkout) return format({ checkin, checkout });
       }
     }
@@ -183,6 +198,7 @@ export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()):
   if (dates[1]) {
     const second = dates[1];
     const checkout = resolveCheckout(Number(second[1]), Number(second[2]), secondExplicitYear, checkin);
+    if (!checkout) return null;
     return format({ checkin, checkout });
   }
 

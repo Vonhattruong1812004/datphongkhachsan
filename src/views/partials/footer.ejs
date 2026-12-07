@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento6" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento7" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -1156,9 +1156,12 @@
         const location = currentLocation && Date.now() - currentLocation.capturedAt <= 300000 ? currentLocation : undefined;
         requestTimeout = window.setTimeout(() => requestController.abort(), 25000);
         const reqBody = JSON.stringify({ message: trimmed, filters: getLatestConversationFilters(), location, dialogue_context: getDialogueContext(), services: getLatestServiceRequests() });
+        const initialCsrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+        const initialHeaders = { "Content-Type": "application/json" };
+        if (initialCsrf) initialHeaders["x-csrf-token"] = initialCsrf;
         let response = await fetch("/api/ai/concierge", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: initialHeaders,
           credentials: "same-origin",
           signal: requestController.signal,
           body: reqBody
@@ -1924,6 +1927,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento6" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento7" defer></script><% } %>
 </body>
 </html>

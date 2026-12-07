@@ -218,3 +218,35 @@ test("matchServiceRequests handles teen/tens spoken quantities and mid-sentence 
   assert.equal(byId.get(1), 2);
   assert.equal(byId.get(3), 1);
 });
+
+test("multi-angle adversarial guards: 3-day-2-night math, inverted dates, past years, descending budgets, and negated room types", async (t) => {
+  const ref = dayjs("2026-12-07");
+
+  // 1. "3 ngày 2 đêm" = 2 nights (not 3 nights!)
+  const threeDaysTwoNights = parseVietnameseDateRange("từ ngày 15/12 ở 3 ngày 2 đêm", ref);
+  assert.deepEqual(threeDaysTwoNights, { checkin: "2026-12-15", checkout: "2026-12-17" });
+
+  // 2. Inverted same-month dates ("từ 20 đến 15 tháng 12", "20/12 đến 15/12") must NOT roll over to 360 nights!
+  assert.equal(parseVietnameseDateRange("từ 20 đến 15 tháng 12", ref), null);
+  assert.equal(parseVietnameseDateRange("từ 20/12 đến 15/12", ref), null);
+
+  // 3. Year-end valid rollover ("28/12 đến 2/1" = 5 nights) still works cleanly
+  assert.deepEqual(parseVietnameseDateRange("28/12 đến 2/1", ref), { checkin: "2026-12-28", checkout: "2027-01-02" });
+
+  // 4. Explicit past year ("10/12/2024") is rejected cleanly instead of causing downstream 422 errors
+  assert.equal(parseVietnameseDateRange("10/12/2024", ref), null);
+
+  const service = new AIService();
+  const internals = service as unknown as Internals;
+  t.mock.method(internals, "getKnownCities", async () => ["Da Nang"]);
+
+  // 5. Descending budget range ("tầm 2 triệu đến 1 triệu") normalizes min/max bounds
+  const descBudget = await internals.extractFiltersFromMessage("Tìm phòng Đà Nẵng tầm 2 triệu đến 1 triệu");
+  assert.equal(descBudget.gia_tu, 1_000_000);
+  assert.equal(descBudget.gia_den, 2_000_000);
+
+  // 6. Standalone negated room type ("đừng lấy villa", "không ở homestay") never sets negated filter
+  const noVilla = await internals.extractFiltersFromMessage("Tìm phòng Đà Nẵng đừng lấy villa và không ở homestay");
+  assert.equal(noVilla.loai_phong, undefined);
+  assert.equal(noVilla.loai_luu_tru, undefined);
+});
