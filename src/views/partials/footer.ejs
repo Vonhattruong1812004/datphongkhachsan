@@ -35,7 +35,7 @@
       <nav class="bento-site-footer__col" aria-label="Tiện ích và tài khoản">
         <h3>Tiện ích &amp; Giới thiệu</h3>
         <a href="/about">Giới thiệu về Bento Booking</a>
-        <a href="/ai/concierge">Trợ lý AI tư vấn đặt phòng</a>
+        <a href="/ai/concierge">Trợ lý đặt phòng</a>
         <a href="/auth/login">Xem lại đơn đặt phòng</a>
         <a href="/auth/register">Tạo tài khoản mới</a>
       </nav>
@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261207-bento8" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261207-assistant11" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -86,12 +86,12 @@
       </span>
     </a>
 
-    <button class="floating-assist__toggle" type="button" id="floatingAiToggle" aria-label="Mở Trợ lý AI đặt phòng" title="Trợ lý AI đặt phòng" aria-controls="floatingAiDrawer" aria-expanded="false">
+    <button class="floating-assist__toggle" type="button" id="floatingAiToggle" aria-label="Mở Trợ lý đặt phòng" title="Trợ lý đặt phòng" aria-controls="floatingAiDrawer" aria-expanded="false">
       <span class="floating-assist__toggle-badge"></span>
       <span class="floating-assist__toggle-icon" aria-hidden="true">
         <img src="/vendor/lucide/messages-square.svg" width="24" height="24" alt="" />
       </span>
-      <span class="floating-assist__toggle-label">Trợ lý AI</span>
+      <span class="floating-assist__toggle-label">Trợ lý đặt phòng</span>
     </button>
   </div>
 
@@ -99,7 +99,7 @@
     <header class="floating-assist__head">
       <div class="floating-assist__brand">
         <img src="/icons/app-icon-192.png" width="40" height="40" alt="" />
-        <div><h2 class="floating-assist__title" id="floatingAiTitle">Trợ lý AI tư vấn đặt phòng</h2>
+        <div><h2 class="floating-assist__title" id="floatingAiTitle">Trợ lý đặt phòng</h2>
         <p class="floating-assist__subtitle">Nhập tiếng Việt tự nhiên hoặc giọng nói</p></div>
       </div>
       <div class="floating-assist__head-tools">
@@ -228,7 +228,7 @@
     : [
         { href: "/", label: "Trang chủ", icon: "home", active: navPath === "/" },
         { href: "/booking/search", label: "Tìm phòng", icon: "search", active: navPath.startsWith("/booking/search") },
-        { action: "ai", label: "Trợ lý AI", icon: "ai", active: false },
+        { action: "ai", label: "Trợ lý đặt phòng", icon: "ai", active: false },
         { href: navRoleId === 7 ? "/customer/bookings" : "/auth/login", label: "Booking", icon: "calendar", active: navPath.startsWith("/customer/bookings") || navPath.startsWith("/auth/login") },
         { href: navRoleId === 7 ? "/customer/profile" : "/promotions", label: navRoleId === 7 ? "Hồ sơ" : "Khuyến mãi", icon: "app", active: navPath.startsWith("/customer/profile") || navPath.startsWith("/promotions") }
       ];
@@ -236,7 +236,7 @@
 <nav class="app-bottom-nav" aria-label="Điều hướng ứng dụng">
   <% bottomNavItems.forEach((item) => { %>
     <% if (item.action === "ai") { %>
-      <button type="button" class="app-bottom-nav__item app-bottom-nav__item--ai" data-open-ai-assistant aria-label="Mở trợ lý AI Bento">
+      <button type="button" class="app-bottom-nav__item app-bottom-nav__item--ai" data-open-ai-assistant aria-label="Mở Trợ lý đặt phòng">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.4-4.1-1L4 20.5l1.2-3.9A8.4 8.4 0 0 1 4 12a8.5 8.5 0 1 1 17 0Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         <span><%= item.label %></span>
       </button>
@@ -750,11 +750,26 @@
 
       recognition.onresult = (event) => {
         if (phase !== "listening" || voiceHadError) return;
+        // Never transcribe while assistant TTS is actively speaking out of laptop speakers!
+        if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+          liveChunk = "";
+          return;
+        }
         window.clearTimeout(listenTimer);
         // Each event contains results of the current segment; combine with committedChunks from prior pause segments.
         const results = Array.from(event.results);
-        liveChunk = results.map((result) => result[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+        const candidateChunk = results.map((result) => result[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+        if (candidateChunk && window.bentoVoiceAssistant?.isEchoOfAssistant?.(candidateChunk)) {
+          liveChunk = "";
+          return;
+        }
+        liveChunk = candidateChunk;
         const combinedSpoken = [...committedChunks, liveChunk].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+        if (combinedSpoken && window.bentoVoiceAssistant?.isEchoOfAssistant?.(combinedSpoken)) {
+          committedChunks = [];
+          liveChunk = "";
+          return;
+        }
         hadVoiceResult = Boolean(combinedSpoken);
         input.value = [baseText, combinedSpoken].filter(Boolean).join(" ").trim();
         resizeInput();
@@ -809,6 +824,12 @@
         resetButton();
         if (cancelled) return;
         const spokenText = input.value.trim();
+        if (spokenText && window.bentoVoiceAssistant?.isEchoOfAssistant?.(spokenText)) {
+          input.value = baseText;
+          resizeInput();
+          setVoiceStatus("");
+          return;
+        }
         const shouldAutoSubmit = Boolean(voiceAuto?.checked) && !voiceHadError && hadVoiceResult && spokenText.length >= 2;
         if (shouldAutoSubmit) {
           setVoiceStatus("");
@@ -840,8 +861,18 @@
         committedChunks = [];
         liveChunk = "";
         try {
+          // Stop any assistant TTS output first and wait for speaker reverb to clear so mic never hears assistant's own voice!
+          const wasSpeaking = Boolean(
+            window.bentoVoiceAssistant?.isSpeaking?.() ||
+            (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending))
+          );
+          window.bentoVoiceAssistant?.stopSpeakingForDrawerMic?.();
+          try { window.speechSynthesis?.cancel(); } catch {}
           setVoiceLabel("Kiểm tra mic");
           setVoiceStatus("Đang mở micro…", "hot");
+          if (wasSpeaking) {
+            await new Promise((r) => window.setTimeout(r, 420));
+          }
           if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
             throw new Error("UNSAFE_CONTEXT");
           }
@@ -1181,7 +1212,7 @@
 
           return `
             <div class="floating-assist__message floating-assist__message--${item.role === "user" ? "user" : "assistant"}">
-              <p>${escapeHtml(item.role === "assistant" && /Failed to fetch|NetworkError|Load failed/i.test(item.text || "") ? "Không kết nối được với Bento. Bạn hãy kiểm tra mạng và gửi lại câu hỏi." : (item.text || ""))}</p>
+              <p>${escapeHtml(item.role === "assistant" && /Failed to fetch|NetworkError|Load failed/i.test(item.text || "") ? "Không kết nối được với Trợ lý đặt phòng. Bạn hãy kiểm tra mạng và gửi lại câu hỏi." : (item.text || ""))}</p>
               ${item.retry_message ? `<div class="floating-assist__actions"><button type="button" class="floating-assist__action" data-ai-retry="${escapeHtml(item.retry_message)}">Thử lại câu hỏi</button></div>` : ""}
             </div>
           `;
@@ -1339,10 +1370,10 @@
         writeHistory(items);
         pushHistory({
           role: "assistant",
-          text: error?.name === "AbortError" ? "Bento phản hồi chậm hơn dự kiến. Bạn có thể thử lại câu hỏi."
+          text: error?.name === "AbortError" ? "Trợ lý đặt phòng phản hồi chậm hơn dự kiến. Bạn có thể thử lại câu hỏi."
             : error instanceof TypeError ? navigator.onLine === false
               ? "Thiết bị đang mất kết nối mạng. Khi có mạng trở lại, bạn có thể thử lại câu hỏi."
-              : "Không kết nối được với máy chủ Bento. Bạn kiểm tra kết nối và thử lại sau ít phút nhé."
+              : "Không kết nối được với Trợ lý đặt phòng. Bạn kiểm tra kết nối và thử lại sau ít phút nhé."
             : error instanceof Error ? error.message : "Không thể xử lý trợ lý đặt phòng lúc này.",
           retry_message: trimmed
         });
@@ -2059,6 +2090,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-bento10" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-assistant11" defer></script><% } %>
 </body>
 </html>

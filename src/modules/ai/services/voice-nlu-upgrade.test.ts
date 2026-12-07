@@ -8,6 +8,7 @@ import { matchHotelPolicyFaq } from "./hotel-policy-faq";
 import { matchServiceRequests, type ServiceCatalogItem } from "./service-request";
 import { splitSelfCorrectionSegments } from "./spoken-self-correction";
 import { travelQuestion } from "./travel-question";
+import { conversationalReply } from "./conversation";
 
 type Internals = {
   getKnownCities(): Promise<string[]>;
@@ -335,4 +336,41 @@ test("implicit social relationships, bare weekend, hotel policy FAQs, and season
   const specificDrop = matchServiceRequests("bỏ dịch vụ ăn sáng ra", svcCatalog);
   assert.equal(specificDrop.clearAll, false);
   assert.deepEqual(specificDrop.removedIds, [1]);
+});
+
+test("Assistant identifies strictly as Trợ lý đặt phòng and parses unitless labeled price range + duration inheritance", async () => {
+  const greet = conversationalReply("Xin chào!");
+  assert.ok(greet && greet.text.includes("Trợ lý đặt phòng"));
+  assert.ok(!/Mình là Bento\b|Trợ lý Bento/i.test(greet!.text));
+
+  const ident = conversationalReply("Bạn là ai?");
+  assert.ok(ident && ident.text.includes("Trợ lý đặt phòng"));
+  assert.ok(!/Mình là Bento\b|Trợ lý Bento/i.test(ident!.text));
+
+  const ai = new AIService();
+  (ai as unknown as Internals).getKnownCities = async () => ["Ba Ria - Vung Tau", "Da Nang"];
+  ai.recommendRooms = async (filters) => ({
+    filters: filters as SearchBookingInput,
+    top_pick: null,
+    alternatives: [],
+    all_ranked: [],
+    booking_decision: null,
+    decision_profile: null
+  } as unknown as Awaited<ReturnType<AIService["recommendRooms"]>>);
+
+  const ci = dayjs().add(5, "day").format("YYYY-MM-DD");
+  const co2 = dayjs().add(7, "day").format("YYYY-MM-DD");
+  const co5 = dayjs().add(10, "day").format("YYYY-MM-DD");
+
+  const res = await ai.buildConciergeResponse({
+    message: "Tôi muốn đặt phòng ở Vũng Tàu giá tầm 20 đến 30 đi hai người đi 5 ngày",
+    filters: { ngay_nhan: ci, ngay_tra: co2, so_khach: 4, gia_goi_y: 18000 }
+  });
+
+  assert.equal(res.extracted_filters.hotel_city, "Ba Ria - Vung Tau");
+  assert.equal(res.extracted_filters.gia_tu, 20000);
+  assert.equal(res.extracted_filters.gia_den, 30000);
+  assert.equal(res.extracted_filters.so_khach, 2);
+  assert.equal(res.extracted_filters.ngay_nhan, ci);
+  assert.equal(res.extracted_filters.ngay_tra, co5);
 });

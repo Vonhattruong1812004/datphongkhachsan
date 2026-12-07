@@ -610,10 +610,21 @@ export class AIService {
     );
     const hasNewBudget = Boolean(extractedFilters.gia_goi_y || extractedFilters.gia_tu || extractedFilters.gia_den);
     const hasNewDates = Boolean(extractedFilters.ngay_nhan || extractedFilters.ngay_tra);
+    const explicitDurationM = !hasNewDates
+      ? this.normalizeForAi(input.message).match(/\b(?:di|o|luu tru|thue|dat|doi sang|doi thanh|chuyen sang)?\s*(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s*(dem|ngay)\b/)
+      : null;
+    const durationWordMap: Record<string, number> = {
+      mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10
+    };
+    const explicitDurationNights = explicitDurationM
+      ? (/^\d+$/.test(explicitDurationM[1]) ? Number(explicitDurationM[1]) : (durationWordMap[explicitDurationM[1]] || 0))
+      : 0;
     const sanitizedPrev: Partial<SearchBookingInput> = {
       ...rawPrev,
       ngay_nhan: !hasNewDates && prevDatesValid ? rawPrev.ngay_nhan : "",
-      ngay_tra: !hasNewDates && prevDatesValid ? rawPrev.ngay_tra : "",
+      ngay_tra: !hasNewDates && prevDatesValid
+        ? (explicitDurationNights > 0 && prevCi ? prevCi.add(explicitDurationNights, "day").format("YYYY-MM-DD") : rawPrev.ngay_tra)
+        : "",
       gia_goi_y: !hasNewBudget && Number(rawPrev.gia_goi_y || 0) >= 1000 ? Number(rawPrev.gia_goi_y) : 0,
       gia_den: !hasNewBudget && Number(rawPrev.gia_den || 0) >= 1000 ? Number(rawPrev.gia_den) : 0,
       gia_tu: !hasNewBudget && Number(rawPrev.gia_tu || 0) >= 1000 ? Number(rawPrev.gia_tu) : 0
@@ -1250,6 +1261,23 @@ export class AIService {
         filters.gia_den = hi;
         filters.gia_goi_y = Math.round((lo + hi) / 2);
       }
+    } else {
+      // Shorthand unitless price range explicitly labeled by "giá / tầm giá / mức giá / ngân sách" (e.g. "giá tầm 20 đến 30")
+      const bareLabeledPriceRange = text.match(
+        /(?:giá|gia|tầm\s*giá|tam\s*gia|mức\s*giá|muc\s*gia|ngân\s*sách|ngan\s*sach)\s*(?:phòng\s*)?(?:tầm|tam|khoảng|khoang|cỡ|co|từ|tu)?\s*(\d{1,4})\s*(?:-|đến|den|tới|toi|~)\s*(\d{1,4})(?!\s*(?:\/|tháng|thang|ngày|ngay|đêm|dem|người|nguoi|khách|khach|phòng|phong|sao|%))(?![a-zà-ỹ0-9])/iu
+      );
+      if (bareLabeledPriceRange) {
+        const n1 = Number(bareLabeledPriceRange[1]);
+        const n2 = Number(bareLabeledPriceRange[2]);
+        const loRaw = Math.min(n1, n2);
+        const hiRaw = Math.max(n1, n2);
+        const scale = hiRaw <= 9 ? 1_000_000 : hiRaw <= 999 ? 1_000 : 1;
+        if (loRaw > 0 && hiRaw > 0) {
+          filters.gia_tu = loRaw * scale;
+          filters.gia_den = hiRaw * scale;
+          filters.gia_goi_y = Math.round(((loRaw + hiRaw) * scale) / 2);
+        }
+      }
     }
 
     const isNegatedKeyword = (kwPat: string) =>
@@ -1695,7 +1723,7 @@ export class AIService {
     const numTokPat = String.raw`(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)`;
 
     const addNightsMatch = text.match(new RegExp(String.raw`\b(them|thêm|tang them|keo dai them)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
-    const setNightsMatch = text.match(new RegExp(String.raw`\b(doi sang|đổi sang|doi thanh|chuyen sang|dat|đặt)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
+    const setNightsMatch = text.match(new RegExp(String.raw`\b(doi sang|đổi sang|doi thanh|chuyen sang|dat|đặt|di|đi|o|ở|luu tru|lưu trú)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
     const subNightsMatch = text.match(new RegExp(String.raw`\b(bot|bớt|giam|giảm|rut ngan)\s+${numTokPat}\s*(dem|đêm|ngay|ngày)\b`));
 
     if (filters.ngay_nhan) {

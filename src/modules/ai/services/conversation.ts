@@ -35,7 +35,7 @@ export function conversationalReply(message: string, filters: Partial<SearchBook
     || /^(alo+|bento oi|ban oi|co ai (o day )?khong|ban co do khong)$/.test(text)) {
     return { kind: "greeting", text: hasContext
       ? "Chào bạn, mình đây! Bạn muốn tiếp tục tìm phòng hay cần mình giúp việc gì khác?"
-      : "Chào bạn! Mình là Bento, trợ lý du lịch của bạn. Hôm nay mình có thể giúp gì cho bạn?", suggestions: hasContext ? [] : suggestions };
+      : "Chào bạn! Mình là Trợ lý đặt phòng của bạn. Hôm nay mình có thể giúp gì cho bạn?", suggestions: hasContext ? [] : suggestions };
   }
   if (/^(cam on|thanks|thank you|thank u|thankyou|tks|thank|cam on nhieu)( (ban|bento|nhe|nha|nhieu|rat nhieu|a|lam))*$/.test(text)) {
     return { kind: "thanks", text: "Không có gì đâu! Cần mình giúp thêm điều gì, bạn cứ nhắn nhé.", suggestions: [] };
@@ -44,7 +44,7 @@ export function conversationalReply(message: string, filters: Partial<SearchBook
     return { kind: "farewell", text: "Hẹn gặp lại bạn nhé! Chúc bạn có một chuyến đi thật vui.", suggestions: [] };
   }
   if (/^(ban la ai|ban ten (la )?gi|ten ban la gi|ai day|who are you|ban la (ai|bot|nguoi that) (a|ha|khong)|ban co phai (la )?(ai|bot|nguoi that) khong)$/.test(text)) {
-    return { kind: "identity", text: "Mình là Bento, trợ lý AI hỗ trợ du lịch và đặt phòng. Mình có thể giúp bạn tìm phòng, so sánh lựa chọn và giải đáp về đặt phòng. Bạn đang cần gì nè?", suggestions };
+    return { kind: "identity", text: "Mình là Trợ lý đặt phòng hỗ trợ tư vấn du lịch và chọn phòng. Mình có thể giúp bạn tìm phòng, so sánh lựa chọn và giải đáp về đặt phòng. Bạn đang cần gì nè?", suggestions };
   }
   if (/^(ban (co the )?(giup (duoc )?gi|lam (duoc )?(nhung )?gi)|giup (toi|minh)( voi)?|help( me)?|toi can (duoc )?(giup do|ho tro|tu van)|tu van (giup toi|giup minh)|cho (toi|minh) hoi( chut)?|hoi chut)$/.test(text)) {
     return { kind: "help", text: "Mình đây! Bạn cần tìm chỗ nghỉ, chọn điểm đi chơi hay hỏi về đặt phòng?", suggestions };
