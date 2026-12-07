@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant12" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant13" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -1361,13 +1361,55 @@
         window.bentoTrip?.save(json.data?.extracted_filters);
         try {
           const ef = json.data?.extracted_filters || {};
+          const normFold = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
+          const flashField = (el) => {
+            if (!el) return;
+            el.classList.add("bento-voice-flash");
+            window.setTimeout(() => el.classList.remove("bento-voice-flash"), 1400);
+          };
+          const syncInputOrSelect = (el, val) => {
+            if (!el || val === undefined || val === null || val === "" || val === 0 || val === "0") return false;
+            const strVal = String(val).trim();
+            if (!strVal) return false;
+            if (el.tagName === "SELECT") {
+              const targetNorm = normFold(strVal);
+              const opt = Array.from(el.options).find((o) => o.value && (normFold(o.value) === targetNorm || normFold(o.textContent).includes(targetNorm)));
+              if (!opt || el.value === opt.value) return false;
+              el.value = opt.value;
+            } else {
+              if (el.value === strVal) return false;
+              el.value = strVal;
+            }
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+            flashField(el);
+            return true;
+          };
+
           if (Number(ef.so_khach) > 0) {
-            const guestField = document.querySelector('#bookingForm [name="so_nguoi"], #multiBookingForm [name="so_nguoi"], #rdGuests, #search_so_khach');
+            const guestField = document.querySelector('#bookingForm [name="so_nguoi"], #multiBookingForm [name="so_nguoi"], #rdGuests, #search_so_khach, #homeTravelSearchForm [name="so_khach"]');
             if (guestField) {
               const maxG = Number(guestField.getAttribute("max") || 99);
-              guestField.value = String(Math.min(maxG, Math.max(1, Number(ef.so_khach))));
-              guestField.dispatchEvent(new Event("input", { bubbles: true }));
-              guestField.dispatchEvent(new Event("change", { bubbles: true }));
+              syncInputOrSelect(guestField, Math.min(maxG, Math.max(1, Number(ef.so_khach))));
+            }
+          }
+
+          const liveSearchForm = document.getElementById("homeTravelSearchForm") || document.getElementById("bookingSearchForm");
+          if (liveSearchForm) {
+            syncInputOrSelect(liveSearchForm.querySelector('[name="dia_diem"]'), ef.dia_diem);
+            syncInputOrSelect(liveSearchForm.querySelector('[name="hotel_city"]'), ef.hotel_city);
+            syncInputOrSelect(liveSearchForm.querySelector('[name="ngay_nhan"]'), ef.ngay_nhan);
+            syncInputOrSelect(liveSearchForm.querySelector('[name="ngay_tra"]'), ef.ngay_tra);
+            syncInputOrSelect(liveSearchForm.querySelector('[name="gia_goi_y"]'), Number(ef.gia_goi_y || ef.gia_den || 0) || "");
+            const advChanged = [
+              syncInputOrSelect(liveSearchForm.querySelector('[name="loai_luu_tru"]'), ef.loai_luu_tru),
+              syncInputOrSelect(liveSearchForm.querySelector('[name="loai_phong"]'), ef.loai_phong),
+              syncInputOrSelect(liveSearchForm.querySelector('[name="view_phong"]'), ef.view_phong),
+              syncInputOrSelect(liveSearchForm.querySelector('[name="loai_giuong"]'), ef.loai_giuong)
+            ].some(Boolean);
+            if (advChanged) {
+              const detailsEl = liveSearchForm.querySelector("details.travel-extra-filters, details.guest-extra-filters");
+              if (detailsEl) detailsEl.open = true;
             }
           }
           if (Array.isArray(json.data?.service_requests)) {
@@ -2126,6 +2168,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant12" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant13" defer></script><% } %>
 </body>
 </html>

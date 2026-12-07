@@ -1621,7 +1621,7 @@ export class AIService {
       } else if (/(tren|toi thieu|it nhat|tro len|>=|over|min\b)/.test(normalizedText)) {
         filters.gia_tu = parsedBudget;
       }
-    } else if (!filters.sort_by && /\b(re re|gia re|gia mem|hat de|sinh vien|binh dan|tiet kiem)\b/.test(normalizedText)) {
+    } else if (!filters.sort_by && /\b(re re|gia re|gia mem|hat de|sinh vien|binh dan|tiet kiem|re hon|thap hon|gia thap|mem hon|re nhat|thap nhat)\b/.test(normalizedText)) {
       filters.sort_by = "price_asc";
     }
 
