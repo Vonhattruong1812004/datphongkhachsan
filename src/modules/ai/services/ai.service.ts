@@ -18,6 +18,7 @@ import { matchBookingRegion } from "../../../shared/location/booking-regions";
 import { intentClassifier, intentModelMode, predictIntent, type IntentPrediction } from "./intent-model";
 import { semanticShadow } from "./semantic-intent";
 import { parseVietnameseDateRange } from "./date-range";
+import { getRegionalSeasonGuide, matchHotelPolicyFaq } from "./hotel-policy-faq";
 import { matchServiceRequests, mergeServiceRequests } from "./service-request";
 import { pickLatestSegmentMatch, splitSelfCorrectionSegments } from "./spoken-self-correction";
 
@@ -663,6 +664,36 @@ export class AIService {
       };
     }
 
+    if (question === "weather") {
+      const insight = this.findDestinationInsight(input.message, mergedFilters);
+      const regional = getRegionalSeasonGuide(input.message, insight?.canonicalName || mergedFilters.dia_diem || mergedFilters.hotel_city || "");
+      const place = insight?.canonicalName || regional?.place || mergedFilters.dia_diem || mergedFilters.hotel_city;
+      const seasonBullets = [
+        ...(insight?.visitThisMonth || regional?.notes || [
+          "Mùa khô thường thuận lợi nhất cho hoạt động biển và tham quan ngoài trời; mùa mưa nên ưu tiên lịch trình linh hoạt buổi sáng."
+        ]),
+        `Chuẩn bị: ${(insight?.packing?.[0] || "Mang trang phục thoáng nhẹ, ô/áo mưa gấp gọn và kiểm tra dự báo khí tượng sát ngày khởi hành.")}`
+      ].slice(0, 3);
+      return {
+        message: input.message,
+        intent: "travel_guidance",
+        requires_location: false,
+        answer: {
+          title: place ? `Đặc điểm mùa & thời tiết tham khảo tại ${place}` : "Tư vấn thời điểm du lịch",
+          body: place
+            ? `Dưới đây là đặc trưng khí hậu theo mùa tại ${place} trong cẩm nang du lịch Bento (bạn nên xem thêm dự báo thời tiết 3–5 ngày trước giờ khởi hành):`
+            : "Bạn cho mình biết điểm đến dự định đi (VD: Đà Nẵng, Phú Quốc, Đà Lạt) để mình tư vấn mùa đẹp và lưu ý thời tiết sát nhất nhé!",
+          bullets: place ? seasonBullets : []
+        },
+        extracted_filters: mergedFilters,
+        recommendations: null,
+        context_cards: [],
+        quick_actions: place ? [{ label: `Tìm phòng ở ${place}`, href: this.buildBookingSearchHref(mergedFilters), primary: true }] : [],
+        dialogue_context: { topic: "destination", excluded_room_ids: [] },
+        follow_up_prompts: place ? [`Tìm phòng ở ${place}`, `Đi ${place} cần mang gì?`] : ["Đà Nẵng mùa nào đẹp?", "Phú Quốc tháng 12 thời tiết thế nào?"]
+      };
+    }
+
     if (question === "packing" || question === "itinerary") {
       const insight = this.findDestinationInsight(input.message, mergedFilters);
       const place = insight?.canonicalName || mergedFilters.dia_diem || mergedFilters.hotel_city;
@@ -688,6 +719,31 @@ export class AIService {
         extracted_filters: mergedFilters, recommendations: null, context_cards: [], quick_actions: [],
         dialogue_context: { topic: question, excluded_room_ids: [] },
         follow_up_prompts: place ? [question === "packing" ? `Lập lịch trình 1 ngày ở ${place}` : `Đi ${place} cần mang gì?`] : []
+      };
+    }
+
+    const policyFaq = matchHotelPolicyFaq(input.message);
+    if (policyFaq) {
+      await this.logApiRequest("/api/ai/concierge", "POST", user?.maTaiKhoan ?? null, 200);
+      return {
+        message: input.message,
+        intent: policyFaq.mappedIntent,
+        requires_location: false,
+        answer: {
+          title: policyFaq.title,
+          body: policyFaq.body,
+          bullets: policyFaq.bullets
+        },
+        faq: { topic: policyFaq.topic, answer: policyFaq.body },
+        extracted_filters: mergedFilters,
+        recommendations: null,
+        context_cards: [],
+        quick_actions: [
+          { label: "Tìm phòng phù hợp", href: this.buildBookingSearchHref(mergedFilters), primary: true },
+          { label: "Gửi câu hỏi CSKH", href: "/feedback/new?mode=advisory" }
+        ],
+        dialogue_context: input.dialogue_context ?? { topic: "other", excluded_room_ids: [] },
+        follow_up_prompts: policyFaq.followUpPrompts
       };
     }
 
@@ -1315,9 +1371,13 @@ export class AIService {
       filters.so_khach = parseExtendedSpokenCount(guestMatch[1]);
     } else if (/\b(di mot minh|di 1 minh|o mot minh|o 1 minh|doc hanh|cong tac mot minh|cong tac 1 minh)\b/.test(normalizedText)) {
       filters.so_khach = 1;
-    } else if (/(cap doi|couple|trang mat|honeymoon|hai vo chong|2 vo chong|vo chong minh)/.test(normalizedText)) {
+    } else if (/\b(dan|dua|cung)\s+(?:bo me|ba ma|ong ba)\b/.test(normalizedText)) {
+      filters.so_khach = 3;
+    } else if (/\bcho\s+(?:bo me|ba ma|ong ba)\b/.test(normalizedText)) {
       filters.so_khach = 2;
-    } else if (/(gia dinh|family|co tre em|có trẻ em|em be|bo me|phu huynh)/.test(normalizedText)) {
+    } else if (/(cap doi|couple|trang mat|honeymoon|hai vo chong|2 vo chong|vo chong minh|nguoi yeu|ban gai|ban trai|ba xa|ong xa|nua kia|crush|hen ho|ky niem ngay cuoi)/.test(normalizedText)) {
+      filters.so_khach = 2;
+    } else if (/(gia dinh|family|co tre em|có trẻ em|em be|bo me|phu huynh|ong ba lon tuoi|nguoi lon tuoi|nguoi gia)/.test(normalizedText)) {
       filters.so_khach = 4;
     }
 
@@ -1373,6 +1433,8 @@ export class AIService {
       } else if (/(tren|toi thieu|it nhat|tro len|>=|over|min\b)/.test(normalizedText)) {
         filters.gia_tu = parsedBudget;
       }
+    } else if (!filters.sort_by && /\b(re re|gia re|gia mem|hat de|sinh vien|binh dan|tiet kiem)\b/.test(normalizedText)) {
+      filters.sort_by = "price_asc";
     }
 
     const isoDates = [...message.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map((item) => item[1]);
@@ -1412,18 +1474,18 @@ export class AIService {
     // "cuối tháng [này]", "đầu tháng [sau]"
     const endMonthMatch = normalizedText.match(/\b(cuoi|dau|giua)\s+thang(\s+(nay|sau))?\b/);
 
-    if (!filters.ngay_nhan && /\b(hom nay|toi nay|dem nay|today|tonight)\b/.test(normalizedText)) {
+    if (!filters.ngay_nhan && /\b(hom nay|toi nay|dem nay|chieu nay|trua nay|today|tonight)\b/.test(normalizedText)) {
       setRange(today, requestedNights || 1);
-    } else if (!filters.ngay_nhan && /\b(ngay mai|toi mai|dem mai|bua mai|tomorrow)\b/.test(normalizedText)) {
+    } else if (!filters.ngay_nhan && /\b(ngay mai|toi mai|dem mai|sang mai|trua mai|chieu mai|bua mai|tomorrow)\b/.test(normalizedText)) {
       setRange(today.add(1, "day"), requestedNights || 1);
     } else if (!filters.ngay_nhan && /\b(ngay kia|moi kia|ngay mot|bua kia)\b/.test(normalizedText)) {
       setRange(today.add(2, "day"), requestedNights || 1);
-    } else if (!filters.ngay_nhan && /(cuoi tuan nay|weekend này|weekend nay)/.test(normalizedText)) {
-      const daysUntilSaturday = (6 - today.day() + 7) % 7;
-      setRange(today.add(daysUntilSaturday || 7, "day"), requestedNights || 2);
     } else if (!filters.ngay_nhan && /(cuoi tuan sau|weekend sau|next weekend)/.test(normalizedText)) {
       const daysUntilSaturday = (6 - today.day() + 7) % 7;
       setRange(today.add(daysUntilSaturday + 7, "day"), requestedNights || 2);
+    } else if (!filters.ngay_nhan && /\b(cuoi tuan nay|weekend nay|cuoi tuan|weekend)\b/.test(normalizedText) && !/\bcuoi tuan truoc\b/.test(normalizedText)) {
+      const daysUntilSaturday = (6 - today.day() + 7) % 7;
+      setRange(today.add(daysUntilSaturday || 7, "day"), requestedNights || 2);
     } else if (!filters.ngay_nhan && /\bdau tuan sau\b/.test(normalizedText)) {
       const daysUntilMonday = ((1 - today.day() + 7) % 7) || 7;
       setRange(today.add(daysUntilMonday, "day"), requestedNights || 2);
@@ -1691,7 +1753,7 @@ export class AIService {
       return "family";
     }
 
-    if (/(cap doi|couple|honeymoon|trang mat|ky niem|lang man|romantic)/.test(text)) {
+    if (/(cap doi|couple|honeymoon|trang mat|ky niem|lang man|romantic|nguoi yeu|ban gai|ban trai|ba xa|ong xa|hen ho|chill)/.test(text)) {
       return "couple";
     }
 

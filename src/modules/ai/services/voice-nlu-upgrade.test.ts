@@ -4,8 +4,10 @@ import dayjs from "dayjs";
 import type { SearchBookingInput } from "../../booking/services/booking.service";
 import { AIService } from "./ai.service";
 import { parseVietnameseDateRange } from "./date-range";
+import { matchHotelPolicyFaq } from "./hotel-policy-faq";
 import { matchServiceRequests, type ServiceCatalogItem } from "./service-request";
 import { splitSelfCorrectionSegments } from "./spoken-self-correction";
+import { travelQuestion } from "./travel-question";
 
 type Internals = {
   getKnownCities(): Promise<string[]>;
@@ -249,4 +251,43 @@ test("multi-angle adversarial guards: 3-day-2-night math, inverted dates, past y
   const noVilla = await internals.extractFiltersFromMessage("Tìm phòng Đà Nẵng đừng lấy villa và không ở homestay");
   assert.equal(noVilla.loai_phong, undefined);
   assert.equal(noVilla.loai_luu_tru, undefined);
+});
+
+test("implicit social relationships, bare weekend, hotel policy FAQs, and seasonal weather questions", async (t) => {
+  const service = new AIService();
+  const internals = service as unknown as Internals;
+  t.mock.method(internals, "getKnownCities", async () => ["Ho Chi Minh", "Da Nang", "Lam Dong"]);
+
+  // 1. Implicit couple + bare "cuối tuần" ("Cuối tuần dẫn người yêu đi trốn ở đâu chill chill gần Sài Gòn nhỉ?")
+  const coupleWeekend = await internals.extractFiltersFromMessage(
+    "Cuối tuần dẫn người yêu đi trốn ở đâu chill chill gần Sài Gòn nhỉ?"
+  );
+  assert.equal(coupleWeekend.hotel_city, "Ho Chi Minh");
+  assert.equal(coupleWeekend.so_khach, 2);
+  assert.ok(coupleWeekend.ngay_nhan && coupleWeekend.ngay_tra);
+
+  // 2. "dẫn bố mẹ" (speaker + 2 parents = 3) vs "cho bố mẹ" (= 2) vs "ông bà lớn tuổi" (= 4)
+  const takeParents = await internals.extractFiltersFromMessage("Mình dẫn bố mẹ đi nghỉ Đà Lạt");
+  assert.equal(takeParents.so_khach, 3);
+
+  const forParents = await internals.extractFiltersFromMessage("Đặt phòng cho bố mẹ ở Đà Lạt");
+  assert.equal(forParents.so_khach, 2);
+
+  const cheapSort = await internals.extractFiltersFromMessage("Tìm chỗ ngủ qua đêm rẻ rẻ ở Đà Nẵng tối nay");
+  assert.equal(cheapSort.sort_by, "price_asc");
+
+  // 3. Policy FAQ detection (pets, VAT invoice, smoking, late arrival, booking for others, parking)
+  assert.equal(matchHotelPolicyFaq("Cho mang chó mèo thú cưng vào phòng không shop?")?.topic, "pets");
+  assert.equal(matchHotelPolicyFaq("Có xuất hóa đơn đỏ VAT cho công ty không?")?.topic, "vat_invoice");
+  assert.equal(matchHotelPolicyFaq("Hút thuốc trong phòng có bị phạt không?")?.topic, "smoking");
+  assert.equal(matchHotelPolicyFaq("Mình xuống sân bay lúc 11 giờ đêm thì còn nhận phòng được không?")?.topic, "late_checkin");
+  assert.equal(matchHotelPolicyFaq("Đặt phòng hộ bố mẹ thì điền tên ai?")?.topic, "book_for_others");
+  assert.equal(matchHotelPolicyFaq("Khách sạn có chỗ đậu xe ô tô 7 chỗ không?")?.topic, "parking");
+
+  // Must NOT hijack explicit room searches
+  assert.equal(matchHotelPolicyFaq("Tìm phòng có bãi đậu xe ở Đà Nẵng"), null);
+
+  // 4. Weather / seasonal travel question routing
+  assert.equal(travelQuestion("Đà Nẵng tháng này có mưa bão không bạn?"), "weather");
+  assert.equal(travelQuestion("Tìm phòng Đà Nẵng mùa mưa giá rẻ"), null);
 });

@@ -569,14 +569,14 @@
         if (ci) return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nightsMatch ? Math.max(1, Number(nightsMatch[1])) : defNights)) };
       }
     }
-    if (/\b(cuoi tuan nay)\b/.test(expanded)) {
-      const daysUntilSat = (6 - today.getDay() + 7) % 7 || 7;
+    if (/\b(cuoi tuan sau|weekend sau)\b/.test(expanded)) {
+      const daysUntilSat = ((6 - today.getDay() + 7) % 7) + 7;
       const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
       const ci = addDays(today, daysUntilSat);
       return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nightsMatch ? Math.max(1, Number(nightsMatch[1])) : 2)) };
     }
-    if (/\b(cuoi tuan sau)\b/.test(expanded)) {
-      const daysUntilSat = ((6 - today.getDay() + 7) % 7) + 7;
+    if (/\b(cuoi tuan nay|cuoi tuan|weekend)\b/.test(expanded) && !/\bcuoi tuan truoc\b/.test(expanded)) {
+      const daysUntilSat = (6 - today.getDay() + 7) % 7 || 7;
       const nightsMatch = expanded.match(/\b(\d{1,2})\s*(?:dem|ngay)\b/);
       const ci = addDays(today, daysUntilSat);
       return { checkin: toIsoDate(ci), checkout: toIsoDate(addDays(ci, nightsMatch ? Math.max(1, Number(nightsMatch[1])) : 2)) };
@@ -2190,9 +2190,11 @@
         requestedGuests = (famComboM[1] ? Number(famComboM[1]) : 2) + Number(famComboM[2]);
       } else if (guestMatch) {
         requestedGuests = Math.max(1, Number(guestMatch[1]));
-      } else if (/\b(di\s+1\s+minh|o\s+1\s+minh)\b/.test(segExpanded)) {
+      } else if (/\b(di\s+1\s+minh|o\s+1\s+minh|cong\s+tac\s+1\s+minh)\b/.test(segExpanded)) {
         requestedGuests = 1;
-      } else if (/\b(2\s+vo\s+chong|vo\s+chong\s+minh|cap\s+doi)\b/.test(segExpanded)) {
+      } else if (/\b(dan|dua|cung)\s+(?:bo me|ba ma|ong ba)\b/.test(segExpanded)) {
+        requestedGuests = 3;
+      } else if (/\b(2\s+vo\s+chong|vo\s+chong\s+minh|cap\s+doi|nguoi\s+yeu|ban\s+gai|ban\s+trai|ba\s+xa|ong\s+xa|cho\s+bo\s+me|cho\s+ong\s+ba)\b/.test(segExpanded)) {
         requestedGuests = 2;
       }
       if (requestedGuests > 0 && fGuests) {
@@ -3685,15 +3687,35 @@
         ? ` Hiện biểu mẫu còn cần ${missing[0].shortLabel}, bạn đọc tiếp để mình điền luôn nhé!`
         : " Các ô bắt buộc đã đủ, bạn nói Tiếp tục để sang bước kiểm tra đơn nhé!";
 
-      if (/\b(nhan phong may gio|check\s*in may gio|gio nhan phong|tra phong may gio|check\s*out may gio|gio tra phong|nhan phong som|tra phong muon)\b/.test(norm)) {
-        speak(`Giờ nhận phòng tiêu chuẩn từ 14 giờ chiều và trả phòng trước 12 giờ trưa. Nếu cần nhận sớm hoặc trả muộn, bạn có thể chọn thêm dịch vụ Nhận phòng sớm ngay bên dưới.${nextPromptTail}`);
+      if (/\b(nhan phong may gio|check\s*in may gio|gio nhan phong|tra phong may gio|check\s*out may gio|gio tra phong|nhan phong som|tra phong muon|den khuya|11 gio dem|12 gio dem)\b/.test(norm)) {
+        speak(`Giờ nhận phòng tiêu chuẩn từ 14 giờ chiều, trả phòng trước 12 giờ trưa, và lễ tân trực 24 trên 7 nên bạn đến khuya vẫn được giữ phòng đảm bảo sau khi đặt cọc.${nextPromptTail}`);
         return;
       }
-      if (/\b(chinh sach huy|huy phong|hoan coc|hoan tien|mat coc|dat coc bao nhieu|coc may phan tram|coc bao nhieu|thanh toan nhu the nao|thanh toan sao)\b/.test(norm)) {
-        speak(`Đơn đặt phòng giữ chỗ bằng đặt cọc 50 phần trăm qua mã VietQR tự động trong 10 phút, 50 phần trăm còn lại thanh toán khi trả phòng. Nếu thay đổi kế hoạch trước ngày nhận phòng theo quy định, bạn có thể gửi yêu cầu hoàn cọc trực tuyến trong mục Đơn đã đặt.${nextPromptTail}`);
+      if (/\b(thu cung|cho meo|mang cho|mang meo|mang pet)\b/.test(norm)) {
+        speak(`Đa số phòng khách sạn tiêu chuẩn hạn chế thú cưng để đảm bảo vệ sinh chung; nếu đi cùng chó mèo bạn nên chọn Homestay hoặc Villa riêng và nhắn CSKH xác nhận trước nhé.${nextPromptTail}`);
         return;
       }
-      if (/\b(gia phong nay|phong nay gia|bao nhieu mot dem|co ho boi|co wifi|co an sang|co bai dau xe|co thang may|dia chi o dau|khach san o dau|toi da may nguoi)\b/.test(norm)) {
+      if (/\b(hut thuoc|thuoc la|vape)\b/.test(norm)) {
+        speak(`Không gian kín trong phòng ngủ áp dụng quy định không hút thuốc; quý khách có thể sử dụng khu vực ngoài trời hoặc ban công thoáng theo hướng dẫn lễ tân.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(hoa don do|vat\b|xuat hoa don|hoa don cong ty|ma so thue)\b/.test(norm)) {
+        speak(`Hệ thống cấp ngay phiếu xác nhận điện tử sau khi đặt cọc và hỗ trợ xuất hóa đơn VAT công ty tại quầy lễ tân khi bạn cung cấp mã số thuế lúc trả phòng.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(dat ho|dat gium|dat dum|dien ten ai|nguoi dat khac nguoi o)\b/.test(norm)) {
+        speak(`Nếu đặt hộ người thân, bạn hãy điền Họ tên, Số điện thoại và Căn cước của người trực tiếp đến nhận phòng, còn ô Email có thể điền của bạn để nhận phiếu xác nhận.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(phu thu tre em|ngu chung|ke them giuong|noi em be)\b/.test(norm)) {
+        speak(`Trẻ nhỏ ngủ chung giường với bố mẹ được hỗ trợ theo sức chứa phòng; nếu cần rộng rãi hơn bạn có thể chọn thêm dịch vụ Giường phụ ngay bên dưới biểu mẫu.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(chinh sach huy|huy phong|hoan coc|hoan tien|mat coc|dat coc bao nhieu|coc may phan tram|coc bao nhieu|thanh toan nhu the nao|thanh toan sao|het 10 phut|chuyen khoan nham)\b/.test(norm)) {
+        speak(`Đơn đặt phòng giữ chỗ độc quyền 10 phút bằng đặt cọc 50 phần trăm qua mã VietQR tự động, 50 phần trăm còn lại thanh toán khi trả phòng. Nếu thay đổi kế hoạch trước ngày nhận phòng hoặc cần đối soát chuyển khoản, hệ thống hỗ trợ trực tuyến minh bạch trong mục Đơn đã đặt.${nextPromptTail}`);
+        return;
+      }
+      if (/\b(gia phong nay|phong nay gia|bao nhieu mot dem|co ho boi|co wifi|co an sang|co bai dau xe|dau xe o to|gui xe|co thang may|dia chi o dau|khach san o dau|toi da may nguoi)\b/.test(norm)) {
         const roomCtx = inspectCurrentRoomContext();
         const priceInfo = roomCtx?.gia ? `giá niêm yết ${formatSpokenVnd(roomCtx.gia)} một đêm` : "giá hiển thị trực tiếp trên bảng tạm tính";
         const capInfo = roomCtx?.soKhachToiDa ? `, sức chứa tối đa ${roomCtx.soKhachToiDa} khách` : "";
