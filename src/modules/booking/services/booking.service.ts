@@ -818,7 +818,12 @@ export class BookingService {
 
     if (filters.gia_tu > 0) {
       params.push(filters.gia_tu);
-      where.push(`p.gia >= $${params.length}`);
+      if (filters.gia_tu >= 100000) {
+        // Compatible with both standard VND pricing and 2.000-30.000 VND demo micro-pricing (1:100 tier scale)
+        where.push(`(p.gia >= $${params.length} OR (p.gia <= 50000 AND p.gia * 100 >= LEAST($${params.length}::numeric, 2600000)))`);
+      } else {
+        where.push(`p.gia >= $${params.length}`);
+      }
     }
 
     if (filters.gia_den > 0) {

@@ -444,7 +444,7 @@ export class AIService {
     {
       canonicalName: "Huế",
       aliases: [/\bhue\b/, /kinh thanh hue/, /dai noi/, /lang tu duc/, /cho dong ba/, /thien mu/, /ngu hanh/],
-      city: "Thua Thien Hue",
+      city: "Hue",
       district: "Thành phố Huế",
       region: "Huế, Thừa Thiên Huế",
       category: "Di sản · văn hóa · ẩm thực",
@@ -1291,7 +1291,7 @@ export class AIService {
       // ── Destinations mới bổ sung ──
       { pattern: /\b(quy nhon|eo gio|bai xep|ghenh rang|ky co)\b/, value: "Quy Nhơn", city: "Binh Dinh" },
       { pattern: /\b(phu yen|ganh da dia|vung ro|tuy hoa|mui dien)\b/, value: "Phú Yên", city: "Phu Yen" },
-      { pattern: /\b(hue|kinh thanh hue|dai noi|lang tu duc|cho dong ba)\b/, value: "Kinh thành Huế", city: "Thua Thien Hue" },
+      { pattern: /\b(hue|kinh thanh hue|dai noi|lang tu duc|cho dong ba)\b/, value: "Kinh thành Huế", city: "Hue" },
       { pattern: /\b(hai phong|do son|cat ba|dao cat ba)\b/, value: "Hải Phòng", city: "Hai Phong" },
       { pattern: /\b(ninh binh|trang an|tam coc|bich dong|hang mua)\b/, value: "Tràng An Ninh Bình", city: "Ninh Binh" },
       { pattern: /\b(phan thiet|mui ne|doi cat|suoi tien)\b/, value: "Mũi Né Phan Thiết", city: "Binh Thuan" },

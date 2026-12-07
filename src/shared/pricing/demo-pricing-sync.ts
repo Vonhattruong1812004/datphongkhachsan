@@ -1,5 +1,6 @@
 import { logger } from "../../config/logger";
 import { query } from "../../config/database";
+import { ensureRichAiDemoInventory } from "./demo-ai-inventory-seed";
 import { syncDemoRoomAndHotelContent } from "./demo-content-polish";
 
 /**
@@ -86,6 +87,7 @@ export async function syncDemoMicroPricing() {
         AND mucuudai > 30000
     `).catch(() => undefined);
 
+    await ensureRichAiDemoInventory();
     await syncDemoRoomAndHotelContent();
   } catch (error) {
     logger.warn({ err: error }, "Skipped demo micro-pricing sync.");
