@@ -374,3 +374,99 @@ test("Assistant identifies strictly as Trợ lý đặt phòng and parses unitle
   assert.equal(res.extracted_filters.ngay_nhan, ci);
   assert.equal(res.extracted_filters.ngay_tra, co5);
 });
+
+test("Multi-turn slot filling: Turn-1 guest edit without destination, fresh duration, elliptical replies & clarification recovery", async () => {
+  const ai = new AIService();
+  (ai as unknown as Internals).getKnownCities = async () => ["Ba Ria - Vung Tau", "Da Nang"];
+  (ai as unknown as { logApiRequest: (...args: unknown[]) => Promise<void> }).logApiRequest = async () => {};
+  ai.recommendRooms = async (filters) => {
+    const parsed = filters as SearchBookingInput;
+    return {
+      filters: parsed,
+      top_pick: {
+        id: 724,
+        soPhong: "VTB202",
+        loaiPhong: "Family",
+        loaiLuuTruTen: "Khách sạn",
+        khachSan: "Bento Vung Tau Beach Hotel",
+        tinhThanh: parsed.hotel_city || "Ba Ria - Vung Tau",
+        soKhachToiDa: Math.max(4, Number(parsed.so_khach || 2)),
+        gia: 24000,
+        recommendation: {
+          score: 92,
+          confidence: 94,
+          label: "Phù hợp",
+          summary: "Phù hợp đoàn khách",
+          reasons: ["Đủ sức chứa cho nhóm khách"],
+          decisionNotes: [],
+          tradeoffs: [],
+          badges: [],
+          deal: null
+        }
+      },
+      alternatives: [],
+      total_candidates: 1,
+      source: "Trợ lý đặt phòng",
+      fallback_level: "strict",
+      empty_state: null,
+      booking_decision: null,
+      decision_profile: {
+        travelerIntent: "family",
+        budgetBand: "mid",
+        stayLengthBand: "medium",
+        experienceTags: [],
+        refinementIntent: null
+      },
+      profile_memory: { hasMemory: false, city: null, roomType: null }
+    } as unknown as Awaited<ReturnType<AIService["recommendRooms"]>>;
+  };
+
+  // 1. Turn 1 with ZERO context: "chỉnh lại số người ở thành 3" must save so_khach=3 and ask for destination (never "chưa rõ")
+  const turn1 = await ai.buildConciergeResponse({ message: "chỉnh lại số người ở thành 3" });
+  assert.equal(turn1.intent, "conversation");
+  assert.equal(turn1.extracted_filters.so_khach, 3);
+  assert.ok(!/chưa rõ bạn muốn hỏi/i.test(turn1.answer.body));
+  assert.match(turn1.answer.body, /3 khách/);
+
+  // 2. Turn 2: user answers just destination "ở Vũng Tàu" -> inherits so_khach=3!
+  const turn2 = await ai.buildConciergeResponse({
+    message: "ở Vũng Tàu",
+    filters: turn1.extracted_filters,
+    dialogue_context: turn1.dialogue_context
+  });
+  assert.equal(turn2.intent, "booking");
+  assert.equal(turn2.extracted_filters.hotel_city, "Ba Ria - Vung Tau");
+  assert.equal(turn2.extracted_filters.so_khach, 3);
+
+  // 3. Turn 3 after an interruption/clarification topic: "chỉnh lại thành 4" still updates guests cleanly
+  const turn3 = await ai.buildConciergeResponse({
+    message: "chỉnh lại thành 4",
+    filters: turn2.extracted_filters,
+    dialogue_context: { topic: "clarification", last_room_id: 724, excluded_room_ids: [] }
+  });
+  assert.equal(turn3.intent, "booking");
+  assert.equal(turn3.extracted_filters.so_khach, 4);
+  assert.equal(turn3.extracted_filters.hotel_city, "Ba Ria - Vung Tau");
+
+  // 4. Fresh session with explicit duration ("đi 5 ngày") and no prior check-in date computes a 5-night stay
+  const fresh5Days = await ai.buildConciergeResponse({
+    message: "Tôi muốn đặt phòng ở Vũng Tàu giá tầm 20 đến 30 đi hai người đi 5 ngày"
+  });
+  assert.equal(fresh5Days.extracted_filters.so_khach, 2);
+  assert.equal(fresh5Days.extracted_filters.gia_tu, 20000);
+  assert.equal(fresh5Days.extracted_filters.gia_den, 30000);
+  assert.equal(
+    dayjs(fresh5Days.extracted_filters.ngay_tra).diff(dayjs(fresh5Days.extracted_filters.ngay_nhan), "day"),
+    5
+  );
+
+  // 5. Elliptical bare guest answer ("3 nhé") when city exists without guest count
+  const bareGuest = await ai.buildConciergeResponse({
+    message: "3 nhé",
+    filters: { hotel_city: "Da Nang" },
+    dialogue_context: { topic: "booking", excluded_room_ids: [] }
+  });
+  assert.equal(bareGuest.intent, "booking");
+  assert.equal(bareGuest.extracted_filters.hotel_city, "Da Nang");
+  assert.equal(bareGuest.extracted_filters.so_khach, 3);
+});

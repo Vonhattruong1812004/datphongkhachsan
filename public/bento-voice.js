@@ -920,6 +920,8 @@
   let speakPollTimer = 0;
   let speakHardCapTimer = 0;
   let speakSeq = 0;
+  let commandTurnSeq = 0;
+  let activeUtterance = null;
   let currentSpeakStartedAt = 0;
   let bargeInListenTimer = 0;
   let ambientRmsFloor = 0.03;
@@ -1335,6 +1337,7 @@
 
   function cancelAllSpeech() {
     speakSeq += 1;
+    activeUtterance = null;
     window.clearInterval(speakPollTimer);
     window.clearTimeout(speakHardCapTimer);
     window.clearTimeout(bargeInListenTimer);
@@ -1386,6 +1389,7 @@
   const ASSISTANT_SELF_PHRASE_PATTERNS = [
     /\bminh la tro ly\b/,
     /\btro ly ben toi\b/,
+    /\bchao ban minh la tro ly dat phong\b/,
     /\btro ly dat phong dong hanh\b/,
     /\bchua ro ban muon hoi dieu gi\b/,
     /\bban can tim phong goi y diem den\b/,
@@ -1394,7 +1398,9 @@
     /\bban muon tim khu khac trong cung thanh pho\b/,
     /\bban co the noi them khong\b/,
     /\bchao mung ban den buoc\b/,
-    /\bsau khi doc xong minh se tu mo micro\b/
+    /\bsau khi doc xong minh se tu mo micro\b/,
+    /\bminh da ghi nhan\b.*\bban muon tim phong o\b/,
+    /\bminh da cap nhat chuyen di cho\b/
   ];
 
   function recordSpokenHistory(normStr) {
@@ -1421,21 +1427,21 @@
     const synthActive = whileSpeaking || state === "speaking" || Boolean(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending));
     const sinceSpeakEnd = now - Math.max(lastSpeakEndedAt, currentSpeakStartedAt);
 
-    // Verbatim assistant self-phrases picked up from laptop speakers must ALWAYS be rejected (even in chat drawer mic!)
+    // Verbatim assistant self-phrases picked up from laptop speakers must ALWAYS be rejected
     if (ASSISTANT_SELF_PHRASE_PATTERNS.some((re) => re.test(normTranscript))) {
       return true;
     }
 
-    if (!synthActive && sinceSpeakEnd > 5500) return false;
+    // Once TTS has been silent for > 550ms (room reverb decayed), never block user replies that repeat suggested options ("Vũng Tàu", "Đặt ngay", "phòng rẻ hơn")!
+    if (!synthActive && sinceSpeakEnd > 550) return false;
 
     const candidates = [];
     if (lastSpokenNorm) candidates.push(lastSpokenNorm);
     for (let i = recentSpokenNorms.length - 1; i >= 0; i -= 1) {
-      if (synthActive || now - recentSpokenNorms[i].at <= 12000) {
+      if (synthActive || now - recentSpokenNorms[i].at <= 8000) {
         candidates.push(recentSpokenNorms[i].text);
       }
     }
-    // Also check latest assistant chat reply text currently shown in the chat drawer!
     const latestPayload = window.bentoAiConcierge?.getLatestPayload?.();
     if (latestPayload?.answer) {
       const ansNorm = normalizeVi(`${latestPayload.answer.title || ""} ${latestPayload.answer.body || ""}`);
@@ -1444,18 +1450,13 @@
     if (!candidates.length) return false;
 
     const heardWords = normTranscript.split(" ").filter((w) => w.length >= 2);
-    // After 1.6s post-speech decay, only filter longer multi-word assistant echoes (4+ words) so short user commands ("đặt phòng", "rẻ hơn") respond instantly
-    if (!synthActive && sinceSpeakEnd > 1600 && heardWords.length < 4) {
-      return false;
-    }
     for (const spoken of candidates) {
       if (!spoken) continue;
-      if (normTranscript.length >= 6 && spoken.includes(normTranscript)) return true;
+      if (normTranscript.length >= 8 && heardWords.length >= 3 && spoken.includes(normTranscript)) return true;
       const spokenSet = new Set(spoken.split(" ").filter((w) => w.length >= 2));
-      if (heardWords.length >= 3 && spokenSet.size > 0) {
+      if (heardWords.length >= 4 && spokenSet.size > 0) {
         const matched = heardWords.filter((w) => spokenSet.has(w)).length;
-        const threshold = heardWords.length <= 5 ? 0.82 : 0.72;
-        if (matched / heardWords.length >= threshold) return true;
+        if (matched / heardWords.length >= 0.8) return true;
       }
     }
     return false;
@@ -1574,6 +1575,7 @@
     const finishAll = (forceCancel = false) => {
       if (settled || token !== speakSeq) return;
       settled = true;
+      activeUtterance = null;
       window.clearInterval(speakPollTimer);
       window.clearTimeout(speakHardCapTimer);
       speakPollTimer = 0;
@@ -1592,6 +1594,7 @@
       }
       const chunkText = chunks[chunkIdx++];
       const utterance = new SpeechSynthesisUtterance(chunkText);
+      activeUtterance = utterance;
       utterance.lang = "vi-VN";
       utterance.rate = voiceRate;
       utterance.pitch = 1.01;
@@ -1621,9 +1624,14 @@
       }
       if (Date.now() - startedAt < 650) return;
       const busy = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
-      if (!busy && chunkIdx >= chunks.length) {
+      if (!busy) {
         silentTicks += 1;
-        if (silentTicks >= 2) finishAll(false);
+        if (chunkIdx >= chunks.length && silentTicks >= 2) {
+          finishAll(false);
+        } else if (chunkIdx < chunks.length && silentTicks >= 3) {
+          silentTicks = 0;
+          speakNextChunk();
+        }
       } else {
         silentTicks = 0;
       }
@@ -2620,12 +2628,12 @@
         const diff = oldPrice > newPrice ? oldPrice - newPrice : 0;
         if (diff > 0) {
           return {
-            spoken: `Mình đã tìm được phương án giá thấp hơn cho bạn: ${roomName} tại ${hotel}${city ? ` ở ${city}` : ""}, giá chỉ ${spokenPrice} một đêm, thấp hơn phòng trước ${formatSpokenVnd(diff)} mỗi đêm. Mình chọn phòng này vì ${primaryReason}${top.recommendation?.score ? `, đạt điểm phù hợp ${top.recommendation.score} trên 99` : ""}. Bạn muốn chốt đặt phòng này, nghe giới thiệu chi tiết, hay tìm mức giá thấp hơn nữa?`,
+            spoken: `Mình tìm được ${roomName} tại ${hotel} giá chỉ ${spokenPrice} một đêm, rẻ hơn ${formatSpokenVnd(diff)}. Bạn muốn đặt ngay hay tìm phòng khác?`,
             display: `Tiết kiệm hơn ${diff.toLocaleString("vi-VN")} đ/đêm → ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}. Lý do: ${primaryReason}.`
           };
         }
         return {
-          spoken: `Hiện tại ${roomName} tại ${hotel} với mức giá ${spokenPrice} một đêm đã là lựa chọn tiết kiệm và phù hợp nhất trong khu vực bạn chọn, vì ${primaryReason}. Bạn muốn đặt phòng này, hay muốn đổi sang khu vực khác để có mức giá mềm hơn?`,
+          spoken: `${roomName} tại ${hotel} giá ${spokenPrice} một đêm hiện đã là phương án tiết kiệm nhất ở khu vực này. Bạn muốn đặt phòng này hay đổi địa điểm?`,
           display: `Phương án tối ưu giá hiện tại: ${roomName} · ${hotel} · ${fullPrice}. Nói “Đặt ngay” hoặc “Đổi địa điểm”.`
         };
       }
@@ -2633,7 +2641,7 @@
       if (isAskingHigher && prevRoom && newPrice > Number(prevRoom.gia || 0)) {
         const diffUp = newPrice - Number(prevRoom.gia || 0);
         return {
-          spoken: `Mình đã nâng cấp lên hạng phòng cao cấp hơn cho bạn: ${roomName} tại ${hotel}, giá ${spokenPrice} một đêm (cao hơn phương án trước ${formatSpokenVnd(diffUp)}), nổi bật bởi ${primaryReason}. Bạn muốn đặt ngay hay nghe giới thiệu chi tiết phòng này?`,
+          spoken: `Mình nâng cấp lên ${roomName} tại ${hotel}, giá ${spokenPrice} một đêm (cao hơn ${formatSpokenVnd(diffUp)}). Bạn muốn đặt ngay hay xem chi tiết?`,
           display: `Nâng cấp hạng phòng: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}.`
         };
       }
@@ -2642,23 +2650,20 @@
       const hasSpecificArea = Boolean(filters.hotel_city || filters.dia_diem);
       if (isVagueBookingOnly && !hasSpecificArea) {
         return {
-          spoken: `Rất sẵn lòng hỗ trợ bạn đặt phòng! Hiện trên hệ thống có gợi ý nổi bật là ${roomName} tại ${hotel}${city ? ` (${city})` : ""}, giá ${spokenPrice} một đêm. Để mình lọc đúng ý nhất, bạn muốn nghỉ ở biển Đà Nẵng, Vũng Tàu, Phú Quốc hay Đà Lạt, đi mấy người và dự định ở từ ngày nào? Hoặc bạn nói Giới thiệu chi tiết phòng vừa rồi nhé!`,
+          spoken: `Mình gợi ý ${roomName} tại ${hotel}${city ? ` (${city})` : ""}, giá ${spokenPrice} một đêm. Bạn muốn nghỉ ở khu vực nào và đi mấy người để mình lọc chuẩn nhất?`,
           display: `Gợi ý mở đầu: ${roomName} · ${hotel} · ${fullPrice}. Hãy nói Điểm đến, Số người, Ngày ở hoặc “Giới thiệu chi tiết phòng”.`
         };
       }
 
       const missingSignals = Array.isArray(decision?.requiredNextInputs) ? decision.requiredNextInputs : [];
       const altCount = Array.isArray(payload.recommendations?.alternatives) ? payload.recommendations.alternatives.length : 0;
-      const groupHint = payload.group_booking?.requested_rooms >= 2
-        ? ` Vì đoàn cần khoảng ${payload.group_booking.requested_rooms} phòng, bạn cũng có thể nói Đặt nhiều phòng để gộp chung trong một đơn.`
-        : "";
-      const altHint = altCount > 0 ? ` Ngoài ra còn ${altCount} phương án khác nếu bạn muốn nói So sánh các phòng.` : "";
-      const dateFollowUp = (!filters.ngay_nhan || !filters.ngay_tra)
-        ? " Bạn có thể nói luôn ngày nhận trả (ví dụ từ ngày 11 đến 15), nghe giới thiệu chi tiết, hoặc nói Đặt ngay nhé!"
-        : " Bạn muốn nói Đặt ngay để sang điền thông tin, nghe Giới thiệu chi tiết phòng, hay tìm Giá thấp hơn?";
+      const guestNote = Number(filters.so_khach) > 0 ? ` cho ${Number(filters.so_khach)} khách` : "";
+      const nextStepShort = (!filters.ngay_nhan || !filters.ngay_tra)
+        ? " Bạn muốn ở ngày nào, hay nói Đặt ngay luôn?"
+        : " Bạn muốn nói Đặt ngay, xem phòng rẻ hơn, hay chỉnh lại yêu cầu?";
 
       return {
-        spoken: `Mình đề xuất ${roomName} tại ${hotel}${city ? ` (${city})` : ""}, giá ${spokenPrice} một đêm${top.recommendation?.score ? `, điểm phù hợp ${top.recommendation.score} trên 99` : ""} vì ${primaryReason}.${groupHint}${altHint}${dateFollowUp}`,
+        spoken: `Mình gợi ý ${roomName} tại ${hotel}${city ? ` (${city})` : ""}${guestNote}, giá ${spokenPrice} một đêm.${nextStepShort}`,
         display: `Đề xuất: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}${altCount ? ` · +${altCount} lựa chọn khác` : ""}${services.length ? ` · +${services.length} dịch vụ` : ""}${missingSignals.length ? ` · Có thể bổ sung: ${missingSignals.join(", ")}` : ""}.`
       };
     }
@@ -2666,9 +2671,11 @@
     const title = String(payload.answer?.title || "").replace(/[.!?]+$/, "");
     const body = String(payload.answer?.body || payload.faq?.answer || "").replace(/[.!?]+$/, "");
     const bullets = Array.isArray(payload.answer?.bullets)
-      ? payload.answer.bullets.slice(0, 3).map((b) => String(b || "").replace(/[.!?]+$/, "").trim()).filter(Boolean)
+      ? payload.answer.bullets.slice(0, 2).map((b) => String(b || "").replace(/[.!?]+$/, "").trim()).filter(Boolean)
       : [];
-    const bulletSpeech = bullets.length ? ` Cụ thể: ${bullets.join("; ")}.` : "";
+    // Never read clarification bullet lists out loud like a menu; keep conversational replies crisp and natural!
+    const includeBulletsInSpeech = payload.intent !== "conversation" && bullets.length > 0 && (title.length + body.length < 110);
+    const bulletSpeech = includeBulletsInSpeech ? ` Cụ thể: ${bullets.join("; ")}.` : "";
     const fullSpoken = ([title, body].filter(Boolean).join(". ") + "." + bulletSpeech).replace(/\.\s*\./g, ".");
     return {
       spoken: fullSpoken,
@@ -3362,6 +3369,7 @@
   async function handleVoiceCommand(rawTranscript) {
     const raw = String(rawTranscript || "").trim();
     if (!raw) return;
+    const myTurn = ++commandTurnSeq;
     lastManualActivityAt = Date.now();
     idleNoSpeechCount = 0;
 
@@ -4006,9 +4014,11 @@
       const isBroadBookingIntent = /^(toi |minh |em |anh |chi )?(muon |can |cho )?(dat phong|tim phong|book phong|dat cho|tim khach san|goi y phong|tu van dat phong|chua biet o dau|chua biet di dau)( thoi| giup toi| giup minh| nhe| nha| di| voi)?$/.test(norm);
 
       let payload = await window.bentoAiConcierge.ask(raw);
+      if (myTurn !== commandTurnSeq || !isActive || navigating) return;
 
       if (isBroadBookingIntent && !payload?.recommendations?.top_pick) {
         const featuredPayload = await window.bentoAiConcierge.ask("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
+        if (myTurn !== commandTurnSeq || !isActive || navigating) return;
         if (featuredPayload?.recommendations?.top_pick) {
           payload = featuredPayload;
           const top = featuredPayload.recommendations.top_pick;
@@ -4018,7 +4028,7 @@
           const spokenPrice = formatSpokenVnd(top.gia);
           renderHints();
           speak(
-            `Rất sẵn lòng hỗ trợ bạn chọn và đặt phòng! Nếu bạn chưa quyết định đi đâu, mình gợi ý mở đầu phương án đang được đánh giá rất cao là ${roomName} tại ${hotel} (Đà Nẵng), giá ${spokenPrice} một đêm. Bạn thích nghỉ biển Đà Nẵng, Vũng Tàu, Phú Quốc hay thích không khí mát mẻ Đà Lạt, đi mấy người và từ ngày nào để mình lọc đúng ý bạn nhất?`,
+            `Mình gợi ý mở đầu ${roomName} tại ${hotel} (Đà Nẵng), giá ${spokenPrice} một đêm. Bạn muốn đi khu vực nào và mấy người để mình lọc chuẩn nhất?`,
             {
               displayText: `Gợi ý mở đầu: ${roomName} · ${hotel} (${Number(top.gia || 0).toLocaleString("vi-VN")} đ/đêm). Hãy nói Điểm đến, Số người, Ngày ở hoặc “Giới thiệu chi tiết phòng”.`
             }
@@ -4118,11 +4128,14 @@
   }
 
   function computeNaturalPauseDelayMs(fullText, normFull, allFinal) {
-    if (!allFinal) return 2800;
+    if (!allFinal) return 2750;
     const isStopOnly = /^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normFull);
-    if (isStopOnly) return 900;
+    if (isStopOnly) return 850;
+    const isCompletedDayOrImmediateCmd =
+      /\b(?:\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|dat|chon|chot|mo|xem|thanh toan|gui)\s+ngay\s*$/.test(normFull);
     const hasDanglingConnector =
-      /\b(o|tai|di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|con|duoi|tren|tam|khoang|gia|them|bo|xoa|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|y minh|y toi|sua lai|doi sang|so|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|phong|khach san|loai|view|huong)\s*$/.test(
+      !isCompletedDayOrImmediateCmd &&
+      /\b(o|tai|di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|con|duoi|tren|tam|khoang|gia|them|bo|xoa|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|y minh|y toi|sua lai|chinh lai|doi sang|doi thanh|so|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|phong|khach san|loai|view|huong)\s*$/.test(
         normFull
       );
     const isDictatingContactOrMultiDigits =
@@ -4131,8 +4144,8 @@
       expectedSlot === "sdt" ||
       expectedSlot === "cccd" ||
       expectedSlot === "email";
-    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 2650;
-    return 2000;
+    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 2600;
+    return 1650;
   }
 
   function finalizeAccumulatedUtterance() {
@@ -4549,8 +4562,8 @@
 
     expectedSlot = null;
     return {
-      spoken: "Xin chào! Mình là Trợ lý đặt phòng đồng hành cùng bạn từ lúc chọn phòng đến khi thanh toán xong. Bạn muốn đặt phòng ở khu vực nào, đi mấy người, hay muốn mình gợi ý ngay những phòng tốt nhất hôm nay?",
-      display: "Xin chào! Nói “Tôi muốn đặt phòng”, điểm đến, ngày đi, số người hoặc mức giá mong muốn."
+      spoken: "Chào bạn, mình là Trợ lý đặt phòng. Bạn muốn tìm phòng ở đâu và đi mấy người?",
+      display: "Xin chào! Nói điểm đến, ngày đi, số người hoặc mức giá mong muốn."
     };
   }
 

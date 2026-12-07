@@ -608,17 +608,52 @@ export class AIService {
     const prevDatesValid = Boolean(
       prevCi && prevCo && prevCi.isValid() && prevCo.isValid() && !prevCi.isBefore(todayFloor, "day") && prevCo.isAfter(prevCi, "day")
     );
-    const hasNewBudget = Boolean(extractedFilters.gia_goi_y || extractedFilters.gia_tu || extractedFilters.gia_den);
-    const hasNewDates = Boolean(extractedFilters.ngay_nhan || extractedFilters.ngay_tra);
-    const explicitDurationM = !hasNewDates
-      ? this.normalizeForAi(input.message).match(/\b(?:di|o|luu tru|thue|dat|doi sang|doi thanh|chuyen sang)?\s*(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s*(dem|ngay)\b/)
-      : null;
     const durationWordMap: Record<string, number> = {
       mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10
     };
+    const normMsgClean = this.normalizeForAi(input.message);
+    const durationOnlyText = normMsgClean.replace(
+      /\b(?:\d+(?:[.,]\d+)?|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*(?:trieu|tr|cu|k|nghin|ngan|canh|xi|vnd|dong|d)\s*(?:\/|mot|1|moi)?\s*(?:dem|ngay)\b/g,
+      " "
+    );
+    // Elliptical bare guest count reply (e.g. "3", "ba", "4 nhé") when destination/dates exist without guest count yet
+    if (
+      !extractedFilters.so_khach &&
+      !extractedFilters.hotel_city &&
+      !extractedFilters.dia_diem &&
+      !extractedFilters.gia_goi_y &&
+      !extractedFilters.gia_den &&
+      !extractedFilters.ngay_nhan
+    ) {
+      const bareGuestM = normMsgClean.trim().match(
+        /^(?:khoang|tam|co|chac|di|o|la|thanh)?\s*(\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s*(?:nhe|nha|a|thoi)?$/
+      );
+      if (
+        bareGuestM &&
+        ((Boolean(rawPrev.hotel_city || rawPrev.dia_diem || rawPrev.ngay_nhan) && !Number(rawPrev.so_khach)) ||
+          input.dialogue_context?.topic === "clarification")
+      ) {
+        const parsedBare = /^\d+$/.test(bareGuestM[1]) ? Number(bareGuestM[1]) : (durationWordMap[bareGuestM[1]] || 0);
+        if (parsedBare >= 1 && parsedBare <= 20) {
+          extractedFilters.so_khach = parsedBare;
+        }
+      }
+    }
+    const hasNewBudget = Boolean(extractedFilters.gia_goi_y || extractedFilters.gia_tu || extractedFilters.gia_den);
+    let hasNewDates = Boolean(extractedFilters.ngay_nhan || extractedFilters.ngay_tra);
+    const explicitDurationM = !hasNewDates
+      ? (durationOnlyText.match(/\b(?:di|o|luu tru|thue|dat|doi sang|doi thanh|chuyen sang)\s*(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s*(dem|ngay)\b/) ||
+         durationOnlyText.trim().match(/^(\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)\s*(dem|ngay)(?:\s+(?:nhe|nha|a|thoi))?$/))
+      : null;
     const explicitDurationNights = explicitDurationM
       ? (/^\d+$/.test(explicitDurationM[1]) ? Number(explicitDurationM[1]) : (durationWordMap[explicitDurationM[1]] || 0))
       : 0;
+    if (!hasNewDates && !prevDatesValid && explicitDurationNights > 0 && explicitDurationNights <= 30) {
+      const autoCi = todayFloor.add(1, "day");
+      extractedFilters.ngay_nhan = autoCi.format("YYYY-MM-DD");
+      extractedFilters.ngay_tra = autoCi.add(explicitDurationNights, "day").format("YYYY-MM-DD");
+      hasNewDates = true;
+    }
     const sanitizedPrev: Partial<SearchBookingInput> = {
       ...rawPrev,
       ngay_nhan: !hasNewDates && prevDatesValid ? rawPrev.ngay_nhan : "",
@@ -768,7 +803,18 @@ export class AIService {
       routing.used = true;
     }
     // "thêm thuê xe máy" / "bỏ đưa đón" while booking: keep the room card so "Đặt ngay" carries the new services.
-    const bookingContext = input.dialogue_context?.topic === "booking" && Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
+    const hasPriorBookingSlots = Boolean(
+      rawPrev.hotel_city ||
+      rawPrev.dia_diem ||
+      rawPrev.ngay_nhan ||
+      Number(rawPrev.so_khach || 0) > 0 ||
+      Number(rawPrev.gia_den || 0) > 0 ||
+      Number(rawPrev.gia_goi_y || 0) > 0 ||
+      (rawPrev.user_lat && rawPrev.user_lng)
+    );
+    const bookingContext =
+      (input.dialogue_context?.topic === "booking" || hasPriorBookingSlots) &&
+      Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
     const providedContact = this.hasProvidedGuestContactInfo(input.message);
     const removingServicesOnly = isServiceRemovalUtterance(input.message);
     const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
@@ -782,8 +828,11 @@ export class AIService {
       intent = "booking";
     }
     if (intent === "general") {
-      const hasNewCriteria = Object.values(extractedFilters).some(value => Boolean(value));
-      const refinement = this.detectRefinementIntent(input.message, input.dialogue_context?.topic === "booking");
+      const hasNewCriteria = Object.values(extractedFilters).some(value => Boolean(value)) || explicitDurationNights > 0;
+      const refinement = this.detectRefinementIntent(
+        input.message,
+        input.dialogue_context?.topic === "booking" || hasPriorBookingSlots
+      );
       if (hasNewCriteria || refinement) intent = "booking";
       else if (providedContact) {
         return {
@@ -802,8 +851,66 @@ export class AIService {
         return {
           message: input.message, intent: "conversation", conversation_kind: "clarification", requires_location: false,
           answer: { title: "", body: clarifyBody, bullets: ["Điểm đến bạn muốn đến?", "Chuyến đi bao nhiêu người?", "Ngân sách mỗi đêm?"] },
-          extracted_filters: input.filters ?? {}, dialogue_context: { topic: "clarification", excluded_room_ids: [] },
+          extracted_filters: input.filters ?? {},
+          dialogue_context: {
+            topic: "clarification",
+            last_room_id: input.dialogue_context?.last_room_id ?? null,
+            excluded_room_ids: input.dialogue_context?.excluded_room_ids ?? []
+          },
           recommendations: null, context_cards: [], quick_actions: [], follow_up_prompts: ["Tìm phòng Đà Nẵng", "Gợi ý biển đẹp tháng 12", "Phòng 2 người dưới 1 triệu"]
+        };
+      }
+    }
+
+    // Slot-filling turn before a destination/city is chosen (e.g. "chỉnh lại số người ở thành 3", "đi 5 ngày", "giá tầm 20 đến 30")
+    if (
+      intent === "booking" &&
+      alternative !== "room" &&
+      !nearbyRequest &&
+      !mergedFilters.hotel_city &&
+      !mergedFilters.dia_diem &&
+      !(mergedFilters.user_lat && mergedFilters.user_lng) &&
+      !/\b(phong|khach san|hotel|resort|homestay|villa|penthouse|cho nghi|goi y)\b/.test(normMsgClean)
+    ) {
+      const recordedParts: string[] = [];
+      if (Number(mergedFilters.so_khach) > 0) {
+        recordedParts.push(`${Number(mergedFilters.so_khach)} khách`);
+      }
+      if (mergedFilters.ngay_nhan && mergedFilters.ngay_tra) {
+        const stayNights = Math.max(1, dayjs(mergedFilters.ngay_tra).diff(dayjs(mergedFilters.ngay_nhan), "day"));
+        recordedParts.push(
+          `kỳ nghỉ ${stayNights} đêm (${dayjs(mergedFilters.ngay_nhan).format("DD/MM")} → ${dayjs(mergedFilters.ngay_tra).format("DD/MM")})`
+        );
+      }
+      if (Number(mergedFilters.gia_tu) > 0 && Number(mergedFilters.gia_den) > 0) {
+        recordedParts.push(
+          `mức giá ${Number(mergedFilters.gia_tu).toLocaleString("vi-VN")} – ${Number(mergedFilters.gia_den).toLocaleString("vi-VN")} đ/đêm`
+        );
+      } else if (Number(mergedFilters.gia_den || mergedFilters.gia_goi_y) > 0) {
+        recordedParts.push(
+          `ngân sách khoảng ${Number(mergedFilters.gia_den || mergedFilters.gia_goi_y).toLocaleString("vi-VN")} đ/đêm`
+        );
+      }
+      if (recordedParts.length > 0) {
+        return {
+          message: input.message,
+          intent: "conversation",
+          requires_location: false,
+          answer: {
+            title: "Đã ghi nhận thông tin chuyến đi",
+            body: `Mình đã lưu yêu cầu ${recordedParts.join(", ")}. Bạn muốn tìm phòng ở tỉnh/thành hay điểm đến nào (ví dụ Đà Nẵng, Vũng Tàu, Phú Quốc, Đà Lạt)?`,
+            bullets: []
+          },
+          extracted_filters: mergedFilters,
+          dialogue_context: {
+            topic: "booking",
+            last_room_id: input.dialogue_context?.last_room_id ?? null,
+            excluded_room_ids: input.dialogue_context?.excluded_room_ids ?? []
+          },
+          recommendations: null,
+          context_cards: [],
+          quick_actions: [],
+          follow_up_prompts: ["Tìm phòng Vũng Tàu", "Tìm phòng Đà Nẵng"]
         };
       }
     }
@@ -871,9 +978,11 @@ export class AIService {
         ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
         : providedContact
           ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
-          : hasGreetingPrefix(input.message)
-            ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
-            : "",
+          : hasPriorBookingSlots && Number(extractedFilters.so_khach) > 0 && Number(extractedFilters.so_khach) !== Number(rawPrev.so_khach || 0)
+            ? `✓ Đã cập nhật số lượng khách: ${mergedFilters.so_khach} người.`
+            : hasGreetingPrefix(input.message)
+              ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
+              : "",
       intent,
       sentiment,
       answer: assistant.answer,
@@ -1424,7 +1533,7 @@ export class AIService {
     );
     const verbFirstGuestMatch = text.match(
       new RegExp(
-        String.raw`(?:chỉnh|chinh|sửa|sua|đổi|doi|cập\s*nhật|cap\s*nhat|tăng|tang|nâng|nang|giảm|giam|hạ|ha)(?:\s*lại|\s*lai)?\s*(?:lên|len|xuống|xuong|thành|thanh|sang|còn|con)\s*(${countToken})\s*(?:người(?:\s*ở)?|nguoi(?:\s*o)?|khách|khach|pax)(?![a-zà-ỹ])`,
+        String.raw`(?:chỉnh|chinh|sửa|sua|đổi|doi|cập\s*nhật|cap\s*nhat|tăng|tang|nâng|nang|giảm|giam|hạ|ha)(?:\s*lại|\s*lai)?\s*(?:số\s*(?:lượng\s*)?(?:người|khách)(?:\s*ở|\s*đi)?\s*|so\s*(?:luong\s*)?(?:nguoi|khach)(?:\s*o|\s*di)?\s*)?(?:lên|len|xuống|xuong|thành|thanh|sang|còn|con|là|la)\s*(${countToken})(?:\s*(?:người(?:\s*ở)?|nguoi(?:\s*o)?|khách|khach|pax))?(?![\s]*(?:triệu|trieu|tr\b|củ|cu\b|k\b|nghìn|nghin|ngàn|ngan|đêm|dem|ngày|ngay|phòng|phong|sao|tháng|thang|%))(?![a-zà-ỹ0-9])`,
         "iu"
       )
     );
@@ -1526,8 +1635,12 @@ export class AIService {
       if (spokenRange.checkout) filters.ngay_tra = spokenRange.checkout;
     }
 
-    const nightMatch = text.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:đêm|dem|night|nights)(?![a-zà-ỹ])`, "iu"));
-    const dayDurationMatch = !nightMatch && text.match(new RegExp(String.raw`(?<!từ\s)(?<!đến\s)(?<!mùng\s)(?:^|[\s,;(])(${countToken})\s*(?:ngày|ngay)(?!\s*\d)(?![a-zà-ỹ])`, "iu"));
+    const durationScanText = text.replace(
+      /\b(?:\d+(?:[.,]\d+)?|một|mot|hai|ba|bốn|bon|năm|nam|sáu|sau|bảy|bay|tám|tam|chín|chin|mười|muoi)\s*(?:triệu|trieu|tr|củ|cu|k|nghìn|nghin|ngàn|ngan|cành|canh|xị|xi|vnđ|vnd|đồng|dong|đ)\s*(?:\/|một|mot|1|mỗi|moi)?\s*(?:đêm|dem|ngày|ngay)\b/giu,
+      " "
+    );
+    const nightMatch = durationScanText.match(new RegExp(String.raw`(?:^|[\s,;(])(${countToken})\s*(?:đêm|dem|night|nights)(?![a-zà-ỹ])`, "iu"));
+    const dayDurationMatch = !nightMatch && durationScanText.match(new RegExp(String.raw`(?<!từ\s)(?<!đến\s)(?<!mùng\s)(?:^|[\s,;(])(${countToken})\s*(?:ngày|ngay)(?!\s*\d)(?![a-zà-ỹ])`, "iu"));
     const requestedNights = nightMatch
       ? Math.max(1, parseSpokenCount(nightMatch[1]))
       : dayDurationMatch

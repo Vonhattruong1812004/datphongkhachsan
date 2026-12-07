@@ -1,4 +1,4 @@
-const CACHE_NAME = "abc-resort-shell-v31";
+const CACHE_NAME = "abc-resort-shell-v34";
 const APP_SHELL = [
   "/app.css",
   "/manifest.webmanifest",
@@ -76,6 +76,18 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .catch(() => caches.match("/offline.html"))
+    );
+    return;
+  }
+
+  if (/\.(?:js|css)$/i.test(pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          safeCachePut(request, response).catch(() => undefined);
+          return response;
+        })
+        .catch(() => caches.match(request))
     );
     return;
   }

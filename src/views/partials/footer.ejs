@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261207-assistant11" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant12" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -833,7 +833,15 @@
         const shouldAutoSubmit = Boolean(voiceAuto?.checked) && !voiceHadError && hadVoiceResult && spokenText.length >= 2;
         if (shouldAutoSubmit) {
           setVoiceStatus("");
-          voiceSubmitTimer = window.setTimeout(() => submitMessage(spokenText), 180);
+          voiceSubmitTimer = window.setTimeout(() => {
+            if (window.bentoVoiceAssistant?.isActive?.() && window.bentoVoiceAssistant?.runCommand) {
+              input.value = "";
+              resizeInput();
+              window.bentoVoiceAssistant.runCommand(spokenText);
+            } else {
+              submitMessage(spokenText);
+            }
+          }, 180);
         } else if (!voiceHadError && hadVoiceResult) {
           setVoiceStatus("");
         } else if (!voiceHadError) {
@@ -878,7 +886,13 @@
           }
           const policy = document.permissionsPolicy || document.featurePolicy;
           if (policy?.allowsFeature && !policy.allowsFeature("microphone")) throw new Error("POLICY_BLOCKED");
-          const acquiredStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const acquiredStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
           if (currentSession !== session) {
             acquiredStream.getTracks().forEach((track) => track.stop());
             return;
@@ -1237,6 +1251,8 @@
     }
 
     let currentLocation;
+    let activeRequestController = null;
+    let activeRequestSeq = 0;
 
     function requestsNearby(message) {
       const normalized = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
@@ -1257,10 +1273,21 @@
 
     async function submitMessage(message) {
       const trimmed = String(message || "").trim();
-      if (!trimmed || submit.disabled) {
+      if (!trimmed) {
         return;
       }
 
+      if (activeRequestController) {
+        try { activeRequestController.abort("superseded"); } catch {}
+        activeRequestController = null;
+        const staleItems = readHistory();
+        if (staleItems.length && staleItems[staleItems.length - 1]?.loading) {
+          staleItems.pop();
+          writeHistory(staleItems);
+        }
+      }
+
+      const myReqSeq = ++activeRequestSeq;
       cancelVoiceInput();
       captureGuestContactFromText(trimmed);
       openWidget();
@@ -1270,6 +1297,7 @@
       submit.disabled = true;
       pushHistory({ role: "assistant", loading: true });
       const requestController = new AbortController();
+      activeRequestController = requestController;
       let requestTimeout;
 
       try {
@@ -1365,9 +1393,14 @@
         pushHistory({ role: "assistant", payload: finalPayload });
         return finalPayload;
       } catch (error) {
+        if (myReqSeq !== activeRequestSeq) {
+          return null;
+        }
         const items = readHistory();
-        items.pop();
-        writeHistory(items);
+        if (items.length && items[items.length - 1]?.loading) {
+          items.pop();
+          writeHistory(items);
+        }
         pushHistory({
           role: "assistant",
           text: error?.name === "AbortError" ? "Trợ lý đặt phòng phản hồi chậm hơn dự kiến. Bạn có thể thử lại câu hỏi."
@@ -1380,7 +1413,10 @@
         return null;
       } finally {
         window.clearTimeout(requestTimeout);
-        submit.disabled = false;
+        if (myReqSeq === activeRequestSeq) {
+          activeRequestController = null;
+          submit.disabled = false;
+        }
       }
     }
 
@@ -2090,6 +2126,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261207-assistant11" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant12" defer></script><% } %>
 </body>
 </html>

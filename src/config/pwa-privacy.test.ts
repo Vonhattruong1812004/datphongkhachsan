@@ -31,3 +31,29 @@ test("offline navigation falls back to the generic offline page, not a prior use
   assert.equal(await response, "offline-page");
   assert.deepEqual(matches, ["/offline.html"]);
 });
+
+test("JS and CSS bundles use network-first so deployed voice/UI updates never get stuck on stale SW cache", async () => {
+  const listeners = new Map<string, (event: any) => void>();
+  vm.runInNewContext(fs.readFileSync(path.resolve(process.cwd(), "public/sw.js"), "utf8"), {
+    self: { location: { origin: "https://bento.test" }, addEventListener: (name: string, fn: (event: any) => void) => listeners.set(name, fn) },
+    URL, Set, decodeURIComponent,
+    fetch: async () => ({
+      ok: true,
+      type: "basic",
+      headers: { get: () => "" },
+      clone: () => ({}),
+      tag: "fresh-network-js"
+    }),
+    caches: {
+      open: async () => ({ put: async () => undefined }),
+      match: async () => ({ tag: "stale-cached-js" })
+    }
+  });
+  let response: Promise<any> | undefined;
+  listeners.get("fetch")!({
+    request: { method: "GET", url: "https://bento.test/bento-voice.js?v=20261208-assistant12", headers: new Headers() },
+    respondWith: (value: Promise<any>) => { response = value; }
+  });
+  const resolved = await response;
+  assert.equal(resolved.tag, "fresh-network-js");
+});
