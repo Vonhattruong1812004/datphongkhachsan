@@ -939,6 +939,11 @@ export class AIService {
     const isServiceQuestionText =
       input.message.trim().endsWith("?") ||
       / (co nhung dich vu|co dich vu gi|co dich vu nao|dich vu bo sung nao|nhung dich vu nao|danh sach dich vu) /.test(normalizedMessage);
+    if (isServiceQuestionText && (hasPriorBookingSlots || input.dialogue_context?.last_room_id)) {
+      // Casual "khách sạn có dịch vụ bổ sung nào?" refers to the currently viewed property (Villa/Resort/Homestay/Hotel), not a filter change to HOTEL!
+      mergedFilters.loai_luu_tru = String(rawPrev.loai_luu_tru || "");
+      mergedFilters.loai_phong = String(rawPrev.loai_phong || "");
+    }
     if (
       intent === "service" &&
       bookingContext &&
@@ -1072,6 +1077,7 @@ export class AIService {
       excludedRoomIds: excludedIds,
       lastRoomId: input.dialogue_context?.last_room_id ?? null,
       preferredRoomCode: requestedRoomCode,
+      preserveLastRoom: intent !== "booking" && !requestedRoomCode && alternative !== "room",
       allowRelaxation: false
     });
     if (alternative === "room" && !recommendations.top_pick) {
@@ -1127,6 +1133,25 @@ export class AIService {
       (/^__ORD_\d+__$/.test(requestedRoomCode!) ||
         this.matchRoomByRequestedCode([recommendations.top_pick!], requestedRoomCode!) !== null);
 
+    const isAskingOverviewOrReason =
+      Boolean(recommendations.top_pick) &&
+      /\b(gioi thieu|noi ro hon|mo ta phong|review phong|chi tiet phong|thong tin chi tiet|vi sao|tai sao|ly do de xuat|uu diem phong|so sanh)\b/.test(
+        normMsgClean
+      ) &&
+      !pickedSpecificRoom &&
+      alternative !== "room";
+    const overviewOrReasonIntro = (() => {
+      if (!isAskingOverviewOrReason || !recommendations.top_pick) return "";
+      const tp = recommendations.top_pick;
+      const hLabel = tp.khachSanDisplay || tp.khachSan || "Khách sạn";
+      const addrLabel = tp.diaChiDisplay || tp.diaChi || tp.tinhThanhDisplay || tp.tinhThanh || "";
+      const reasons = (tp.recommendation?.reasons || []).slice(0, 2).join(" ");
+      if (/\b(vi sao|tai sao|ly do|so sanh|uu diem)\b/.test(normMsgClean)) {
+        return `💡 Lý do đề xuất Phòng ${tp.soPhong} (${tp.loaiPhong}) tại ${hLabel}${tp.recommendation?.score ? ` — điểm phù hợp ${tp.recommendation.score}/99` : ""}: ${reasons || `Đáp ứng tốt sức chứa tối đa ${tp.soKhachToiDa} khách, giá ${Number(tp.gia || 0).toLocaleString("vi-VN")} đ/đêm và còn trống sẵn sàng đặt ngay.`}`;
+      }
+      return `ℹ️ Chi tiết Phòng ${tp.soPhong} (${tp.loaiPhong}) · ${hLabel}${addrLabel ? ` — Địa chỉ: ${addrLabel}` : ""}${tp.dienTich ? `, diện tích ${tp.dienTich} m²` : ""}${tp.loaiGiuong ? `, ${tp.loaiGiuong}` : ""}${tp.viewPhong ? `, view ${tp.viewPhong}` : ""}, tối đa ${tp.soKhachToiDa} khách, giá ${Number(tp.gia || 0).toLocaleString("vi-VN")} đ/đêm.`;
+    })();
+
     return {
       message: input.message,
       requires_location: false,
@@ -1134,6 +1159,8 @@ export class AIService {
         ? `✓ Đã chuyển sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}) theo lựa chọn của bạn.`
         : alternative === "room" && recommendations.top_pick
           ? `✓ Đã đổi sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}).`
+          : overviewOrReasonIntro
+            ? overviewOrReasonIntro
           : removingServicesOnly && intent === "booking"
             ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
             : providedContact
@@ -1184,6 +1211,7 @@ export class AIService {
       excludedRoomIds?: number[];
       lastRoomId?: number | null;
       preferredRoomCode?: string | null;
+      preserveLastRoom?: boolean;
       allowRelaxation?: boolean;
     }
   ) {
@@ -1284,6 +1312,17 @@ export class AIService {
         const matchedPreferred = this.matchRoomByRequestedCode(rankedRooms, options.preferredRoomCode);
         if (matchedPreferred) {
           rankedRooms = [matchedPreferred, ...rankedRooms.filter((r) => Number(r.id) !== Number(matchedPreferred.id))];
+        }
+      }
+    } else if (options?.preserveLastRoom && options?.lastRoomId && !isCheaperTurn && !isHigherTurn) {
+      const pinnedLast = rankedRooms.find((r) => Number(r.id) === Number(options.lastRoomId));
+      if (pinnedLast) {
+        rankedRooms = [pinnedLast, ...rankedRooms.filter((r) => Number(r.id) !== Number(pinnedLast.id))];
+      } else {
+        const dbLast = await this.bookingService.getRoomById(Number(options.lastRoomId)).catch(() => null);
+        if (dbLast) {
+          const scoredLast = this.scoreRoom(dbLast, filters, memory, decisionProfile, activePromotions);
+          rankedRooms = [scoredLast, ...rankedRooms.filter((r) => Number(r.id) !== Number(scoredLast.id))];
         }
       }
     }
@@ -2177,7 +2216,7 @@ export class AIService {
       return "Ưu tiên phòng rộng hơn hoặc phù hợp gia đình";
     }
 
-    if (/(so sanh|khac nhau|vi sao|tai sao|ly do|tot nhat|dat ngay|dat luon|chot luon|chot cai nay|lay cai nay|chon cai nay|dat cai nay|ung cai nay|xem chi tiet|mo chi tiet|xem hinh|xem anh)/.test(text)) {
+    if (/(so sanh|khac nhau|vi sao|tai sao|ly do|tot nhat|gioi thieu|noi ro hon|mo ta phong|review phong|chi tiet phong|thong tin chi tiet|dat ngay|dat luon|chot luon|chot cai nay|lay cai nay|chon cai nay|dat cai nay|ung cai nay|xem chi tiet|mo chi tiet|xem hinh|xem anh)/.test(text)) {
       return "Xem chi tiết, so sánh hoặc chốt phương án phòng đang gợi ý";
     }
 
@@ -2930,7 +2969,7 @@ export class AIService {
     const guide = guides[intent];
     const cards: AIContextCard[] = recommendations.top_pick ? [{
       type: "room",
-      title: `Gợi ý phòng: ${recommendations.top_pick.khachSan}`,
+      title: `Gợi ý phòng: ${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}`,
       subtitle: `${recommendations.top_pick.loaiPhong} · ${recommendations.top_pick.soPhong}`,
       meta: recommendations.top_pick.recommendation.summary,
       price: `${Number(recommendations.top_pick.gia || 0).toLocaleString("vi-VN")} đ / đêm`,
