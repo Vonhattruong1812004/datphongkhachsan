@@ -1905,6 +1905,7 @@
     navigating = true;
     sessionStorage.setItem(ACTIVE_KEY, "1");
     sessionStorage.removeItem("abc_ai_widget_open_v1");
+    window.bentoAiConcierge?.close?.();
     stopRecognition();
     stopAudioMeter();
     const go = () => {

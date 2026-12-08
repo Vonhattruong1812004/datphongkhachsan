@@ -1,6 +1,7 @@
 <%
   const footerUser = typeof locals !== "undefined" && locals.currentUser ? locals.currentUser : null;
   const footerRoleId = footerUser ? Number(footerUser.maVaiTro) : 0;
+  const footerAccountId = footerUser && Number(footerUser.maTaiKhoan) > 0 ? Number(footerUser.maTaiKhoan) : 0;
   const footerActivePath = typeof currentPath === "string" ? currentPath : "";
   const showPublicSiteFooter = !footerUser || footerRoleId === 7;
 %>
@@ -118,16 +119,37 @@
       <div class="floating-assist__brand">
         <img src="/icons/app-icon-192.png" width="40" height="40" alt="" />
         <div><h2 class="floating-assist__title" id="floatingAiTitle">Trợ lý đặt phòng</h2>
-        <p class="floating-assist__subtitle">Nhập tiếng Việt tự nhiên hoặc giọng nói</p></div>
+        <p class="floating-assist__subtitle"><%= footerAccountId > 0 ? "Đã đăng nhập · Tự động lưu lịch sử chat" : "Nhập tiếng Việt tự nhiên hoặc giọng nói" %></p></div>
       </div>
       <div class="floating-assist__head-tools">
-        <button class="assistant-icon-button" type="button" id="floatingAiReset" aria-label="Làm mới hội thoại" title="Làm mới hội thoại">
+        <% if (footerAccountId > 0) { %>
+        <button class="assistant-icon-button" type="button" id="floatingAiHistoryBtn" aria-label="Lịch sử trò chuyện" title="Lịch sử các cuộc trò chuyện đã lưu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <% } %>
+        <button class="assistant-icon-button" type="button" id="floatingAiReset" aria-label="<%= footerAccountId > 0 ? 'Đoạn chat mới' : 'Làm mới hội thoại' %>" title="<%= footerAccountId > 0 ? 'Tạo đoạn chat mới (vẫn giữ lịch sử cũ)' : 'Làm mới hội thoại' %>">
+          <% if (footerAccountId > 0) { %>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <% } else { %>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          <% } %>
         </button>
         <button class="assistant-icon-button" type="button" id="floatingAiExpand" aria-label="Mở rộng hội thoại" title="Mở rộng hội thoại" aria-pressed="false"><img src="/vendor/lucide/maximize-2.svg" alt="" /></button>
         <button class="assistant-icon-button" type="button" id="floatingAiClose" aria-label="Đóng trợ lý đặt phòng" title="Đóng"><img src="/vendor/lucide/x.svg" alt="" /></button>
       </div>
     </header>
+    <% if (footerAccountId > 0) { %>
+    <div class="floating-assist__history-panel" id="floatingAiHistoryPanel" hidden style="border-bottom:1px solid #dbe4ef;background:#f8fafc;padding:10px 14px;max-height:220px;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+        <strong style="font-size:12.5px;color:#0f2442;">🕘 Lịch sử đoạn chat của bạn</strong>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" id="floatingAiNewThreadBtn" style="border:1px solid #bfdbfe;background:#eff6ff;color:#0057b8;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;">+ Đoạn chat mới</button>
+          <button type="button" id="floatingAiClearAllHistoryBtn" style="border:1px solid #fecdd3;background:#fff1f2;color:#be123c;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;">Xóa tất cả</button>
+        </div>
+      </div>
+      <div id="floatingAiHistoryList" style="display:grid;gap:6px;"></div>
+    </div>
+    <% } %>
 
 
     <div class="floating-assist__body" id="floatingAiMessages" role="log" aria-label="Nội dung hội thoại" aria-live="polite" aria-relevant="additions text"></div>
@@ -278,9 +300,12 @@
 
 <script>
   (function registerFloatingAiConcierge() {
-    const HISTORY_KEY = "abc_booking_assistant_history_v6";
+    const AUTH_ACCOUNT_ID = <%= footerAccountId %>;
+    const IS_LOGGED_IN = AUTH_ACCOUNT_ID > 0;
+    const USER_SESSIONS_KEY = IS_LOGGED_IN ? `bento_ai_sessions_u${AUTH_ACCOUNT_ID}_v1` : "";
+    const USER_ACTIVE_SID_KEY = IS_LOGGED_IN ? `bento_ai_active_sid_u${AUTH_ACCOUNT_ID}_v1` : "";
     const GUEST_CONTACT_KEY = "bento:guest-contact-v1";
-    const OPEN_KEY = "abc_ai_widget_open_v1";
+    const OPEN_KEY = IS_LOGGED_IN ? `abc_ai_widget_open_u${AUTH_ACCOUNT_ID}_v1` : "";
 
     const CLIENT_LEGACY_HOTEL_MAP = {
       "bento boutique sai gon": "Rex Hotel Sài Gòn",
@@ -498,6 +523,11 @@
     const toggle = document.getElementById("floatingAiToggle");
     const closeButton = document.getElementById("floatingAiClose");
     const resetButtonEl = document.getElementById("floatingAiReset");
+    const historyBtnEl = document.getElementById("floatingAiHistoryBtn");
+    const historyPanelEl = document.getElementById("floatingAiHistoryPanel");
+    const historyListEl = document.getElementById("floatingAiHistoryList");
+    const newThreadBtnEl = document.getElementById("floatingAiNewThreadBtn");
+    const clearAllHistoryBtnEl = document.getElementById("floatingAiClearAllHistoryBtn");
     const drawer = document.getElementById("floatingAiDrawer");
     const messages = document.getElementById("floatingAiMessages");
     const form = document.getElementById("floatingAiForm");
@@ -566,28 +596,240 @@
       });
     }
 
+    function generateChatSessionId() {
+      return `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+
+    function deriveThreadTitle(items, fallbackTitle = "Cuộc trò chuyện đặt phòng") {
+      const firstUser = (Array.isArray(items) ? items : []).find((m) => m && m.role === "user" && typeof m.text === "string" && m.text.trim());
+      if (firstUser) {
+        const clean = firstUser.text.trim().replace(/\s+/g, " ");
+        return clean.length > 56 ? `${clean.slice(0, 53)}…` : clean;
+      }
+      return fallbackTitle;
+    }
+
+    // Clear all legacy global sessionStorage chat keys so unauthenticated sessions ALWAYS auto-refresh cleanly!
     try {
-      ["abc_ai_widget_history_v1", "abc_ai_widget_history_v2", "abc_booking_assistant_history_v3", "abc_booking_assistant_history_v4"].forEach((key) => sessionStorage.removeItem(key));
-      if (!sessionStorage.getItem(HISTORY_KEY)) {
-        const legacyV5 = sessionStorage.getItem("abc_booking_assistant_history_v5");
-        if (legacyV5) {
-          const migrated = sanitizeStoredHistoryItems(JSON.parse(legacyV5));
-          sessionStorage.setItem(HISTORY_KEY, JSON.stringify(migrated.slice(-14)));
-          sessionStorage.removeItem("abc_booking_assistant_history_v5");
-        }
+      [
+        "abc_ai_widget_history_v1",
+        "abc_ai_widget_history_v2",
+        "abc_booking_assistant_history_v3",
+        "abc_booking_assistant_history_v4",
+        "abc_booking_assistant_history_v5",
+        "abc_booking_assistant_history_v6",
+        "abc_ai_widget_open_v1"
+      ].forEach((key) => sessionStorage.removeItem(key));
+      if (!IS_LOGGED_IN && !window.location.pathname.startsWith("/booking/rooms/")) {
+        sessionStorage.removeItem(GUEST_CONTACT_KEY);
       }
     } catch {}
 
-    function readHistory() {
+    // Unauthenticated guest mode: keep chat strictly in volatile RAM so every page reload / visit / logout auto-refreshes clean!
+    let guestMemoryItems = [];
+    // Logged-in account mode: persist multi-thread chat history in per-account localStorage + PostgreSQL (/api/ai/history)
+    let accountSessions = [];
+    let activeSessionId = "";
+
+    function readLocalAccountSessions() {
+      if (!IS_LOGGED_IN || !USER_SESSIONS_KEY) return [];
       try {
-        return sanitizeStoredHistoryItems(JSON.parse(sessionStorage.getItem(HISTORY_KEY) || "[]"));
+        const raw = JSON.parse(localStorage.getItem(USER_SESSIONS_KEY) || "[]");
+        if (!Array.isArray(raw)) return [];
+        return raw
+          .filter((s) => s && typeof s.sessionId === "string" && Array.isArray(s.messages))
+          .map((s) => ({
+            sessionId: s.sessionId,
+            title: String(s.title || deriveThreadTitle(s.messages)),
+            messages: sanitizeStoredHistoryItems(s.messages).slice(-20),
+            updatedAt: s.updatedAt || new Date().toISOString()
+          }))
+          .slice(0, 20);
       } catch {
         return [];
       }
     }
 
+    function saveLocalAccountSessions() {
+      if (!IS_LOGGED_IN || !USER_SESSIONS_KEY) return;
+      try {
+        localStorage.setItem(USER_SESSIONS_KEY, JSON.stringify(accountSessions.slice(0, 20)));
+        if (activeSessionId && USER_ACTIVE_SID_KEY) {
+          localStorage.setItem(USER_ACTIVE_SID_KEY, activeSessionId);
+        }
+      } catch {}
+    }
+
+    if (IS_LOGGED_IN) {
+      accountSessions = readLocalAccountSessions();
+      let savedActiveSid = "";
+      try {
+        savedActiveSid = localStorage.getItem(USER_ACTIVE_SID_KEY) || "";
+      } catch {}
+      if (savedActiveSid === "__NEW__") {
+        activeSessionId = generateChatSessionId();
+      } else if (savedActiveSid && accountSessions.some((s) => s.sessionId === savedActiveSid)) {
+        activeSessionId = savedActiveSid;
+      } else if (accountSessions.length > 0) {
+        activeSessionId = accountSessions[0].sessionId;
+      } else {
+        activeSessionId = generateChatSessionId();
+      }
+      saveLocalAccountSessions();
+    }
+
+    async function fetchCsrfHeaders() {
+      let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+      if (!csrf) {
+        const r = await fetch("/api/csrf-token", { method: "GET", credentials: "same-origin" }).catch(() => null);
+        const j = r && r.ok ? await r.json().catch(() => null) : null;
+        if (j?.csrfToken) {
+          csrf = String(j.csrfToken);
+          document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", csrf);
+        }
+      }
+      const headers = { "Content-Type": "application/json" };
+      if (csrf) headers["x-csrf-token"] = csrf;
+      return headers;
+    }
+
+    async function syncSessionToServer(sessionObj) {
+      if (!IS_LOGGED_IN || !sessionObj?.sessionId) return;
+      const persistedMsgs = (Array.isArray(sessionObj.messages) ? sessionObj.messages : []).filter((m) => m && !m.loading);
+      if (!persistedMsgs.length) return;
+      try {
+        let headers = await fetchCsrfHeaders();
+        let res = await fetch("/api/ai/history", {
+          method: "POST",
+          headers,
+          credentials: "same-origin",
+          body: JSON.stringify({
+            sessionId: sessionObj.sessionId,
+            title: sessionObj.title,
+            messages: persistedMsgs
+          })
+        });
+        if (res.status === 403) {
+          document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
+          headers = await fetchCsrfHeaders();
+          await fetch("/api/ai/history", {
+            method: "POST",
+            headers,
+            credentials: "same-origin",
+            body: JSON.stringify({
+              sessionId: sessionObj.sessionId,
+              title: sessionObj.title,
+              messages: persistedMsgs
+            })
+          });
+        }
+      } catch {}
+    }
+
+    function renderHistorySessionsList() {
+      if (!IS_LOGGED_IN || !historyListEl) return;
+      const nonEmpty = accountSessions.filter((s) => Array.isArray(s.messages) && s.messages.some((m) => !m.loading));
+      if (!nonEmpty.length) {
+        historyListEl.innerHTML = `<p style="margin:2px 0;font-size:12px;color:#64748b;">Chưa có cuộc trò chuyện nào được lưu. Khi bạn nhắn tin, lịch sử sẽ tự động lưu vào tài khoản của bạn.</p>`;
+        return;
+      }
+      historyListEl.innerHTML = nonEmpty.map((s) => {
+        const isCurrent = s.sessionId === activeSessionId;
+        const dt = s.updatedAt ? new Date(s.updatedAt) : null;
+        const timeStr = dt && !Number.isNaN(dt.getTime())
+          ? dt.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
+          : "";
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:10px;border:1px solid ${isCurrent ? "#60a5fa" : "#e2e8f0"};background:${isCurrent ? "#eff6ff" : "#ffffff"};">
+          <button type="button" data-ai-select-session="${escapeHtml(s.sessionId)}" style="flex:1;min-width:0;text-align:left;border:0;background:transparent;padding:0;cursor:pointer;color:#0f2442;">
+            <strong style="display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(s.title || "Cuộc trò chuyện")}</strong>
+            <span style="font-size:11px;color:#64748b;">${escapeHtml(timeStr)} · ${s.messages.filter((m) => m.role === "user").length} lượt hỏi</span>
+          </button>
+          <button type="button" data-ai-delete-session="${escapeHtml(s.sessionId)}" title="Xóa đoạn chat này" aria-label="Xóa đoạn chat" style="border:0;background:transparent;color:#94a3b8;font-size:13px;cursor:pointer;padding:2px 5px;">✕</button>
+        </div>`;
+      }).join("");
+    }
+
+    async function hydrateAccountHistoryFromServer() {
+      if (!IS_LOGGED_IN) return;
+      try {
+        const res = await fetch("/api/ai/history", { method: "GET", credentials: "same-origin", cache: "no-store" });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!json?.ok || !json?.authenticated || !Array.isArray(json.sessions)) return;
+        const serverSessions = json.sessions
+          .filter((s) => s && typeof s.sessionId === "string" && Array.isArray(s.messages) && s.messages.length > 0)
+          .map((s) => ({
+            sessionId: s.sessionId,
+            title: String(s.title || deriveThreadTitle(s.messages)),
+            messages: sanitizeStoredHistoryItems(s.messages).slice(-20),
+            updatedAt: s.updatedAt || new Date().toISOString()
+          }));
+        if (!serverSessions.length && accountSessions.length > 0) {
+          // Push existing local sessions up to server so cross-device history stays in sync
+          for (const loc of accountSessions.slice(0, 5)) {
+            void syncSessionToServer(loc);
+          }
+          return;
+        }
+        const byId = new Map();
+        for (const srv of serverSessions) byId.set(srv.sessionId, srv);
+        for (const loc of accountSessions) {
+          const existing = byId.get(loc.sessionId);
+          if (!existing || (loc.messages?.length || 0) > (existing.messages?.length || 0)) {
+            byId.set(loc.sessionId, loc);
+          }
+        }
+        accountSessions = Array.from(byId.values())
+          .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+          .slice(0, 20);
+        let savedActiveSid = "";
+        try { savedActiveSid = localStorage.getItem(USER_ACTIVE_SID_KEY) || ""; } catch {}
+        const currentHasMsgs = readHistory().length > 0;
+        if (!currentHasMsgs && savedActiveSid !== "__NEW__" && accountSessions.length > 0) {
+          activeSessionId = accountSessions[0].sessionId;
+        }
+        saveLocalAccountSessions();
+        renderHistory();
+        renderHistorySessionsList();
+      } catch {}
+    }
+
+    function readHistory() {
+      if (!IS_LOGGED_IN) {
+        return sanitizeStoredHistoryItems(guestMemoryItems);
+      }
+      const found = accountSessions.find((s) => s.sessionId === activeSessionId);
+      return found ? sanitizeStoredHistoryItems(found.messages) : [];
+    }
+
     function writeHistory(items) {
-      sessionStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(-14)));
+      const sliced = sanitizeStoredHistoryItems(Array.isArray(items) ? items : []).slice(-20);
+      if (!IS_LOGGED_IN) {
+        guestMemoryItems = sliced;
+        return;
+      }
+      if (!activeSessionId) activeSessionId = generateChatSessionId();
+      const idx = accountSessions.findIndex((s) => s.sessionId === activeSessionId);
+      if (sliced.length === 0) {
+        if (idx >= 0) accountSessions.splice(idx, 1);
+        saveLocalAccountSessions();
+        renderHistorySessionsList();
+        return;
+      }
+      const updatedSession = {
+        sessionId: activeSessionId,
+        title: deriveThreadTitle(sliced, idx >= 0 ? accountSessions[idx].title : "Cuộc trò chuyện đặt phòng"),
+        messages: sliced,
+        updatedAt: new Date().toISOString()
+      };
+      if (idx >= 0) accountSessions.splice(idx, 1);
+      accountSessions.unshift(updatedSession);
+      accountSessions = accountSessions.slice(0, 20);
+      saveLocalAccountSessions();
+      renderHistorySessionsList();
+      if (!sliced.some((m) => m && m.loading)) {
+        void syncSessionToServer(updatedSession);
+      }
     }
 
     let ambientSuppressedByReset = false;
@@ -1092,7 +1334,7 @@
       if (drawer.hidden) returnFocus = document.activeElement;
       drawer.hidden = false;
       toggle.setAttribute("aria-expanded", "true");
-      sessionStorage.setItem(OPEN_KEY, "1");
+      if (IS_LOGGED_IN && OPEN_KEY) sessionStorage.setItem(OPEN_KEY, "1");
       window.setTimeout(() => input.focus(), 40);
     }
 
@@ -1100,7 +1342,11 @@
       cancelVoiceInput();
       drawer.hidden = true;
       toggle.setAttribute("aria-expanded", "false");
-      sessionStorage.removeItem(OPEN_KEY);
+      if (IS_LOGGED_IN && OPEN_KEY) sessionStorage.removeItem(OPEN_KEY);
+      if (historyPanelEl) {
+        historyPanelEl.hidden = true;
+        historyBtnEl?.setAttribute("aria-expanded", "false");
+      }
       (returnFocus instanceof HTMLElement && returnFocus !== document.body ? returnFocus : toggle).focus();
     }
 
@@ -1693,14 +1939,90 @@
 
     closeButton?.addEventListener("click", closeWidget);
 
-    resetButtonEl?.addEventListener("click", () => {
+    function startNewChatThread() {
       cancelVoiceInput();
-      sessionStorage.removeItem(HISTORY_KEY);
-      sessionStorage.removeItem(GUEST_CONTACT_KEY);
+      ambientSuppressedByReset = true;
+      if (IS_LOGGED_IN) {
+        activeSessionId = generateChatSessionId();
+        try {
+          if (USER_ACTIVE_SID_KEY) localStorage.setItem(USER_ACTIVE_SID_KEY, "__NEW__");
+        } catch {}
+        renderHistorySessionsList();
+      } else {
+        guestMemoryItems = [];
+        sessionStorage.removeItem(GUEST_CONTACT_KEY);
+      }
+      if (historyPanelEl) {
+        historyPanelEl.hidden = true;
+        historyBtnEl?.setAttribute("aria-expanded", "false");
+      }
       input.value = "";
       resizeInput();
       renderHistory();
       input.focus();
+    }
+
+    resetButtonEl?.addEventListener("click", startNewChatThread);
+
+    historyBtnEl?.addEventListener("click", () => {
+      if (!historyPanelEl) return;
+      const nextOpen = historyPanelEl.hidden;
+      historyPanelEl.hidden = !nextOpen;
+      historyBtnEl.setAttribute("aria-expanded", String(nextOpen));
+      if (nextOpen) renderHistorySessionsList();
+    });
+
+    newThreadBtnEl?.addEventListener("click", startNewChatThread);
+
+    clearAllHistoryBtnEl?.addEventListener("click", async () => {
+      if (!IS_LOGGED_IN) return;
+      accountSessions = [];
+      activeSessionId = generateChatSessionId();
+      try {
+        if (USER_SESSIONS_KEY) localStorage.removeItem(USER_SESSIONS_KEY);
+        if (USER_ACTIVE_SID_KEY) localStorage.setItem(USER_ACTIVE_SID_KEY, "__NEW__");
+      } catch {}
+      renderHistorySessionsList();
+      renderHistory();
+      try {
+        const headers = await fetchCsrfHeaders();
+        await fetch("/api/ai/history", { method: "DELETE", headers, credentials: "same-origin" });
+      } catch {}
+    });
+
+    historyListEl?.addEventListener("click", async (event) => {
+      const delBtn = event.target.closest("[data-ai-delete-session]");
+      if (delBtn) {
+        event.stopPropagation();
+        const sid = delBtn.getAttribute("data-ai-delete-session") || "";
+        if (!sid) return;
+        accountSessions = accountSessions.filter((s) => s.sessionId !== sid);
+        if (activeSessionId === sid) {
+          activeSessionId = accountSessions[0]?.sessionId || generateChatSessionId();
+        }
+        saveLocalAccountSessions();
+        renderHistorySessionsList();
+        renderHistory();
+        try {
+          const headers = await fetchCsrfHeaders();
+          await fetch(`/api/ai/history/${encodeURIComponent(sid)}`, { method: "DELETE", headers, credentials: "same-origin" });
+        } catch {}
+        return;
+      }
+      const selBtn = event.target.closest("[data-ai-select-session]");
+      if (selBtn) {
+        const sid = selBtn.getAttribute("data-ai-select-session") || "";
+        if (!sid) return;
+        activeSessionId = sid;
+        ambientSuppressedByReset = false;
+        saveLocalAccountSessions();
+        if (historyPanelEl) {
+          historyPanelEl.hidden = true;
+          historyBtnEl?.setAttribute("aria-expanded", "false");
+        }
+        renderHistory();
+        renderHistorySessionsList();
+      }
     });
 
     expandButton?.addEventListener("click", () => {
@@ -1740,9 +2062,8 @@
     messages.addEventListener("click", (event) => {
       const bookingLink = event.target.closest('a[href^="/booking/"]');
       if (bookingLink) {
-        // Leave the chat history intact but keep the drawer closed on the booking page,
-        // so the pre-filled form is visible immediately.
-        sessionStorage.removeItem(OPEN_KEY);
+        // Leave the chat history intact for logged-in users, but keep the drawer closed on the booking page
+        if (IS_LOGGED_IN && OPEN_KEY) sessionStorage.removeItem(OPEN_KEY);
         return;
       }
       const retryButton = event.target.closest("[data-ai-retry]");
@@ -1760,23 +2081,38 @@
 
     window.addEventListener("abc:ai-widget-open", openWidget);
 
-    if (sessionStorage.getItem(OPEN_KEY) === "1") {
+    if (IS_LOGGED_IN && OPEN_KEY && sessionStorage.getItem(OPEN_KEY) === "1") {
       openWidget();
     }
     setupVoiceInput();
     resizeInput();
 
     renderHistory();
+    if (IS_LOGGED_IN) {
+      renderHistorySessionsList();
+      void hydrateAccountHistoryFromServer();
+    }
 
     window.bentoAiConcierge = {
       ask: submitMessage,
       open: openWidget,
       close: closeWidget,
       stopDrawerMic: cancelVoiceInput,
+      isLoggedIn: () => IS_LOGGED_IN,
+      getSavedSessions: () => (IS_LOGGED_IN ? [...accountSessions] : []),
       reset: () => {
         cancelVoiceInput();
         ambientSuppressedByReset = true;
-        sessionStorage.removeItem(HISTORY_KEY);
+        if (IS_LOGGED_IN) {
+          activeSessionId = generateChatSessionId();
+          try {
+            if (USER_ACTIVE_SID_KEY) localStorage.setItem(USER_ACTIVE_SID_KEY, "__NEW__");
+          } catch {}
+          renderHistorySessionsList();
+        } else {
+          guestMemoryItems = [];
+          sessionStorage.removeItem(GUEST_CONTACT_KEY);
+        }
         input.value = "";
         resizeInput();
         renderHistory();
@@ -2402,6 +2738,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant19" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant20" defer></script><% } %>
 </body>
 </html>
