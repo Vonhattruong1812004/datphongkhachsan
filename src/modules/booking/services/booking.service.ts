@@ -73,6 +73,16 @@ function stripVietnameseAccents(value: string) {
     .replace(/[đĐ]/g, (ch) => (ch === "đ" ? "d" : "D"))
     .trim();
 }
+
+const SQL_VI_LOWER_FROM = "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễëìíịỉĩïòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữüỳýỵỷỹđç";
+const SQL_VI_UPPER_FROM = "ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄËÌÍỊỈĨÏÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮÜỲÝỴỶỸĐÇ";
+const SQL_VI_HALF_TO =
+  "a".repeat(17) + "e".repeat(12) + "i".repeat(6) + "o".repeat(17) + "u".repeat(12) + "y".repeat(5) + "dc";
+const SQL_VI_FROM = `${SQL_VI_LOWER_FROM}${SQL_VI_UPPER_FROM}`;
+const SQL_VI_TO = `${SQL_VI_HALF_TO}${SQL_VI_HALF_TO}`;
+function sqlFoldVi(expr: string) {
+  return `translate(lower(COALESCE(${expr}, '')), '${SQL_VI_FROM}', '${SQL_VI_TO}')`;
+}
 const numberField = z.preprocess(firstFormValue, z.coerce.number().optional().default(0));
 const requiredTextField = z.preprocess(firstFormValue, z.string());
 const bookingServicesFieldSchema = z.preprocess((value) => {
@@ -788,8 +798,23 @@ export class BookingService {
     }
 
     if (filters.hotel_name) {
-      params.push(`%${filters.hotel_name}%`);
-      where.push(`ks.tenkhachsan ILIKE $${params.length}`);
+      const hotelTokens = stripVietnameseAccents(filters.hotel_name)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (hotelTokens.length > 0) {
+        const tokenClauses: string[] = [];
+        for (const tok of hotelTokens) {
+          params.push(`%${tok}%`);
+          tokenClauses.push(`${sqlFoldVi("ks.tenkhachsan")} LIKE $${params.length}`);
+        }
+        where.push(`(${tokenClauses.join(" AND ")})`);
+      } else {
+        params.push(`%${filters.hotel_name}%`);
+        where.push(`ks.tenkhachsan ILIKE $${params.length}`);
+      }
     }
 
     if (filters.loai_luu_tru) {
@@ -801,13 +826,34 @@ export class BookingService {
     }
 
     if (hasLocationSearch) {
+      const locTokens = stripVietnameseAccents(locationTerm)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      let multiWordHotelClause = "";
+      if (locTokens.length >= 2 && locTokens.length <= 8) {
+        const parts: string[] = [];
+        for (const tok of locTokens) {
+          params.push(`%${tok}%`);
+          parts.push(`${sqlFoldVi("ks.tenkhachsan")} LIKE $${params.length}`);
+        }
+        multiWordHotelClause = `OR (${parts.join(" AND ")})`;
+      }
       where.push(`(
         nearby."nearbyPlaceId" IS NOT NULL
         OR lower(COALESCE(ks.tenkhachsan, '')) LIKE $${locationPatternIndex}
+        OR ${sqlFoldVi("ks.tenkhachsan")} LIKE $${normalizedLocationPatternIndex}
+        ${multiWordHotelClause}
         OR lower(COALESCE(ks.tinhthanh, '')) LIKE $${locationPatternIndex}
+        OR ${sqlFoldVi("ks.tinhthanh")} LIKE $${normalizedLocationPatternIndex}
         OR lower(COALESCE(ks.quanhuyen, '')) LIKE $${locationPatternIndex}
+        OR ${sqlFoldVi("ks.quanhuyen")} LIKE $${normalizedLocationPatternIndex}
         OR lower(COALESCE(ks.diachi, '')) LIKE $${locationPatternIndex}
+        OR ${sqlFoldVi("ks.diachi")} LIKE $${normalizedLocationPatternIndex}
         OR lower(COALESCE(p.vitri, '')) LIKE $${locationPatternIndex}
+        OR ${sqlFoldVi("p.vitri")} LIKE $${normalizedLocationPatternIndex}
       )`);
     }
 
@@ -874,10 +920,13 @@ export class BookingService {
             AND COALESCE(NULLIF(dd.trangthai, ''), 'HoatDong') = 'HoatDong'
             AND (
               lower(COALESCE(dd.tendiadiem, '')) LIKE $${locationPatternIndex}
+              OR ${sqlFoldVi("dd.tendiadiem")} LIKE $${normalizedLocationPatternIndex}
               OR lower(COALESCE(dd.tukhoa, '')) LIKE $${locationPatternIndex}
-              OR lower(COALESCE(dd.tukhoa, '')) LIKE $${normalizedLocationPatternIndex}
+              OR ${sqlFoldVi("dd.tukhoa")} LIKE $${normalizedLocationPatternIndex}
               OR lower(COALESCE(dd.tinhthanh, '')) LIKE $${locationPatternIndex}
+              OR ${sqlFoldVi("dd.tinhthanh")} LIKE $${normalizedLocationPatternIndex}
               OR lower(COALESCE(dd.quanhuyen, '')) LIKE $${locationPatternIndex}
+              OR ${sqlFoldVi("dd.quanhuyen")} LIKE $${normalizedLocationPatternIndex}
             )
           ORDER BY ksd.khoangcachkm ASC, dd.tendiadiem ASC
           LIMIT 1

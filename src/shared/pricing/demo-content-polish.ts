@@ -7,7 +7,12 @@ import {
   formatVietnameseStayType,
   formatVietnameseViewType
 } from "../utils/vi-location";
-import { resolveRealisticHotelName } from "../utils/realistic-hotel-names";
+import {
+  buildRealisticHotelEmail,
+  inferCanonicalLocationFromHotel,
+  needsHotelNamePolish,
+  resolveRealisticHotelName
+} from "../utils/realistic-hotel-names";
 
 interface ProvinceProfile {
   cityVi: string;
@@ -739,13 +744,14 @@ export function buildVividRoomDescription(input: RoomCopyInput): string {
  */
 export async function syncDemoRoomAndHotelContent() {
   try {
-    // 1. Upgrade synthetic/null hotel names, addresses, districts, and coordinates
+    // 1. Upgrade synthetic/null hotel names, addresses, provinces, districts, emails, and coordinates
     const hotelsRes = await query<{
       makhachsan: number;
       tenkhachsan: string;
       tinhthanh: string | null;
       quanhuyen: string | null;
       diachi: string | null;
+      email: string | null;
       vido: string | null;
       kinhdo: string | null;
       stay_code: string | null;
@@ -756,6 +762,7 @@ export async function syncDemoRoomAndHotelContent() {
         ks.tinhthanh,
         ks.quanhuyen,
         ks.diachi,
+        ks.email,
         ks.vido::text AS vido,
         ks.kinhdo::text AS kinhdo,
         ls.ma AS stay_code
@@ -770,29 +777,38 @@ export async function syncDemoRoomAndHotelContent() {
 
     const hIds: number[] = [];
     const hNames: string[] = [];
+    const hCities: Array<string | null> = [];
     const hAddrs: string[] = [];
     const hDistricts: Array<string | null> = [];
+    const hEmails: Array<string | null> = [];
     const hLats: Array<number | null> = [];
     const hLngs: Array<number | null> = [];
 
     for (const hotel of hotelsRes.rows) {
-      const cityKey = normalizeKey(hotel.tinhthanh);
+      const rawAddr = String(hotel.diachi || "").trim();
+      const preLoc = inferCanonicalLocationFromHotel({
+        name: hotel.tenkhachsan,
+        city: hotel.tinhthanh,
+        district: hotel.quanhuyen,
+        address: rawAddr
+      });
+      const cityKey = normalizeKey(preLoc.city || hotel.tinhthanh);
       const profile = PROVINCE_PROFILES[cityKey];
       const isHomestay = String(hotel.stay_code || "").toUpperCase() === "HOMESTAY" ||
         /homestay/i.test(String(hotel.tenkhachsan || ""));
 
       let newName = String(hotel.tenkhachsan || "").trim();
-      if (/\bBento\b/i.test(newName)) {
+      if (needsHotelNamePolish(newName, preLoc.city)) {
         const realisticBase = resolveRealisticHotelName(newName, {
-          city: hotel.tinhthanh,
-          district: hotel.quanhuyen,
+          city: preLoc.city,
+          district: preLoc.district,
           hotelId: hotel.makhachsan
         });
 
         existingNames.delete(newName.toLowerCase());
         let candidate = realisticBase;
         if (existingNames.has(candidate.toLowerCase())) {
-          const streetPart = String(hotel.diachi || "")
+          const streetPart = rawAddr
             .split(",")[0]
             ?.replace(/^\d+[A-Za-z\/-]*\s*/, "")
             .trim();
@@ -803,13 +819,12 @@ export async function syncDemoRoomAndHotelContent() {
               : `${candidate} – Cơ sở 2`;
           candidate = !existingNames.has(withStreet.toLowerCase())
             ? withStreet
-            : `${candidate} (${formatVietnameseLocation(hotel.quanhuyen || hotel.tinhthanh || "Trung tâm")} ${hotel.makhachsan})`;
+            : `${candidate} (${formatVietnameseLocation(preLoc.district || preLoc.city || "Trung tâm")} ${hotel.makhachsan})`;
         }
         newName = candidate;
         existingNames.add(newName.toLowerCase());
       }
 
-      const rawAddr = String(hotel.diachi || "").trim();
       const needsAddr =
         !rawAddr ||
         /Dữ liệu demo/i.test(rawAddr) ||
@@ -819,10 +834,21 @@ export async function syncDemoRoomAndHotelContent() {
       const newAddress = needsAddr
         ? (profile
             ? (isHomestay ? profile.homestayStreet : profile.hotelStreet)
-            : `Khu trung tâm ${formatVietnameseLocation(hotel.tinhthanh) || "thành phố"}`)
+            : `Khu trung tâm ${formatVietnameseLocation(preLoc.city) || "thành phố"}`)
         : rawAddr;
 
-      const newDistrict = hotel.quanhuyen || profile?.districtAscii || null;
+      const finalLoc = inferCanonicalLocationFromHotel({
+        name: newName,
+        city: preLoc.city,
+        district: preLoc.district || profile?.districtAscii || null,
+        address: newAddress
+      });
+      const newCity = finalLoc.city || hotel.tinhthanh;
+      const newDistrict = finalLoc.district || profile?.districtAscii || null;
+
+      const rawEmail = String(hotel.email || "").trim();
+      const needsEmail = !rawEmail || /@bento(?:booking|resort|-hospitality)\.vn$/i.test(rawEmail);
+      const newEmail = needsEmail ? buildRealisticHotelEmail(newName, hotel.makhachsan) : rawEmail;
 
       const curLat = hotel.vido != null ? Number(hotel.vido) : NaN;
       const curLng = hotel.kinhdo != null ? Number(hotel.kinhdo) : NaN;
@@ -839,14 +865,18 @@ export async function syncDemoRoomAndHotelContent() {
 
       if (
         newName !== hotel.tenkhachsan ||
+        newCity !== hotel.tinhthanh ||
         newAddress !== rawAddr ||
         newDistrict !== hotel.quanhuyen ||
+        newEmail !== rawEmail ||
         (needsCoords && newLat != null && newLng != null)
       ) {
         hIds.push(hotel.makhachsan);
         hNames.push(newName);
+        hCities.push(newCity);
         hAddrs.push(newAddress);
         hDistricts.push(newDistrict);
+        hEmails.push(newEmail);
         hLats.push(newLat);
         hLngs.push(newLng);
       }
@@ -856,16 +886,72 @@ export async function syncDemoRoomAndHotelContent() {
       await query(
         `UPDATE khachsan AS ks
          SET tenkhachsan = u.tenkhachsan,
+             tinhthanh = COALESCE(u.tinhthanh, ks.tinhthanh),
              diachi = u.diachi,
-             quanhuyen = COALESCE(ks.quanhuyen, u.quanhuyen),
+             quanhuyen = COALESCE(u.quanhuyen, ks.quanhuyen),
+             email = COALESCE(u.email, ks.email),
              vido = COALESCE(NULLIF(ks.vido, 0), u.vido),
              kinhdo = COALESCE(NULLIF(ks.kinhdo, 0), u.kinhdo)
-         FROM UNNEST($1::int[], $2::text[], $3::text[], $4::text[], $5::numeric[], $6::numeric[])
-           AS u(makhachsan, tenkhachsan, diachi, quanhuyen, vido, kinhdo)
+         FROM UNNEST($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::numeric[])
+           AS u(makhachsan, tenkhachsan, tinhthanh, diachi, quanhuyen, email, vido, kinhdo)
          WHERE ks.makhachsan = u.makhachsan`,
-        [hIds, hNames, hAddrs, hDistricts, hLats, hLngs]
+        [hIds, hNames, hCities, hAddrs, hDistricts, hEmails, hLats, hLngs]
       );
-      logger.info({ updatedHotels: hIds.length }, "Polished demo hotel names, addresses, and map coordinates.");
+      logger.info({ updatedHotels: hIds.length }, "Polished demo hotel names, locations, emails, and map coordinates.");
+    }
+
+    // 1b. Sync tour departure points (`goidulich.diemkhoihanh`) and secondary operational logs still holding "Bento ..." hotel names
+    const toursRes = await query<{
+      magoi: number;
+      diemkhoihanh: string | null;
+      tenkhachsan: string | null;
+      tinhthanh: string | null;
+    }>(`
+      SELECT t.magoi, t.diemkhoihanh, ks.tenkhachsan, ks.tinhthanh
+      FROM goidulich t
+      LEFT JOIN khachsan ks ON ks.makhachsan = t.makhachsan
+      WHERE t.diemkhoihanh ILIKE '%bento%'
+    `).catch(() => ({ rows: [] }));
+
+    for (const t of toursRes.rows) {
+      const resolvedDep = resolveRealisticHotelName(t.diemkhoihanh, { city: t.tinhthanh });
+      const nextDep = /\bbento\b/i.test(resolvedDep) && t.tenkhachsan ? t.tenkhachsan : resolvedDep;
+      if (nextDep && nextDep !== t.diemkhoihanh) {
+        await query(`UPDATE goidulich SET diemkhoihanh = $1 WHERE magoi = $2`, [nextDep, t.magoi]);
+      }
+    }
+
+    await query(`
+      UPDATE chiphi c
+      SET noidung = regexp_replace(c.noidung, 'tai Bento [^|]+$', 'tại ' || ks.tenkhachsan)
+      FROM khachsan ks
+      WHERE ks.makhachsan = c.makhachsan
+        AND c.noidung LIKE '%tai Bento %'
+    `).catch(() => undefined);
+
+    await query(`
+      UPDATE phanhoi p
+      SET noidung = regexp_replace(p.noidung, 'Cơ sở: Bento [^|]+\\|', 'Cơ sở: ' || ks.tenkhachsan || ' |')
+      FROM giaodich gd
+      JOIN khachsan ks ON ks.makhachsan = gd.makhachsan
+      WHERE gd.magiaodich = p.magiaodich
+        AND p.noidung LIKE '%Cơ sở: Bento %'
+    `).catch(() => undefined);
+
+    const bcastRows = await query<{ hotel_name: string }>(`
+      SELECT DISTINCT hotel_name
+      FROM cskh_broadcast_recipient
+      WHERE hotel_name ILIKE '%bento%'
+        AND lower(trim(hotel_name)) <> 'bento booking'
+    `).catch(() => ({ rows: [] }));
+    for (const row of bcastRows.rows) {
+      const oldVal = row.hotel_name;
+      const nextVal = /^bento\s+resort$/i.test(oldVal.trim())
+        ? "Furama Resort Đà Nẵng"
+        : resolveRealisticHotelName(oldVal);
+      if (nextVal && nextVal !== oldVal) {
+        await query(`UPDATE cskh_broadcast_recipient SET hotel_name = $1 WHERE hotel_name = $2`, [nextVal, oldVal]).catch(() => undefined);
+      }
     }
 
     // 2. Clean synthetic phong.vitri ('Khu vực tìm kiếm: ... (demo)')

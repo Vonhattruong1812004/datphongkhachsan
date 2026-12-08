@@ -383,7 +383,7 @@
       }
 
       // 4. Full Name (labeled with "họ tên", "tên tôi là", "mình tên") — never capture questions or hotel/room/bank labels!
-      const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên\s*(?:người\s*nhận|khách)?\s*(?:là|:)?|tên\s*(?:người\s*nhận|khách|tôi|mình)\s*(?:là|:)|mình\s*tên\s*(?:là|:)?|\btên\s*(?:là|:))\s*([A-Za-zÀ-ỹ][A-Za-zÀ-ỹ\s]{1,45}?)(?=\s*(?:,|;|\||-|\bsđt\b|\bsdt\b|số\s*điện\s*thoại|điện\s*thoại|căn\s*cước|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bgmail\b|\b0\d{8,11}\b|\b\d{9,12}\b|$))/i);
+      const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên\s*(?:người\s*nhận|khách)?\s*(?:là|:)?|tên\s*(?:người\s*nhận|khách(?!\s*sạn)|tôi|mình)\s*(?:là|:)|mình\s*tên\s*(?:là|:)?|(?<!(?:khách\s*sạn|phòng|chỗ\s*nghỉ|cơ\s*sở|resort|homestay|villa|penthouse|tour)\s+)\btên\s*(?:là|:))\s*([A-Za-zÀ-ỹ][A-Za-zÀ-ỹ\s]{1,45}?)(?=\s*(?:,|;|\||-|\bsđt\b|\bsdt\b|số\s*điện\s*thoại|điện\s*thoại|căn\s*cước|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bgmail\b|\b0\d{8,11}\b|\b\d{9,12}\b|$))/i);
       if (nameMatch && nameMatch[1] && !raw.includes("?")) {
         const cleanName = nameMatch[1]
           .replace(/(?:^|\s)(?:la|là|cua\s+toi|của\s+tôi|nha|nhé)(?=\s|$)/giu, " ")
@@ -393,7 +393,7 @@
           .join(" ");
         const cleanFold = cleanName.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
         const isInvalidOrQuestionName =
-          /\b(phong|khach san|resort|homestay|villa|cho nghi|ngan hang|tai khoan|da nang|vung tau|phu quoc|nha trang|hoi an|da lat|can tho|la gi|la ai|ten gi|dang dien|da dien|dien chua|co chua|bao nhieu|so may|o dau|the nao|nhu the nao|gi|chua)\b/.test(cleanFold);
+          /\b(phong|khach san|hotel|resort|homestay|villa|penthouse|suite|deluxe|cho nghi|ngan hang|tai khoan|muong thanh|vinpearl|marriott|novotel|pullman|sheraton|sofitel|metropole|intercontinental|furama|melia|hyatt|anantara|mercure|azerai|da nang|vung tau|phu quoc|nha trang|hoi an|da lat|can tho|sai gon|ha noi|la gi|la ai|ten gi|dang dien|da dien|dien chua|co chua|bao nhieu|so may|o dau|the nao|nhu the nao|gi|chua)\b/.test(cleanFold);
         if (cleanName.length >= 2 && !isInvalidOrQuestionName) {
           next.ten_khach = cleanName;
           changed = true;

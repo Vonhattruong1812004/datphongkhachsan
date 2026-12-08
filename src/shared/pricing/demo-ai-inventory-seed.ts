@@ -3,7 +3,11 @@ import { logger } from "../../config/logger";
 import { bookingRegions, normalizeRegion } from "../location/booking-regions";
 import { roomImageCatalog } from "../media/room-image-catalog";
 import { buildVividRoomDescription } from "./demo-content-polish";
-import { resolveRealisticHotelName } from "../utils/realistic-hotel-names";
+import {
+  buildRealisticHotelEmail,
+  inferCanonicalLocationFromHotel,
+  resolveRealisticHotelName
+} from "../utils/realistic-hotel-names";
 
 interface LandmarkSeed {
   slug: string;
@@ -455,10 +459,22 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
       email: string;
       stayCode: string;
     }): Promise<number> => {
-      const realisticName = resolveRealisticHotelName(params.name, {
+      const reconciledLoc = inferCanonicalLocationFromHotel({
+        name: params.name,
         city: params.city,
-        district: params.district
+        district: params.district,
+        address: params.address
       });
+      const finalCity = reconciledLoc.city || params.city;
+      const finalDistrict = reconciledLoc.district || params.district;
+      const realisticName = resolveRealisticHotelName(params.name, {
+        city: finalCity,
+        district: finalDistrict
+      });
+      const finalEmail =
+        !params.email || /@bento(?:booking|resort|-hospitality)\.vn$/i.test(params.email)
+          ? buildRealisticHotelEmail(realisticName)
+          : params.email;
       if (params.anchorRoomCode) {
         const ownerId = hotelByRoomCode.get(params.anchorRoomCode.trim().toUpperCase());
         if (ownerId) {
@@ -478,13 +494,13 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
          RETURNING makhachsan`,
         [
           realisticName,
-          params.city,
-          params.district,
+          finalCity,
+          finalDistrict,
           params.address,
           Number(params.lat.toFixed(6)),
           Number(params.lng.toFixed(6)),
           params.phone,
-          params.email,
+          finalEmail,
           getStayId(params.stayCode)
         ]
       );

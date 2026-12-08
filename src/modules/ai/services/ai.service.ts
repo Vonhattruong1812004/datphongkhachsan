@@ -12,6 +12,7 @@ import {
   formatVietnameseHotelName,
   formatVietnameseLocation
 } from "../../../shared/utils/vi-location";
+import { matchRealisticHotelInText } from "../../../shared/utils/realistic-hotel-names";
 import { expireOutdatedPromotions } from "../../../shared/promotions/promotion-maintenance";
 import { calculatePromotionDiscount } from "../../booking/services/booking-rules";
 import { isNearbyRequest, isFreshLocation } from "./nearby-intent";
@@ -563,7 +564,10 @@ export class AIService {
     const excludedIds = alternative === "room" ? excludedRoomIds(input.dialogue_context) : [];
     const correctionSegments = splitSelfCorrectionSegments(input.message);
     const latestUtteranceSegment = correctionSegments[correctionSegments.length - 1] || input.message;
-    const namedRegion = pickLatestSegmentMatch(correctionSegments, (seg) => matchBookingRegion(seg));
+    const namedRegion = pickLatestSegmentMatch(
+      correctionSegments,
+      (seg) => matchBookingRegion(seg) || matchRealisticHotelInText(seg)?.hotelName || null
+    );
     const nearbyRule = isNearbyRequest(latestUtteranceSegment);
     const nearbyRequest = (nearbyRule || learned === "nearby") && !namedRegion;
     if (nearbyRequest && !nearbyRule) routing.used = true;
@@ -596,8 +600,10 @@ export class AIService {
     }
     if (question === "change_destination") {
       const previous = input.filters ?? {};
-      const changedCity = extractedFilters.hotel_city
-        && this.normalizeForAi(extractedFilters.hotel_city) !== this.normalizeForAi(previous.hotel_city || "");
+      const changedCity = (extractedFilters.hotel_city
+        && this.normalizeForAi(extractedFilters.hotel_city) !== this.normalizeForAi(previous.hotel_city || ""))
+        || (extractedFilters.hotel_name
+        && this.normalizeForAi(extractedFilters.hotel_name) !== this.normalizeForAi(previous.hotel_name || ""));
       // A named replacement wins; a rejected destination must not be searched again.
       if (!changedCity) {
         return {
@@ -1000,6 +1006,7 @@ export class AIService {
       !nearbyRequest &&
       !mergedFilters.hotel_city &&
       !mergedFilters.dia_diem &&
+      !mergedFilters.hotel_name &&
       !(mergedFilters.user_lat && mergedFilters.user_lng) &&
       !/\b(phong|khach san|hotel|resort|homestay|villa|penthouse|cho nghi|goi y)\b/.test(normMsgClean)
     ) {
@@ -1449,14 +1456,17 @@ export class AIService {
   }
 
   private async extractFiltersFromMessage(message: string): Promise<Partial<SearchBookingInput>> {
-    const cities = await this.getKnownCities();
+    const [cities, knownHotels] = await Promise.all([
+      this.getKnownCities(),
+      this.getKnownHotels()
+    ]);
     const segments = splitSelfCorrectionSegments(message);
     if (segments.length <= 1) {
-      return this.extractSingleSegmentFilters(segments[0] ?? message, cities);
+      return this.extractSingleSegmentFilters(segments[0] ?? message, cities, knownHotels);
     }
     let accumulated: Partial<SearchBookingInput> = {};
     for (const seg of segments) {
-      const segFilters = this.extractSingleSegmentFilters(seg, cities);
+      const segFilters = this.extractSingleSegmentFilters(seg, cities, knownHotels);
       const locationAdjusted = this.resetStaleLocationContext(accumulated, segFilters);
       const hadOnlyUpperBound = Boolean(accumulated.gia_den && !accumulated.gia_tu);
       const hadOnlyLowerBound = Boolean(accumulated.gia_tu && !accumulated.gia_den);
@@ -1486,7 +1496,11 @@ export class AIService {
     return accumulated;
   }
 
-  private extractSingleSegmentFilters(message: string, cities: string[]): Partial<SearchBookingInput> {
+  private extractSingleSegmentFilters(
+    message: string,
+    cities: string[],
+    knownHotels: Array<{ name: string; city: string | null }> = []
+  ): Partial<SearchBookingInput> {
     const text = message
       .toLowerCase()
       .replace(/\bngyaf\b|\bngayf\b|\bngaỳ\b/gi, "ngày")
@@ -1501,6 +1515,25 @@ export class AIService {
       .replace(/\bviệt\s*quy\s*rờ\b|\bquy\s*rờ\b/gi, "qr");
     const normalizedText = this.normalizeForAi(text);
     const filters: Partial<SearchBookingInput> = {};
+
+    // Match explicit hotel / brand name first so words inside proper hotel names
+    // (e.g. "Villa" in "Villa Song", "Penthouse" in "Park Hyatt Saigon Sky Penthouse")
+    // do not falsely restrict room-type or stay-type filters.
+    const matchedHotel = matchRealisticHotelInText(message, knownHotels);
+    let textForRoomAttrs = normalizedText;
+    if (matchedHotel) {
+      filters.hotel_name = matchedHotel.hotelName;
+      if (matchedHotel.city) {
+        filters.hotel_city = matchedHotel.city;
+      }
+      for (const phrase of matchedHotel.matchedPhrases) {
+        if (phrase) {
+          const esc = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          textForRoomAttrs = textForRoomAttrs.replace(new RegExp(`\\b${esc}\\b`, "g"), " ");
+        }
+      }
+      textForRoomAttrs = textForRoomAttrs.replace(/\s+/g, " ").trim();
+    }
 
     // ── Budget range: "2-3 triệu", "tầm 2 triệu đến 1 triệu", "từ 500 ngàn đến 1 triệu rưỡi", "từ 20 ngàn đến 50 ngàn" ──
     const budgetUnitPat = String.raw`tr|triệu|trieu|củ|cu|k|nghin|nghìn|ngan|ngàn|cành|canh|xị|xi`;
@@ -1557,20 +1590,22 @@ export class AIService {
     const isNegatedKeyword = (kwPat: string) =>
       new RegExp(String.raw`\b(?:khong|ko|dung|tranh|tru|bo)\s+(?:lay\s+|chon\s+|o\s+|can\s+|muon\s+|thue\s+|dat\s+)?(?:phong\s+|hang\s+|loai\s+)?(?:${kwPat})\b`).test(normalizedText);
 
-    if (/\b(villa|biet thu|nguyen can)\b/.test(normalizedText) && !isNegatedKeyword("villa|biet thu|nguyen can")) filters.loai_phong = "Villa";
-    else if ((normalizedText.includes("penthouse") || normalizedText.includes("penhouse")) && !isNegatedKeyword("penthouse|penhouse")) filters.loai_phong = "Penthouse";
-    else if (normalizedText.includes("deluxe") && !isNegatedKeyword("deluxe")) filters.loai_phong = "Deluxe";
-    else if (/\b(suite|hang sup)\b/.test(normalizedText) && !isNegatedKeyword("suite|hang sup")) filters.loai_phong = "Suite";
-    else if (normalizedText.includes("superior") && !isNegatedKeyword("superior")) filters.loai_phong = "Superior";
-    else if (normalizedText.includes("studio") && !isNegatedKeyword("studio")) filters.loai_phong = "Studio";
-    else if (normalizedText.includes("family") && !isNegatedKeyword("family")) filters.loai_phong = "Family";
-    else if (normalizedText.includes("standard") && !isNegatedKeyword("standard")) filters.loai_phong = "Standard";
-    else if (normalizedText.includes("vip") && !isNegatedKeyword("vip")) filters.loai_phong = "VIP";
+    if (/\b(villa|biet thu|nguyen can)\b/.test(textForRoomAttrs) && !isNegatedKeyword("villa|biet thu|nguyen can")) filters.loai_phong = "Villa";
+    else if ((textForRoomAttrs.includes("penthouse") || textForRoomAttrs.includes("penhouse")) && !isNegatedKeyword("penthouse|penhouse")) filters.loai_phong = "Penthouse";
+    else if (textForRoomAttrs.includes("deluxe") && !isNegatedKeyword("deluxe")) filters.loai_phong = "Deluxe";
+    else if (/\b(suite|hang sup)\b/.test(textForRoomAttrs) && !isNegatedKeyword("suite|hang sup")) filters.loai_phong = "Suite";
+    else if (textForRoomAttrs.includes("superior") && !isNegatedKeyword("superior")) filters.loai_phong = "Superior";
+    else if (textForRoomAttrs.includes("studio") && !isNegatedKeyword("studio")) filters.loai_phong = "Studio";
+    else if (textForRoomAttrs.includes("family") && !isNegatedKeyword("family")) filters.loai_phong = "Family";
+    else if (textForRoomAttrs.includes("standard") && !isNegatedKeyword("standard")) filters.loai_phong = "Standard";
+    else if (textForRoomAttrs.includes("vip") && !isNegatedKeyword("vip")) filters.loai_phong = "VIP";
 
-    if (/(resort|khu nghi duong)/.test(normalizedText) && !isNegatedKeyword("resort|khu nghi duong")) filters.loai_luu_tru = "RESORT";
-    else if (/(homestay|home stay|nha dan)/.test(normalizedText) && !isNegatedKeyword("homestay|home stay|nha dan")) filters.loai_luu_tru = "HOMESTAY";
-    else if (/(penthouse|penhouse|can ho cao cap|tang cao)/.test(normalizedText) && !isNegatedKeyword("penthouse|penhouse|can ho cao cap")) filters.loai_luu_tru = "PENTHOUSE";
-    else if (/(hotel|khach san)/.test(normalizedText) && !isNegatedKeyword("hotel|khach san")) filters.loai_luu_tru = "HOTEL";
+    if (!filters.hotel_name) {
+      if (/(resort|khu nghi duong)/.test(textForRoomAttrs) && !isNegatedKeyword("resort|khu nghi duong")) filters.loai_luu_tru = "RESORT";
+      else if (/(homestay|home stay|nha dan)/.test(textForRoomAttrs) && !isNegatedKeyword("homestay|home stay|nha dan")) filters.loai_luu_tru = "HOMESTAY";
+      else if (/(penthouse|penhouse|can ho cao cap|tang cao)/.test(textForRoomAttrs) && !isNegatedKeyword("penthouse|penhouse|can ho cao cap")) filters.loai_luu_tru = "PENTHOUSE";
+      else if (/(hotel|khach san)/.test(textForRoomAttrs) && !isNegatedKeyword("hotel|khach san")) filters.loai_luu_tru = "HOTEL";
+    }
 
     if (/\bking\b/.test(normalizedText) && !isNegatedKeyword("giuong king|king")) filters.loai_giuong = "King";
     else if (/\bqueen\b/.test(normalizedText) && !isNegatedKeyword("giuong queen|queen")) filters.loai_giuong = "Queen";
@@ -1592,7 +1627,7 @@ export class AIService {
     else if (/\b(view|huong|nhin ra)\s+(vuon|san vuon|garden)\b|\bgarden\s*view\b/.test(normalizedText)) filters.view_phong = "Vườn";
     else if (/\b(view|huong|nhin ra)\s+(thanh pho|pho|skyline|city)\b|\bcity\s*view\b/.test(normalizedText)) filters.view_phong = "Thành phố";
 
-    if (!filters.loai_luu_tru && /(nghi duong bien|resort bien|sat bien|view bien|o bien)/.test(normalizedText)) {
+    if (!filters.hotel_name && !filters.loai_luu_tru && /(nghi duong bien|resort bien|sat bien|view bien|o bien)/.test(normalizedText)) {
       filters.loai_luu_tru = "RESORT";
     }
 
@@ -1624,19 +1659,21 @@ export class AIService {
       { pattern: /\b(ho guom|pho co ha noi|hoan kiem|lang bac)\b/, value: "Hồ Gươm Hà Nội", city: "Ha Noi" },
       { pattern: /\b(ninh kieu|ben ninh kieu)\b/, value: "Bến Ninh Kiều", city: "Can Tho" },
     ];
-    const matchedDestination = destinationAliases.find((item) => item.pattern.test(normalizedText));
+    const matchedDestination = !matchedHotel?.city
+      ? destinationAliases.find((item) => item.pattern.test(normalizedText))
+      : undefined;
     if (matchedDestination) {
       filters.dia_diem = matchedDestination.value;
       if ("city" in matchedDestination && matchedDestination.city) {
         filters.hotel_city = matchedDestination.city;
       }
-    } else if (wantsBeachTrip) {
+    } else if (!filters.hotel_name && wantsBeachTrip) {
       filters.dia_diem = "Biển Mỹ Khê";
       filters.hotel_city = "Da Nang";
       filters.sort_by = "ai";
     }
 
-    const namedCity = matchBookingRegion(message, cities);
+    const namedCity = !matchedHotel?.city ? matchBookingRegion(message, cities) : null;
     if (namedCity) {
       if (filters.hotel_city && this.normalizeForAi(filters.hotel_city) !== this.normalizeForAi(namedCity)) filters.dia_diem = "";
       filters.hotel_city = namedCity;
@@ -2052,20 +2089,27 @@ export class AIService {
     const nextFilters = { ...extractedFilters };
     const previousDestination = this.normalizeForAi(previousFilters.dia_diem || "");
     const previousCity = this.normalizeForAi(previousFilters.hotel_city || "");
+    const previousHotel = this.normalizeForAi(previousFilters.hotel_name || "");
     const nextDestination = this.normalizeForAi(nextFilters.dia_diem || "");
     const nextCity = this.normalizeForAi(nextFilters.hotel_city || "");
+    const nextHotel = this.normalizeForAi(nextFilters.hotel_name || "");
     const hasNewDestination = Boolean(nextDestination && nextDestination !== previousDestination);
     const hasNewCity = Boolean(nextCity && nextCity !== previousCity);
+    const hasNewHotel = Boolean(nextHotel && nextHotel !== previousHotel);
 
-    if (hasNewDestination || hasNewCity) {
+    if (hasNewDestination || hasNewCity || hasNewHotel) {
       nextFilters.user_lat = 0;
       nextFilters.user_lng = 0;
       nextFilters.hotel_district = "";
-      nextFilters.hotel_name = "";
+      nextFilters.hotel_name = extractedFilters.hotel_name || "";
       nextFilters.loai_phong = extractedFilters.loai_phong || "";
       nextFilters.loai_giuong = extractedFilters.loai_giuong || "";
       nextFilters.view_phong = extractedFilters.view_phong || "";
       nextFilters.loai_luu_tru = extractedFilters.loai_luu_tru || "";
+    }
+
+    if (hasNewHotel && !nextDestination && previousDestination) {
+      nextFilters.dia_diem = "";
     }
 
     if (nextCity && !nextDestination && previousDestination) {
@@ -3276,6 +3320,36 @@ export class AIService {
     return allPrompts.slice(0, 4);
   }
 
+  private static cachedKnownHotels: {
+    expiresAt: number;
+    items: Array<{ name: string; city: string | null }>;
+  } | null = null;
+
+  private async getKnownHotels(): Promise<Array<{ name: string; city: string | null }>> {
+    // Keep offline unit tests (which mock getKnownCities) zero-DB-dependency
+    if (this.getKnownCities !== AIService.prototype.getKnownCities) {
+      return [];
+    }
+    const now = Date.now();
+    if (AIService.cachedKnownHotels && AIService.cachedKnownHotels.expiresAt > now) {
+      return AIService.cachedKnownHotels.items;
+    }
+    try {
+      const result = await query<{ name: string; city: string | null }>(`
+        SELECT tenkhachsan AS name, tinhthanh AS city
+        FROM khachsan
+        WHERE COALESCE(TRIM(tenkhachsan), '') <> ''
+          AND COALESCE(NULLIF(trangthai, ''), 'HoatDong') = 'HoatDong'
+        ORDER BY makhachsan ASC
+      `);
+      const items = result.rows.map((r) => ({ name: r.name, city: r.city }));
+      AIService.cachedKnownHotels = { expiresAt: now + 60_000, items };
+      return items;
+    } catch {
+      return [];
+    }
+  }
+
   private async getKnownCities() {
     const result = await query<{ city: string }>(
       `
@@ -3368,6 +3442,22 @@ export class AIService {
         gia_den: filters.gia_den
       },
       base,
+      ...(filters.hotel_name
+        ? [
+            {
+              hotel_name: filters.hotel_name,
+              hotel_city: filters.hotel_city,
+              ngay_nhan: filters.ngay_nhan,
+              ngay_tra: filters.ngay_tra,
+              sort_by: "ai" as const
+            },
+            {
+              hotel_name: filters.hotel_name,
+              hotel_city: filters.hotel_city,
+              sort_by: "ai" as const
+            }
+          ]
+        : []),
       {
         dia_diem: filters.dia_diem,
         hotel_city: filters.hotel_city,

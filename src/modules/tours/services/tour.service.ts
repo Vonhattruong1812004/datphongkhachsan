@@ -2,6 +2,7 @@ import { z } from "zod";
 import { query } from "../../../config/database";
 import { HttpError } from "../../../shared/http/http-error";
 import { formatMoney } from "../../../shared/utils/format";
+import { formatVietnameseHotelName } from "../../../shared/utils/vi-location";
 
 const textField = z.preprocess((value) => Array.isArray(value) ? value[0] : value, z.string().optional().default(""));
 const numberField = z.preprocess((value) => Array.isArray(value) ? value[0] : value, z.coerce.number().optional().default(0));
@@ -233,8 +234,15 @@ export class TourService {
     else if (row.destinationCity) params.set("hotel_city", row.destinationCity);
     if (row.maxPeople > 0) params.set("so_khach", String(Math.min(row.maxPeople, Math.max(row.minPeople, 2))));
 
+    const hotelName = row.hotelName ? formatVietnameseHotelName(row.hotelName) : null;
+    const departurePoint = row.departurePoint
+      ? formatVietnameseHotelName(row.departurePoint)
+      : hotelName;
+
     return {
       ...row,
+      hotelName,
+      departurePoint,
       price: Number(row.price || 0),
       childPrice: Number(row.childPrice || 0),
       minPeople: Number(row.minPeople || 1),
