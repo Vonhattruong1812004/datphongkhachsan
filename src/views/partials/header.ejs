@@ -100,9 +100,9 @@
       return activePath === href || activePath.startsWith(`${href}/`);
     };
     const showCustomerNav = !currentUser || roleId === 7;
-    const showBookingSearch = !currentUser;
-    const useCompactHeader = Boolean(currentUser);
     const isStaffHeader = Boolean(currentUser && roleId !== 7);
+    const showBookingSearch = !isStaffHeader;
+    const useCompactHeader = isStaffHeader;
     const showHeaderNotifications = true;
     const roleDashboardHref = dashboardHrefByRole[roleId] || "/";
     const isWorkspaceWithSidebar = ["/dashboard", "/frontdesk", "/accounting", "/service", "/admin", "/manager", "/feedback", "/customer", "/ai/analytics", "/auth/profile"].some(
@@ -221,7 +221,7 @@
     </button>
 
     <div class="header-utility">
-      <% if ( currentUser || roleId !== 0 ) { %>
+      <% if (isStaffHeader) { %>
       <div class="header-clock" aria-label="Đồng hồ và lịch">
         <span class="header-clock__date" id="globalHeaderDate">--/--/----</span>
         <strong class="header-clock__time" id="globalHeaderTime">--:--:--</strong>
@@ -318,10 +318,15 @@
         <a class="chip nav-shortcut <%= activePath.startsWith("/tours") ? "is-active" : "" %>" href="/tours" <%- activePath.startsWith("/tours") ? 'aria-current="page"' : "" %>>Tour</a>
         <a class="chip nav-shortcut <%= activePath.startsWith("/news") ? "is-active" : "" %>" href="/news" <%- activePath.startsWith("/news") ? 'aria-current="page"' : "" %>>Điểm đến</a>
         <a class="chip nav-shortcut <%= activePath.startsWith("/about") ? "is-active" : "" %>" href="/about" <%- activePath.startsWith("/about") ? 'aria-current="page"' : "" %>>Giới thiệu</a>
-        <details class="staff-account-menu staff-account-menu--customer nav-right-push" data-account-menu>
+        <a class="chip nav-shortcut <%= activePath.startsWith("/customer/bookings") ? "is-active" : "" %>" href="/customer/bookings" <%- activePath.startsWith("/customer/bookings") ? 'aria-current="page"' : "" %>>Booking</a>
+        <span class="nav-trust-pill nav-right-push">
+          <span class="nav-trust-pill__dot" aria-hidden="true"></span>
+          Gọi hỗ trợ: <strong>1900 1234 567</strong>
+        </span>
+        <details class="staff-account-menu staff-account-menu--customer" data-account-menu>
           <summary aria-label="Mở menu tài khoản khách hàng">
-            <span class="staff-account-name"><%= currentUser.displayName %></span>
             <span class="staff-account-avatar" aria-hidden="true"><%= String(currentUser.displayName || "B").trim().charAt(0).toUpperCase() %></span>
+            <span class="staff-account-name"><%= currentUser.displayName %></span>
           </summary>
           <div class="staff-account-dropdown">
             <strong><%= currentUser.displayName %></strong>
@@ -343,8 +348,8 @@
         <% } %>
         <details class="staff-account-menu <%= !hasDashboardLink ? "nav-right-push" : "" %>" data-account-menu>
           <summary aria-label="Mở menu tài khoản">
-            <span class="staff-account-name"><%= currentUser.displayName %></span>
             <span class="staff-account-avatar" aria-hidden="true"><%= String(currentUser.displayName || "B").trim().charAt(0).toUpperCase() %></span>
+            <span class="staff-account-name"><%= currentUser.displayName %></span>
           </summary>
           <div class="staff-account-dropdown">
             <strong><%= currentUser.displayName %></strong>
