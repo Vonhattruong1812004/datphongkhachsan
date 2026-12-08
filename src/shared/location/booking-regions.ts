@@ -18,7 +18,9 @@ export function normalizeRegion(value: string) {
 }
 
 export function matchBookingRegion(message: string, inventoryCities: string[] = []): string | null {
-  const text = ` ${normalizeRegion(message)} `;
+  const rawNorm = ` ${normalizeRegion(message)} `;
+  // Prevent street/person name "Nguyễn Huệ" ("nguyen hue") from colliding with "Huế" ("hue")
+  const text = rawNorm.replace(/ pho di bo nguyen hue /g, " tp hcm ").replace(/ nguyen hue /g, " ");
   const aliases: Record<string, string[]> = {
     "Ho Chi Minh": ["tp hcm", "tphcm", "hcm", "sai gon"],
     "Ba Ria - Vung Tau": ["vung tau", "ba ria"],

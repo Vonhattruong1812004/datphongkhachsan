@@ -108,13 +108,16 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
     return [];
   }
 
-  // Must carry an interrogative cue OR be a concise direct field lookup ("địa chỉ", "địa chỉ khách sạn", "diện tích phòng", "loại giường")
+  // Must carry an interrogative cue, a polite spoken info-request cue ("cho tôi địa chỉ", "cho xem diện tích"), OR be a direct field lookup
   const hasQuestionCue =
     raw.includes("?") ||
-    /\b(o dau|cho nao|duong nao|so may|bao nhieu|may|la gi|ten gi|gi|nao|the nao|nhu the nao|khong|ko|chua|bao xa|bao lau)\b/.test(norm);
+    /\b(o dau|cho nao|duong nao|so may|bao nhieu|may|la gi|ten gi|gi|nao|the nao|nhu the nao|khong|ko|chua|bao xa|bao lau)\b/.test(norm) ||
+    /\b(cho\s+(?:toi|minh|em|anh|chi|xin|xem|biet)|xin\s+(?:dia chi|so|thong tin|gia|dien tich)|xem\s+(?:dia chi|dien tich|thong tin|loai giuong|suc chua|view|tien nghi|gia phong)|doc\s+(?:lai\s+)?(?:dia chi|gia|thong tin|tien nghi|so)|bao\s+(?:gia|dia chi)|hoi\s+(?:dia chi|gia|dien tich|ve phong|ve khach san)|khong\s+biet|chua\s+(?:biet|co|thay)|dau\s+co\s+cho)\b/.test(
+      norm
+    );
   const isShortFieldLookup =
-    norm.split(" ").length <= 5 &&
-    /^(dia chi|vi tri|ten khach san|loai cho nghi|loai hinh luu tru|so phong|ma phong|hang phong|loai phong|dien tich|tang may|vi tri phong|loai giuong|kieu giuong|huong nhin|view phong|suc chua|so nguoi toi da|gia phong|don gia|tien nghi|tinh trang phong|gio nhan phong|gio tra phong|so tong dai|hotline)(\s+(phong|phong nay|khach san|khach san nay|cho nghi|cua phong|cua khach san))?$/.test(
+    norm.split(" ").length <= 8 &&
+    /^(?:cho\s+(?:toi|minh|em|xin|xem|biet)\s+|xin\s+|xem\s+|doc\s+|hoi\s+)?(dia chi|vi tri|ten khach san|loai cho nghi|loai hinh luu tru|so phong|ma phong|hang phong|loai phong|dien tich|tang may|vi tri phong|loai giuong|kieu giuong|huong nhin|view phong|suc chua|so nguoi toi da|gia phong|don gia|tien nghi|tinh trang phong|gio nhan phong|gio tra phong|so tong dai|hotline)(\s+(?:phong|phong nay|khach san|khach san nay|cho nghi|cua phong|cua khach san|di|nhe|nha|voi|vay|the))*$/.test(
       norm
     );
 
@@ -127,16 +130,23 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
 
   // Address / Exact street location
   if (
-    /\b(dia chi|so nha|duong nao|pho nao|phuong nao|quan nao|toa lac|nam o dau)\b/.test(norm) ||
+    /\b(dia chi|so nha|duong nao|pho nao|phuong nao|quan nao|toa lac|nam o dau|o duong nao)\b/.test(norm) ||
     /\b(khach san|resort|homestay|villa|cho nghi|phong)(?:\s+nay)?\s+(?:nam\s+)?o\s+(?:dau|cho nao|khu nao)\b/.test(norm) ||
     /^(?:dia chi\s+)?o\s+dau(?:\s+vay|\s+the|\s+a|\s+nhi)?$/.test(norm)
   ) {
     push("address");
   }
 
-  // Hotel / Property Name
-  if (/\b(ten khach san|khach san ten gi|ten resort|ten homestay|ten cho nghi|ten co so|thuoc khach san nao|khach san nao)\b/.test(norm)) {
+  // Hotel / Property Name (also include street address when user asks which hotel this room belongs to!)
+  if (
+    /\b(ten khach san|khach san ten gi|ten resort|ten homestay|ten cho nghi|ten co so|thuoc khach san nao|nam o cai khach san nao|nam o khach san nao|o cai khach san nao|o khach san nao|cua khach san nao|khach san nao)\b/.test(
+      norm
+    )
+  ) {
     push("hotel_name");
+    if (/\b(thuoc khach san nao|nam o (?:cai )?khach san nao|o (?:cai )?khach san nao|cua khach san nao)\b/.test(norm)) {
+      push("address");
+    }
   }
 
   // Accommodation / Stay Type

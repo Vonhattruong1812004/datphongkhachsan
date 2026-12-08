@@ -47,12 +47,21 @@ test("detectRequestedRoomFields isolates exact requested fields without hijackin
   assert.deepEqual(detectRequestedRoomFields("mã phòng là gì?"), ["room_code"]);
   assert.deepEqual(detectRequestedRoomFields("giá phòng một đêm bao nhiêu?"), ["price"]);
   assert.deepEqual(detectRequestedRoomFields("cách biển bao xa?"), ["distance"]);
+  // Spoken voice phrases without question marks from real user testing
+  assert.deepEqual(detectRequestedRoomFields("cho tôi địa chỉ"), ["address"]);
+  assert.deepEqual(detectRequestedRoomFields("cho tôi địa chỉ cho tôi địa chỉ"), ["address"]);
+  assert.deepEqual(detectRequestedRoomFields("Không đâu có cho địa chỉ"), ["address"]);
+  assert.deepEqual(
+    detectRequestedRoomFields("có hai cái khách sạn này cái phòng mà tao không biết nó nằm ở cái khách sạn nào luôn chưa thì bấm vô xem chi tiết"),
+    ["hotel_name", "address"]
+  );
 
   // Search & refinement turns must NOT be hijacked as field inspection
   assert.deepEqual(detectRequestedRoomFields("Tìm phòng ở Đà Nẵng 2 người view biển"), []);
   assert.deepEqual(detectRequestedRoomFields("chỉnh lại số người ở thành 3"), []);
   assert.deepEqual(detectRequestedRoomFields("tìm phòng giá rẻ hơn"), []);
   assert.deepEqual(detectRequestedRoomFields("đổi sang phòng giường đôi"), []);
+  assert.deepEqual(detectRequestedRoomFields("đổi phòng"), []);
 });
 
 test("buildRoomFieldAnswer returns exact database values for single and multiple requested fields", () => {

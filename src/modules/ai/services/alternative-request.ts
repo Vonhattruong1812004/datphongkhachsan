@@ -11,6 +11,13 @@ export function alternativeRequest(message: string, context?: DialogueContext): 
   const text = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
     .toLowerCase().replace(/[.!?,]/g, " ").replace(/\s+/g, " ").trim();
   if (/\b(phong|khach san|homestay|resort) khac\b/.test(text)) return "room";
+  if (
+    /^(?:cho\s+(?:toi|minh|em)\s+|(?:toi|minh|em)\s+(?:muon|can)\s+)?(?:doi\s+(?:sang\s+|qua\s+)?(?:phong|khach san|cho nghi|resort|homestay|villa)|chuyen\s+(?:sang\s+|qua\s+)?(?:phong|khach san)|chon\s+phong\s+khac|lay\s+phong\s+khac|xem\s+phong\s+khac|khong\s+(?:lay|thich|ung|chon)\s+phong\s+nay|bo\s+(?:qua\s+)?phong\s+nay|phong\s+tiep\s+theo)(?:\s+(?:di|nhe|nha|giup|voi|giup\s+toi|giup\s+minh|khac))?$/.test(
+      text
+    )
+  ) {
+    return "room";
+  }
   if (/\b(diem den|dia diem|noi|khu vuc|cho) khac\b/.test(text) || text === "doi diem den") return "destination";
   // Only elliptical turns use the previous topic; explicit new requests keep their meaning.
   if (!/^(khac|khac nua|cai khac|doi cai khac|thu cai khac|lua chon khac|phuong an khac|goi y khac|con gi khac|con cai nao khac)( (di|nhe|nha|nao|khong|ko))?$/.test(text)) return null;

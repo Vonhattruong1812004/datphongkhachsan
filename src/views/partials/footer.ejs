@@ -134,9 +134,10 @@
 
     <form class="floating-assist__form" id="floatingAiForm">
       <div class="floating-assist__intent-toolbar" id="floatingAiRefinements" aria-label="Tinh chỉnh phòng đang gợi ý" hidden>
+        <button type="button" data-ai-starter="Đổi phòng">Đổi phòng khác</button>
         <button type="button" data-ai-starter="Rẻ hơn nhưng vẫn phù hợp">Rẻ hơn</button>
         <button type="button" data-ai-starter="Cao cấp hơn">Cao cấp hơn</button>
-        <button type="button" data-ai-starter="Gần hơn">Gần hơn</button>
+        <button type="button" data-ai-starter="Cho tôi địa chỉ khách sạn">Xem địa chỉ</button>
         <button type="button" data-ai-starter="Phòng rộng hơn">Rộng hơn</button>
         <button type="button" data-ai-starter="So sánh vì sao phòng này tốt nhất">So sánh</button>
       </div>
@@ -613,6 +614,8 @@
     }
 
     let cancelVoiceInput = () => {};
+    let scheduleDrawerVoiceFollowUp = () => {};
+    let continuousDrawerVoice = false;
 
     function setupVoiceInput() {
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -628,39 +631,72 @@
         return;
       }
 
-      const recognition = new Recognition();
-      recognition.lang = "vi-VN";
-      recognition.interimResults = true;
-      recognition.continuous = true;
+      let activeRec = null;
       let baseText = "";
       let committedChunks = [];
       let liveChunk = "";
       let hadVoiceResult = false;
       let voiceHadError = false;
       let userManuallyStopped = false;
+      let isAutoFollowUpSession = false;
+      let autoFollowUpIdleCount = 0;
       let lastDrawerSpeechAt = 0;
-      let requiredDrawerSilenceMs = 2150;
+      let requiredDrawerSilenceMs = 1450;
       let voiceSettleTimer = 0;
       let voiceSubmitTimer = 0;
+      let autoFollowUpTimer = 0;
+      let listenTimer = 0;
+      let meterFrame = 0;
       let phase = "idle";
       let session = 0;
-      let stream;
-      let audioContext;
-      let audioFrame = 0;
-      let listenTimer = 0;
-      let soundDetected = false;
-      let meterAvailable = false;
       const meter = document.getElementById("floatingAiVoiceLevel");
+
+      function stopMeterPulse() {
+        cancelAnimationFrame(meterFrame);
+        meterFrame = 0;
+        if (meter) {
+          meter.hidden = true;
+          meter.value = 0;
+        }
+      }
+
+      function startMeterPulse() {
+        stopMeterPulse();
+        if (!meter) return;
+        meter.hidden = false;
+        const tick = (ts) => {
+          if (phase !== "listening" && phase !== "starting") return;
+          const wave = hadVoiceResult
+            ? 0.42 + 0.36 * Math.abs(Math.sin(ts / 145))
+            : 0.16 + 0.14 * Math.abs(Math.sin(ts / 290));
+          meter.value = Math.min(1, wave);
+          meterFrame = requestAnimationFrame(tick);
+        };
+        meterFrame = requestAnimationFrame(tick);
+      }
+
+      function detachActiveRec() {
+        if (!activeRec) return;
+        const old = activeRec;
+        activeRec = null;
+        try {
+          old.onstart = null;
+          old.onspeechstart = null;
+          old.onresult = null;
+          old.onerror = null;
+          old.onend = null;
+          old.abort();
+        } catch {}
+      }
 
       function releaseMicrophone() {
         window.clearTimeout(listenTimer);
         window.clearTimeout(voiceSettleTimer);
-        cancelAnimationFrame(audioFrame);
-        stream?.getTracks().forEach((track) => track.stop());
-        stream = null;
-        if (audioContext) audioContext.close().catch(() => {});
-        audioContext = null;
-        if (meter) { meter.hidden = true; meter.value = 0; }
+        window.clearTimeout(autoFollowUpTimer);
+        listenTimer = 0;
+        voiceSettleTimer = 0;
+        autoFollowUpTimer = 0;
+        stopMeterPulse();
       }
 
       function resetButton() {
@@ -673,15 +709,9 @@
 
       function reportVoiceError(message, code) {
         voiceHadError = true;
+        continuousDrawerVoice = false;
         setVoiceStatus(message, "risk");
-        // Log error codes only, never audio or customer transcripts.
         console.warn("[Bento voice]", code);
-      }
-
-      function noTranscriptMessage() {
-        if (soundDetected) return "Micro có tín hiệu âm thanh nhưng chưa nhận được chữ từ dịch vụ nhận giọng nói. Hãy kiểm tra kết nối mạng hoặc thử lại bằng Chrome.";
-        if (meterAvailable) return "Micro đã được cấp quyền nhưng chưa đo được tín hiệu âm thanh. Kiểm tra micro đầu vào hoặc trạng thái tắt tiếng.";
-        return "Chưa nhận được chữ từ dịch vụ giọng nói; chưa xác định được tín hiệu micro. Bạn có thể nhập yêu cầu bằng bàn phím.";
       }
 
       function finishDrawerVoiceTurn() {
@@ -689,163 +719,30 @@
         voiceSettleTimer = 0;
         if (phase === "idle") return;
         userManuallyStopped = true;
-        const prevPhase = phase;
         phase = "finishing";
-        try { recognition.stop(); } catch {}
-        if (prevPhase === "continuing") {
+        if (activeRec) {
+          try {
+            activeRec.stop();
+          } catch {
+            detachActiveRec();
+            finalizeSpokenDrawerSubmission();
+          }
           window.setTimeout(() => {
-            if (phase === "finishing") recognition.onend?.();
-          }, 220);
+            if (phase === "finishing") {
+              detachActiveRec();
+              finalizeSpokenDrawerSubmission();
+            }
+          }, 260);
+        } else {
+          finalizeSpokenDrawerSubmission();
         }
       }
 
-      cancelVoiceInput = () => {
-        session += 1;
-        window.clearTimeout(voiceSubmitTimer);
-        window.clearTimeout(voiceSettleTimer);
-        voiceHadError = true;
-        userManuallyStopped = true;
-        committedChunks = [];
-        liveChunk = "";
-        const previousPhase = phase;
-        resetButton();
-        releaseMicrophone();
-        if (previousPhase !== "idle") setVoiceStatus("");
-        if (["starting", "listening", "stopping", "finishing"].includes(previousPhase)) {
-          phase = "stopping";
-          if (previousPhase !== "stopping") recognition.abort();
-        }
-      };
-
-      function monitorMicrophone() {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        try {
-          audioContext = new AudioContext();
-          audioContext.resume().catch(() => {});
-          const analyser = audioContext.createAnalyser();
-          analyser.fftSize = 1024;
-          audioContext.createMediaStreamSource(stream).connect(analyser);
-          const samples = new Float32Array(analyser.fftSize);
-          if (meter) meter.hidden = false;
-          const sample = () => {
-            analyser.getFloatTimeDomainData(samples);
-            const rms = Math.sqrt(samples.reduce((total, value) => total + value * value, 0) / samples.length);
-            meterAvailable = audioContext?.state === "running";
-            if (rms > 0.005) soundDetected = true;
-            if (meter) meter.value = Math.min(1, rms * 8);
-            audioFrame = requestAnimationFrame(sample);
-          };
-          sample();
-        } catch {
-          // Recognition can still work when the optional level meter is unavailable.
-          meterAvailable = false;
-        }
-      }
-
-      recognition.onstart = () => {
-        if (phase !== "starting" && phase !== "continuing") { recognition.abort(); return; }
-        phase = "listening";
-        openWidget();
-        voiceButton.classList.add("is-listening");
-        voiceButton.setAttribute("aria-pressed", "true");
-        voiceButton.title = "Đang nghe, bấm để gửi ngay";
-        setVoiceLabel("Đang nghe");
-        setVoiceStatus(hadVoiceResult ? "Đang nghe tiếp câu nói của bạn…" : "Đang nghe…", "hot");
-        window.clearTimeout(listenTimer);
-        if (!hadVoiceResult) {
-          listenTimer = window.setTimeout(() => {
-            if (!hadVoiceResult && phase === "listening") recognition.stop();
-          }, 20000);
-        }
-      };
-
-      recognition.onspeechstart = () => {
-        if (phase !== "listening" || voiceHadError) return;
-        if (hadVoiceResult) {
-          lastDrawerSpeechAt = Date.now();
-          window.clearTimeout(voiceSettleTimer);
-          voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, Math.max(requiredDrawerSilenceMs, 2200));
-        }
-      };
-
-      recognition.onresult = (event) => {
-        if (phase !== "listening" || voiceHadError) return;
-        // Never transcribe while assistant TTS is actively speaking out of laptop speakers!
-        if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
-          liveChunk = "";
-          return;
-        }
-        window.clearTimeout(listenTimer);
-        // Each event contains results of the current segment; combine with committedChunks from prior pause segments.
-        const results = Array.from(event.results);
-        const candidateChunk = results.map((result) => result[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
-        if (candidateChunk && window.bentoVoiceAssistant?.isEchoOfAssistant?.(candidateChunk)) {
-          liveChunk = "";
-          return;
-        }
-        liveChunk = candidateChunk;
-        const combinedSpoken = [...committedChunks, liveChunk].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-        if (combinedSpoken && window.bentoVoiceAssistant?.isEchoOfAssistant?.(combinedSpoken)) {
-          committedChunks = [];
-          liveChunk = "";
-          return;
-        }
-        hadVoiceResult = Boolean(combinedSpoken);
-        input.value = [baseText, combinedSpoken].filter(Boolean).join(" ").trim();
-        resizeInput();
-        input.focus();
-        if (combinedSpoken) {
-          lastDrawerSpeechAt = Date.now();
-          const allFinal = results.every((r) => r.isFinal);
-          const normTail = combinedSpoken.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
-          const hasDangling = /\b(o|tai|di|den|tu|ngay|thang|cho|len|xuong|thanh|sang|duoi|tren|tam|khoang|them|bo|xoa|voi|va|a|a nham|a quen|so|sdt|cccd|email)\s*$/.test(normTail) || /\d/.test(combinedSpoken);
-          requiredDrawerSilenceMs = !allFinal ? 2800 : (hasDangling ? 2650 : 2150);
-          setVoiceStatus("Đang nghe trọn câu (tự gửi khi bạn ngừng nói)…", "hot");
-          window.clearTimeout(voiceSettleTimer);
-          voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, requiredDrawerSilenceMs);
-        }
-      };
-
-      recognition.onerror = (event) => {
-        if (phase === "idle" || phase === "stopping") return;
-        if (event.error === "no-speech" && hadVoiceResult) return;
-        const messages = {
-          "not-allowed": "Trình duyệt hoặc macOS đang chặn nhận giọng nói. Kiểm tra quyền micro của trang và ứng dụng.",
-          "service-not-allowed": "Micro đã được cấp quyền nhưng dịch vụ nhận giọng nói bị từ chối. Hãy thử bằng Chrome hoặc Edge.",
-          "no-speech": noTranscriptMessage(),
-          "network": "Micro đã được cấp quyền nhưng kết nối dịch vụ nhận giọng nói bị lỗi. Kiểm tra mạng hoặc VPN.",
-          "audio-capture": "Dịch vụ nhận giọng nói không mở được micro. Kiểm tra thiết bị đầu vào và ứng dụng đang dùng micro.",
-          "language-not-supported": "Dịch vụ nhận giọng nói hiện tại không hỗ trợ tiếng Việt. Hãy thử bằng Chrome."
-        };
-        reportVoiceError(messages[event.error] || "Nhận giọng nói bị gián đoạn. Bạn có thể thử lại hoặc nhập bằng bàn phím.", event.error);
-        releaseMicrophone();
-      };
-
-      recognition.onend = () => {
-        if (phase === "idle") return;
-        const cancelled = phase === "stopping";
-        if (!cancelled && !voiceHadError && !userManuallyStopped && hadVoiceResult) {
-          if (liveChunk) {
-            committedChunks.push(liveChunk);
-            liveChunk = "";
-          }
-          const remaining = requiredDrawerSilenceMs - (Date.now() - lastDrawerSpeechAt);
-          if (remaining > 200) {
-            phase = "continuing";
-            window.clearTimeout(voiceSettleTimer);
-            voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, remaining);
-            try {
-              recognition.start();
-              return;
-            } catch {}
-          }
-        }
+      function finalizeSpokenDrawerSubmission() {
         releaseMicrophone();
         resetButton();
-        if (cancelled) return;
         const spokenText = input.value.trim();
-        if (spokenText && window.bentoVoiceAssistant?.isEchoOfAssistant?.(spokenText)) {
+        if (spokenText && window.bentoVoiceAssistant?.isSpeaking?.() && window.bentoVoiceAssistant?.isEchoOfAssistant?.(spokenText)) {
           input.value = baseText;
           resizeInput();
           setVoiceStatus("");
@@ -860,87 +757,291 @@
               resizeInput();
               window.bentoVoiceAssistant.runCommand(spokenText);
             } else {
-              submitMessage(spokenText);
+              submitMessage(spokenText, { fromVoice: true });
             }
-          }, 180);
+          }, 120);
         } else if (!voiceHadError && hadVoiceResult) {
-          setVoiceStatus("");
-        } else if (!voiceHadError) {
-          setVoiceStatus(noTranscriptMessage(), "risk");
+          setVoiceStatus("Đã nhận giọng nói. Nhấn Gửi hoặc Enter để gửi.", "");
         }
-      };
+      }
 
-      voiceButton.addEventListener("click", async () => {
-        if (phase === "listening" || phase === "continuing") {
-          userManuallyStopped = true;
-          window.clearTimeout(voiceSettleTimer);
-          recognition.stop();
-          return;
+      cancelVoiceInput = (opts = {}) => {
+        if (!opts || !opts.keepContinuous) {
+          continuousDrawerVoice = false;
+          autoFollowUpIdleCount = 0;
         }
-        if (phase !== "idle") return;
+        session += 1;
         window.clearTimeout(voiceSubmitTimer);
-        window.clearTimeout(voiceSettleTimer);
-        const currentSession = ++session;
-        phase = "checking";
-        soundDetected = false;
-        meterAvailable = false;
-        voiceHadError = false;
-        hadVoiceResult = false;
-        userManuallyStopped = false;
+        const previousPhase = phase;
+        voiceHadError = true;
+        userManuallyStopped = true;
         committedChunks = [];
         liveChunk = "";
-        try {
-          // Stop any assistant TTS output first and wait for speaker reverb to clear so mic never hears assistant's own voice!
-          const wasSpeaking = Boolean(
-            window.bentoVoiceAssistant?.isSpeaking?.() ||
-            (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending))
+        detachActiveRec();
+        releaseMicrophone();
+        resetButton();
+        if (previousPhase !== "idle") setVoiceStatus("");
+      };
+
+      function startDrawerRecognition(startOpts = {}) {
+        const preserveChunks = Boolean(startOpts.preserveChunks);
+        const isAutoFollowUp = Boolean(startOpts.isAutoFollowUp);
+
+        window.clearTimeout(voiceSubmitTimer);
+        window.clearTimeout(autoFollowUpTimer);
+        if (!preserveChunks) {
+          window.clearTimeout(voiceSettleTimer);
+          committedChunks = [];
+          liveChunk = "";
+          hadVoiceResult = false;
+          voiceHadError = false;
+          userManuallyStopped = false;
+          baseText = isAutoFollowUp ? "" : input.value.trim();
+        }
+        isAutoFollowUpSession = isAutoFollowUp;
+
+        if (!window.isSecureContext) {
+          reportVoiceError("Micro cần HTTPS hoặc địa chỉ localhost/127.0.0.1. Hãy mở đúng địa chỉ để sử dụng.", "UNSAFE_CONTEXT");
+          resetButton();
+          return;
+        }
+        const policy = document.permissionsPolicy || document.featurePolicy;
+        if (policy?.allowsFeature && !policy.allowsFeature("microphone")) {
+          reportVoiceError("Trang đang bị chính sách trình duyệt chặn micro. Tải lại trang hoặc mở trực tiếp ngoài khung nhúng.", "POLICY_BLOCKED");
+          resetButton();
+          return;
+        }
+
+        detachActiveRec();
+        const currentSession = ++session;
+        const wasSpeaking = Boolean(window.bentoVoiceAssistant?.isSpeaking?.());
+        window.bentoVoiceAssistant?.stopSpeakingForDrawerMic?.();
+        try { window.speechSynthesis?.cancel(); } catch {}
+
+        phase = "starting";
+        voiceButton.classList.add("is-listening");
+        voiceButton.setAttribute("aria-pressed", "true");
+        voiceButton.title = "Đang nghe · Bấm để gửi ngay hoặc dừng nghe";
+        setVoiceLabel("Đang nghe");
+        if (!preserveChunks) {
+          setVoiceStatus(
+            isAutoFollowUp
+              ? "🎙️ Đang nghe tiếp câu của bạn… (bấm Đang nghe nếu muốn tắt mic)"
+              : "🎙️ Đang mở micro… Mời bạn nói tiếng Việt tự nhiên",
+            "hot"
           );
-          window.bentoVoiceAssistant?.stopSpeakingForDrawerMic?.();
-          try { window.speechSynthesis?.cancel(); } catch {}
-          setVoiceLabel("Kiểm tra mic");
-          setVoiceStatus("Đang mở micro…", "hot");
-          if (wasSpeaking) {
-            await new Promise((r) => window.setTimeout(r, 420));
-          }
-          if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-            throw new Error("UNSAFE_CONTEXT");
-          }
-          const policy = document.permissionsPolicy || document.featurePolicy;
-          if (policy?.allowsFeature && !policy.allowsFeature("microphone")) throw new Error("POLICY_BLOCKED");
-          const acquiredStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true
+        }
+
+        const launchNow = () => {
+          if (currentSession !== session) return;
+          const rec = new Recognition();
+          rec.lang = "vi-VN";
+          rec.interimResults = true;
+          rec.continuous = true;
+          rec.maxAlternatives = 1;
+          activeRec = rec;
+
+          rec.onstart = () => {
+            if (activeRec !== rec || currentSession !== session) {
+              try { rec.abort(); } catch {}
+              return;
             }
-          });
-          if (currentSession !== session) {
-            acquiredStream.getTracks().forEach((track) => track.stop());
+            phase = "listening";
+            openWidget();
+            voiceButton.classList.add("is-listening");
+            voiceButton.setAttribute("aria-pressed", "true");
+            setVoiceLabel("Đang nghe");
+            setVoiceStatus(
+              hadVoiceResult
+                ? "🎙️ Đang nghe tiếp câu nói của bạn…"
+                : isAutoFollowUp
+                  ? "🎙️ Đang nghe tiếp… (nói ngay “đổi phòng”, “cho địa chỉ”… hoặc bấm Đang nghe để tắt)"
+                  : "🎙️ Đang nghe… (nói tự nhiên, tự gửi khi bạn ngừng nói)",
+              "hot"
+            );
+            startMeterPulse();
+            window.clearTimeout(listenTimer);
+            if (!hadVoiceResult) {
+              listenTimer = window.setTimeout(() => {
+                if (activeRec === rec && !hadVoiceResult && phase === "listening") {
+                  try { rec.stop(); } catch {}
+                }
+              }, 20000);
+            }
+          };
+
+          rec.onspeechstart = () => {
+            if (activeRec !== rec || (phase !== "listening" && phase !== "starting") || voiceHadError) return;
+            phase = "listening";
+            window.clearTimeout(listenTimer);
+            if (hadVoiceResult) {
+              lastDrawerSpeechAt = Date.now();
+              window.clearTimeout(voiceSettleTimer);
+              voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, Math.max(requiredDrawerSilenceMs, 1900));
+            }
+          };
+
+          rec.onresult = (event) => {
+            if (activeRec !== rec || (phase !== "listening" && phase !== "starting") || voiceHadError) return;
+            phase = "listening";
+            if (window.bentoVoiceAssistant?.isSpeaking?.()) {
+              liveChunk = "";
+              return;
+            }
+            if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+              try { window.speechSynthesis.cancel(); } catch {}
+            }
+            window.clearTimeout(listenTimer);
+            const results = Array.from(event.results || []);
+            const candidateChunk = results.map((result) => result[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+            if (!candidateChunk) return;
+            liveChunk = candidateChunk;
+            const combinedSpoken = [...committedChunks, liveChunk].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+            if (!combinedSpoken) return;
+
+            hadVoiceResult = true;
+            autoFollowUpIdleCount = 0;
+            input.value = [baseText, combinedSpoken].filter(Boolean).join(" ").trim();
+            resizeInput();
+            lastDrawerSpeechAt = Date.now();
+            const allFinal = results.every((r) => r.isFinal);
+            const normTail = combinedSpoken.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
+            const hasDangling =
+              /\b(o|tai|di|den|tu|ngay|thang|cho|len|xuong|thanh|sang|duoi|tren|tam|khoang|them|xoa|voi|va|a|a nham|a quen|so|sdt|cccd|email)\s*$/.test(normTail) ||
+              (/\d/.test(combinedSpoken) && !/\b(phong|suite|ship|suyt|deluxe|phuong an)\s*[\d.\s]+$/i.test(normTail));
+            requiredDrawerSilenceMs = !allFinal ? 2050 : (hasDangling ? 2150 : 1350);
+            setVoiceStatus("🎙️ Đang nghe trọn câu (tự gửi ngay khi bạn ngừng nói)…", "hot");
+            window.clearTimeout(voiceSettleTimer);
+            voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, requiredDrawerSilenceMs);
+          };
+
+          rec.onerror = (event) => {
+            if (activeRec !== rec || currentSession !== session) return;
+            if (event.error === "aborted") return;
+            if (event.error === "no-speech") {
+              if (hadVoiceResult) return;
+              if (isAutoFollowUp && continuousDrawerVoice) {
+                autoFollowUpIdleCount += 1;
+                if (autoFollowUpIdleCount < 2) {
+                  return;
+                }
+                continuousDrawerVoice = false;
+                detachActiveRec();
+                releaseMicrophone();
+                resetButton();
+                setVoiceStatus("Micro tạm nghỉ do chưa nghe câu tiếp theo. Bấm “Bấm nói” khi cần nói tiếp.", "");
+                return;
+              }
+              reportVoiceError("Chưa nghe thấy giọng nói từ micro. Hãy nói gần micro hơn hoặc bấm “Bấm nói” thử lại.", "no-speech");
+              detachActiveRec();
+              releaseMicrophone();
+              resetButton();
+              return;
+            }
+            const messages = {
+              "not-allowed": "Trình duyệt hoặc macOS đang chặn nhận giọng nói. Kiểm tra quyền micro của trang và ứng dụng.",
+              "service-not-allowed": "Micro đã được cấp quyền nhưng dịch vụ nhận giọng nói bị từ chối. Hãy thử bằng Chrome hoặc Edge.",
+              "network": "Kết nối dịch vụ nhận giọng nói bị gián đoạn. Kiểm tra mạng hoặc bấm “Bấm nói” thử lại.",
+              "audio-capture": "Không mở được micro. Kiểm tra thiết bị thu âm đầu vào của máy.",
+              "language-not-supported": "Trình duyệt hiện tại chưa hỗ trợ nhận diện tiếng Việt. Hãy thử bằng Chrome."
+            };
+            reportVoiceError(messages[event.error] || "Nhận giọng nói bị gián đoạn. Bấm “Bấm nói” để thử lại.", event.error);
+            detachActiveRec();
+            releaseMicrophone();
+            resetButton();
+          };
+
+          rec.onend = () => {
+            if (activeRec !== rec || currentSession !== session) return;
+            activeRec = null;
+
+            if (!voiceHadError && !userManuallyStopped && hadVoiceResult) {
+              if (liveChunk) {
+                committedChunks.push(liveChunk);
+                liveChunk = "";
+              }
+              const remaining = requiredDrawerSilenceMs - (Date.now() - lastDrawerSpeechAt);
+              if (remaining > 180) {
+                window.clearTimeout(voiceSettleTimer);
+                voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, remaining);
+                autoFollowUpTimer = window.setTimeout(() => {
+                  if (!userManuallyStopped && !voiceHadError && !drawer.hidden) {
+                    startDrawerRecognition({ preserveChunks: true, isAutoFollowUp });
+                  }
+                }, 60);
+                return;
+              }
+            }
+
+            if (!hadVoiceResult && isAutoFollowUp && continuousDrawerVoice && !userManuallyStopped && !voiceHadError && autoFollowUpIdleCount < 2 && !drawer.hidden) {
+              autoFollowUpTimer = window.setTimeout(() => {
+                if (continuousDrawerVoice && !drawer.hidden) {
+                  startDrawerRecognition({ isAutoFollowUp: true });
+                }
+              }, 200);
+              return;
+            }
+
+            finalizeSpokenDrawerSubmission();
+          };
+
+          try {
+            rec.start();
+          } catch (err) {
+            activeRec = null;
+            reportVoiceError("Không khởi động được nhận giọng nói. Hãy bấm lại “Bấm nói”.", err?.name || "start-failed");
+            releaseMicrophone();
+            resetButton();
+          }
+        };
+
+        if (wasSpeaking && !preserveChunks) {
+          window.setTimeout(launchNow, 240);
+        } else {
+          launchNow();
+        }
+      }
+
+      scheduleDrawerVoiceFollowUp = () => {
+        window.clearTimeout(autoFollowUpTimer);
+        if (!continuousDrawerVoice || !voiceAuto?.checked || drawer.hidden || window.bentoVoiceAssistant?.isActive?.()) {
+          return;
+        }
+        autoFollowUpTimer = window.setTimeout(() => {
+          if (!continuousDrawerVoice || !voiceAuto?.checked || drawer.hidden || window.bentoVoiceAssistant?.isActive?.()) {
             return;
           }
-          stream = acquiredStream;
-          monitorMicrophone();
-          baseText = input.value.trim();
-          phase = "starting";
-          recognition.start();
-        } catch (error) {
-          if (currentSession !== session) return;
-          const code = error.message === "UNSAFE_CONTEXT" || error.message === "POLICY_BLOCKED" ? error.message : error.name;
-          const messages = {
-            NotAllowedError: "Quyền micro đang bị từ chối. Cho phép micro trong cài đặt trang và quyền ứng dụng trên macOS.",
-            NotFoundError: "Không tìm thấy micro đầu vào. Kiểm tra thiết bị âm thanh của máy.",
-            NotReadableError: "Không mở được micro. Kiểm tra thiết bị hoặc ứng dụng đang chiếm micro.",
-            UNSAFE_CONTEXT: "Micro cần HTTPS hoặc địa chỉ localhost/127.0.0.1. Hãy mở đúng địa chỉ để sử dụng.",
-            POLICY_BLOCKED: "Trang đang bị chính sách trình duyệt chặn micro. Tải lại trang hoặc mở trực tiếp ngoài khung nhúng."
-          };
-          reportVoiceError(messages[code] || "Không khởi động được nhận giọng nói. Hãy thử lại.", code);
-          releaseMicrophone();
-          resetButton();
+          if (phase !== "idle" || document.activeElement === input && input.value.trim().length > 0) {
+            return;
+          }
+          startDrawerRecognition({ isAutoFollowUp: true });
+        }, 380);
+      };
+
+      voiceButton.addEventListener("click", () => {
+        if (phase === "listening" || phase === "starting" || activeRec) {
+          if (hadVoiceResult && input.value.trim().length >= 2) {
+            finishDrawerVoiceTurn();
+          } else {
+            cancelVoiceInput({ keepContinuous: false });
+            setVoiceStatus("Đã tắt micro. Bấm “Bấm nói” khi bạn muốn nói tiếp.", "");
+          }
+          return;
+        }
+        continuousDrawerVoice = Boolean(voiceAuto?.checked);
+        autoFollowUpIdleCount = 0;
+        startDrawerRecognition({ isAutoFollowUp: false });
+      });
+
+      input.addEventListener("keydown", (ev) => {
+        if (isAutoFollowUpSession && !hadVoiceResult && phase === "listening" && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+          cancelVoiceInput({ keepContinuous: false });
         }
       });
-      window.addEventListener("pagehide", cancelVoiceInput);
+
+      window.addEventListener("pagehide", () => cancelVoiceInput({ keepContinuous: false }));
       document.addEventListener("visibilitychange", () => {
-        if (document.hidden) cancelVoiceInput();
+        if (document.hidden) cancelVoiceInput({ keepContinuous: false });
       });
     }
 
@@ -1106,11 +1207,15 @@
         const question = !hasDates ? "Bạn muốn nhận và trả phòng ngày nào?"
           : !Number(filters.so_khach) ? "Bạn đi mấy người?"
           : !(Number(filters.gia_den) || Number(filters.gia_goi_y)) ? "Ngân sách mỗi đêm của bạn khoảng bao nhiêu?" : "";
+        const topHotelLabel = top.khachSanDisplay || top.khachSan || "Khách sạn gợi ý";
+        const topCityLabel = top.tinhThanhDisplay || top.tinhThanh || "";
+        const topAddrLabel = top.diaChiDisplay || top.diaChi || [top.quanHuyen, topCityLabel].filter(Boolean).join(", ");
         return `<div class="floating-assist__message floating-assist__message--assistant">
           ${payload.reply_intro ? `<p>${escapeHtml(payload.reply_intro)}</p>` : ""}
-          <h4>${escapeHtml(top.khachSan || "Phòng gợi ý")} · ${escapeHtml(top.soPhong)}</h4>
+          <h4>Phòng ${escapeHtml(top.soPhong)} (${escapeHtml(top.loaiPhong || "Phòng")}) · ${escapeHtml(topHotelLabel)}</h4>
           ${top.imageUrl ? `<img class="floating-assist__room-photo" src="${escapeHtml(top.imageUrl)}" alt="${escapeHtml(top.loaiPhong || "Phòng gợi ý")}" loading="lazy" onerror="this.remove()">${top.imageUrl.includes("/sample-") ? '<small>Ảnh minh họa</small>' : ''}` : ""}
-          <p>${escapeHtml(top.loaiPhong)} · tối đa ${Number(top.soKhachToiDa || 0)} khách · ${escapeHtml(top.tinhThanh)}</p>
+          ${topAddrLabel ? `<p style="margin:6px 0 4px;font-size:13px;color:#1e3a5f;">📍 <strong>Địa chỉ:</strong> ${escapeHtml(topAddrLabel)}</p>` : ""}
+          <p>${escapeHtml(top.loaiPhong)} · tối đa ${Number(top.soKhachToiDa || 0)} khách${top.dienTich ? ` · ${Number(top.dienTich)} m²` : ""}${topCityLabel ? ` · ${escapeHtml(topCityLabel)}` : ""}</p>
           ${nearby && top.userDistanceLabel ? `<p>Cách bạn khoảng <strong>${escapeHtml(top.userDistanceLabel)}</strong> (đường thẳng).</p>` : ""}
           <p><strong>${Number(top.gia || 0).toLocaleString("vi-VN")} đ / đêm</strong></p>
           ${hasDates && decision?.moneySummary?.finalTotal ? `<p>Dự kiến ${escapeHtml(decision.moneySummary.finalTotal)} cho kỳ ở đã chọn.</p>` : ""}
@@ -1120,10 +1225,21 @@
           ${serviceNote(payload, true)}
           ${guestContactNote()}
           ${suggestedServicesChips(payload)}
-          <details class="floating-assist__response-details" ${payload.recommendations?.decision_profile?.refinementIntent ? "open" : ""}><summary>Lý do gợi ý & lựa chọn khác</summary>
+          <details class="floating-assist__response-details" ${payload.recommendations?.decision_profile?.refinementIntent || alternatives.length ? "open" : ""}><summary>Lý do gợi ý & lựa chọn khác (${alternatives.slice(0, 3).length} phòng khác)</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
             ${risks.length ? `<p>${escapeHtml(risks.join(" "))}</p>` : ""}
-            ${alternatives.slice(0, 3).map(room => `<p><a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}">${escapeHtml(room.khachSan)} · ${escapeHtml(room.loaiPhong || "")} ${escapeHtml(room.soPhong)}</a><br><strong>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm</strong>${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</p>`).join("")}
+            ${alternatives.slice(0, 3).map(room => {
+              const altHotel = room.khachSanDisplay || room.khachSan || "Khách sạn";
+              const altAddr = room.diaChiDisplay || room.diaChi || room.tinhThanhDisplay || room.tinhThanh || "";
+              return `<div style="padding:8px 0;border-top:1px dashed rgba(15,36,66,0.12);">
+                <a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}"><strong>Phòng ${escapeHtml(room.soPhong)} (${escapeHtml(room.loaiPhong || "Phòng")})</strong> · ${escapeHtml(altHotel)}</a>
+                ${altAddr ? `<div style="font-size:12px;color:#52657b;margin-top:2px;">📍 ${escapeHtml(altAddr)}</div>` : ""}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
+                  <strong>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</strong>
+                  <button type="button" class="floating-assist__starter" style="min-height:26px;padding:3px 9px;font-size:11.5px;" data-ai-starter="${escapeHtml(`Đổi sang phòng ${room.soPhong}`)}">Chọn phòng ${escapeHtml(room.soPhong)}</button>
+                </div>
+              </div>`;
+            }).join("")}
           </details>
         </div>`;
       }
@@ -1293,11 +1409,12 @@
       });
     }
 
-    async function submitMessage(message) {
+    async function submitMessage(message, submitOpts = {}) {
       const trimmed = String(message || "").trim();
       if (!trimmed) {
         return;
       }
+      const fromVoice = Boolean(submitOpts && submitOpts.fromVoice);
 
       if (activeRequestController) {
         try { activeRequestController.abort("superseded"); } catch {}
@@ -1310,7 +1427,7 @@
       }
 
       const myReqSeq = ++activeRequestSeq;
-      cancelVoiceInput();
+      cancelVoiceInput({ keepContinuous: fromVoice });
       captureGuestContactFromText(trimmed);
       openWidget();
       pushHistory({ role: "user", text: trimmed });
@@ -1455,6 +1572,9 @@
         } catch {}
         const finalPayload = { ...json.data, location_issue: locationIssue };
         pushHistory({ role: "assistant", payload: finalPayload });
+        if (fromVoice && myReqSeq === activeRequestSeq) {
+          scheduleDrawerVoiceFollowUp();
+        }
         return finalPayload;
       } catch (error) {
         if (myReqSeq !== activeRequestSeq) {
@@ -2245,6 +2365,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant15" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant16" defer></script><% } %>
 </body>
 </html>

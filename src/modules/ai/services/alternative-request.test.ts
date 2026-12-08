@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { alternativeRequest, dialogueContextSchema, excludedRoomIds } from "./alternative-request";
+import { isServiceRemovalUtterance, matchServiceRequests, mergeServiceRequests } from "./service-request";
 import { AIService } from "./ai.service";
 
 const booking = { topic: "booking" as const, last_room_id: 626, excluded_room_ids: [436] };
@@ -87,4 +88,67 @@ test("ordinary booking words do not invent a city view or double bed", async t =
   const explicit = await internals.extractFiltersFromMessage("phòng view thành phố giường đôi");
   assert.equal(explicit.view_phong, "Thành phố");
   assert.equal(explicit.loai_giuong, "Double");
+});
+
+test("spoken room-switching commands trigger room alternative without hijacking specific room codes or date edits", () => {
+  for (const phrase of ["đổi phòng", "đổi phòng đi", "cho tôi đổi phòng", "tôi muốn đổi phòng", "không lấy phòng này", "bỏ phòng này"]) {
+    assert.equal(alternativeRequest(phrase, booking), "room", phrase);
+  }
+  assert.equal(alternativeRequest("đổi ngày đặt phòng", booking), null);
+  assert.equal(alternativeRequest("đổi sang phòng 2220", booking), null);
+});
+
+test("service catalog questions with 'dịch vụ bổ sung' never trigger service removal", () => {
+  const catalog = [
+    { id: 1, tenDichVu: "Buffet ăn sáng nhà hàng", giaDichVu: 6000 },
+    { id: 2, tenDichVu: "Đưa đón sân bay", giaDichVu: 8000 }
+  ];
+  const existing = [
+    { service_id: 1, quantity: 2 },
+    { service_id: 2, quantity: 1 }
+  ];
+
+  for (const question of [
+    "Khách sạn có những dịch vụ bổ sung nào?",
+    "khách sạn có những dịch vụ bổ sung nào",
+    "có dịch vụ bổ sung gì không"
+  ]) {
+    assert.equal(isServiceRemovalUtterance(question, catalog), false, question);
+    assert.equal(isServiceRemovalUtterance(question), false, question);
+    const merged = mergeServiceRequests(existing, matchServiceRequests(question, catalog), catalog);
+    assert.equal(merged.items.length, 2, question);
+    assert.equal(merged.changed, false, question);
+  }
+
+  assert.equal(isServiceRemovalUtterance("bỏ dịch vụ bổ sung", catalog), true);
+  assert.equal(isServiceRemovalUtterance("dịch vụ bổ sung bỏ hết", catalog), true);
+});
+
+test("spoken STT room code variants ('ý ship 2.20' -> Suite 2220, 'Đổi sang phòng 2216', 'BHCM-R402') promote exact room", () => {
+  const service = new AIService() as unknown as {
+    extractRequestedRoomCode(msg: string): string | null;
+    matchRoomByRequestedCode(rooms: Array<{ id: number; soPhong: string }>, code: string): { id: number; soPhong: string } | null;
+  };
+  const candidates = [
+    { id: 418, soPhong: "2208" },
+    { id: 426, soPhong: "2216" },
+    { id: 430, soPhong: "2220" },
+    { id: 1296, soPhong: "BHCM-R402" }
+  ];
+
+  const sttCode = service.extractRequestedRoomCode("ý ship 2.20");
+  assert.equal(sttCode, "220");
+  assert.equal(service.matchRoomByRequestedCode(candidates, sttCode!)?.soPhong, "2220");
+
+  const directCode = service.extractRequestedRoomCode("Đổi sang phòng 2216");
+  assert.equal(directCode, "2216");
+  assert.equal(service.matchRoomByRequestedCode(candidates, directCode!)?.soPhong, "2216");
+
+  const alphaCode = service.extractRequestedRoomCode("chọn phòng BHCM-R402");
+  assert.equal(alphaCode, "BHCM-R402");
+  assert.equal(service.matchRoomByRequestedCode(candidates, alphaCode!)?.soPhong, "BHCM-R402");
+
+  // Budgets, guest counts, and dates must never be misread as room codes
+  assert.equal(service.extractRequestedRoomCode("tìm phòng 2 người"), null);
+  assert.equal(service.extractRequestedRoomCode("phòng 500 nghìn"), null);
 });

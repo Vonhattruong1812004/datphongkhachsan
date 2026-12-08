@@ -37,7 +37,7 @@
       .replace(/\bhô\s*mây\b|\bhôm\s*tây\b|\bhôm\s*xây\b/gi, "homestay")
       .replace(/\bpen\s*hau\b|\bpen\s*hâu\b/gi, "penthouse")
       .replace(/\bđờ\s*lắc\b|\bđi\s*lắc\b/gi, "deluxe")
-      .replace(/\bsuýt\b(?=\s*(?:biển|hồ|phòng|cao cấp))|\bhạng\s*súp\b/gi, "suite")
+      .replace(/\bsuýt\b(?=\s*(?:biển|hồ|phòng|cao cấp|\d))|\b(?:ship|síp)\b(?=\s*\d)|\bhạng\s*súp\b/gi, "suite")
       .replace(/\bviệt\s*quy\s*rờ\b|\bviet\s*quy\s*ro\b/gi, "VietQR")
       .replace(/\bquy\s*rờ\b/gi, "QR")
       .replace(/\bxê\s*xê\s*xê\s*đê\b/gi, "CCCD")
@@ -1030,8 +1030,9 @@
     }
     const bookHref = window.bentoAiConcierge?.getPrimaryBookHref?.() || `/booking/rooms/${top.id}`;
     const detailHref = window.bentoAiConcierge?.getDetailHref?.() || `/booking/rooms/${top.id}/detail`;
-    const hotel = String(top.khachSan || "Khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
-    const city = top.tinhThanh ? ` · ${top.tinhThanh}` : "";
+    const hotel = String(top.khachSanDisplay || top.khachSan || "Khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
+    const city = (top.tinhThanhDisplay || top.tinhThanh) ? ` · ${top.tinhThanhDisplay || top.tinhThanh}` : "";
+    const addr = top.diaChiDisplay || top.diaChi || "";
     const price = `${Number(top.gia || 0).toLocaleString("vi-VN")} đ/đêm`;
     const score = top.recommendation?.score ? `<span>★ ${top.recommendation.score}/99</span>` : "";
     const imgSrc = top.imageUrl || "/icons/app-icon-192.png";
@@ -1039,7 +1040,8 @@
     roomCardEl.innerHTML = `
       <img class="bento-voice-room-card__img" src="${escapeHtml(imgSrc)}" alt="" />
       <div class="bento-voice-room-card__info">
-        <div class="bento-voice-room-card__title">${escapeHtml(`${top.loaiPhong || "Phòng"} ${top.soPhong || ""} · ${hotel}`)}</div>
+        <div class="bento-voice-room-card__title">${escapeHtml(`Phòng ${top.soPhong || ""} (${top.loaiPhong || "Phòng"}) · ${hotel}`)}</div>
+        ${addr ? `<div class="bento-voice-room-card__meta" style="font-size:11.5px;opacity:0.9;">📍 ${escapeHtml(addr)}</div>` : ""}
         <div class="bento-voice-room-card__meta">
           <span class="bento-voice-room-card__price">${escapeHtml(price)}</span>
           ${score}
@@ -1489,41 +1491,22 @@
     return false;
   }
 
-  async function attachAudioMeter() {
-    if (mediaStream || !navigator.mediaDevices?.getUserMedia) return;
-    try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
-      });
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioContext = new Ctx();
-      const analyser = audioContext.createAnalyser();
-      analyser.fftSize = 256;
-      audioContext.createMediaStreamSource(mediaStream).connect(analyser);
-      const samples = new Uint8Array(analyser.fftSize);
-      ambientRmsFloor = 0.035;
-      sustainedVoiceFrames = 0;
-      const tick = () => {
-        if (!isActive || !mediaStream) return;
-        analyser.getByteTimeDomainData(samples);
-        let sum = 0;
-        for (let i = 0; i < samples.length; i++) {
-          const d = (samples[i] - 128) / 128;
-          sum += d * d;
-        }
-        const rawRms = Math.sqrt(sum / samples.length);
-        const uiLevel = Math.min(1, rawRms * 5.2);
-        hud.style.setProperty("--bento-voice-level", uiLevel.toFixed(2));
-        // Visual meter only: raw acoustic noise NEVER stops TTS without recognized Vietnamese words!
-        meterFrame = window.requestAnimationFrame(tick);
-      };
-      tick();
-    } catch {}
+  function attachAudioMeter() {
+    if (meterFrame) return;
+    const tick = (ts) => {
+      if (!isActive || (state !== "listening" && state !== "speaking")) {
+        meterFrame = 0;
+        hud.style.setProperty("--bento-voice-level", "0");
+        return;
+      }
+      const activeSpeech = pendingSpeechChunks.length > 0 || Boolean(currentLiveChunk) || state === "speaking";
+      const uiLevel = activeSpeech
+        ? 0.38 + 0.34 * Math.abs(Math.sin(ts / 140))
+        : 0.12 + 0.1 * Math.abs(Math.sin(ts / 310));
+      hud.style.setProperty("--bento-voice-level", uiLevel.toFixed(2));
+      meterFrame = window.requestAnimationFrame(tick);
+    };
+    meterFrame = window.requestAnimationFrame(tick);
   }
 
   function clearPendingSpeechBuffer() {
@@ -1642,7 +1625,8 @@
   function isLikelySpeakerEcho(normTranscript, whileSpeaking = false) {
     if (!normTranscript) return false;
     const now = Date.now();
-    const synthActive = whileSpeaking || state === "speaking" || Boolean(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending));
+    // Never trust a stuck Chromium speechSynthesis.speaking flag once state !== "speaking"
+    const synthActive = Boolean(whileSpeaking || state === "speaking");
     const sinceSpeakEnd = now - Math.max(lastSpeakEndedAt, currentSpeakStartedAt);
 
     // Verbatim assistant self-phrases picked up from laptop speakers must ALWAYS be rejected
@@ -1650,31 +1634,36 @@
       return true;
     }
 
-    // Once TTS has been silent for > 550ms (room reverb decayed), never block user replies that repeat suggested options ("Vũng Tàu", "Đặt ngay", "phòng rẻ hơn")!
-    if (!synthActive && sinceSpeakEnd > 550) return false;
+    // Never reject explicit human booking/room/field commands when TTS is not actively speaking!
+    if (
+      !synthActive &&
+      /\b(doi phong|doi sang|phong khac|chon phong|lay phong|dat ngay|dat phong|tim phong|re hon|thap hon|cao hon|cao cap hon|xem chi tiet|gioi thieu chi tiet|dia chi|dien tich|loai giuong|suc chua|co dich vu|bo dich vu|them dich vu|tiep tuc|lay ma qr)\b/.test(
+        normTranscript
+      )
+    ) {
+      return false;
+    }
+
+    // Once TTS has been silent for > 320ms, never block user replies that repeat suggested options!
+    if (!synthActive && sinceSpeakEnd > 320) return false;
 
     const candidates = [];
     if (lastSpokenNorm) candidates.push(lastSpokenNorm);
     for (let i = recentSpokenNorms.length - 1; i >= 0; i -= 1) {
-      if (synthActive || now - recentSpokenNorms[i].at <= 8000) {
+      if (synthActive || now - recentSpokenNorms[i].at <= 6000) {
         candidates.push(recentSpokenNorms[i].text);
       }
-    }
-    const latestPayload = window.bentoAiConcierge?.getLatestPayload?.();
-    if (latestPayload?.answer) {
-      const ansNorm = normalizeVi(`${latestPayload.answer.title || ""} ${latestPayload.answer.body || ""}`);
-      if (ansNorm) candidates.push(ansNorm);
     }
     if (!candidates.length) return false;
 
     const heardWords = normTranscript.split(" ").filter((w) => w.length >= 2);
     for (const spoken of candidates) {
       if (!spoken) continue;
-      if (normTranscript.length >= 8 && heardWords.length >= 3 && spoken.includes(normTranscript)) return true;
+      if (normTranscript.length >= 12 && heardWords.length >= 4 && spoken.includes(normTranscript)) return true;
       const spokenSet = new Set(spoken.split(" ").filter((w) => w.length >= 2));
-      if (heardWords.length >= 4 && spokenSet.size > 0) {
+      if (heardWords.length >= 5 && spokenSet.size > 0) {
         const matched = heardWords.filter((w) => spokenSet.has(w)).length;
-        if (matched / heardWords.length >= 0.8) return true;
+        if (matched / heardWords.length >= 0.85) return true;
       }
     }
     return false;
@@ -2019,11 +2008,17 @@
     if (!domServices.length) return silentMode ? [] : false;
 
     const expanded = replaceSpokenNumbersInText(normText);
-    const isExplicitRemoveAll = /\b(bo|xoa|huy|khong\s*(?:lay|dung|can|them))\s+(?:het|tat\s+ca|toan\s+bo)\s+(?:cac\s+|phan\s+)?(?:dich\s+vu|dv)\b/.test(expanded);
+    if (
+      String(rawText || "").trim().endsWith("?") ||
+      /\b(co nhung dich vu|co dich vu gi|co dich vu nao|dich vu bo sung nao|nhung dich vu nao|danh sach dich vu)\b/.test(expanded)
+    ) {
+      return silentMode ? [] : false;
+    }
+    const isExplicitRemoveAll = /\b((?<!di\s)bo(?!\s+sung\b)|xoa|huy|khong\s*(?:lay|dung|can|them))\s+(?:het|tat\s+ca|toan\s+bo)\s+(?:cac\s+|phan\s+)?(?:dich\s+vu|dv)\b/.test(expanded);
     const isGenericRemoveService =
       isExplicitRemoveAll ||
-      /\b(bo|xoa|huy|tat|khong\s*(?:lay|dung|can|them|dat|muon)|khoi\s*(?:lay|dung|can|them))\s+(?:cac\s+|phan\s+|muc\s+)?(?:dich\s+vu|dv)(?:\s+(?:bo\s+sung|di\s+kem|them|ra|di|nay|do|nua))?\b/.test(expanded) ||
-      /\b(?:dich\s+vu|dv)(?:\s+(?:bo\s+sung|di\s+kem|them))?\s+(?:bo|xoa|huy)(?:\s+(?:ra|di|het))?\b/.test(expanded);
+      /\b((?<!di\s)bo(?!\s+sung\b)|xoa|huy|tat|khong\s*(?:lay|dung|can|them|dat|muon)|khoi\s*(?:lay|dung|can|them))\s+(?:cac\s+|phan\s+|muc\s+)?(?:dich\s+vu|dv)(?:\s+(?:bo\s+sung|di\s+kem|them|ra|di|nay|do|nua))?\b/.test(expanded) ||
+      /\b(?:dich\s+vu|dv)(?:\s+(?:bo\s+sung|di\s+kem|them))?\s+(?:(?<!di\s)bo(?!\s+sung\b)|xoa|huy)(?:\s+(?:ra|di|het))?\b/.test(expanded);
     if (isExplicitRemoveAll) {
       domServices.forEach((s) => {
         if (s.qtyInput && Number(s.qtyInput.value) > 0) applyServiceRowQuantity(s, 0);
@@ -2944,7 +2939,8 @@
     const hasQuestionSignal =
       String(rawText || "").includes("?") ||
       /\b(o dau|cho nao|duong nao|so may|bao nhieu|may|la gi|la ai|ten gi|gi|nao|the nao|nhu the nao|khong|ko|chua|bao xa|bao lau|dang dien|da dien)\b/.test(normText) ||
-      /^(dia chi|dien tich|loai giuong|kieu giuong|huong nhin|view phong|suc chua|gia phong|so phong|ma phong|hang phong|ten khach san|loai cho nghi|so tai khoan|ngan hang nhan|noi dung chuyen khoan)(\s+(phong|phong nay|khach san|khach san nay))?$/.test(normText);
+      /\b(cho\s+(?:toi|minh|em|anh|chi|xin|xem|biet)|xin\s+(?:dia chi|so|thong tin|gia|dien tich)|xem\s+(?:dia chi|dien tich|thong tin|loai giuong|suc chua|view|tien nghi|gia phong)|doc\s+(?:lai\s+)?(?:dia chi|gia|thong tin|tien nghi|so)|bao\s+(?:gia|dia chi)|hoi\s+(?:dia chi|gia|dien tich)|khong\s+biet|dau\s+co\s+cho)\b/.test(normText) ||
+      /^(?:cho\s+(?:toi|minh|em|xin|xem|biet)\s+|xin\s+|xem\s+|doc\s+)?(dia chi|dien tich|loai giuong|kieu giuong|huong nhin|view phong|suc chua|gia phong|so phong|ma phong|hang phong|ten khach san|loai cho nghi|so tai khoan|ngan hang nhan|noi dung chuyen khoan)(\s+(?:phong|phong nay|khach san|khach san nay|di|nhe|nha|voi))*$/.test(normText);
 
     if (!hasQuestionSignal) return false;
 
@@ -4091,7 +4087,11 @@
     }
 
     // 6. Room Introduction vs Open Visual Detail Page
-    if (/^(mo trang chi tiet|mo chi tiet phong|xem anh phong|xem ban do phong)$/.test(norm)) {
+    if (
+      /^(?:bam\s+(?:vo|vao)\s+)?(?:mo\s+|vao\s+)?(?:trang\s+)?(?:xem\s+chi\s+tiet|mo\s+chi\s+tiet|xem\s+anh\s+phong|xem\s+ban\s+do\s+phong)(?:\s+phong(?:\s+nay)?)?(?:\s+(?:di|nhe|nha|luon))?$/.test(
+        norm
+      )
+    ) {
       const aiDetailHref = window.bentoAiConcierge?.getDetailHref?.();
       if (aiDetailHref) {
         navigateWithVoice(aiDetailHref, "Đang mở trang chi tiết hình ảnh, tiện nghi và bản đồ của phòng.");
@@ -4659,24 +4659,25 @@
   }
 
   function computeNaturalPauseDelayMs(fullText, normFull, allFinal) {
-    if (!allFinal) return 2750;
+    if (!allFinal) return 2150;
     const isStopOnly = /^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normFull);
-    if (isStopOnly) return 850;
+    if (isStopOnly) return 750;
     const isCompletedDayOrImmediateCmd =
-      /\b(?:\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|dat|chon|chot|mo|xem|thanh toan|gui)\s+ngay\s*$/.test(normFull);
+      /\b(?:\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|dat|chon|chot|mo|xem|thanh toan|gui)\s+ngay\s*$/.test(normFull) ||
+      /\b(?:doi|tim|dat|chon|lay|huy)\s+(?:phong|khach san)(?:\s+khac)?\s*$/.test(normFull);
     const hasDanglingConnector =
       !isCompletedDayOrImmediateCmd &&
-      /\b(o|tai|di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|con|duoi|tren|tam|khoang|gia|them|bo|xoa|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|y minh|y toi|sua lai|chinh lai|doi sang|doi thanh|so|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|phong|khach san|loai|view|huong)\s*$/.test(
+      /\b(o|tai|di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|con|duoi|tren|tam|khoang|gia|them|xoa|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|y minh|y toi|sua lai|chinh lai|doi sang|doi thanh|so|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|loai|view|huong)\s*$/.test(
         normFull
       );
     const isDictatingContactOrMultiDigits =
-      /\d{3,}/.test(fullText) ||
+      (/\d{3,}/.test(fullText) && !/\b(?:phong|suite|ship|suyt|deluxe|phuong an)\s*[\d.\s]+$/i.test(normFull)) ||
       /\b(so dien thoai|dien thoai|sdt|can cuoc|cccd|cmnd|email|mail|a cong)\b/.test(normFull) ||
       expectedSlot === "sdt" ||
       expectedSlot === "cccd" ||
       expectedSlot === "email";
-    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 2600;
-    return 1650;
+    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 2350;
+    return 1250;
   }
 
   function finalizeAccumulatedUtterance() {
@@ -4887,7 +4888,7 @@
           return;
         }
 
-        if (idleNoSpeechCount >= 2 && !idleCheckInDoneForTurn && (Date.now() - lastManualActivityAt > 18000)) {
+        if (idleNoSpeechCount >= 3 && !idleCheckInDoneForTurn && (Date.now() - lastManualActivityAt > 25000)) {
           idleCheckInDoneForTurn = true;
           idleNoSpeechCount = 0;
           stopAudioMeter();
@@ -4900,7 +4901,7 @@
           return;
         }
 
-        if (idleNoSpeechCount >= 2 && idleCheckInDoneForTurn) {
+        if (idleNoSpeechCount >= 4 && idleCheckInDoneForTurn) {
           stopAudioMeter();
           setState("paused", "ĐANG ĐỒNG HÀNH · CHẠM QUẢ CẦU HOẶC SPACE ĐỂ NÓI TIẾP");
           showTranscript(

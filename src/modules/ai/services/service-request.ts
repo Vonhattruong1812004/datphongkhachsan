@@ -70,11 +70,21 @@ const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
   { phrases: ["bua sang", "an sang", "buffet sang", "buffet", "bup phe", "bup be", "breakfast", "floating breakfast"], anchors: ["buffet an sang", "bua sang", "an sang"] }
 ];
 
-const NEGATION = /(?:^| )(?:khong can|khong lay|khong muon|khong dung|khong them|khoi|bo|huy|xoa|tat|ko can|ko lay|ko)\s+(?:them\s+|phan\s+|muc\s+|dich vu\s+|dat\s+)?$/;
-const QUESTION = /(?: co | bao nhieu | gia ).*(?: khong| ko| chua| bao nhieu| nhu the nao| the nao)\s*$/;
-const REQUEST_VERB = / (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin|doi|sua|tang|giam|bo|xoa|huy) /;
-const EXPLICIT_CLEAR_ALL = / (?:bo|huy|khong can|khong lay|khong dung|khong them|khoi|xoa|tat) (?:het|tat ca|toan bo) (?:cac |phan )?(?:dich vu|dv)(?: di kem| them| bo sung| ra| di| nua)? /;
-const GENERIC_CLEAR_SERVICE = / (?:bo|huy|khong can|khong lay|khong dung|khong them|khong muon|khoi|xoa|tat) (?:cac |phan |muc )?(?:dich vu|dv)(?: di kem| them| bo sung)?(?: ra| di| nua| nhe| nha)? | (?:dich vu|dv)(?: di kem| bo sung| them)? (?:bo|xoa|huy)(?: ra| di| het)? /;
+const BO_REMOVE = String.raw`(?<!di )bo(?! sung\b| bien\b| song\b| ho\b| loc\b| phan\b| doi\b)`;
+const NEGATION = new RegExp(
+  String.raw`(?:^| )(?:khong can|khong lay|khong muon|khong dung|khong them|khoi|${BO_REMOVE}|huy|xoa|tat|ko can|ko lay|ko)\s+(?:them\s+|phan\s+|muc\s+|dich vu\s+|dat\s+)?$`
+);
+const QUESTION =
+  /(?: co | bao nhieu | gia ).*(?: khong| ko| chua| bao nhieu| nhu the nao| the nao)\s*$| (?:co nhung dich vu|co dich vu gi|co dich vu nao|nhung dich vu nao|dich vu bo sung nao|dich vu di kem nao|danh sach dich vu|doc cac dich vu) /;
+const REQUEST_VERB = new RegExp(
+  String.raw` (?:them|can|dat|muon|lay|book|kem|order|goi|dang ky|xin|doi|sua|tang|giam|${BO_REMOVE}|xoa|huy) `
+);
+const EXPLICIT_CLEAR_ALL = new RegExp(
+  String.raw` (?:${BO_REMOVE}|huy|khong can|khong lay|khong dung|khong them|khoi|xoa|tat) (?:het|tat ca|toan bo) (?:cac |phan )?(?:dich vu|dv)(?: di kem| them| bo sung| ra| di| nua)? `
+);
+const GENERIC_CLEAR_SERVICE = new RegExp(
+  String.raw` (?:${BO_REMOVE}|huy|khong can|khong lay|khong dung|khong them|khong muon|khoi|xoa|tat) (?:cac |phan |muc )?(?:dich vu|dv)(?: di kem| them| bo sung)?(?: ra| di| nua| nhe| nha)? | (?:dich vu|dv)(?: di kem| bo sung| them)? (?:${BO_REMOVE}|xoa|huy)(?: ra| di| het)? `
+);
 const NUM_WORD_PAT = String.raw`(?:\d{1,2}|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi)`;
 const UNIT = String.raw`(?:suat|xuat|lan|phan|chai|cai|bo|goi|nguoi|chiec|chuyen|luot|ve|buoi|ly|coc|tui|cap|doi)`;
 const QTY_BEFORE = new RegExp(String.raw`(${NUM_WORD_PAT})\s+(?:${UNIT}\s+)?(?:dich vu\s+)?$`);
@@ -101,6 +111,14 @@ function tokenOverlap(text: string, name: string): number {
 
 function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
   const text = normalizeServiceText(segment);
+  const rawTrimmed = String(segment || "").trim();
+  const isCatalogInquiry =
+    (QUESTION.test(text) || rawTrimmed.endsWith("?")) &&
+    !REQUEST_VERB.test(text) &&
+    !/\bbỏ\b/iu.test(rawTrimmed);
+  if (isCatalogInquiry) {
+    return { matches: [], removedIds: [], clearAll: false };
+  }
   const explicitClearAll = EXPLICIT_CLEAR_ALL.test(text);
   const genericClearService = explicitClearAll || GENERIC_CLEAR_SERVICE.test(text);
   const result: ServiceRequestMatch = { matches: [], removedIds: [], clearAll: explicitClearAll };
@@ -108,9 +126,6 @@ function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[
     result.clearAll = genericClearService;
     return result;
   }
-  // "Khách sạn có spa không?" is a question, not an order.
-  const asksOnly = (QUESTION.test(text) || String(segment).trim().endsWith("?")) && !REQUEST_VERB.test(text);
-  if (asksOnly) return result;
 
   const named = catalog.map((item) => ({ item, name: normalizeServiceText(item.tenDichVu) }));
   const found = new Map<number, { quantity: number; negated: boolean }>();

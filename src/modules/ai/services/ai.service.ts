@@ -7,6 +7,11 @@ import { BookingService } from "../../booking/services/booking.service";
 import { TourService } from "../../tours/services/tour.service";
 import { NewsService } from "../../news/services/news.service";
 import { formatMoney } from "../../../shared/utils/format";
+import {
+  formatVietnameseAddress,
+  formatVietnameseHotelName,
+  formatVietnameseLocation
+} from "../../../shared/utils/vi-location";
 import { expireOutdatedPromotions } from "../../../shared/promotions/promotion-maintenance";
 import { calculatePromotionDiscount } from "../../booking/services/booking-rules";
 import { isNearbyRequest, isFreshLocation } from "./nearby-intent";
@@ -40,6 +45,9 @@ const aiConciergeSchema = z.object({
 });
 
 type ScoredRoom = SearchRoomRow & {
+  khachSanDisplay?: string;
+  tinhThanhDisplay?: string;
+  diaChiDisplay?: string;
   recommendation: {
     score: number;
     confidence: number;
@@ -444,7 +452,7 @@ export class AIService {
     },
     {
       canonicalName: "Huế",
-      aliases: [/\bhue\b/, /kinh thanh hue/, /dai noi/, /lang tu duc/, /cho dong ba/, /thien mu/, /ngu hanh/],
+      aliases: [/(?<!nguyen )\bhue\b/, /kinh thanh hue/, /dai noi/, /lang tu duc/, /cho dong ba/, /thien mu/, /ngu hanh/],
       city: "Hue",
       district: "Thành phố Huế",
       region: "Huế, Thừa Thiên Huế",
@@ -920,14 +928,34 @@ export class AIService {
       Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
     const providedContact = this.hasProvidedGuestContactInfo(input.message);
     const removingServicesOnly = isServiceRemovalUtterance(input.message);
+    const requestedRoomCode = this.extractRequestedRoomCode(input.message);
     const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
-    if (intent === "service" && bookingContext && / (them|can|dat|lay|muon|kem|bo|huy|xoa|tat|khong can|khong lay|khong dung|khong them|khoi) /.test(normalizedMessage) && !input.message.trim().endsWith("?")) {
+    const isServiceQuestionText =
+      input.message.trim().endsWith("?") ||
+      / (co nhung dich vu|co dich vu gi|co dich vu nao|dich vu bo sung nao|nhung dich vu nao|danh sach dich vu) /.test(normalizedMessage);
+    if (
+      intent === "service" &&
+      bookingContext &&
+      !isServiceQuestionText &&
+      / (them|can|dat|lay|muon|kem|(?<!di )bo(?! sung)|huy|xoa|tat|khong can|khong lay|khong dung|khong them|khoi) /.test(normalizedMessage)
+    ) {
       intent = "booking";
     }
     if (removingServicesOnly && intent === "general") {
       intent = bookingContext ? "booking" : "service";
     }
     if (providedContact && (bookingContext || Object.values(extractedFilters).some(Boolean))) {
+      intent = "booking";
+    }
+    if (
+      requestedRoomCode &&
+      (intent === "general" || intent === "booking") &&
+      (bookingContext ||
+        hasPriorBookingSlots ||
+        input.dialogue_context?.topic === "booking" ||
+        input.dialogue_context?.topic === "clarification" ||
+        Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem))
+    ) {
       intent = "booking";
     }
     if (intent === "general") {
@@ -1025,6 +1053,7 @@ export class AIService {
       hasContext: Boolean(input.filters),
       excludedRoomIds: excludedIds,
       lastRoomId: input.dialogue_context?.last_room_id ?? null,
+      preferredRoomCode: requestedRoomCode,
       allowRelaxation: false
     });
     if (alternative === "room" && !recommendations.top_pick) {
@@ -1074,18 +1103,27 @@ export class AIService {
 
     await this.logApiRequest("/api/ai/concierge", "POST", user?.maTaiKhoan ?? null, 200);
 
+    const pickedSpecificRoom =
+      Boolean(requestedRoomCode) &&
+      Boolean(recommendations.top_pick) &&
+      this.matchRoomByRequestedCode([recommendations.top_pick!], requestedRoomCode!) !== null;
+
     return {
       message: input.message,
       requires_location: false,
-      reply_intro: removingServicesOnly && intent === "booking"
-        ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
-        : providedContact
-          ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
-          : hasPriorBookingSlots && Number(extractedFilters.so_khach) > 0 && Number(extractedFilters.so_khach) !== Number(rawPrev.so_khach || 0)
-            ? `✓ Đã cập nhật số lượng khách: ${mergedFilters.so_khach} người.`
-            : hasGreetingPrefix(input.message)
-              ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
-              : "",
+      reply_intro: pickedSpecificRoom && recommendations.top_pick
+        ? `✓ Đã chuyển sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}) theo lựa chọn của bạn.`
+        : alternative === "room" && recommendations.top_pick
+          ? `✓ Đã đổi sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}).`
+          : removingServicesOnly && intent === "booking"
+            ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
+            : providedContact
+              ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
+              : hasPriorBookingSlots && Number(extractedFilters.so_khach) > 0 && Number(extractedFilters.so_khach) !== Number(rawPrev.so_khach || 0)
+                ? `✓ Đã cập nhật số lượng khách: ${mergedFilters.so_khach} người.`
+                : hasGreetingPrefix(input.message)
+                  ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
+                  : "",
       intent,
       sentiment,
       answer: assistant.answer,
@@ -1094,9 +1132,19 @@ export class AIService {
       faq,
       extracted_filters: mergedFilters,
       dialogue_context: {
-        topic: intent === "booking" ? "booking" : intent === "location" || intent === "inspiration" ? "destination" : "other",
-        last_room_id: recommendations.top_pick ? Number(recommendations.top_pick.id) : null,
-        excluded_room_ids: excludedIds
+        topic:
+          intent === "booking" || (intent === "service" && input.dialogue_context?.topic === "booking")
+            ? "booking"
+            : intent === "location" || intent === "inspiration"
+              ? "destination"
+              : "other",
+        last_room_id: recommendations.top_pick
+          ? Number(recommendations.top_pick.id)
+          : (intent === "service" ? (input.dialogue_context?.last_room_id ?? null) : null),
+        excluded_room_ids:
+          alternative === "room"
+            ? excludedIds
+            : (intent === "service" ? (input.dialogue_context?.excluded_room_ids ?? []) : excludedIds)
       },
       follow_up_prompts: this.buildFollowUpPrompts(mergedFilters, recommendations.top_pick, intent),
       cta: {
@@ -1110,7 +1158,15 @@ export class AIService {
   async recommendRooms(
     rawFilters: unknown,
     user?: SessionUser | null,
-    options?: { sourceLabel?: string; message?: string; hasContext?: boolean; excludedRoomIds?: number[]; lastRoomId?: number | null; allowRelaxation?: boolean }
+    options?: {
+      sourceLabel?: string;
+      message?: string;
+      hasContext?: boolean;
+      excludedRoomIds?: number[];
+      lastRoomId?: number | null;
+      preferredRoomCode?: string | null;
+      allowRelaxation?: boolean;
+    }
   ) {
     const filters = searchBookingSchema.parse(rawFilters ?? {});
     if (filters.ngay_nhan && !filters.ngay_tra) {
@@ -1196,7 +1252,13 @@ export class AIService {
       });
 
     const normalPricedRooms = scoredRooms.filter((room) => !this.hasSuspiciousRoomPrice(room));
-    const rankedRooms = nearby ? scoredRooms : normalPricedRooms.length ? normalPricedRooms : scoredRooms;
+    let rankedRooms = nearby ? scoredRooms : normalPricedRooms.length ? normalPricedRooms : scoredRooms;
+    if (options?.preferredRoomCode) {
+      const matchedPreferred = this.matchRoomByRequestedCode(rankedRooms, options.preferredRoomCode);
+      if (matchedPreferred) {
+        rankedRooms = [matchedPreferred, ...rankedRooms.filter((r) => Number(r.id) !== Number(matchedPreferred.id))];
+      }
+    }
     const topPick = rankedRooms[0] ?? null;
     const remainingPool = rankedRooms.slice(1);
     const alternatives = isCheaperTurn
@@ -1891,7 +1953,11 @@ export class AIService {
       return filters;
     }
 
-    if (!hasExplicitBudget && /(re hon|rẻ hơn|thap hon|thấp hơn|gia thap|giá thấp|re nhat|rẻ nhất|thap nhat|thấp nhất|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn|it tien hon|ít tiền hơn|binh dan hon|bình dân hơn|giam xuong|giảm xuống)/.test(text)) {
+    const mentionsBothCheaperAndHigher =
+      /(re hon|rẻ hơn|thap hon|thấp hơn)/.test(text) &&
+      /(cao cap hon|cao cấp hơn|cao hon|cao hơn|dat hon|đắt hơn)/.test(text);
+
+    if (!mentionsBothCheaperAndHigher && !hasExplicitBudget && /(re hon|rẻ hơn|thap hon|thấp hơn|gia thap|giá thấp|re nhat|rẻ nhất|thap nhat|thấp nhất|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn|it tien hon|ít tiền hơn|binh dan hon|bình dân hơn|giam xuong|giảm xuống)/.test(text)) {
       if (currentBudget > 0) {
         const minBudgetFloor = currentBudget < 100000 ? 5000 : 100000;
         const reducedBudget = Math.max(minBudgetFloor, Math.round(currentBudget * 0.85));
@@ -1905,7 +1971,7 @@ export class AIService {
       filters.sort_by = "price_asc";
     }
 
-    if (!hasExplicitBudget && /(cao cap hon|cao cấp hơn|cao hon|cao hơn|dat hon|đắt hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn|xin hon|xịn hơn)/.test(text)) {
+    if (!mentionsBothCheaperAndHigher && !hasExplicitBudget && /(cao cap hon|cao cấp hơn|cao hon|cao hơn|dat hon|đắt hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn|xin hon|xịn hơn)/.test(text)) {
       if (currentBudget > 0) {
         filters.gia_tu = Math.max(0, Math.round(currentBudget * 0.75));
         filters.gia_den = Math.round(currentBudget * 1.45);
@@ -2753,10 +2819,28 @@ export class AIService {
         actions: [{ label: "Đặt phòng của tôi", href: "/customer/bookings", primary: true }, { label: "Hỏi chính sách hủy", prompt: "Chính sách hủy phòng và hoàn tiền hoạt động như thế nào?" }]
       },
       service: {
-        title: "Bạn có thể đặt thêm dịch vụ cho phòng.",
-        body: "Các dịch vụ như spa, đưa đón sân bay, ăn sáng, nhà hàng, tour hoặc thuê xe có thể gắn vào đúng phòng trong giao dịch.",
-        bullets: ["Nên đặt dịch vụ trước giờ sử dụng để cơ sở chuẩn bị.", "Dịch vụ sẽ được ghi nhận vào tổng tiền.", "Một số dịch vụ phụ thuộc tình trạng vận hành từng cơ sở."],
-        actions: [{ label: "Mở dịch vụ", href: "/service?from=customer", primary: true }, { label: "Gợi ý dịch vụ", prompt: "Gợi ý dịch vụ phù hợp cho kỳ nghỉ 2 đêm" }]
+        title: "Danh mục dịch vụ bổ sung tại khách sạn",
+        body: recommendations.booking_decision?.serviceSuggestions?.length
+          ? `Khách sạn hiện hỗ trợ các dịch vụ bổ sung đi kèm phòng: ${recommendations.booking_decision.serviceSuggestions
+              .map((s) => `${s.name} (${s.priceFormatted})`)
+              .join(", ")}. Bạn có thể bấm nút cộng dịch vụ hoặc nói “Thêm dịch vụ ăn sáng” để chèn thẳng vào đơn.`
+          : "Khách sạn hỗ trợ đặt thêm ăn sáng buffet, xe đưa đón sân bay, thuê xe máy/xe đạp, tiệc BBQ hải sản, spa thư giãn và giặt ủi gắn trực tiếp vào đơn đặt phòng.",
+        bullets: recommendations.booking_decision?.serviceSuggestions?.length
+          ? recommendations.booking_decision.serviceSuggestions.slice(0, 4).map((s) => `${s.name}: ${s.priceFormatted} — ${s.reason}`)
+          : [
+              "Nên chọn sẵn dịch vụ khi tạo đơn để cơ sở chuẩn bị chu đáo trước giờ nhận phòng.",
+              "Chi phí dịch vụ bổ sung được cộng minh bạch vào tổng hóa đơn.",
+              "Có thể thêm hoặc gỡ dịch vụ bất cứ lúc nào trước khi thanh toán."
+            ],
+        actions: recommendations.top_pick
+          ? [
+              { label: `Đặt phòng ${recommendations.top_pick.soPhong}`, href: `/booking/rooms/${recommendations.top_pick.id}`, primary: true },
+              { label: "Mở trang dịch vụ", href: "/service?from=customer" }
+            ]
+          : [
+              { label: "Mở dịch vụ", href: "/service?from=customer", primary: true },
+              { label: "Gợi ý dịch vụ", prompt: "Gợi ý dịch vụ phù hợp cho kỳ nghỉ 2 đêm" }
+            ]
       },
       account: {
         title: "Tài khoản giúp theo dõi đặt phòng và lịch sử lưu trú.",
@@ -4161,8 +4245,17 @@ export class AIService {
           ? "Phù hợp để đặt"
           : "Cần cân nhắc";
 
+    const khachSanDisplay = formatVietnameseHotelName(room.khachSan || "Khách sạn");
+    const tinhThanhDisplay = formatVietnameseLocation(room.tinhThanh || "") || room.tinhThanh;
+    const diaChiDisplay =
+      formatVietnameseAddress(room.diaChi || "", room.tinhThanh || "") ||
+      [formatVietnameseLocation(room.quanHuyen || ""), tinhThanhDisplay].filter(Boolean).join(", ");
+
     return {
       ...room,
+      khachSanDisplay,
+      tinhThanhDisplay,
+      diaChiDisplay,
       recommendation: {
         score: finalScore,
         confidence,
@@ -4282,6 +4375,51 @@ export class AIService {
     } catch {
       return { items: [], added: [], changed: false };
     }
+  }
+
+  private extractRequestedRoomCode(message: string): string | null {
+    const raw = String(message || "").trim();
+    if (!raw) return null;
+    const fold = this.normalizeForAi(raw);
+
+    // 1. Alphanumeric hotel room code like BHCM-R402, BHCM-V201, BDN-102, R402, V201 (excluding GD-xxxx booking codes)
+    const alphaCodeM = raw.match(/\b([A-Za-z]{2,6}-[A-Za-z0-9]{2,8}|[RVP]\d{3,4})\b/);
+    if (alphaCodeM && !/^gd-/i.test(alphaCodeM[1])) {
+      return alphaCodeM[1].toUpperCase();
+    }
+
+    // 2. Spoken or typed room tier/room cue + room number (including Vietnamese STT dot/space splits like "ý ship 2.20" -> Suite 2220)
+    const cueMatch = fold.match(
+      /(?:^|\b)(?:phong|so\s+phong|ma\s+phong|suite|ship|sip|suyt|xit|suyet|sup|deluxe|di\s+lac|do\s+lac|superior|standard|family|villa|penthouse|(?:y|lay|chon|doi\s+sang|doi\s+qua|chuyen\s+sang)(?:\s+(?:phong|suite|ship|sip|suyt|xit|deluxe))?)\s+(\d{1,2}[.\s]\d{2}|\d{3,4})(?!\s*(?:k\b|nghin|ngan|tr\b|trieu|cu\b|dong|vnd|d\b|nguoi|khach|pax|dem|ngay|thang|nam|sao|gio|phut|%|m2\b|met\b)|\.\d{3}\b|\/\d)/
+    );
+    if (cueMatch?.[1]) {
+      return cueMatch[1].replace(/[.\s]/g, "");
+    }
+    return null;
+  }
+
+  private matchRoomByRequestedCode(rooms: ScoredRoom[], requestedCode: string): ScoredRoom | null {
+    const target = String(requestedCode || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!target || !rooms.length) return null;
+
+    const exact = rooms.find(
+      (r) => String(r.soPhong || "").toLowerCase().replace(/[^a-z0-9]/g, "") === target
+    );
+    if (exact) return exact;
+
+    if (target.length >= 3) {
+      const fuzzy = rooms.find((r) => {
+        const cleanCode = String(r.soPhong || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (!cleanCode) return false;
+        if (cleanCode.endsWith(target)) return true;
+        // Vietnamese STT elision of repeated digits ("hai hai hai mươi" -> "2.20" -> "220" matching "2220")
+        const collapsedRoom = cleanCode.replace(/(\d)\1+/g, "$1");
+        const collapsedTarget = target.replace(/(\d)\1+/g, "$1");
+        return collapsedRoom === collapsedTarget && cleanCode.slice(-2) === target.slice(-2);
+      });
+      if (fuzzy) return fuzzy;
+    }
+    return null;
   }
 
   private normalizeForAi(value: string) {
