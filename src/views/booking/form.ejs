@@ -219,6 +219,28 @@
       </div>
     </aside>
   </div>
+  <%
+    const fmtAddrForm = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+    const fmtStayForm = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
+    const fmtDescForm = typeof viRoomDesc === "function" ? viRoomDesc : (v) => String(v || "");
+  %>
+  <script type="application/json" id="bentoCurrentRoomJson"><%- JSON.stringify({
+    id: room.id,
+    soPhong: room.soPhong || "",
+    loaiPhong: fmtRoomType(room.loaiPhong, true) || room.loaiPhong || "",
+    dienTich: Number(room.dienTich || 0),
+    vitri: room.vitri || "",
+    loaiGiuong: fmtBed(room.loaiGiuong, true) || room.loaiGiuong || "",
+    viewPhong: fmtView(room.viewPhong, true) || room.viewPhong || "",
+    gia: Number(room.gia || 0),
+    soKhachToiDa: Number(room.soKhachToiDa || 2),
+    khachSan: fmtHotel(room.khachSan || ""),
+    loaiLuuTruTen: fmtStayForm(room.loaiLuuTruTen || "Hotel"),
+    diaChi: fmtAddrForm(room.diaChi, room.tinhThanh),
+    quanHuyen: fmtLoc(room.quanHuyen || ""),
+    tinhThanh: fmtLoc(room.tinhThanh || ""),
+    ghiChu: fmtDescForm(room.ghiChu, room) || ""
+  }).replace(/</g, "\\u003c") %></script>
 </main>
 <script>
 document.addEventListener("DOMContentLoaded", function () {

@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant13" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant14" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -363,16 +363,19 @@
         }
       }
 
-      // 4. Full Name (labeled with "tên", "họ tên", "mình tên")
-      const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên|tên\s*(?:người\s*nhận|khách|tôi|mình)?\s*(?:là|:)|mình\s*tên\s*(?:là)?|\btên\b\s*(?:là|:)?)\s*([A-Za-zÀ-ỹ][A-Za-zÀ-ỹ\s]{1,45}?)(?=\s*(?:,|;|\||-|\bsđt\b|\bsdt\b|số\s*điện\s*thoại|điện\s*thoại|căn\s*cước|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bgmail\b|\b0\d{8,11}\b|\b\d{9,12}\b|$))/i);
-      if (nameMatch && nameMatch[1]) {
+      // 4. Full Name (labeled with "họ tên", "tên tôi là", "mình tên") — never capture questions or hotel/room/bank labels!
+      const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên\s*(?:người\s*nhận|khách)?\s*(?:là|:)?|tên\s*(?:người\s*nhận|khách|tôi|mình)\s*(?:là|:)|mình\s*tên\s*(?:là|:)?|\btên\s*(?:là|:))\s*([A-Za-zÀ-ỹ][A-Za-zÀ-ỹ\s]{1,45}?)(?=\s*(?:,|;|\||-|\bsđt\b|\bsdt\b|số\s*điện\s*thoại|điện\s*thoại|căn\s*cước|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bgmail\b|\b0\d{8,11}\b|\b\d{9,12}\b|$))/i);
+      if (nameMatch && nameMatch[1] && !raw.includes("?")) {
         const cleanName = nameMatch[1]
-          .replace(/\b(la|là|cua toi|của tôi|nha|nhé)\b/gi, "")
+          .replace(/(?:^|\s)(?:la|là|cua\s+toi|của\s+tôi|nha|nhé)(?=\s|$)/giu, " ")
           .trim().replace(/\s+/g, " ")
           .split(" ").filter(Boolean)
           .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
           .join(" ");
-        if (cleanName.length >= 2 && !/^(phong|khach san|resort|da nang|vung tau)$/i.test(cleanName)) {
+        const cleanFold = cleanName.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+        const isInvalidOrQuestionName =
+          /\b(phong|khach san|resort|homestay|villa|cho nghi|ngan hang|tai khoan|da nang|vung tau|phu quoc|nha trang|hoi an|da lat|can tho|la gi|la ai|ten gi|dang dien|da dien|dien chua|co chua|bao nhieu|so may|o dau|the nao|nhu the nao|gi|chua)\b/.test(cleanFold);
+        if (cleanName.length >= 2 && !isInvalidOrQuestionName) {
           next.ten_khach = cleanName;
           changed = true;
         }
@@ -1039,6 +1042,7 @@
           <p>${escapeHtml(answer?.body || "Mình đây! Bạn cần mình giúp gì?")}</p>
           ${payload.service_requests_changed ? serviceNote(payload, false) : ""}
           ${Array.isArray(answer?.bullets) && answer.bullets.length ? `<ul class="floating-assist__list">${answer.bullets.slice(0, 4).map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+          ${quickActions.length ? `<div class="floating-assist__actions">${quickActions.slice(0, 2).map((action) => action.href ? `<a class="floating-assist__action ${action.primary ? "floating-assist__action--primary" : ""}" href="${escapeHtml(tripLink(action.href, tripFilters))}" ${action.href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${escapeHtml(action.label)}</a>` : `<button type="button" class="floating-assist__action ${action.primary ? "floating-assist__action--primary" : ""}" data-ai-starter="${escapeHtml(action.prompt || action.label)}">${escapeHtml(action.label)}</button>`).join("")}</div>` : ""}
           ${suggestions.length ? `<div class="floating-assist__starter-grid">${suggestions.map(item => `<button type="button" class="floating-assist__starter" data-ai-starter="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join("")}</div>` : ""}
         </div>`;
       }
@@ -1574,35 +1578,53 @@
         }
         return null;
       },
+      getLatestRecommendedPayload: () => {
+        const items = readHistory();
+        for (let index = items.length - 1; index >= 0; index -= 1) {
+          const p = items[index]?.payload;
+          if (items[index]?.role === "assistant" && p) {
+            if (p.dialogue_context?.topic === "other" && !p.dialogue_context?.last_room_id && Object.keys(p.extracted_filters || {}).length === 0) {
+              return null;
+            }
+            if (p.recommendations?.top_pick?.id) {
+              return p;
+            }
+          }
+        }
+        return null;
+      },
       getPrimaryBookHref: () => {
-        const payload = window.bentoAiConcierge.getLatestPayload();
-        const top = payload?.recommendations?.top_pick;
+        const recPayload = window.bentoAiConcierge.getLatestRecommendedPayload();
+        const latestPayload = window.bentoAiConcierge.getLatestPayload();
+        const top = recPayload?.recommendations?.top_pick;
         if (!top?.id) return "";
         renderServices = getLatestServiceRequests();
-        const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+        const tripFilters = latestPayload?.extracted_filters || recPayload.extracted_filters || recPayload.recommendations?.filters || {};
         const topPromoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
         return roomLink(top.id, tripFilters, topPromoId, true);
       },
       getDetailHref: () => {
-        const payload = window.bentoAiConcierge.getLatestPayload();
-        const top = payload?.recommendations?.top_pick;
+        const recPayload = window.bentoAiConcierge.getLatestRecommendedPayload();
+        const latestPayload = window.bentoAiConcierge.getLatestPayload();
+        const top = recPayload?.recommendations?.top_pick;
         if (!top?.id) return "";
         renderServices = getLatestServiceRequests();
-        const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+        const tripFilters = latestPayload?.extracted_filters || recPayload.extracted_filters || recPayload.recommendations?.filters || {};
         const topPromoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
         return roomLink(top.id, tripFilters, topPromoId, false);
       },
       getAlternatives: () => {
-        const payload = window.bentoAiConcierge.getLatestPayload();
+        const payload = window.bentoAiConcierge.getLatestRecommendedPayload();
         return Array.isArray(payload?.recommendations?.alternatives) ? payload.recommendations.alternatives : [];
       },
       getAlternativeBookHref: (altIndex = 0, direct = true) => {
-        const payload = window.bentoAiConcierge.getLatestPayload();
-        const alts = Array.isArray(payload?.recommendations?.alternatives) ? payload.recommendations.alternatives : [];
+        const recPayload = window.bentoAiConcierge.getLatestRecommendedPayload();
+        const latestPayload = window.bentoAiConcierge.getLatestPayload();
+        const alts = Array.isArray(recPayload?.recommendations?.alternatives) ? recPayload.recommendations.alternatives : [];
         const chosen = alts[altIndex];
         if (!chosen?.id) return "";
         renderServices = getLatestServiceRequests();
-        const tripFilters = payload.extracted_filters || payload.recommendations?.filters || {};
+        const tripFilters = latestPayload?.extracted_filters || recPayload.extracted_filters || recPayload.recommendations?.filters || {};
         const promoId = Number(chosen.recommendation?.deal?.promotionId || 0) || null;
         return roomLink(chosen.id, tripFilters, promoId, direct);
       },
@@ -2168,6 +2190,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant13" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant14" defer></script><% } %>
 </body>
 </html>

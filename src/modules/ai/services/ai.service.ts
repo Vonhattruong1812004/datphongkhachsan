@@ -21,6 +21,7 @@ import { parseVietnameseDateRange } from "./date-range";
 import { getRegionalSeasonGuide, matchHotelPolicyFaq } from "./hotel-policy-faq";
 import { isServiceRemovalUtterance, matchServiceRequests, mergeServiceRequests } from "./service-request";
 import { pickLatestSegmentMatch, splitSelfCorrectionSegments } from "./spoken-self-correction";
+import { buildRoomFieldAnswer, detectRequestedRoomFields, type RoomFieldData } from "./room-field-qa";
 
 const aiConciergeSchema = z.object({
   message: z.string().trim().min(1).max(2000),
@@ -790,6 +791,108 @@ export class AIService {
         ],
         dialogue_context: input.dialogue_context ?? { topic: "other", excluded_room_ids: [] },
         follow_up_prompts: policyFaq.followUpPrompts
+      };
+    }
+
+    const requestedRoomFields = detectRequestedRoomFields(input.message);
+    if (requestedRoomFields.length > 0 && !policyFaq) {
+      let targetRoom: RoomFieldData | null = null;
+      const activeRoomId = Number(input.dialogue_context?.last_room_id || 0);
+      if (activeRoomId > 0 && !extractedFilters.hotel_city && !extractedFilters.dia_diem) {
+        const dbRoom = await this.bookingService.getRoomById(activeRoomId).catch(() => null);
+        if (dbRoom) {
+          const [nearRes, activePromos, mem] = await Promise.all([
+            query<{ nearbyPlaceName: string; nearbyDistanceKm: string | number | null; nearbyTravelMinutes: number | null }>(
+              `SELECT dd.tendiadiem AS "nearbyPlaceName", ksd.khoangcachkm AS "nearbyDistanceKm", ksd.thoigiandichuyenphut AS "nearbyTravelMinutes"
+               FROM khachsan_diadiem ksd
+               INNER JOIN diadiemdulich dd ON dd.madiadiem = ksd.madiadiem
+               WHERE ksd.makhachsan = $1
+               ORDER BY ksd.khoangcachkm ASC NULLS LAST
+               LIMIT 1`,
+              [Number(dbRoom.maKhachSan)]
+            ).catch(() => ({ rows: [] })),
+            this.bookingService.getActivePromotions().catch(() => []),
+            this.loadCustomerMemory(user?.maKhachHang ?? null)
+          ]);
+          const nearRow = nearRes.rows[0];
+          const nearKm = nearRow?.nearbyDistanceKm != null ? Number(nearRow.nearbyDistanceKm) : NaN;
+          const nearDistLabel = Number.isFinite(nearKm) && nearKm > 0
+            ? (nearKm < 1 ? `${Math.round(nearKm * 1000)} m` : `${nearKm.toFixed(1)} km`)
+            : "";
+          const nearTimeLabel = Number(nearRow?.nearbyTravelMinutes || 0) > 0 ? `${Number(nearRow.nearbyTravelMinutes)} phút` : "";
+          const dummyScored = activePromos.length
+            ? this.scoreRoom(
+                dbRoom,
+                mergedFilters,
+                mem,
+                this.buildDecisionProfile(mergedFilters, mem, input.message, true),
+                activePromos
+              )
+            : null;
+          targetRoom = {
+            ...dbRoom,
+            nearbyPlaceName: nearRow?.nearbyPlaceName || null,
+            nearbyDistanceLabel: nearDistLabel || null,
+            nearbyTravelTimeLabel: nearTimeLabel || null,
+            deal: dummyScored?.recommendation?.deal || null
+          };
+        }
+      } else if (mergedFilters.hotel_city || mergedFilters.dia_diem) {
+        const recSnap = await this.recommendRooms(mergedFilters, user ?? null, {
+          message: input.message,
+          hasContext: Boolean(input.filters),
+          allowRelaxation: true
+        }).catch(() => null);
+        if (recSnap?.top_pick) {
+          targetRoom = {
+            ...recSnap.top_pick,
+            deal: recSnap.top_pick.recommendation?.deal || null
+          };
+        }
+      }
+
+      const fieldReply = buildRoomFieldAnswer(targetRoom, requestedRoomFields, input.message, mergedFilters);
+      const fieldQuickActions: AIQuickAction[] = [];
+      if (targetRoom?.id) {
+        fieldQuickActions.push({
+          label: "Đặt ngay phòng này",
+          href: `/booking/rooms/${targetRoom.id}`,
+          primary: true
+        });
+        if (fieldReply.directionsUrl) {
+          fieldQuickActions.push({
+            label: "Xem bản đồ chỉ đường ↗",
+            href: fieldReply.directionsUrl
+          });
+        } else {
+          fieldQuickActions.push({
+            label: "Xem chi tiết phòng",
+            href: `/booking/rooms/${targetRoom.id}/detail`
+          });
+        }
+      }
+      await this.logApiRequest("/api/ai/concierge", "POST", user?.maTaiKhoan ?? null, 200);
+      return {
+        message: input.message,
+        intent: "conversation",
+        requires_location: false,
+        answer: {
+          title: fieldReply.title,
+          body: fieldReply.body,
+          bullets: fieldReply.bullets
+        },
+        extracted_filters: mergedFilters,
+        recommendations: null,
+        context_cards: [],
+        quick_actions: fieldQuickActions,
+        dialogue_context: {
+          topic: targetRoom?.id ? "booking" : (input.dialogue_context?.topic ?? "other"),
+          last_room_id: targetRoom?.id ? Number(targetRoom.id) : (input.dialogue_context?.last_room_id ?? null),
+          excluded_room_ids: input.dialogue_context?.excluded_room_ids ?? []
+        },
+        follow_up_prompts: targetRoom?.id
+          ? ["Địa chỉ ở đâu?", "Diện tích và loại giường?", "Tối đa mấy người?"].filter((p) => this.normalizeForAi(p) !== this.normalizeForAi(input.message)).slice(0, 2)
+          : ["Tìm phòng Đà Nẵng", "Tìm phòng Vũng Tàu"]
       };
     }
 

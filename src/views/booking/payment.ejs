@@ -30,6 +30,10 @@
   const fmtLoc = typeof viLoc === "function" ? viLoc : (v) => String(v || "");
   const fmtHotel = typeof viHotel === "function" ? viHotel : (v) => String(v || "");
   const fmtRoomType = typeof viRoomType === "function" ? viRoomType : (v) => String(v || "");
+  const fmtAddrPay = typeof viAddress === "function" ? viAddress : (a, c) => [a, c].filter(Boolean).join(", ");
+  const fmtBedPay = typeof viBed === "function" ? viBed : (v) => String(v || "");
+  const fmtViewPay = typeof viView === "function" ? viView : (v) => String(v || "");
+  const fmtStayPay = typeof viStayType === "function" ? viStayType : (v) => String(v || "");
 %>
 <style>
   body{background:linear-gradient(180deg,#eef5fd 0%,#f8fbff 180px,#ffffff 100%)!important;color:#0f172a}
@@ -79,6 +83,50 @@
 </style>
 
 <main class="pay-shell" data-hold-id="<%= hold.holdId %>" data-expires-at="<%= expiresAt %>">
+  <script type="application/json" id="bentoCurrentRoomJson"><%- JSON.stringify({
+    id: room.id,
+    soPhong: room.soPhong || "",
+    loaiPhong: fmtRoomType(room.loaiPhong, true) || room.loaiPhong || "",
+    dienTich: Number(room.dienTich || 0),
+    vitri: room.vitri || "",
+    loaiGiuong: fmtBedPay(room.loaiGiuong, true) || room.loaiGiuong || "",
+    viewPhong: fmtViewPay(room.viewPhong, true) || room.viewPhong || "",
+    gia: Number(room.gia || 0),
+    soKhachToiDa: Number(room.soKhachToiDa || 2),
+    khachSan: fmtHotel(room.khachSan || ""),
+    loaiLuuTruTen: fmtStayPay(room.loaiLuuTruTen || "Hotel"),
+    diaChi: fmtAddrPay(room.diaChi, room.tinhThanh),
+    quanHuyen: fmtLoc(room.quanHuyen || ""),
+    tinhThanh: fmtLoc(room.tinhThanh || ""),
+    ghiChu: room.ghiChu || "",
+    booking: {
+      ten_khach: booking.ten_khach || "",
+      sdt: booking.sdt || "",
+      cccd: booking.cccd || "",
+      email: booking.email || "",
+      so_nguoi: Number(booking.so_nguoi || 1),
+      ngay_nhan: booking.ngay_nhan || "",
+      ngay_tra: booking.ngay_tra || ""
+    },
+    summary: {
+      checkinLabel: summary.checkinLabel || "",
+      checkoutLabel: summary.checkoutLabel || "",
+      nights: Number(summary.nights || 1),
+      subtotalFormatted: summary.subtotalFormatted || "",
+      serviceAmountFormatted: summary.serviceAmountFormatted || "",
+      discountFormatted: summary.discountFormatted || "",
+      totalFormatted: summary.totalFormatted || "",
+      depositAmountFormatted: summary.depositAmountFormatted || "",
+      remainingFormatted
+    },
+    transfer: {
+      bankName: transfer.bankName || "",
+      accountNo: transfer.accountNo || "",
+      accountName: transfer.accountName || "",
+      content: transfer.content || "",
+      amountFormatted: transfer.amountFormatted || ""
+    }
+  }).replace(/</g, "\\u003c") %></script>
   <%- include("../partials/booking-navigation", { backHref: editFormUrl, backLabel: "Quay lại sửa thông tin đặt phòng" }) %>
   <%- include("../partials/booking-steps", { current: 5, step1Href: backSearchUrl, step2Href: roomDetailUrl, step3Href: editFormUrl, step4Href: editFormUrl }) %>
   <section class="pay-card">
