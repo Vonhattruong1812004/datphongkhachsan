@@ -202,3 +202,34 @@ test("AIService extracts realistic hotel_name (accented & unaccented) and shield
   assert.equal(genericSearch.hotel_name, undefined);
   assert.equal(genericSearch.hotel_city, "Da Nang");
 });
+
+test("AIService separates Vũng Tàu mainland from Côn Đảo island and parses spoken ordinal / garbled STT room codes", async (t) => {
+  const service = new AIService();
+  const internals = service as unknown as {
+    getKnownCities(): Promise<string[]>;
+    extractFiltersFromMessage(msg: string): Promise<Partial<SearchBookingInput>>;
+    resetStaleLocationContext(prev: Partial<SearchBookingInput>, next: Partial<SearchBookingInput>): Partial<SearchBookingInput>;
+    extractRequestedRoomCode(msg: string): string | null;
+  };
+  t.mock.method(internals, "getKnownCities", async () => ["Ba Ria - Vung Tau", "Kien Giang"]);
+
+  const vungTau = await internals.extractFiltersFromMessage("Tôi muốn tìm phòng ở Vũng Tàu đi");
+  assert.equal(vungTau.hotel_city, "Ba Ria - Vung Tau");
+  assert.equal(vungTau.hotel_district, "Vung Tau");
+
+  const conDao = await internals.extractFiltersFromMessage("Tìm phòng nghỉ dưỡng ở Côn Đảo");
+  assert.equal(conDao.hotel_city, "Ba Ria - Vung Tau");
+  assert.equal(conDao.hotel_district, "Con Dao");
+
+  const switchedToVt = internals.resetStaleLocationContext(
+    { hotel_city: "Ho Chi Minh", dia_diem: "Phố đi bộ Nguyễn Huệ" },
+    vungTau
+  );
+  assert.equal(switchedToVt.hotel_district, "Vung Tau");
+
+  assert.equal(internals.extractRequestedRoomCode("chọn lựa chọn 1"), "__ORD_1__");
+  assert.equal(internals.extractRequestedRoomCode("đổi sang lựa chọn 2"), "__ORD_2__");
+  assert.equal(internals.extractRequestedRoomCode("chọn phương án 2"), "__ORD_1__");
+  assert.equal(internals.extractRequestedRoomCode("ý vì là bơ với 106"), "106");
+  assert.equal(internals.extractRequestedRoomCode("vì là 201"), "201");
+});

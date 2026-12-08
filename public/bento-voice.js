@@ -1634,23 +1634,15 @@
       return true;
     }
 
-    // Never reject explicit human booking/room/field commands when TTS is not actively speaking!
-    if (
-      !synthActive &&
-      /\b(doi phong|doi sang|phong khac|chon phong|lay phong|dat ngay|dat phong|tim phong|re hon|thap hon|cao hon|cao cap hon|xem chi tiet|gioi thieu chi tiet|dia chi|dien tich|loai giuong|suc chua|co dich vu|bo dich vu|them dich vu|tiep tuc|lay ma qr)\b/.test(
-        normTranscript
-      )
-    ) {
-      return false;
-    }
-
-    // Once TTS has been silent for > 320ms, never block user replies that repeat suggested options!
-    if (!synthActive && sinceSpeakEnd > 320) return false;
+    // Because SpeechRecognition now stays strictly OFF during TTS + 1000ms post-speech decay,
+    // once TTS is not speaking (!synthActive) and > 450ms have elapsed, never block real user replies
+    // that naturally reuse words from the assistant's question (e.g. "Tôi muốn tìm phòng ở Vũng Tàu")!
+    if (!synthActive && sinceSpeakEnd > 450) return false;
 
     const candidates = [];
     if (lastSpokenNorm) candidates.push(lastSpokenNorm);
     for (let i = recentSpokenNorms.length - 1; i >= 0; i -= 1) {
-      if (synthActive || now - recentSpokenNorms[i].at <= 6000) {
+      if (synthActive || now - recentSpokenNorms[i].at <= 5000) {
         candidates.push(recentSpokenNorms[i].text);
       }
     }
@@ -1663,7 +1655,7 @@
       const spokenSet = new Set(spoken.split(" ").filter((w) => w.length >= 2));
       if (heardWords.length >= 5 && spokenSet.size > 0) {
         const matched = heardWords.filter((w) => spokenSet.has(w)).length;
-        if (matched / heardWords.length >= 0.85) return true;
+        if (matched / heardWords.length >= 0.88) return true;
       }
     }
     return false;
@@ -1684,13 +1676,13 @@
         try { window.speechSynthesis.cancel(); } catch {}
       }
       lastSpeakEndedAt = Date.now();
-      // Wait 700ms after OS speaker finishes so room echo/reverb completely decays before mic opens!
+      // Wait 1000ms after OS speaker finishes so room echo/reverb completely decays before mic opens!
       restartTimer = window.setTimeout(() => {
         if (token !== speakSeq || !isActive || navigating) return;
         if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) return;
         idleNoSpeechCount = 0;
         startListening();
-      }, 700);
+      }, 1000);
     };
     checkSilent();
   }
@@ -1738,21 +1730,21 @@
         if (recognition) {
           stopRecognition();
         }
-        setState("listening", "TRỢ LÝ ĐẶT PHÒNG · MỜI BẠN NÓI");
+        setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG MỞ MICRO…");
         scheduleListenAfterSpeech(token);
       }
     };
 
     showTranscript(
       displayClean || rawClean,
-      options.subText || "Đang đọc phản hồi · Bạn có thể nói xen vào bất cứ lúc nào để mình tự dừng và lắng nghe."
+      options.subText || "Đang đọc phản hồi · Bấm “Bỏ qua lời đọc”, chạm quả cầu hoặc nhấn Space/Esc nếu muốn dừng đọc ngay."
     );
     if (!rawClean || isMuted || !window.speechSynthesis) {
       afterSpeak();
       return;
     }
 
-    // Close normal listener & drawer mic while TTS speaks; dedicated echo-filtered barge-in watcher arms after 450ms!
+    // Strictly keep microphone OFF while TTS speaks out of device speakers so the assistant NEVER hears or answers itself!
     stopBargeInWatcher();
     stopRecognition();
     window.bentoAiConcierge?.stopDrawerMic?.();
@@ -1771,14 +1763,7 @@
     recordSpokenHistory(normalizeVi(chunks.join(" ")));
     currentSpeakStartedAt = Date.now();
     sustainedVoiceFrames = 0;
-    setState("speaking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG TRÌNH BÀY");
-    if (options.autoListen !== false) {
-      bargeInListenTimer = window.setTimeout(() => {
-        if (token === speakSeq && isActive && !navigating && state === "speaking") {
-          startBargeInWatcher(token);
-        }
-      }, 450);
-    }
+    setState("speaking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG ĐỌC (BẤM ĐỂ DỪNG)");
 
     try {
       window.speechSynthesis.resume?.();
@@ -3872,18 +3857,30 @@
 
     const pageKind = detectPageKind();
 
-    // 1. Turn off voice mode vs Cancel booking confirmation
-    if (/^(tat tro ly|tat tro ly dat phong|tat tro ly bento|dong tro ly|tat giong noi|ngung giong noi)$/.test(norm)) {
-      speak("Đã tắt chế độ điều khiển giọng nói Trợ lý đặt phòng. Bất cứ khi nào cần hỗ trợ lại, bạn bấm biểu tượng micro góc phải nhé!", {
-        autoListen: false,
-        onDone: () => deactivateAssistant(true)
-      });
+    // 1. Immediate Voice Stop / Pause / Turn-Off (zero extra TTS chatter, never re-opens mic!)
+    if (/^(tat tro ly|tat tro ly dat phong|tat tro ly bento|dong tro ly|tat giong noi|ngung giong noi|thoat giong noi|ket thuc giong noi)(\s+(di|nhe|nha|luon))?$/.test(norm)) {
+      deactivateAssistant(false);
       return;
     }
 
     if (
-      /\b(huy dat phong|huy don|bo don nay|khong muon dat|khong dat nua|thoi khong dat|ngung dat|thoat dat phong)\b/.test(norm) ||
-      (/^(dung|dung lai|huy|khong muon|thoi)$/.test(norm) && ["booking-form", "multi-form", "review", "payment"].includes(pageKind))
+      /^(dung|dung lai|dung doc|dung noi|ngung|ngung lai|ngung doc|ngung noi|im|im di|thoi|thoi dung|tat mic|tat micro|tam dung|nghi|nghi di|khoan|khoan da|stop)(\s+(di|nhe|nha|luon))?$/.test(
+        norm
+      )
+    ) {
+      cancelAllSpeech();
+      stopRecognition();
+      stopAudioMeter();
+      setState("paused", "ĐÃ DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
+      showTranscript(
+        "Đã dừng micro theo yêu cầu của bạn.",
+        "Micro đang tắt hoàn toàn. Khi nào cần nói tiếp, bạn bấm quả cầu Trợ lý hoặc nhấn phím Space nhé."
+      );
+      return;
+    }
+
+    if (
+      /\b(huy dat phong|huy don|bo don nay|khong muon dat|khong dat nua|thoi khong dat|ngung dat|thoat dat phong)\b/.test(norm)
     ) {
       requestUserConfirmation({
         question: "Bạn có chắc muốn hủy phiên đặt phòng hiện tại và quay về trang chủ không? Hãy nói Đồng ý để xác nhận hủy, hoặc nói Không để tiếp tục đặt phòng nhé.",
@@ -4041,22 +4038,27 @@
       }
     }
 
-    // Select an AI alternative ("chọn phương án 2", "đặt phương án thứ 2")
-    const altPickMatch = replaceSpokenNumbersInText(norm).match(/\b(chon|dat|doi sang|lay)\s+phuong\s+an\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
-    if (altPickMatch && window.bentoAiConcierge?.promoteAlternative) {
-      const humanNum = Number(altPickMatch[2]);
-      if (humanNum === 1) {
+    // Select an AI alternative ("chọn phương án 2", "chọn lựa chọn 1", "lấy cái số 2")
+    const expandedNorm = replaceSpokenNumbersInText(norm);
+    const luaChonMatch = expandedNorm.match(/\b(chon|dat|doi sang|lay|xem)\s+(?:lua\s+chon|phong\s+khac)\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
+    const phuongAnMatch = expandedNorm.match(/\b(chon|dat|doi sang|lay|xem)\s+(?:phuong\s+an|cai)\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
+    if ((luaChonMatch || phuongAnMatch) && window.bentoAiConcierge?.promoteAlternative) {
+      const verb = (luaChonMatch || phuongAnMatch)[1];
+      const rawIdx = Number((luaChonMatch || phuongAnMatch)[2]);
+      // "Lựa chọn 1 / 2 / 3" maps directly to alternative index 0 / 1 / 2; "Phương án 1" = current top_pick, "Phương án 2" = alternative 0
+      const altZeroIdx = luaChonMatch ? rawIdx - 1 : rawIdx - 2;
+      if (!luaChonMatch && rawIdx === 1) {
         const href1 = window.bentoAiConcierge.getPrimaryBookHref?.();
-        if (href1 && altPickMatch[1] === "dat") {
+        if (href1 && verb === "dat") {
           navigateWithVoice(href1, "Đang mở biểu mẫu đặt phòng cho phương án số 1!");
           return;
         }
-      } else if (humanNum >= 2) {
-        const promoted = window.bentoAiConcierge.promoteAlternative(humanNum - 2);
+      } else if (altZeroIdx >= 0) {
+        const promoted = window.bentoAiConcierge.promoteAlternative(altZeroIdx);
         if (promoted) {
           renderHints();
-          const h = String(promoted.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
-          if (altPickMatch[1] === "dat") {
+          const h = String(promoted.khachSanDisplay || promoted.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "Bento ");
+          if (verb === "dat") {
             const bookHref = window.bentoAiConcierge.getPrimaryBookHref?.();
             if (bookHref) {
               navigateWithVoice(bookHref, `Đã chuyển sang ${promoted.loaiPhong || "phòng"} ${promoted.soPhong || ""} tại ${h} và mở ngay biểu mẫu đặt phòng!`);
@@ -4064,7 +4066,7 @@
             }
           }
           speak(
-            `Đã đổi lựa chọn chính sang ${promoted.loaiPhong || "Phòng"} ${promoted.soPhong || ""} tại ${h}, giá ${formatSpokenVnd(promoted.gia)} một đêm. Bạn nói Đặt ngay để sang bước điền thông tin nhé!`,
+            `Đã đổi sang ${promoted.loaiPhong || "Phòng"} ${promoted.soPhong || ""} tại ${h}, giá ${formatSpokenVnd(promoted.gia)} một đêm. Bạn nói Đặt ngay để điền thông tin nhé!`,
             { displayText: `✓ Đã chọn: ${promoted.loaiPhong || "Phòng"} ${promoted.soPhong || ""} · ${h} (${Number(promoted.gia || 0).toLocaleString("vi-VN")} đ/đêm).` }
           );
           return;
@@ -4659,25 +4661,28 @@
   }
 
   function computeNaturalPauseDelayMs(fullText, normFull, allFinal) {
-    if (!allFinal) return 2150;
-    const isStopOnly = /^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normFull);
-    if (isStopOnly) return 750;
-    const isCompletedDayOrImmediateCmd =
-      /\b(?:\d+|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|dat|chon|chot|mo|xem|thanh toan|gui)\s+ngay\s*$/.test(normFull) ||
-      /\b(?:doi|tim|dat|chon|lay|huy)\s+(?:phong|khach san)(?:\s+khac)?\s*$/.test(normFull);
-    const hasDanglingConnector =
-      !isCompletedDayOrImmediateCmd &&
-      /\b(o|tai|di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|con|duoi|tren|tam|khoang|gia|them|xoa|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|y minh|y toi|sua lai|chinh lai|doi sang|doi thanh|so|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|loai|view|huong)\s*$/.test(
+    const isStopOnly =
+      /^(dung|dung lai|dung doc|dung noi|ngung|ngung lai|ngung doc|ngung noi|im|im di|thoi|thoi dung|tat mic|tat micro|tam dung|tat giong noi|tat tro ly|stop)$/.test(
         normFull
       );
+    if (isStopOnly) return 900;
+    // While Chrome is still actively streaming interim results, NEVER cut off the speaker early!
+    if (!allFinal) return 4200;
+
+    const hasDanglingConnector =
+      /\b(o|tai|(?:muon|dinh|can|tinh|sap)\s+di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|vi la|y|y la|y minh|y toi|con|duoi|tren|tam|khoang|gia|them|xoa|bo|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|sua lai|chinh lai|doi|doi sang|doi thanh|chon|lay|dat|phong|ma|so|phuong an|lua chon|cai|thu|villa|suite|ship|suyt|deluxe|resort|khach san|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|loai|view|huong|bvt|bdn|bhcm|bhn|bkh|bkg|bld)\s*$/.test(
+        normFull
+      ) ||
+      /\b(?:bvt|bdn|bhcm|bhn|bkh|bkg|bld|[rvph])[-.\s]*\d{0,3}$/i.test(normFull) ||
+      /\d{1,2}\s*$/.test(normFull);
     const isDictatingContactOrMultiDigits =
-      (/\d{3,}/.test(fullText) && !/\b(?:phong|suite|ship|suyt|deluxe|phuong an)\s*[\d.\s]+$/i.test(normFull)) ||
+      /\d{3,}/.test(fullText) ||
       /\b(so dien thoai|dien thoai|sdt|can cuoc|cccd|cmnd|email|mail|a cong)\b/.test(normFull) ||
       expectedSlot === "sdt" ||
       expectedSlot === "cccd" ||
       expectedSlot === "email";
-    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 2350;
-    return 1250;
+    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 3800;
+    return 2650;
   }
 
   function finalizeAccumulatedUtterance() {
@@ -4688,7 +4693,7 @@
     }
     const elapsedSinceLastSpeech = Date.now() - lastSpeechEventAt;
     if (lastSpeechEventAt > 0 && elapsedSinceLastSpeech < activeRequiredSilenceMs - 100) {
-      const remaining = Math.max(250, activeRequiredSilenceMs - elapsedSinceLastSpeech);
+      const remaining = Math.max(300, activeRequiredSilenceMs - elapsedSinceLastSpeech);
       utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, remaining);
       return;
     }
@@ -4704,11 +4709,18 @@
     stopRecognition();
     idleNoSpeechCount = 0;
     idleCheckInDoneForTurn = false;
-    if (/^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normClean)) {
-      showTranscript("Mình đã dừng đọc, mời bạn nói yêu cầu tiếp theo…", "Đang lắng nghe bạn…");
-      restartTimer = window.setTimeout(() => {
-        if (isActive && !navigating) startListening();
-      }, 120);
+    if (
+      /^(dung|dung lai|dung doc|dung noi|ngung|ngung lai|ngung doc|ngung noi|im|im di|thoi|thoi dung|tat mic|tat micro|tam dung|nghi|nghi di|khoan|stop)(\s+(di|nhe|nha|luon))?$/.test(
+        normClean
+      )
+    ) {
+      cancelAllSpeech();
+      stopAudioMeter();
+      setState("paused", "ĐÃ DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
+      showTranscript(
+        "Đã dừng micro theo yêu cầu của bạn.",
+        "Micro đang tắt hoàn toàn. Khi nào cần nói tiếp, bạn bấm quả cầu Trợ lý hoặc nhấn phím Space nhé."
+      );
       return;
     }
     handleVoiceCommand(clean);
@@ -4888,25 +4900,13 @@
           return;
         }
 
-        if (idleNoSpeechCount >= 3 && !idleCheckInDoneForTurn && (Date.now() - lastManualActivityAt > 25000)) {
-          idleCheckInDoneForTurn = true;
-          idleNoSpeechCount = 0;
+        // Quietly pause microphone after 2 idle cycles without ever speaking unprompted out of nowhere!
+        if (idleNoSpeechCount >= 2) {
           stopAudioMeter();
-          const checkIn = buildIdleCheckInPrompt();
-          speak(checkIn.spoken, {
-            displayText: checkIn.display,
-            isIdleCheckIn: true,
-            subText: "Mình vẫn đang đồng hành cùng bạn · Nói hoặc gõ trực tiếp bất cứ lúc nào."
-          });
-          return;
-        }
-
-        if (idleNoSpeechCount >= 4 && idleCheckInDoneForTurn) {
-          stopAudioMeter();
-          setState("paused", "ĐANG ĐỒNG HÀNH · CHẠM QUẢ CẦU HOẶC SPACE ĐỂ NÓI TIẾP");
+          setState("paused", "TẠM NGHỈ · BẤM QUẢ CẦU HOẶC SPACE ĐỂ NÓI TIẾP");
           showTranscript(
-            "Mình đang tạm chờ bạn xem thông tin hoặc nhập liệu.",
-            "Bạn vẫn có thể tự gõ trên trang, hoặc chạm quả cầu / nhấn phím Space để nói tiếp bất cứ lúc nào."
+            "Micro đã tạm nghỉ do chưa nghe câu tiếp theo.",
+            "Bạn có thể tự gõ trên trang, hoặc chạm quả cầu / nhấn phím Space khi muốn nói tiếp."
           );
           return;
         }
@@ -5292,6 +5292,17 @@
       return;
     }
     if (!isActive || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape" && isActive) {
+      if (state === "speaking" || state === "listening") {
+        event.preventDefault();
+        cancelAllSpeech();
+        stopRecognition();
+        stopAudioMeter();
+        setState("paused", "ĐÃ DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
+        showTranscript("Đã dừng đọc và tắt micro.", "Bấm quả cầu Trợ lý hoặc nhấn phím Space khi muốn nói tiếp.");
+        return;
+      }
+    }
     const tag = (event.target?.tagName || "").toLowerCase();
     const isTypingField = tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable;
     if (!isTypingField && event.code === "Space") {

@@ -1113,7 +1113,8 @@ export class AIService {
     const pickedSpecificRoom =
       Boolean(requestedRoomCode) &&
       Boolean(recommendations.top_pick) &&
-      this.matchRoomByRequestedCode([recommendations.top_pick!], requestedRoomCode!) !== null;
+      (/^__ORD_\d+__$/.test(requestedRoomCode!) ||
+        this.matchRoomByRequestedCode([recommendations.top_pick!], requestedRoomCode!) !== null);
 
     return {
       message: input.message,
@@ -1261,9 +1262,18 @@ export class AIService {
     const normalPricedRooms = scoredRooms.filter((room) => !this.hasSuspiciousRoomPrice(room));
     let rankedRooms = nearby ? scoredRooms : normalPricedRooms.length ? normalPricedRooms : scoredRooms;
     if (options?.preferredRoomCode) {
-      const matchedPreferred = this.matchRoomByRequestedCode(rankedRooms, options.preferredRoomCode);
-      if (matchedPreferred) {
-        rankedRooms = [matchedPreferred, ...rankedRooms.filter((r) => Number(r.id) !== Number(matchedPreferred.id))];
+      const ordMatch = options.preferredRoomCode.match(/^__ORD_(\d+)__$/);
+      if (ordMatch) {
+        const idx = Number(ordMatch[1]);
+        const targetRoom = rankedRooms[idx];
+        if (targetRoom) {
+          rankedRooms = [targetRoom, ...rankedRooms.filter((r) => Number(r.id) !== Number(targetRoom.id))];
+        }
+      } else {
+        const matchedPreferred = this.matchRoomByRequestedCode(rankedRooms, options.preferredRoomCode);
+        if (matchedPreferred) {
+          rankedRooms = [matchedPreferred, ...rankedRooms.filter((r) => Number(r.id) !== Number(matchedPreferred.id))];
+        }
       }
     }
     const topPick = rankedRooms[0] ?? null;
@@ -1511,6 +1521,7 @@ export class AIService {
       .replace(/\brì\s*sọt\b|\bri\s*sọt\b/gi, "resort")
       .replace(/\bhô\s*mây\b|\bhôm\s*tây\b|\bhôm\s*xây\b/gi, "homestay")
       .replace(/\bpen\s*hau\b|\bpen\s*hâu\b/gi, "penthouse")
+      .replace(/\bvì\s*là\b(?=\s*(?:\d|phòng|bơ|bê|bvt|bdn|bhcm|biển|hồ|vườn))/gi, "villa")
       .replace(/\bđờ\s*lắc\b|\bđi\s*lắc\b/gi, "deluxe")
       .replace(/\bviệt\s*quy\s*rờ\b|\bquy\s*rờ\b/gi, "qr");
     const normalizedText = this.normalizeForAi(text);
@@ -1631,9 +1642,9 @@ export class AIService {
       filters.loai_luu_tru = "RESORT";
     }
 
-    const destinationAliases = [
+    const destinationAliases: Array<{ pattern: RegExp; value: string; city: string; district?: string }> = [
       { pattern: /(nui ong cam|ong cam|nui cam|thien cam son|that son|chua van linh|phat di lac)/, value: "Núi Ông Cấm", city: "An Giang" },
-      { pattern: /(ha tien|mui nai|thach dong|nui da dung)/, value: "Hà Tiên", city: "Kien Giang" },
+      { pattern: /(ha tien|mui nai|thach dong|nui da dung)/, value: "Hà Tiên", city: "Kien Giang", district: "Ha Tien" },
       { pattern: /(cho noi cai rang|cai rang)/, value: "Chợ nổi Cái Răng", city: "Can Tho" },
       { pattern: /(ba na|bana|cau vang)/, value: "Bà Nà Hills", city: "Da Nang" },
       { pattern: /(my khe|bien my khe)/, value: "Biển Mỹ Khê", city: "Da Nang" },
@@ -1643,17 +1654,22 @@ export class AIService {
       { pattern: /(ho xuan huong|cho dem da lat|da lat)/, value: "Đà Lạt", city: "Lam Dong" },
       { pattern: /\b(sa pa|sapa|fansipan)\b/, value: "Sa Pa", city: "Lao Cai" },
       { pattern: /\b(moc chau)\b/, value: "Mộc Châu", city: "Son La" },
-      { pattern: /(phu quoc|duong dong|bai sao)/, value: "Dương Đông Phú Quốc", city: "Kien Giang" },
-      { pattern: /(vung tau|ba ria|ho tram|long hai|con dao)/, value: "Vũng Tàu", city: "Ba Ria - Vung Tau" },
+      { pattern: /(phu quoc|duong dong|bai sao|an thoi)/, value: "Dương Đông Phú Quốc", city: "Kien Giang", district: "Phu Quoc" },
+      { pattern: /\b(con dao|con lon|dam trau|dat doc)\b/, value: "Côn Đảo", city: "Ba Ria - Vung Tau", district: "Con Dao" },
+      { pattern: /\b(ho tram|xuyen moc)\b/, value: "Hồ Tràm", city: "Ba Ria - Vung Tau", district: "Xuyen Moc" },
+      { pattern: /\b(long hai|long dien)\b/, value: "Long Hải", city: "Ba Ria - Vung Tau", district: "Long Dien" },
+      { pattern: /\b(vung tau|bai sau|bai truoc|thuy van|nghinh phong)\b/, value: "Vũng Tàu", city: "Ba Ria - Vung Tau", district: "Vung Tau" },
+      { pattern: /\bba ria\b/, value: "Vũng Tàu", city: "Ba Ria - Vung Tau" },
       { pattern: /(nguyen hue|cho ben thanh|sai gon|ho chi minh|hcm)/, value: "Phố đi bộ Nguyễn Huệ", city: "Ho Chi Minh" },
       // ── Destinations mới bổ sung ──
       { pattern: /\b(quy nhon|eo gio|bai xep|ghenh rang|ky co)\b/, value: "Quy Nhơn", city: "Binh Dinh" },
       { pattern: /\b(phu yen|ganh da dia|vung ro|tuy hoa|mui dien)\b/, value: "Phú Yên", city: "Phu Yen" },
       { pattern: /\b(hue|kinh thanh hue|dai noi|lang tu duc|cho dong ba)\b/, value: "Kinh thành Huế", city: "Hue" },
-      { pattern: /\b(hai phong|do son|cat ba|dao cat ba)\b/, value: "Hải Phòng", city: "Hai Phong" },
+      { pattern: /\b(cat ba|dao cat ba|lan ha)\b/, value: "Đảo Cát Bà", city: "Hai Phong", district: "Cat Hai" },
+      { pattern: /\bdo son\b/, value: "Đồ Sơn", city: "Hai Phong", district: "Do Son" },
+      { pattern: /\bhai phong\b/, value: "Hải Phòng", city: "Hai Phong" },
       { pattern: /\b(ninh binh|trang an|tam coc|bich dong|hang mua)\b/, value: "Tràng An Ninh Bình", city: "Ninh Binh" },
       { pattern: /\b(phan thiet|mui ne|doi cat|suoi tien)\b/, value: "Mũi Né Phan Thiết", city: "Binh Thuan" },
-      { pattern: /\b(con dao|con lon|dam trau|dat doc)\b/, value: "Côn Đảo", city: "Ba Ria - Vung Tau" },
       { pattern: /\b(ha long|vinh ha long|sung sot|halong)\b/, value: "Vịnh Hạ Long", city: "Quang Ninh" },
       { pattern: /\b(song han|cau rong|ban dao son tra)\b/, value: "Cầu Rồng Đà Nẵng", city: "Da Nang" },
       { pattern: /\b(ho guom|pho co ha noi|hoan kiem|lang bac)\b/, value: "Hồ Gươm Hà Nội", city: "Ha Noi" },
@@ -1664,8 +1680,11 @@ export class AIService {
       : undefined;
     if (matchedDestination) {
       filters.dia_diem = matchedDestination.value;
-      if ("city" in matchedDestination && matchedDestination.city) {
+      if (matchedDestination.city) {
         filters.hotel_city = matchedDestination.city;
+      }
+      if (matchedDestination.district) {
+        filters.hotel_district = matchedDestination.district;
       }
     } else if (!filters.hotel_name && wantsBeachTrip) {
       filters.dia_diem = "Biển Mỹ Khê";
@@ -2100,7 +2119,7 @@ export class AIService {
     if (hasNewDestination || hasNewCity || hasNewHotel) {
       nextFilters.user_lat = 0;
       nextFilters.user_lng = 0;
-      nextFilters.hotel_district = "";
+      nextFilters.hotel_district = extractedFilters.hotel_district || "";
       nextFilters.hotel_name = extractedFilters.hotel_name || "";
       nextFilters.loai_phong = extractedFilters.loai_phong || "";
       nextFilters.loai_giuong = extractedFilters.loai_giuong || "";
@@ -4471,16 +4490,31 @@ export class AIService {
     const raw = String(message || "").trim();
     if (!raw) return null;
     const fold = this.normalizeForAi(raw);
+    const wordNumMap: Record<string, number> = {
+      mot: 1, nhat: 1, hai: 2, nhi: 2, ba: 3, bon: 4, tu: 4
+    };
 
-    // 1. Alphanumeric hotel room code like BHCM-R402, BHCM-V201, BDN-102, R402, V201 (excluding GD-xxxx booking codes)
-    const alphaCodeM = raw.match(/\b([A-Za-z]{2,6}-[A-Za-z0-9]{2,8}|[RVP]\d{3,4})\b/);
+    // 0. Spoken ordinal selection ("lựa chọn 1 / 2 / 3", "phương án 2", "cái thứ 2", "chọn phòng số 2")
+    const altChoiceM = fold.match(/\b(?:lua\s+chon|phong\s+khac)\s+(?:so\s+|thu\s+)?([1-4]|mot|nhat|hai|nhi|ba|bon|tu)\b/);
+    if (altChoiceM) {
+      const n = Number(altChoiceM[1]) || wordNumMap[altChoiceM[1]] || 0;
+      if (n >= 1 && n <= 4) return `__ORD_${n}__`;
+    }
+    const optChoiceM = fold.match(/\b(?:phuong\s+an|(?:chon|lay|doi\s+sang|xem)\s+(?:cai|phong)\s+(?:so|thu))\s+(?:so\s+|thu\s+)?([1-4]|mot|nhat|hai|nhi|ba|bon|tu)\b/);
+    if (optChoiceM) {
+      const n = Number(optChoiceM[1]) || wordNumMap[optChoiceM[1]] || 0;
+      if (n >= 1 && n <= 4) return `__ORD_${Math.max(0, n - 1)}__`;
+    }
+
+    // 1. Alphanumeric hotel room code like BHCM-R402, BVT-V106, BDN-102, R402, V201 (excluding GD-xxxx booking codes)
+    const alphaCodeM = raw.match(/\b([A-Za-z]{2,6}-[A-Za-z0-9]{2,8}|[RVPH]\d{3,4})\b/);
     if (alphaCodeM && !/^gd-/i.test(alphaCodeM[1])) {
       return alphaCodeM[1].toUpperCase();
     }
 
-    // 2. Spoken or typed room tier/room cue + room number (including Vietnamese STT dot/space splits like "ý ship 2.20" -> Suite 2220)
+    // 2. Spoken or STT-garbled room tier/prefix + 3-4 digits (e.g. "ý ship 2.20" -> 220, "ý vì là bơ với 106" -> 106 -> BVT-V106)
     const cueMatch = fold.match(
-      /(?:^|\b)(?:phong|so\s+phong|ma\s+phong|suite|ship|sip|suyt|xit|suyet|sup|deluxe|di\s+lac|do\s+lac|superior|standard|family|villa|penthouse|(?:y|lay|chon|doi\s+sang|doi\s+qua|chuyen\s+sang)(?:\s+(?:phong|suite|ship|sip|suyt|xit|deluxe))?)\s+(\d{1,2}[.\s]\d{2}|\d{3,4})(?!\s*(?:k\b|nghin|ngan|tr\b|trieu|cu\b|dong|vnd|d\b|nguoi|khach|pax|dem|ngay|thang|nam|sao|gio|phut|%|m2\b|met\b)|\.\d{3}\b|\/\d)/
+      /(?:^|\b)(?:phong|so\s+phong|ma\s+phong|suite|ship|sip|suyt|xit|suyet|sup|deluxe|di\s+lac|do\s+lac|superior|standard|family|villa|vi\s+la|penthouse|bo\s+voi|be\s+ve\s+te|bvt|bdn|bhcm|bhn|(?:y|lay|chon|doi\s+sang|doi\s+qua|chuyen\s+sang)(?:[\s,]+(?:minh\s+la|la|phong|suite|ship|sip|suyt|xit|deluxe|villa|vi\s+la|bo\s+voi))*)\s+(?:[rvph]\s*)?(\d{1,2}[.\s]\d{2}|\d{3,4})(?!\s*(?:k\b|nghin|ngan|tr\b|trieu|cu\b|dong|vnd|d\b|nguoi|khach|pax|dem|ngay|thang|nam|sao|gio|phut|%|m2\b|met\b)|\.\d{3}\b|\/\d)/
     );
     if (cueMatch?.[1]) {
       return cueMatch[1].replace(/[.\s]/g, "");

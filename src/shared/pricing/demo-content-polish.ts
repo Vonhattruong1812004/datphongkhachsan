@@ -825,6 +825,46 @@ export async function syncDemoRoomAndHotelContent() {
         existingNames.add(newName.toLowerCase());
       }
 
+      const isAsciiOnlyAddr =
+        Boolean(rawAddr) &&
+        !/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(rawAddr);
+
+      const polishAsciiAddress = (asciiAddr: string): string => {
+        const lower = asciiAddr.toLowerCase().trim();
+        if (lower.includes("nguyen hue") && lower.includes("ho chi minh")) {
+          return `${68 + (hotel.makhachsan % 9) * 9} Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh`;
+        }
+        if (lower.includes("vo nguyen giap") && lower.includes("da nang")) {
+          return `${88 + (hotel.makhachsan % 11) * 10} Võ Nguyên Giáp, Quận Ngũ Hành Sơn, TP. Đà Nẵng`;
+        }
+        if (lower.includes("tran phu") && lower.includes("nha trang")) {
+          return "78 Trần Phú, Phường Lộc Thọ, TP. Nha Trang, Khánh Hòa";
+        }
+        if (lower.includes("le dai hanh") && lower.includes("da lat")) {
+          return "16 Lê Đại Hành, Phường 3, TP. Đà Lạt, Lâm Đồng";
+        }
+        if (lower.includes("ho tuyen lam") && lower.includes("da lat")) {
+          return "Khu du lịch Hồ Tuyền Lâm, Phường 4, TP. Đà Lạt, Lâm Đồng";
+        }
+        if (lower.includes("tran hung dao") && lower.includes("phu quoc")) {
+          return "118 Trần Hưng Đạo, Dương Đông, TP. Phú Quốc, Kiên Giang";
+        }
+        if (lower.includes("cam chau") && lower.includes("hoi an")) {
+          return "36 Cẩm Châu, TP. Hội An, Quảng Nam";
+        }
+        if (lower.includes("ben ninh kieu") && lower.includes("can tho")) {
+          return `${26 + (hotel.makhachsan % 7) * 6} Hai Bà Trưng, Bến Ninh Kiều, Quận Ninh Kiều, TP. Cần Thơ`;
+        }
+        // Generic "<Place>, <District>, <Province>" ASCII stubs without street numbers -> use authentic accented province street
+        if (profile && !/\d/.test(asciiAddr)) {
+          return isHomestay ? profile.homestayStreet : profile.hotelStreet;
+        }
+        return asciiAddr
+          .split(",")
+          .map((seg) => formatVietnameseLocation(seg.trim()) || seg.trim())
+          .join(", ");
+      };
+
       const needsAddr =
         !rawAddr ||
         /Dữ liệu demo/i.test(rawAddr) ||
@@ -835,7 +875,9 @@ export async function syncDemoRoomAndHotelContent() {
         ? (profile
             ? (isHomestay ? profile.homestayStreet : profile.hotelStreet)
             : `Khu trung tâm ${formatVietnameseLocation(preLoc.city) || "thành phố"}`)
-        : rawAddr;
+        : isAsciiOnlyAddr
+          ? polishAsciiAddress(rawAddr)
+          : rawAddr;
 
       const finalLoc = inferCanonicalLocationFromHotel({
         name: newName,
@@ -920,6 +962,20 @@ export async function syncDemoRoomAndHotelContent() {
         await query(`UPDATE goidulich SET diemkhoihanh = $1 WHERE magoi = $2`, [nextDep, t.magoi]);
       }
     }
+
+    // 1c. Remove cross-island/mainland false landmark links (e.g. Côn Đảo linked to mainland Vũng Tàu 250m, Hà Tiên linked to Phú Quốc)
+    await query(`
+      DELETE FROM khachsan_diadiem ksd
+      USING khachsan ks, diadiemdulich dd
+      WHERE ksd.makhachsan = ks.makhachsan
+        AND ksd.madiadiem = dd.madiadiem
+        AND (
+          (lower(COALESCE(ks.quanhuyen, '')) = 'con dao' AND lower(COALESCE(dd.quanhuyen, '')) <> 'con dao' AND dd.tendiadiem NOT ILIKE '%côn đảo%')
+          OR (lower(COALESCE(ks.quanhuyen, '')) <> 'con dao' AND dd.tendiadiem ILIKE '%côn đảo%')
+          OR (lower(COALESCE(ks.quanhuyen, '')) = 'ha tien' AND dd.tendiadiem ILIKE '%phú quốc%')
+          OR (lower(COALESCE(ks.quanhuyen, '')) = 'phu quoc' AND dd.tendiadiem ILIKE '%hà tiên%')
+        )
+    `).catch(() => undefined);
 
     await query(`
       UPDATE chiphi c

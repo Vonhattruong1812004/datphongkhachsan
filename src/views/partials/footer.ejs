@@ -164,6 +164,7 @@
               </span>
               <span class="floating-assist__voice-label">Bấm nói</span>
             </button>
+            <button class="floating-assist__voice-cancel" type="button" id="floatingAiVoiceCancel" hidden aria-label="Hủy thu âm" title="Dừng và hủy thu âm" style="min-height:36px;padding:0 10px;border-radius:999px;border:1px solid rgba(190,18,60,0.28);background:#fff1f2;color:#be123c;font-size:12px;font-weight:800;cursor:pointer;">✕ Dừng</button>
           </div>
           <meter id="floatingAiVoiceLevel" min="0" max="1" value="0" aria-label="Mức âm thanh micro" hidden></meter>
           <div class="floating-assist__voice-status" id="floatingAiVoiceStatus" role="status" aria-live="polite" hidden></div>
@@ -278,9 +279,48 @@
 
 <script>
   (function registerFloatingAiConcierge() {
-    const HISTORY_KEY = "abc_booking_assistant_history_v5";
+    const HISTORY_KEY = "abc_booking_assistant_history_v6";
     const GUEST_CONTACT_KEY = "bento:guest-contact-v1";
     const OPEN_KEY = "abc_ai_widget_open_v1";
+
+    const CLIENT_LEGACY_HOTEL_MAP = {
+      "bento boutique sai gon": "Rex Hotel Sài Gòn",
+      "bento resort co so 1": "Furama Resort Đà Nẵng",
+      "bento resort cơ sở 1": "Furama Resort Đà Nẵng",
+      "bento resort da nang": "InterContinental Danang Sun Peninsula Resort",
+      "bento resort nha trang": "Amiana Resort Nha Trang",
+      "bento resort da lat": "Ana Mandara Villas Dalat Resort & Spa",
+      "bento resort phu quoc": "JW Marriott Phu Quoc Emerald Bay Resort",
+      "bento riverside can tho": "Ninh Kiều Riverside Hotel Cần Thơ",
+      "bento sky penthouse sai gon": "Park Hyatt Saigon Sky Penthouse",
+      "bento ocean resort da nang": "TIA Wellness Ocean Resort Đà Nẵng",
+      "bento garden homestay hoi an": "An Bàng Garden Homestay Hội An"
+    };
+    function cleanClientHotelLabel(raw) {
+      const s = String(raw || "").trim().replace(/^Bento\s+Demo\s+/i, "Bento ");
+      if (!s) return "";
+      const mapped = CLIENT_LEGACY_HOTEL_MAP[s.toLowerCase()];
+      if (mapped) return mapped;
+      return s.replace(/^Bento\s+/i, "Khách sạn ");
+    }
+    function cleanClientAddressLabel(raw) {
+      return String(raw || "")
+        .trim()
+        .replace(/\bNguyen Hue\b/gi, "Nguyễn Huệ")
+        .replace(/\bQuan (\d+)\b/gi, "Quận $1")
+        .replace(/\bHo Chi Minh\b/gi, "TP. Hồ Chí Minh")
+        .replace(/\bDa Nang\b/gi, "Đà Nẵng")
+        .replace(/\bNha Trang\b/gi, "Nha Trang")
+        .replace(/\bKhanh Hoa\b/gi, "Khánh Hòa")
+        .replace(/\bDa Lat\b/gi, "Đà Lạt")
+        .replace(/\bLam Dong\b/gi, "Lâm Đồng")
+        .replace(/\bPhu Quoc\b/gi, "Phú Quốc")
+        .replace(/\bKien Giang\b/gi, "Kiên Giang")
+        .replace(/\bCan Tho\b/gi, "Cần Thơ")
+        .replace(/\bHoi An\b/gi, "Hội An")
+        .replace(/\bQuang Nam\b/gi, "Quảng Nam")
+        .replace(/\bBa Ria - Vung Tau\b/gi, "Bà Rịa - Vũng Tàu");
+    }
 
     function readGuestContact() {
       try {
@@ -614,10 +654,9 @@
     }
 
     let cancelVoiceInput = () => {};
-    let scheduleDrawerVoiceFollowUp = () => {};
-    let continuousDrawerVoice = false;
 
     function setupVoiceInput() {
+      const voiceCancelBtn = document.getElementById("floatingAiVoiceCancel");
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!voiceButton || !Recognition) {
         if (voiceButton) {
@@ -638,10 +677,8 @@
       let hadVoiceResult = false;
       let voiceHadError = false;
       let userManuallyStopped = false;
-      let isAutoFollowUpSession = false;
-      let autoFollowUpIdleCount = 0;
       let lastDrawerSpeechAt = 0;
-      let requiredDrawerSilenceMs = 1450;
+      let requiredDrawerSilenceMs = 2700;
       let voiceSettleTimer = 0;
       let voiceSubmitTimer = 0;
       let autoFollowUpTimer = 0;
@@ -705,11 +742,11 @@
         voiceButton.setAttribute("aria-pressed", "false");
         voiceButton.title = "Bấm để nói bằng tiếng Việt";
         setVoiceLabel("Bấm nói");
+        if (voiceCancelBtn) voiceCancelBtn.hidden = true;
       }
 
       function reportVoiceError(message, code) {
         voiceHadError = true;
-        continuousDrawerVoice = false;
         setVoiceStatus(message, "risk");
         console.warn("[Bento voice]", code);
       }
@@ -742,7 +779,15 @@
         releaseMicrophone();
         resetButton();
         const spokenText = input.value.trim();
-        if (spokenText && window.bentoVoiceAssistant?.isSpeaking?.() && window.bentoVoiceAssistant?.isEchoOfAssistant?.(spokenText)) {
+        const normSpoken = spokenText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+        // Spoken stop/cancel commands stop the mic cleanly and NEVER get submitted to AI!
+        if (/^(dung|dung lai|dung nghe|thoi|thoi dung|ngung|tat mic|tat micro|huy|im|stop)(\s+(di|nhe|nha|luon))?$/.test(normSpoken)) {
+          input.value = baseText;
+          resizeInput();
+          setVoiceStatus("Đã dừng micro theo yêu cầu của bạn.", "");
+          return;
+        }
+        if (spokenText && window.bentoVoiceAssistant?.isEchoOfAssistant?.(spokenText)) {
           input.value = baseText;
           resizeInput();
           setVoiceStatus("");
@@ -766,10 +811,6 @@
       }
 
       cancelVoiceInput = (opts = {}) => {
-        if (!opts || !opts.keepContinuous) {
-          continuousDrawerVoice = false;
-          autoFollowUpIdleCount = 0;
-        }
         session += 1;
         window.clearTimeout(voiceSubmitTimer);
         const previousPhase = phase;
@@ -777,6 +818,10 @@
         userManuallyStopped = true;
         committedChunks = [];
         liveChunk = "";
+        if (opts && opts.restoreDraft) {
+          input.value = baseText;
+          resizeInput();
+        }
         detachActiveRec();
         releaseMicrophone();
         resetButton();
@@ -785,7 +830,6 @@
 
       function startDrawerRecognition(startOpts = {}) {
         const preserveChunks = Boolean(startOpts.preserveChunks);
-        const isAutoFollowUp = Boolean(startOpts.isAutoFollowUp);
 
         window.clearTimeout(voiceSubmitTimer);
         window.clearTimeout(autoFollowUpTimer);
@@ -796,9 +840,8 @@
           hadVoiceResult = false;
           voiceHadError = false;
           userManuallyStopped = false;
-          baseText = isAutoFollowUp ? "" : input.value.trim();
+          baseText = input.value.trim();
         }
-        isAutoFollowUpSession = isAutoFollowUp;
 
         if (!window.isSecureContext) {
           reportVoiceError("Micro cần HTTPS hoặc địa chỉ localhost/127.0.0.1. Hãy mở đúng địa chỉ để sử dụng.", "UNSAFE_CONTEXT");
@@ -821,15 +864,11 @@
         phase = "starting";
         voiceButton.classList.add("is-listening");
         voiceButton.setAttribute("aria-pressed", "true");
-        voiceButton.title = "Đang nghe · Bấm để gửi ngay hoặc dừng nghe";
+        voiceButton.title = "Đang nghe · Bấm để gửi ngay hoặc bấm ✕ Dừng để hủy";
         setVoiceLabel("Đang nghe");
+        if (voiceCancelBtn) voiceCancelBtn.hidden = false;
         if (!preserveChunks) {
-          setVoiceStatus(
-            isAutoFollowUp
-              ? "🎙️ Đang nghe tiếp câu của bạn… (bấm Đang nghe nếu muốn tắt mic)"
-              : "🎙️ Đang mở micro… Mời bạn nói tiếng Việt tự nhiên",
-            "hot"
-          );
+          setVoiceStatus("🎙️ Đang mở micro… Cứ nói thong thả hết câu (hoặc bấm ✕ Dừng để tắt)", "hot");
         }
 
         const launchNow = () => {
@@ -850,13 +889,12 @@
             openWidget();
             voiceButton.classList.add("is-listening");
             voiceButton.setAttribute("aria-pressed", "true");
-            setVoiceLabel("Đang nghe");
+            setVoiceLabel(hadVoiceResult ? "Gửi ngay" : "Đang nghe");
+            if (voiceCancelBtn) voiceCancelBtn.hidden = false;
             setVoiceStatus(
               hadVoiceResult
-                ? "🎙️ Đang nghe tiếp câu nói của bạn…"
-                : isAutoFollowUp
-                  ? "🎙️ Đang nghe tiếp… (nói ngay “đổi phòng”, “cho địa chỉ”… hoặc bấm Đang nghe để tắt)"
-                  : "🎙️ Đang nghe… (nói tự nhiên, tự gửi khi bạn ngừng nói)",
+                ? "🎙️ Đang nghe tiếp câu của bạn… (bấm “Gửi ngay” để gửi liền, hoặc “✕ Dừng” để hủy)"
+                : "🎙️ Đang nghe… Cứ nói hết câu tự nhiên, khi bạn nghỉ ~3 giây sẽ tự gửi",
               "hot"
             );
             startMeterPulse();
@@ -866,7 +904,7 @@
                 if (activeRec === rec && !hadVoiceResult && phase === "listening") {
                   try { rec.stop(); } catch {}
                 }
-              }, 20000);
+              }, 22000);
             }
           };
 
@@ -877,7 +915,7 @@
             if (hadVoiceResult) {
               lastDrawerSpeechAt = Date.now();
               window.clearTimeout(voiceSettleTimer);
-              voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, Math.max(requiredDrawerSilenceMs, 1900));
+              voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, Math.max(requiredDrawerSilenceMs, 3200));
             }
           };
 
@@ -900,17 +938,23 @@
             if (!combinedSpoken) return;
 
             hadVoiceResult = true;
-            autoFollowUpIdleCount = 0;
+            setVoiceLabel("Gửi ngay");
             input.value = [baseText, combinedSpoken].filter(Boolean).join(" ").trim();
             resizeInput();
             lastDrawerSpeechAt = Date.now();
             const allFinal = results.every((r) => r.isFinal);
             const normTail = combinedSpoken.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
+            const isStopSpoken = /^(dung|dung lai|dung nghe|thoi|thoi dung|ngung|tat mic|tat micro|huy|im|stop)(\s+(di|nhe|nha|luon))?$/.test(normTail);
+            if (isStopSpoken && allFinal) {
+              cancelVoiceInput({ restoreDraft: true });
+              setVoiceStatus("Đã dừng micro theo yêu cầu của bạn.", "");
+              return;
+            }
             const hasDangling =
-              /\b(o|tai|di|den|tu|ngay|thang|cho|len|xuong|thanh|sang|duoi|tren|tam|khoang|them|xoa|voi|va|a|a nham|a quen|so|sdt|cccd|email)\s*$/.test(normTail) ||
-              (/\d/.test(combinedSpoken) && !/\b(phong|suite|ship|suyt|deluxe|phuong an)\s*[\d.\s]+$/i.test(normTail));
-            requiredDrawerSilenceMs = !allFinal ? 2050 : (hasDangling ? 2150 : 1350);
-            setVoiceStatus("🎙️ Đang nghe trọn câu (tự gửi ngay khi bạn ngừng nói)…", "hot");
+              /\b(o|tai|(?:muon|dinh|can|tinh|sap)\s+di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|vi la|y|y la|y minh|y toi|duoi|tren|tam|khoang|gia|them|xoa|bo|voi|va|hoac|a|a nham|a quen|doi|chon|lay|dat|phong|ma|so|phuong an|lua chon|cai|thu|villa|suite|ship|suyt|deluxe|resort|khach san|sdt|cccd|email|bvt|bdn|bhcm)\s*$/.test(normTail) ||
+              /\d/.test(combinedSpoken.slice(-6));
+            requiredDrawerSilenceMs = !allFinal ? 4200 : (hasDangling ? 3800 : 2700);
+            setVoiceStatus("🎙️ Đang nghe trọn câu… (nghỉ nói ~3 giây sẽ tự gửi, hoặc bấm “Gửi ngay” / “✕ Dừng”)", "hot");
             window.clearTimeout(voiceSettleTimer);
             voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, requiredDrawerSilenceMs);
           };
@@ -920,18 +964,6 @@
             if (event.error === "aborted") return;
             if (event.error === "no-speech") {
               if (hadVoiceResult) return;
-              if (isAutoFollowUp && continuousDrawerVoice) {
-                autoFollowUpIdleCount += 1;
-                if (autoFollowUpIdleCount < 2) {
-                  return;
-                }
-                continuousDrawerVoice = false;
-                detachActiveRec();
-                releaseMicrophone();
-                resetButton();
-                setVoiceStatus("Micro tạm nghỉ do chưa nghe câu tiếp theo. Bấm “Bấm nói” khi cần nói tiếp.", "");
-                return;
-              }
               reportVoiceError("Chưa nghe thấy giọng nói từ micro. Hãy nói gần micro hơn hoặc bấm “Bấm nói” thử lại.", "no-speech");
               detachActiveRec();
               releaseMicrophone();
@@ -961,25 +993,16 @@
                 liveChunk = "";
               }
               const remaining = requiredDrawerSilenceMs - (Date.now() - lastDrawerSpeechAt);
-              if (remaining > 180) {
+              if (remaining > 220) {
                 window.clearTimeout(voiceSettleTimer);
                 voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, remaining);
                 autoFollowUpTimer = window.setTimeout(() => {
                   if (!userManuallyStopped && !voiceHadError && !drawer.hidden) {
-                    startDrawerRecognition({ preserveChunks: true, isAutoFollowUp });
+                    startDrawerRecognition({ preserveChunks: true });
                   }
-                }, 60);
+                }, 80);
                 return;
               }
-            }
-
-            if (!hadVoiceResult && isAutoFollowUp && continuousDrawerVoice && !userManuallyStopped && !voiceHadError && autoFollowUpIdleCount < 2 && !drawer.hidden) {
-              autoFollowUpTimer = window.setTimeout(() => {
-                if (continuousDrawerVoice && !drawer.hidden) {
-                  startDrawerRecognition({ isAutoFollowUp: true });
-                }
-              }, 200);
-              return;
             }
 
             finalizeSpokenDrawerSubmission();
@@ -996,52 +1019,33 @@
         };
 
         if (wasSpeaking && !preserveChunks) {
-          window.setTimeout(launchNow, 240);
+          window.setTimeout(launchNow, 300);
         } else {
           launchNow();
         }
       }
 
-      scheduleDrawerVoiceFollowUp = () => {
-        window.clearTimeout(autoFollowUpTimer);
-        if (!continuousDrawerVoice || !voiceAuto?.checked || drawer.hidden || window.bentoVoiceAssistant?.isActive?.()) {
-          return;
-        }
-        autoFollowUpTimer = window.setTimeout(() => {
-          if (!continuousDrawerVoice || !voiceAuto?.checked || drawer.hidden || window.bentoVoiceAssistant?.isActive?.()) {
-            return;
-          }
-          if (phase !== "idle" || document.activeElement === input && input.value.trim().length > 0) {
-            return;
-          }
-          startDrawerRecognition({ isAutoFollowUp: true });
-        }, 380);
-      };
+      voiceCancelBtn?.addEventListener("click", () => {
+        cancelVoiceInput({ restoreDraft: true });
+        setVoiceStatus("Đã dừng micro.", "");
+      });
 
       voiceButton.addEventListener("click", () => {
         if (phase === "listening" || phase === "starting" || activeRec) {
           if (hadVoiceResult && input.value.trim().length >= 2) {
             finishDrawerVoiceTurn();
           } else {
-            cancelVoiceInput({ keepContinuous: false });
+            cancelVoiceInput({ restoreDraft: true });
             setVoiceStatus("Đã tắt micro. Bấm “Bấm nói” khi bạn muốn nói tiếp.", "");
           }
           return;
         }
-        continuousDrawerVoice = Boolean(voiceAuto?.checked);
-        autoFollowUpIdleCount = 0;
-        startDrawerRecognition({ isAutoFollowUp: false });
+        startDrawerRecognition({ preserveChunks: false });
       });
 
-      input.addEventListener("keydown", (ev) => {
-        if (isAutoFollowUpSession && !hadVoiceResult && phase === "listening" && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
-          cancelVoiceInput({ keepContinuous: false });
-        }
-      });
-
-      window.addEventListener("pagehide", () => cancelVoiceInput({ keepContinuous: false }));
+      window.addEventListener("pagehide", () => cancelVoiceInput({ restoreDraft: false }));
       document.addEventListener("visibilitychange", () => {
-        if (document.hidden) cancelVoiceInput({ keepContinuous: false });
+        if (document.hidden) cancelVoiceInput({ restoreDraft: false });
       });
     }
 
@@ -1207,9 +1211,9 @@
         const question = !hasDates ? "Bạn muốn nhận và trả phòng ngày nào?"
           : !Number(filters.so_khach) ? "Bạn đi mấy người?"
           : !(Number(filters.gia_den) || Number(filters.gia_goi_y)) ? "Ngân sách mỗi đêm của bạn khoảng bao nhiêu?" : "";
-        const topHotelLabel = top.khachSanDisplay || top.khachSan || "Khách sạn gợi ý";
-        const topCityLabel = top.tinhThanhDisplay || top.tinhThanh || "";
-        const topAddrLabel = top.diaChiDisplay || top.diaChi || [top.quanHuyen, topCityLabel].filter(Boolean).join(", ");
+        const topHotelLabel = cleanClientHotelLabel(top.khachSanDisplay || top.khachSan) || "Khách sạn gợi ý";
+        const topCityLabel = cleanClientAddressLabel(top.tinhThanhDisplay || top.tinhThanh || "");
+        const topAddrLabel = cleanClientAddressLabel(top.diaChiDisplay || top.diaChi || [top.quanHuyen, topCityLabel].filter(Boolean).join(", "));
         return `<div class="floating-assist__message floating-assist__message--assistant">
           ${payload.reply_intro ? `<p>${escapeHtml(payload.reply_intro)}</p>` : ""}
           <h4>Phòng ${escapeHtml(top.soPhong)} (${escapeHtml(top.loaiPhong || "Phòng")}) · ${escapeHtml(topHotelLabel)}</h4>
@@ -1228,15 +1232,15 @@
           <details class="floating-assist__response-details" ${payload.recommendations?.decision_profile?.refinementIntent || alternatives.length ? "open" : ""}><summary>Lý do gợi ý & lựa chọn khác (${alternatives.slice(0, 3).length} phòng khác)</summary>
             ${reasons.length ? `<ul>${reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
             ${risks.length ? `<p>${escapeHtml(risks.join(" "))}</p>` : ""}
-            ${alternatives.slice(0, 3).map(room => {
-              const altHotel = room.khachSanDisplay || room.khachSan || "Khách sạn";
-              const altAddr = room.diaChiDisplay || room.diaChi || room.tinhThanhDisplay || room.tinhThanh || "";
+            ${alternatives.slice(0, 3).map((room, altIdx) => {
+              const altHotel = cleanClientHotelLabel(room.khachSanDisplay || room.khachSan) || "Khách sạn";
+              const altAddr = cleanClientAddressLabel(room.diaChiDisplay || room.diaChi || room.tinhThanhDisplay || room.tinhThanh || "");
               return `<div style="padding:8px 0;border-top:1px dashed rgba(15,36,66,0.12);">
-                <a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}"><strong>Phòng ${escapeHtml(room.soPhong)} (${escapeHtml(room.loaiPhong || "Phòng")})</strong> · ${escapeHtml(altHotel)}</a>
+                <a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}"><strong>Lựa chọn ${altIdx + 1} · Phòng ${escapeHtml(room.soPhong)} (${escapeHtml(room.loaiPhong || "Phòng")})</strong> · ${escapeHtml(altHotel)}</a>
                 ${altAddr ? `<div style="font-size:12px;color:#52657b;margin-top:2px;">📍 ${escapeHtml(altAddr)}</div>` : ""}
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
                   <strong>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</strong>
-                  <button type="button" class="floating-assist__starter" style="min-height:26px;padding:3px 9px;font-size:11.5px;" data-ai-starter="${escapeHtml(`Đổi sang phòng ${room.soPhong}`)}">Chọn phòng ${escapeHtml(room.soPhong)}</button>
+                  <button type="button" class="floating-assist__starter" style="min-height:26px;padding:3px 9px;font-size:11.5px;" data-ai-starter="${escapeHtml(`Đổi sang phòng ${room.soPhong}`)}">Chọn #${altIdx + 1} (${escapeHtml(room.soPhong)})</button>
                 </div>
               </div>`;
             }).join("")}
@@ -1572,9 +1576,6 @@
         } catch {}
         const finalPayload = { ...json.data, location_issue: locationIssue };
         pushHistory({ role: "assistant", payload: finalPayload });
-        if (fromVoice && myReqSeq === activeRequestSeq) {
-          scheduleDrawerVoiceFollowUp();
-        }
         return finalPayload;
       } catch (error) {
         if (myReqSeq !== activeRequestSeq) {
@@ -2365,6 +2366,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant16" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant17" defer></script><% } %>
 </body>
 </html>
