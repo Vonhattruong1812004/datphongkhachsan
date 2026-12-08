@@ -3,6 +3,7 @@ import { logger } from "../../config/logger";
 import { bookingRegions, normalizeRegion } from "../location/booking-regions";
 import { roomImageCatalog } from "../media/room-image-catalog";
 import { buildVividRoomDescription } from "./demo-content-polish";
+import { resolveRealisticHotelName } from "../utils/realistic-hotel-names";
 
 interface LandmarkSeed {
   slug: string;
@@ -434,8 +435,17 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
       hotelByName.set(String(h.tenkhachsan || "").trim().toLowerCase(), h.makhachsan);
     }
 
+    const roomOwnerRes = await cQuery<{ sophong: string; makhachsan: number }>(
+      `SELECT UPPER(TRIM(sophong)) AS sophong, makhachsan FROM phong WHERE sophong LIKE 'B%-%'`
+    );
+    const hotelByRoomCode = new Map<string, number>();
+    for (const r of roomOwnerRes.rows) {
+      hotelByRoomCode.set(r.sophong, r.makhachsan);
+    }
+
     const ensureHotel = async (params: {
       name: string;
+      anchorRoomCode?: string;
       city: string;
       district: string;
       address: string;
@@ -445,8 +455,20 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
       email: string;
       stayCode: string;
     }): Promise<number> => {
-      const key = params.name.trim().toLowerCase();
-      const found = hotelByName.get(key);
+      const realisticName = resolveRealisticHotelName(params.name, {
+        city: params.city,
+        district: params.district
+      });
+      if (params.anchorRoomCode) {
+        const ownerId = hotelByRoomCode.get(params.anchorRoomCode.trim().toUpperCase());
+        if (ownerId) {
+          hotelByName.set(realisticName.trim().toLowerCase(), ownerId);
+          return ownerId;
+        }
+      }
+      const key = realisticName.trim().toLowerCase();
+      const legacyKey = params.name.trim().toLowerCase();
+      const found = hotelByName.get(key) ?? hotelByName.get(legacyKey);
       if (found) return found;
 
       const inserted = await cQuery<{ makhachsan: number }>(
@@ -455,7 +477,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'HoatDong', NOW(), $9)
          RETURNING makhachsan`,
         [
-          params.name,
+          realisticName,
           params.city,
           params.district,
           params.address,
@@ -538,6 +560,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
 
       const resortId = await ensureHotel({
         name: hub.resortName,
+        anchorRoomCode: `B${hub.code}-${RESORT_TEMPLATES[0].suffix}`,
         city: canonicalCity,
         district: hub.district,
         address: hub.resortAddress,
@@ -567,6 +590,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
 
       const villaId = await ensureHotel({
         name: hub.villaName,
+        anchorRoomCode: `B${hub.code}-${VILLA_TEMPLATES[0].suffix}`,
         city: canonicalCity,
         district: hub.district,
         address: hub.villaAddress,
@@ -596,6 +620,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
 
       const penthouseId = await ensureHotel({
         name: hub.penthouseName,
+        anchorRoomCode: `B${hub.code}-${PENTHOUSE_TEMPLATES[0].suffix}`,
         city: canonicalCity,
         district: hub.district,
         address: hub.penthouseAddress,
@@ -625,6 +650,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
 
       const heritageId = await ensureHotel({
         name: hub.heritageName,
+        anchorRoomCode: `B${hub.code}-${HERITAGE_TEMPLATES[0].suffix}`,
         city: canonicalCity,
         district: hub.district,
         address: hub.heritageAddress,
@@ -680,6 +706,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
 
       const regResortId = await ensureHotel({
         name: `Bento ${canonicalCity} Grand Resort & Suites`,
+        anchorRoomCode: `B${regCode}-${REGIONAL_TEMPLATES[0].suffix}`,
         city: canonicalCity,
         district,
         address,
@@ -735,7 +762,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
         vido = CASE
           -- Ha Noi: Ho Guom water -> Hang Trong / Ly Thuong Kiet land; Tay Ho -> Quang An peninsula land
           WHEN makhachsan = 144 THEN 21.0289
-          WHEN tenkhachsan ILIKE '%West Lake%' OR tenkhachsan ILIKE '%Hồ Tây%' THEN 21.0642
+          WHEN tenkhachsan ILIKE '%West Lake%' OR tenkhachsan ILIKE '%Westlake%' OR tenkhachsan ILIKE '%Hồ Tây%' THEN 21.0642
           -- Ho Chi Minh: Thao Dien Villas -> real Thao Dien land; Q1 riverfront -> Ton Duc Thang land
           WHEN tenkhachsan ILIKE '%Thảo Điền%' THEN 10.8118
           WHEN tinhthanh ILIKE '%Ho Chi Minh%' AND kinhdo > 106.7052 AND vido BETWEEN 10.770 AND 10.782 THEN vido
@@ -764,7 +791,7 @@ export async function ensureRichAiDemoInventory(forceFullCheck = false): Promise
         END,
         kinhdo = CASE
           WHEN makhachsan = 144 THEN 105.8504
-          WHEN tenkhachsan ILIKE '%West Lake%' THEN 105.8246
+          WHEN tenkhachsan ILIKE '%West Lake%' OR tenkhachsan ILIKE '%Westlake%' THEN 105.8246
           WHEN tenkhachsan ILIKE '%Hồ Tây%' THEN 105.8268
           WHEN tenkhachsan ILIKE '%Thảo Điền%' THEN 106.7315
           WHEN tinhthanh ILIKE '%Ho Chi Minh%' AND kinhdo > 106.7052 AND vido BETWEEN 10.770 AND 10.782 THEN 106.7048

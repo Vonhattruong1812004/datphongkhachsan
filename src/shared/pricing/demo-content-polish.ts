@@ -7,6 +7,7 @@ import {
   formatVietnameseStayType,
   formatVietnameseViewType
 } from "../utils/vi-location";
+import { resolveRealisticHotelName } from "../utils/realistic-hotel-names";
 
 interface ProvinceProfile {
   cityVi: string;
@@ -781,23 +782,30 @@ export async function syncDemoRoomAndHotelContent() {
         /homestay/i.test(String(hotel.tenkhachsan || ""));
 
       let newName = String(hotel.tenkhachsan || "").trim();
-      if (/^Bento Demo\s+/i.test(newName)) {
-        const cleanCity = String(hotel.tinhthanh || "").trim() || profile?.cityVi || "Central";
-        const candidatePrimary = isHomestay
-          ? `Bento ${cleanCity} Garden Homestay`
-          : `Bento ${cleanCity} Boutique Hotel`;
-        const candidateFallback = isHomestay
-          ? `Bento Cozy Homestay ${cleanCity}`
-          : `Bento Central Hotel ${cleanCity}`;
+      if (/\bBento\b/i.test(newName)) {
+        const realisticBase = resolveRealisticHotelName(newName, {
+          city: hotel.tinhthanh,
+          district: hotel.quanhuyen,
+          hotelId: hotel.makhachsan
+        });
 
         existingNames.delete(newName.toLowerCase());
-        if (!existingNames.has(candidatePrimary.toLowerCase())) {
-          newName = candidatePrimary;
-        } else if (!existingNames.has(candidateFallback.toLowerCase())) {
-          newName = candidateFallback;
-        } else {
-          newName = `${candidatePrimary} #${hotel.makhachsan}`;
+        let candidate = realisticBase;
+        if (existingNames.has(candidate.toLowerCase())) {
+          const streetPart = String(hotel.diachi || "")
+            .split(",")[0]
+            ?.replace(/^\d+[A-Za-z\/-]*\s*/, "")
+            .trim();
+          const streetVi = formatVietnameseLocation(streetPart);
+          const withStreet =
+            streetVi && !candidate.toLowerCase().includes(streetVi.toLowerCase())
+              ? `${candidate} (${streetVi})`
+              : `${candidate} – Cơ sở 2`;
+          candidate = !existingNames.has(withStreet.toLowerCase())
+            ? withStreet
+            : `${candidate} (${formatVietnameseLocation(hotel.quanhuyen || hotel.tinhthanh || "Trung tâm")} ${hotel.makhachsan})`;
         }
+        newName = candidate;
         existingNames.add(newName.toLowerCase());
       }
 

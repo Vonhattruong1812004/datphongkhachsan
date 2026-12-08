@@ -1,3 +1,5 @@
+import { resolveRealisticHotelName } from "./realistic-hotel-names";
+
 const PROVINCE_AND_PLACE_MAP: Record<string, string> = {
   "an giang": "An Giang",
   "ba ria - vung tau": "Bà Rịa - Vũng Tàu",
@@ -306,7 +308,7 @@ export function formatVietnameseLocation(raw: string | null | undefined): string
 export function formatVietnameseHotelName(raw: string | null | undefined): string {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return "";
-  let formatted = trimmed.replace(/^Bento\s+Demo\s+/i, "Bento ");
+  let formatted = resolveRealisticHotelName(trimmed);
   for (const [pattern, replacement] of PHRASE_REPLACEMENTS) {
     formatted = formatted.replace(pattern, replacement);
   }

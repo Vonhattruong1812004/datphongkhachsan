@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildRoomFieldAnswer, detectRequestedRoomFields, type RoomFieldData } from "./room-field-qa";
+import { formatVietnameseHotelName } from "../../../shared/utils/vi-location";
 
 const sampleRoom: RoomFieldData = {
   id: 2060,
@@ -74,4 +75,11 @@ test("buildRoomFieldAnswer returns exact database values for single and multiple
   assert.match(multiAns.body, /Giường đôi cỡ lớn \(King\)/);
   assert.match(multiAns.body, /tối đa 10 khách/);
   assert.equal(multiAns.bullets.length, 3);
+});
+
+test("formatVietnameseHotelName maps legacy Bento hotel names to realistic Vietnamese hospitality brands", () => {
+  assert.equal(formatVietnameseHotelName("Bento Boutique Sai Gon"), "Rex Hotel Sài Gòn");
+  assert.equal(formatVietnameseHotelName("Bento Nghinh Phong & Hồ Tràm Pool Villas"), "Meliá Hồ Tràm & Nghinh Phong Villas");
+  assert.equal(formatVietnameseHotelName("Bento Mỹ Khê Ocean Resort & Spa Đà Nẵng"), "Hyatt Regency Danang Resort & Spa");
+  assert.ok(!/\bbento\b/i.test(formatVietnameseHotelName("Bento Bac Ninh Boutique Hotel")));
 });
