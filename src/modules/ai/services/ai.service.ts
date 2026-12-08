@@ -980,21 +980,32 @@ export class AIService {
         };
       }
       else {
-        // Low-confidence fallback: give user a clear example based on message length
+        const hasActiveRoomContext = Boolean(hasPriorBookingSlots || input.dialogue_context?.last_room_id);
         const wordCount = input.message.trim().split(/\s+/).length;
-        const clarifyBody = wordCount <= 3
-          ? "Bạn có thể nói thêm không? Ví dụ: \"Tìm phòng Đà Nẵng 2 đêm cho 2 người\" hoặc \"Gợi ý nơi đi biển tháng 12\"."
-          : "Mình chưa rõ bạn muốn hỏi điều gì. Bạn cần tìm phòng, gợi ý điểm đến hay thông tin tham quan?";
+        const clarifyBody = hasActiveRoomContext
+          ? "Mình nghe chưa trọn câu vừa rồi. Với phòng đang gợi ý, bạn muốn đổi phòng khác, hỏi giá/địa chỉ, chỉnh ngày ở – số người, hay đặt ngay?"
+          : wordCount <= 3
+            ? "Bạn muốn tìm phòng ở tỉnh/thành nào và đi mấy người? (Ví dụ: \"Tìm phòng Đà Nẵng 2 đêm cho 2 người\" hoặc \"Tìm phòng Vũng Tàu\")."
+            : "Bạn cho mình biết điểm đến muốn nghỉ (VD: Đà Nẵng, Phú Quốc, Vũng Tàu, Đà Lạt) và số người đi để mình lọc phòng trống phù hợp ngay nhé!";
         return {
           message: input.message, intent: "conversation", conversation_kind: "clarification", requires_location: false,
-          answer: { title: "", body: clarifyBody, bullets: ["Điểm đến bạn muốn đến?", "Chuyến đi bao nhiêu người?", "Ngân sách mỗi đêm?"] },
+          answer: {
+            title: "",
+            body: clarifyBody,
+            bullets: hasActiveRoomContext
+              ? ["Nói “Đổi phòng khác” hoặc “Rẻ hơn”", "Nói “Cho tôi địa chỉ” hoặc “Đặt ngay”"]
+              : ["Điểm đến bạn muốn đến?", "Chuyến đi bao nhiêu người?", "Ngân sách mỗi đêm?"]
+          },
           extracted_filters: input.filters ?? {},
           dialogue_context: {
-            topic: "clarification",
+            topic: hasActiveRoomContext ? "booking" : "clarification",
             last_room_id: input.dialogue_context?.last_room_id ?? null,
             excluded_room_ids: input.dialogue_context?.excluded_room_ids ?? []
           },
-          recommendations: null, context_cards: [], quick_actions: [], follow_up_prompts: ["Tìm phòng Đà Nẵng", "Gợi ý biển đẹp tháng 12", "Phòng 2 người dưới 1 triệu"]
+          recommendations: null, context_cards: [], quick_actions: [],
+          follow_up_prompts: hasActiveRoomContext
+            ? ["Đổi phòng khác", "Rẻ hơn", "Cho tôi địa chỉ"]
+            : ["Tìm phòng Đà Nẵng", "Gợi ý biển đẹp tháng 12", "Phòng 2 người dưới 1 triệu"]
         };
       }
     }
@@ -1778,13 +1789,13 @@ export class AIService {
       filters.so_khach = parseExtendedSpokenCount(verbFirstGuestMatch[1]);
     } else if (guestMatch && parseExtendedSpokenCount(guestMatch[1]) > 0) {
       filters.so_khach = parseExtendedSpokenCount(guestMatch[1]);
-    } else if (/\b(di mot minh|di 1 minh|o mot minh|o 1 minh|doc hanh|cong tac mot minh|cong tac 1 minh)\b/.test(normalizedText)) {
+    } else if (/\b(di mot minh|di 1 minh|o mot minh|o 1 minh|mot minh|1 minh|doc hanh|cong tac mot minh|cong tac 1 minh)\b/.test(normalizedText)) {
       filters.so_khach = 1;
     } else if (/\b(dan|dua|cung)\s+(?:bo me|ba ma|ong ba)\b/.test(normalizedText)) {
       filters.so_khach = 3;
     } else if (/\bcho\s+(?:bo me|ba ma|ong ba)\b/.test(normalizedText)) {
       filters.so_khach = 2;
-    } else if (/(cap doi|couple|trang mat|honeymoon|hai vo chong|2 vo chong|vo chong minh|nguoi yeu|ban gai|ban trai|ba xa|ong xa|nua kia|crush|hen ho|ky niem ngay cuoi)/.test(normalizedText)) {
+    } else if (/(cap doi|couple|trang mat|honeymoon|hai vo chong|2 vo chong|vo chong minh|vo chong toi|hai dua|2 dua|nguoi yeu|ban gai|ban trai|ba xa|ong xa|nua kia|crush|hen ho|ky niem ngay cuoi)/.test(normalizedText)) {
       filters.so_khach = 2;
     } else if (/(gia dinh|family|co tre em|có trẻ em|em be|bo me|phu huynh|ong ba lon tuoi|nguoi lon tuoi|nguoi gia)/.test(normalizedText)) {
       filters.so_khach = 4;
@@ -2146,15 +2157,15 @@ export class AIService {
     const text = this.normalizeForAi(message);
     if (!hasContext) return null;
 
-    if (/(re hon|rẻ hơn|thap hon|thấp hơn|gia thap|giá thấp|re nhat|rẻ nhất|thap nhat|thấp nhất|mem hon|mềm hơn|tiet kiem hon|tiết kiệm hơn|gia tot hon|giá tốt hơn|it tien hon|ít tiền hơn|binh dan hon|bình dân hơn|giam xuong|giảm xuống)/.test(text)) {
+    if (/(re hon|rẻ hơn|thap hon|thấp hơn|gia thap|giá thấp|gia re|giá rẻ|gia mem|giá mềm|re nhat|rẻ nhất|thap nhat|thấp nhất|mem hon|mềm hơn|tiet kiem|tiết kiệm|gia tot hon|giá tốt hơn|it tien|ít tiền|binh dan|bình dân|giam xuong|giảm xuống)/.test(text)) {
       return "Tìm phương án tiết kiệm hơn từ nhu cầu trước";
     }
 
-    if (/(cao cap hon|cao cấp hơn|cao hon|cao hơn|dat hon|đắt hơn|sang hon|sang hơn|vip hon|vip hơn|tot hon|tốt hơn|xin hon|xịn hơn)/.test(text)) {
+    if (/(cao cap|cao cấp|cao hon|cao hơn|dat hon|đắt hơn|sang hon|sang hơn|sang trong|vip hon|vip hơn|tot hon|tốt hơn|xin hon|xịn hơn)/.test(text)) {
       return "Nâng cấp chất lượng phòng từ nhu cầu trước";
     }
 
-    if (/(gan hon|gần hơn|sat hon|sát hơn|sat bien|sát biển|gan bien hon|gần biển hơn|gan trung tam hon|gần trung tâm hơn)/.test(text)) {
+    if (/(gan hon|gần hơn|sat hon|sát hơn|sat bien|sát biển|gan bien|gần biển|gan trung tam|gần trung tâm)/.test(text)) {
       return "Ưu tiên vị trí gần hơn từ nhu cầu trước";
     }
 
@@ -2162,8 +2173,12 @@ export class AIService {
       return "Đổi thời gian hoặc quy mô lưu trú từ nhu cầu trước";
     }
 
-    if (/(rong hon|rộng hơn|family|gia dinh|gia đình|tre em|trẻ em)/.test(text)) {
+    if (/(rong hon|rộng hơn|rong rai|thoang mat|yen tinh|family|gia dinh|gia đình|tre em|trẻ em)/.test(text)) {
       return "Ưu tiên phòng rộng hơn hoặc phù hợp gia đình";
+    }
+
+    if (/(so sanh|khac nhau|vi sao|tai sao|ly do|tot nhat|dat ngay|dat luon|chot luon|chot cai nay|lay cai nay|chon cai nay|dat cai nay|ung cai nay|xem chi tiet|mo chi tiet|xem hinh|xem anh)/.test(text)) {
+      return "Xem chi tiết, so sánh hoặc chốt phương án phòng đang gợi ý";
     }
 
     if (/(khong can|bo|bỏ|khỏi|khong uu tien|không ưu tiên)/.test(text)) {
@@ -2275,7 +2290,7 @@ export class AIService {
     if (/(doi tac|dang co so|dang khach san|dang phong|chu khach san|dai ly|hop tac|kenh ban phong)/.test(text)) return "partner";
     if (/(gan toi|vi tri|ban do|map|khoang cach|duong di|gan dia diem|gan trung tam)/.test(text)) return "location";
     if (/(di|tim|can|muon).*(\d+)\s*(nguoi|khach|pax)/.test(text)) return "booking";
-    if (/\b(phong|hotel|khach san|resort|homestay|penthouse|villa|luu tru|dat phong|gia|view|giuong)\b/.test(text)) return "booking";
+    if (/\b(phong|hotel|khach san|resort|homestay|penthouse|villa|luu tru|cho nghi|cho o|nghi duong|dat phong|gia|view|giuong)\b/.test(text)) return "booking";
     if (this.findDestinationInsight(message)) return "location";
 
     return "general";
@@ -4494,13 +4509,18 @@ export class AIService {
       mot: 1, nhat: 1, hai: 2, nhi: 2, ba: 3, bon: 4, tu: 4
     };
 
-    // 0. Spoken ordinal selection ("lựa chọn 1 / 2 / 3", "phương án 2", "cái thứ 2", "chọn phòng số 2")
-    const altChoiceM = fold.match(/\b(?:lua\s+chon|phong\s+khac)\s+(?:so\s+|thu\s+)?([1-4]|mot|nhat|hai|nhi|ba|bon|tu)\b/);
+    // 0. Spoken ordinal selection ("lựa chọn 1 / 2 / 3", "phương án 2", "cái số 2", "cái thứ hai", "phòng số 2", "cái đầu tiên")
+    if (/\b(?:cai|phong|phuong\s+an)\s+dau\s+tien\b/.test(fold)) {
+      return "__ORD_0__";
+    }
+    const altChoiceM = fold.match(/\b(?:lua\s+chon|phong\s+khac)\s*(?:so\s+|thu\s+)?([1-4]|mot|nhat|hai|nhi|ba|bon|tu)\b/);
     if (altChoiceM) {
       const n = Number(altChoiceM[1]) || wordNumMap[altChoiceM[1]] || 0;
       if (n >= 1 && n <= 4) return `__ORD_${n}__`;
     }
-    const optChoiceM = fold.match(/\b(?:phuong\s+an|(?:chon|lay|doi\s+sang|xem)\s+(?:cai|phong)\s+(?:so|thu))\s+(?:so\s+|thu\s+)?([1-4]|mot|nhat|hai|nhi|ba|bon|tu)\b/);
+    const optChoiceM = fold.match(
+      /\b(?:phuong\s+an\s*(?:so\s+|thu\s+)?|(?:(?:chon|lay|doi\s+sang|xem|dat)\s+)?(?:cai|phong)\s+(?:so\s+|thu\s+)|(?:chon|lay|doi\s+sang)\s+(?:cai|so)\s+)([1-4]|mot|nhat|hai|nhi|ba|bon|tu)\b/
+    );
     if (optChoiceM) {
       const n = Number(optChoiceM[1]) || wordNumMap[optChoiceM[1]] || 0;
       if (n >= 1 && n <= 4) return `__ORD_${Math.max(0, n - 1)}__`;

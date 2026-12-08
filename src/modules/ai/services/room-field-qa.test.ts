@@ -230,6 +230,16 @@ test("AIService separates Vũng Tàu mainland from Côn Đảo island and parses
   assert.equal(internals.extractRequestedRoomCode("chọn lựa chọn 1"), "__ORD_1__");
   assert.equal(internals.extractRequestedRoomCode("đổi sang lựa chọn 2"), "__ORD_2__");
   assert.equal(internals.extractRequestedRoomCode("chọn phương án 2"), "__ORD_1__");
+  assert.equal(internals.extractRequestedRoomCode("cái số 2"), "__ORD_1__");
+  assert.equal(internals.extractRequestedRoomCode("cái thứ hai"), "__ORD_1__");
+  assert.equal(internals.extractRequestedRoomCode("phòng số 3"), "__ORD_2__");
+  assert.equal(internals.extractRequestedRoomCode("cái đầu tiên"), "__ORD_0__");
   assert.equal(internals.extractRequestedRoomCode("ý vì là bơ với 106"), "106");
   assert.equal(internals.extractRequestedRoomCode("vì là 201"), "201");
+
+  // Natural spoken questions never fall into "chưa rõ"
+  assert.deepEqual(detectRequestedRoomFields("bao nhiêu tiền"), ["price"]);
+  assert.deepEqual(detectRequestedRoomFields("giá sao"), ["price"]);
+  assert.deepEqual(detectRequestedRoomFields("phòng rộng không"), ["area"]);
+  assert.deepEqual(detectRequestedRoomFields("còn chỗ không"), ["status"]);
 });

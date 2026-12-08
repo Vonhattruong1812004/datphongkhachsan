@@ -34,10 +34,16 @@ export function conversationalReply(message: string, filters: Partial<SearchBook
 
   // Match whole conversational turns so greetings never swallow booking instructions.
   if (/^(hi+|hello+|hey|xin chao|chao)( (ban|bento|tro ly|tro ly dat phong|oi|nhe|nha|a|there))*$/.test(text)
-    || /^(alo+|bento oi|tro ly oi|tro ly dat phong oi|ban oi|co ai (o day )?khong|ban co do khong)$/.test(text)) {
+    || /^(alo+(?:\s+alo+)*|bento oi|tro ly oi|tro ly dat phong oi|ban oi|co ai (o day )?khong|ban co do khong)$/.test(text)) {
     return { kind: "greeting", text: hasContext
       ? "Chào bạn, mình đây! Bạn muốn tiếp tục tìm phòng hay cần mình giúp việc gì khác?"
       : "Chào bạn! Mình là Trợ lý đặt phòng của bạn. Hôm nay mình có thể giúp gì cho bạn?", suggestions: hasContext ? [] : suggestions };
+  }
+  if (/^(?:alo+\s+)?(?:ban\s+|em\s+|tro\s+ly\s+)?(?:co\s+)?(?:nghe\s+(?:ro|thay|duoc|toi\s+noi|minh\s+noi)|hieu\s+(?:tieng\s+viet|toi\s+noi|minh\s+noi))(?:\s+(?:gi|ro|duoc))?\s*(?:khong|ko|chua)?$/.test(text)
+    || /^(?:test\s+mic|thu\s+mic|alo\s*1\s*2\s*3)$/.test(text)) {
+    return { kind: "greeting", text: hasContext
+      ? "Mình là Trợ lý đặt phòng, đang nghe rất rõ! Bạn muốn mình giúp tiếp tục chọn phòng đang xem hay đổi tiêu chí nào?"
+      : "Mình là Trợ lý đặt phòng, đang nghe bạn rất rõ! Hôm nay mình có thể giúp bạn tìm phòng ở đâu?", suggestions: hasContext ? [] : suggestions };
   }
   if (/^(cam on|thanks|thank you|thank u|thankyou|tks|thank|cam on nhieu)( (ban|bento|tro ly|nhe|nha|nhieu|rat nhieu|a|lam))*$/.test(text)) {
     return { kind: "thanks", text: "Không có gì đâu! Cần mình giúp thêm điều gì, bạn cứ nhắn nhé.", suggestions: [] };
@@ -48,14 +54,14 @@ export function conversationalReply(message: string, filters: Partial<SearchBook
   if (new RegExp(`^${greetPrefix}(ban la ai|ban ten (la )?gi|ten ban la gi|ten gi|ai day|who are you|ban la (ai|bot|nguoi that|tro ly gi) (a|ha|khong)|ban co phai (la )?(ai|bot|nguoi that) khong)(?:\\s+(?:vay|the|nhi|a|ha))?$`).test(text)) {
     return { kind: "identity", text: "Mình là Trợ lý đặt phòng hỗ trợ tư vấn du lịch và chọn phòng. Mình có thể giúp bạn tìm phòng, so sánh lựa chọn và giải đáp về đặt phòng. Bạn đang cần gì nè?", suggestions };
   }
-  if (new RegExp(`^${greetPrefix}(ban (co the )?(giup (duoc )?gi|lam (duoc )?(nhung )?gi|ho tro gi)|giup (toi|minh)( voi)?|help( me)?|toi can (duoc )?(giup do|ho tro|tu van)|tu van (giup toi|giup minh)|cho (toi|minh) hoi( chut)?|hoi chut)(?:\\s+(?:vay|the|nhi|nhe|a))?$`).test(text)) {
-    return { kind: "help", text: "Mình đây! Bạn cần tìm chỗ nghỉ, chọn điểm đi chơi hay hỏi về đặt phòng?", suggestions };
+  if (new RegExp(`^${greetPrefix}(ban (co the )?(giup (duoc )?gi|lam (duoc )?(nhung )?gi|ho tro gi)|giup (toi|minh)( voi)?|help( me)?|toi can (duoc )?(giup do|ho tro|tu van)|tu van( (giup|cho) (toi|minh))?( (di|nhe|voi))?|goi y( (giup|cho) (toi|minh))?( (di|nhe|voi))?|cho (toi|minh) hoi( chut)?|hoi chut)(?:\\s+(?:vay|the|nhi|nhe|a|di))?$`).test(text)) {
+    return { kind: "help", text: "Mình đây! Bạn muốn tìm phòng ở tỉnh/thành nào, đi mấy người, hay cần gợi ý chỗ đi chơi?", suggestions };
   }
   if (new RegExp(`^${greetPrefix}(ban (co )?khoe (khong|ko)|khoe khong|how are you)(?:\\s+(?:ban|a|nhi))?$`).test(text)) {
     return { kind: "greeting", text: "Cảm ơn bạn đã hỏi thăm! Mình sẵn sàng giúp bạn đây. Hôm nay bạn đang tính đi đâu chơi?", suggestions: [] };
   }
-  if (/^((toi|minh) )?(chua biet( di dau| chon gi)?|khong biet di dau|phan van|chua co ke hoach)$/.test(text)) {
-    return { kind: "inspiration", text: "Chưa có ý tưởng cũng không sao. Bạn thích nghỉ gần biển hay một nơi yên tĩnh, mát mẻ hơn?", suggestions: ["Mình muốn đi biển", "Gợi ý nơi nghỉ yên tĩnh, mát mẻ"] };
+  if (/^((toi|minh|em) )?(chua biet( di dau| chon gi| o dau)?|khong biet( di dau| o dau)?|phan van|chua co ke hoach|muon di choi|muon di du lich|di dau choi( bay gio| dep)?|co cho nao (dep|vui|hay)( khong| ko)?)$/.test(text)) {
+    return { kind: "inspiration", text: "Chưa chọn điểm đến cũng không sao! Bạn thích đi biển nghỉ dưỡng (Đà Nẵng, Phú Quốc, Vũng Tàu) hay nơi mát mẻ yên tĩnh (Đà Lạt, Sa Pa)?", suggestions: ["Mình muốn đi biển", "Gợi ý nơi nghỉ yên tĩnh, mát mẻ"] };
   }
   if (/\b(yen tinh|mat me|nghi mat)\b/.test(text)
     && /\b(goi y|muon|tim|noi nghi|di dau)\b/.test(text)

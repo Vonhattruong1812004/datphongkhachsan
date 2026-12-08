@@ -111,7 +111,7 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
   // Must carry an interrogative cue, a polite spoken info-request cue ("cho tôi địa chỉ", "cho xem diện tích"), OR be a direct field lookup
   const hasQuestionCue =
     raw.includes("?") ||
-    /\b(o dau|cho nao|duong nao|so may|bao nhieu|may|la gi|ten gi|gi|nao|the nao|nhu the nao|khong|ko|chua|bao xa|bao lau)\b/.test(norm) ||
+    /\b(o dau|cho nao|duong nao|so may|bao nhieu|may|la gi|ten gi|gi|nao|sao|the nao|nhu the nao|khong|ko|chua|bao xa|bao lau)\b/.test(norm) ||
     /\b(cho\s+(?:toi|minh|em|anh|chi|xin|xem|biet)|xin\s+(?:dia chi|so|thong tin|gia|dien tich)|xem\s+(?:dia chi|dien tich|thong tin|loai giuong|suc chua|view|tien nghi|gia phong)|doc\s+(?:lai\s+)?(?:dia chi|gia|thong tin|tien nghi|so)|bao\s+(?:gia|dia chi)|hoi\s+(?:dia chi|gia|dien tich|ve phong|ve khach san)|khong\s+biet|chua\s+(?:biet|co|thay)|dau\s+co\s+cho)\b/.test(
       norm
     );
@@ -165,7 +165,7 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
   }
 
   // Area (m²)
-  if (/\b(dien tich|bao nhieu met vuong|met vuong|m2|rong bao nhieu)\b/.test(norm)) {
+  if (/\b(dien tich|bao nhieu met vuong|met vuong|m2|rong bao nhieu|rong khong|co rong khong|phong to khong|phong nho khong)\b/.test(norm)) {
     push("area");
   }
 
@@ -175,23 +175,23 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
   }
 
   // Bed Type
-  if (/\b(loai giuong|kieu giuong|giuong gi|may giuong|giuong don hay|giuong doi hay|kich thuoc giuong)\b/.test(norm)) {
+  if (/\b(loai giuong|kieu giuong|giuong gi|may giuong|ngu may giuong|giuong the nao|giuong sao|giuong don hay|giuong doi hay|kich thuoc giuong)\b/.test(norm)) {
     push("bed");
   }
 
   // View
-  if (/\b(huong nhin|tam nhin|view gi|view nao|view huong nao|nhin ra dau|co view bien khong|co huong bien khong|huong gi)\b/.test(norm)) {
+  if (/\b(huong nhin|tam nhin|view gi|view nao|view sao|view the nao|view huong nao|nhin ra dau|co view bien khong|co huong bien khong|huong gi)\b/.test(norm)) {
     push("view");
   }
 
   // Max Guest Capacity
-  if (/\b(toi da may nguoi|toi da bao nhieu|o duoc may nguoi|o duoc bao nhieu|suc chua|chua duoc may nguoi|du cho may nguoi|so nguoi toi da)\b/.test(norm)) {
+  if (/\b(toi da may nguoi|toi da bao nhieu|o duoc may nguoi|may nguoi o duoc|o may nguoi|o duoc bao nhieu|suc chua|chua duoc may nguoi|du cho may nguoi|so nguoi toi da)\b/.test(norm)) {
     push("capacity");
   }
 
   // Nightly Room Price
   if (
-    /\b(gia phong|don gia|gia bao nhieu|bao nhieu mot dem|bao nhieu tien mot dem|mot dem bao nhieu|1 dem bao nhieu|gia niem yet)\b/.test(norm) &&
+    /\b(gia phong|don gia|gia bao nhieu|gia sao|gia the nao|gia ca sao|bao nhieu tien|may tien|bao nhieu mot dem|bao nhieu tien mot dem|mot dem bao nhieu|1 dem bao nhieu|gia niem yet|dat khong|mac khong)\b/.test(norm) &&
     !/\b(gia tour|gia dich vu)\b/.test(norm)
   ) {
     push("price");
@@ -214,7 +214,7 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
 
   // Specific Amenities (Wi-Fi, Pool, AC, TV, Parking, Elevator, Bathroom...)
   if (
-    /\b(tien nghi|trang bi gi|co nhung gi trong phong|co wifi|co mang|co dieu hoa|co may lanh|co tivi|co tv|co nuoc nong|co bon tam|co ho boi|co be boi|co bai dau xe|dau xe o to|cho dau xe|gui xe|co thang may|co ban cong|co tu lanh)\b/.test(
+    /\b(tien nghi|trang bi gi|co nhung gi trong phong|trong phong co gi|phong nay co gi|co wifi|co mang|co dieu hoa|co may lanh|co tivi|co tv|co nuoc nong|co bon tam|co ho boi|co be boi|co bai dau xe|dau xe o to|cho dau xe|gui xe|co thang may|co ban cong|co tu lanh|co an sang khong|bao an sang khong|co may say)\b/.test(
       norm
     )
   ) {
@@ -222,7 +222,7 @@ export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
   }
 
   // Availability / Room Condition
-  if (/\b(con trong khong|con phong khong|tinh trang phong|san sang chua|dat duoc luon khong)\b/.test(norm)) {
+  if (/\b(con trong khong|con phong khong|con cho khong|tinh trang phong|san sang chua|dat duoc luon khong|dat duoc khong)\b/.test(norm)) {
     push("status");
   }
 

@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261208-header1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant15" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant18" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -164,7 +164,8 @@
               </span>
               <span class="floating-assist__voice-label">Bấm nói</span>
             </button>
-            <button class="floating-assist__voice-cancel" type="button" id="floatingAiVoiceCancel" hidden aria-label="Hủy thu âm" title="Dừng và hủy thu âm" style="min-height:36px;padding:0 10px;border-radius:999px;border:1px solid rgba(190,18,60,0.28);background:#fff1f2;color:#be123c;font-size:12px;font-weight:800;cursor:pointer;">✕ Dừng</button>
+            <button class="floating-assist__voice-pause" type="button" id="floatingAiVoicePause" hidden aria-label="Tạm dừng micro và giữ nguyên câu vừa nói" title="Tạm dừng micro (giữ nguyên chữ trong ô nhập)" style="min-height:36px;padding:0 11px;border-radius:999px;border:1px solid rgba(217,119,6,0.35);background:#fffbeb;color:#b45309;font-size:12px;font-weight:800;cursor:pointer;">⏸ Tạm dừng</button>
+            <button class="floating-assist__voice-cancel" type="button" id="floatingAiVoiceCancel" hidden aria-label="Hủy thu âm" title="Hủy thu âm và xóa câu đang nói dở" style="min-height:36px;padding:0 10px;border-radius:999px;border:1px solid rgba(190,18,60,0.28);background:#fff1f2;color:#be123c;font-size:12px;font-weight:800;cursor:pointer;">✕ Hủy</button>
           </div>
           <meter id="floatingAiVoiceLevel" min="0" max="1" value="0" aria-label="Mức âm thanh micro" hidden></meter>
           <div class="floating-assist__voice-status" id="floatingAiVoiceStatus" role="status" aria-live="polite" hidden></div>
@@ -656,6 +657,7 @@
     let cancelVoiceInput = () => {};
 
     function setupVoiceInput() {
+      const voicePauseBtn = document.getElementById("floatingAiVoicePause");
       const voiceCancelBtn = document.getElementById("floatingAiVoiceCancel");
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!voiceButton || !Recognition) {
@@ -742,6 +744,7 @@
         voiceButton.setAttribute("aria-pressed", "false");
         voiceButton.title = "Bấm để nói bằng tiếng Việt";
         setVoiceLabel("Bấm nói");
+        if (voicePauseBtn) voicePauseBtn.hidden = true;
         if (voiceCancelBtn) voiceCancelBtn.hidden = true;
       }
 
@@ -864,11 +867,12 @@
         phase = "starting";
         voiceButton.classList.add("is-listening");
         voiceButton.setAttribute("aria-pressed", "true");
-        voiceButton.title = "Đang nghe · Bấm để gửi ngay hoặc bấm ✕ Dừng để hủy";
+        voiceButton.title = "Đang nghe · Bấm để gửi ngay hoặc bấm Tạm dừng";
         setVoiceLabel("Đang nghe");
+        if (voicePauseBtn) voicePauseBtn.hidden = false;
         if (voiceCancelBtn) voiceCancelBtn.hidden = false;
         if (!preserveChunks) {
-          setVoiceStatus("🎙️ Đang mở micro… Cứ nói thong thả hết câu (hoặc bấm ✕ Dừng để tắt)", "hot");
+          setVoiceStatus("🎙️ Đang mở micro… Cứ nói thong thả hết câu (hoặc bấm ⏸ Tạm dừng)", "hot");
         }
 
         const launchNow = () => {
@@ -890,10 +894,11 @@
             voiceButton.classList.add("is-listening");
             voiceButton.setAttribute("aria-pressed", "true");
             setVoiceLabel(hadVoiceResult ? "Gửi ngay" : "Đang nghe");
+            if (voicePauseBtn) voicePauseBtn.hidden = false;
             if (voiceCancelBtn) voiceCancelBtn.hidden = false;
             setVoiceStatus(
               hadVoiceResult
-                ? "🎙️ Đang nghe tiếp câu của bạn… (bấm “Gửi ngay” để gửi liền, hoặc “✕ Dừng” để hủy)"
+                ? "🎙️ Đang nghe tiếp… (bấm “Gửi ngay” để gửi, hoặc “⏸ Tạm dừng” để giữ chữ lại)"
                 : "🎙️ Đang nghe… Cứ nói hết câu tự nhiên, khi bạn nghỉ ~3 giây sẽ tự gửi",
               "hot"
             );
@@ -1025,9 +1030,20 @@
         }
       }
 
+      voicePauseBtn?.addEventListener("click", () => {
+        const keptText = input.value.trim();
+        cancelVoiceInput({ restoreDraft: false });
+        setVoiceStatus(
+          keptText
+            ? "⏸ Đã tạm dừng micro (giữ nguyên câu bạn vừa nói — bấm “Bấm nói” để nói tiếp hoặc nhấn Gửi)."
+            : "⏸ Đã tạm dừng micro. Bấm “Bấm nói” khi bạn muốn nói tiếp.",
+          ""
+        );
+      });
+
       voiceCancelBtn?.addEventListener("click", () => {
         cancelVoiceInput({ restoreDraft: true });
-        setVoiceStatus("Đã dừng micro.", "");
+        setVoiceStatus("Đã hủy thu âm.", "");
       });
 
       voiceButton.addEventListener("click", () => {
@@ -2366,6 +2382,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant17" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant18" defer></script><% } %>
 </body>
 </html>

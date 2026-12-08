@@ -10,9 +10,9 @@ export type DialogueContext = z.infer<typeof dialogueContextSchema>;
 export function alternativeRequest(message: string, context?: DialogueContext): "room" | "destination" | "clarify" | null {
   const text = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
     .toLowerCase().replace(/[.!?,]/g, " ").replace(/\s+/g, " ").trim();
-  if (/\b(phong|khach san|homestay|resort) khac\b/.test(text)) return "room";
+  if (/\b(phong|khach san|homestay|resort|villa|cho nghi|cho o) khac\b/.test(text)) return "room";
   if (
-    /^(?:cho\s+(?:toi|minh|em)\s+|(?:toi|minh|em)\s+(?:muon|can)\s+)?(?:doi\s+(?:sang\s+|qua\s+)?(?:phong|khach san|cho nghi|resort|homestay|villa)|chuyen\s+(?:sang\s+|qua\s+)?(?:phong|khach san)|chon\s+phong\s+khac|lay\s+phong\s+khac|xem\s+phong\s+khac|khong\s+(?:lay|thich|ung|chon)\s+phong\s+nay|bo\s+(?:qua\s+)?phong\s+nay|phong\s+tiep\s+theo)(?:\s+(?:di|nhe|nha|giup|voi|giup\s+toi|giup\s+minh|khac))?$/.test(
+    /^(?:cho\s+(?:toi|minh|em)\s+|(?:toi|minh|em)\s+(?:muon|can)\s+)?(?:doi\s+(?:sang\s+|qua\s+)?(?:phong|khach san|cho nghi|resort|homestay|villa|cai\s+khac)|chuyen\s+(?:sang\s+|qua\s+)?(?:phong|khach san)|(?:chon|lay|xem|tim|kiem)\s+(?:them\s+)?(?:phong|lua chon|phuong an)\s+khac|con\s+(?:phong|lua chon|phuong an|cai)\s+nao\s+(?:khac|nua)(?:\s+(?:khong|ko))?|khong\s+(?:lay|thich|ung|chon)\s+(?:phong|cai)\s+nay|chua\s+(?:ung|thich)(?:\s+(?:phong|cai)\s+nay|\s+lam)?|bo\s+(?:qua\s+)?(?:phong|cai)\s+nay|phong\s+tiep\s+theo)(?:\s+(?:di|nhe|nha|giup|voi|giup\s+toi|giup\s+minh|khac))?$/.test(
       text
     )
   ) {

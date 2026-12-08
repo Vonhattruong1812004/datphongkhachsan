@@ -911,7 +911,8 @@
         <p class="bento-voice-hud__sub" id="bentoVoiceSub" hidden></p>
       </div>
       <div class="bento-voice-hud__tools">
-        <button type="button" class="bento-voice-skip" id="bentoVoiceSkipSpeakBtn" hidden title="Ngắt lời để bạn nói ngay (Phím cách Space)">⏹ Dừng nói · Trả lời</button>
+        <button type="button" class="bento-voice-pause" id="bentoVoicePauseBtn" title="Tạm dừng đọc và tắt micro (hoặc bấm lại để tiếp tục nói)">⏸ Tạm dừng</button>
+        <button type="button" class="bento-voice-skip" id="bentoVoiceSkipSpeakBtn" hidden title="Bỏ qua lời đang đọc để bạn nói ngay (Phím Space)">⏭ Nói ngay</button>
         <button type="button" class="bento-voice-tool" id="bentoVoiceReplayBtn" title="Nghe lại câu hướng dẫn vừa rồi (Nói: Nhắc lại)" aria-label="Nghe lại câu vừa rồi">↺</button>
         <button type="button" class="bento-voice-tool" id="bentoVoiceCmdToggleBtn" title="Gõ nhanh câu lệnh cho Trợ lý đặt phòng" aria-label="Gõ câu lệnh nhanh">⌨</button>
         <button type="button" class="bento-voice-tool" id="bentoVoiceMuteBtn" title="Bật/tắt giọng đọc phản hồi" aria-label="Bật hoặc tắt giọng đọc">🔊</button>
@@ -935,6 +936,7 @@
   const textEl = document.getElementById("bentoVoiceText");
   const subEl = document.getElementById("bentoVoiceSub");
   const roomCardEl = document.getElementById("bentoVoiceRoomCard");
+  const pauseBtn = document.getElementById("bentoVoicePauseBtn");
   const skipSpeakBtn = document.getElementById("bentoVoiceSkipSpeakBtn");
   const replayBtn = document.getElementById("bentoVoiceReplayBtn");
   const cmdToggleBtn = document.getElementById("bentoVoiceCmdToggleBtn");
@@ -1067,6 +1069,16 @@
       fabTagEl.textContent = isActive ? "Tắt giọng nói" : "Trợ lý giọng nói";
     }
     if (skipSpeakBtn) skipSpeakBtn.hidden = nextState !== "speaking";
+    if (pauseBtn) {
+      pauseBtn.hidden = !isActive || nextState === "idle";
+      if (nextState === "paused") {
+        pauseBtn.textContent = "▶ Tiếp tục nói";
+        pauseBtn.title = "Bấm để bật lại micro và nói tiếp";
+      } else {
+        pauseBtn.textContent = "⏸ Tạm dừng";
+        pauseBtn.title = "Tạm dừng đọc và tắt micro ngay lập tức";
+      }
+    }
     if (statusLabel && statusEl) statusEl.textContent = statusLabel;
     if (stepPillEl) {
       const badge = getStepBadgeText();
@@ -4900,13 +4912,13 @@
           return;
         }
 
-        // Quietly pause microphone after 2 idle cycles without ever speaking unprompted out of nowhere!
-        if (idleNoSpeechCount >= 2) {
+        // Quietly pause microphone after 5 idle cycles (~60s) without ever speaking unprompted out of nowhere!
+        if (idleNoSpeechCount >= 5) {
           stopAudioMeter();
-          setState("paused", "TẠM NGHỈ · BẤM QUẢ CẦU HOẶC SPACE ĐỂ NÓI TIẾP");
+          setState("paused", "TẠM DỪNG · BẤM TIẾP TỤC NÓI KHI CẦN");
           showTranscript(
-            "Micro đã tạm nghỉ do chưa nghe câu tiếp theo.",
-            "Bạn có thể tự gõ trên trang, hoặc chạm quả cầu / nhấn phím Space khi muốn nói tiếp."
+            "Micro đang tạm dừng do chưa nghe câu tiếp theo.",
+            "Bấm nút “▶ Tiếp tục nói”, chạm quả cầu hoặc nhấn phím Space khi muốn nói tiếp."
           );
           return;
         }
@@ -5189,6 +5201,32 @@
     else activateAssistant(false);
   });
 
+  function pauseVoiceAssistantNow() {
+    if (!isActive) return;
+    cancelAllSpeech();
+    stopRecognition();
+    stopAudioMeter();
+    setState("paused", "ĐÃ TẠM DỪNG · BẤM TIẾP TỤC NÓI KHI CẦN");
+    showTranscript(
+      "Đã tạm dừng đọc và tắt micro.",
+      "Bấm nút “▶ Tiếp tục nói”, chạm quả cầu hoặc nhấn phím Space bất cứ khi nào bạn muốn nói tiếp."
+    );
+  }
+
+  pauseBtn?.addEventListener("click", () => {
+    if (!isActive) {
+      activateAssistant(false);
+      return;
+    }
+    if (state === "paused") {
+      idleNoSpeechCount = 0;
+      idleCheckInDoneForTurn = false;
+      startListening();
+    } else {
+      pauseVoiceAssistantNow();
+    }
+  });
+
   hudOrb?.addEventListener("click", () => {
     if (!isActive) {
       activateAssistant(false);
@@ -5197,10 +5235,15 @@
     if (state === "speaking") {
       interruptSpeakingAndListen();
     } else if (state === "listening") {
-      stopRecognition();
-      stopAudioMeter();
-      setState("paused", "ĐÃ TẠM DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
-      showTranscript("Micro đang tạm dừng (bạn vẫn có thể tự gõ trên trang).", "Bấm lại quả cầu Trợ lý đặt phòng hoặc phím Space khi muốn nói tiếp.");
+      // If user already spoke words and clicks the orb, submit their utterance immediately instead of throwing it away!
+      const spokenSoFar = getFullAccumulatedSpeech();
+      if (spokenSoFar.length >= 2) {
+        lastSpeechEventAt = 0;
+        activeRequiredSilenceMs = 0;
+        finalizeAccumulatedUtterance();
+        return;
+      }
+      pauseVoiceAssistantNow();
     } else {
       idleNoSpeechCount = 0;
       idleCheckInDoneForTurn = false;
