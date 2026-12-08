@@ -856,6 +856,8 @@
 
   // ── Mount Trợ lý đặt phòng FAB & HUD ────────────────────────────────────────
   const fabStack = document.querySelector(".floating-assist__fab-stack");
+  const hubMenuEl = document.getElementById("floatingAssistantHubMenu");
+  const hubTriggerEl = document.getElementById("floatingAssistantHub");
   if (!fabStack && !document.body) return;
 
   const fabBtn = document.createElement("button");
@@ -863,10 +865,10 @@
   fabBtn.id = "bentoVoiceOrb";
   fabBtn.className = "bento-voice-fab";
   fabBtn.dataset.state = "idle";
-  fabBtn.setAttribute("aria-label", "Bật Trợ lý đặt phòng giọng nói (Alt + S)");
+  fabBtn.setAttribute("aria-label", "Bật Trợ lý giọng nói · Trợ lý đặt phòng (Alt + S)");
   fabBtn.title = "Điều khiển bằng giọng nói · Trợ lý đặt phòng (Alt + S)";
   fabBtn.innerHTML = `
-    <span class="bento-voice-fab__tag">Trợ lý đặt phòng · Alt+S</span>
+    <span class="bento-voice-fab__tag" id="bentoVoiceFabTag">Trợ lý giọng nói</span>
     <span class="bento-voice-fab__core" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none">
         <path d="M12 3.5a3.5 3.5 0 0 0-3.5 3.5v5a3.5 3.5 0 1 0 7 0V7A3.5 3.5 0 0 0 12 3.5Z" stroke="currentColor" stroke-width="2"/>
@@ -875,11 +877,16 @@
     </span>
   `;
 
-  if (fabStack) {
+  if (hubMenuEl) {
     const aiToggle = document.getElementById("floatingAiToggle");
-    if (aiToggle) fabStack.insertBefore(fabBtn, aiToggle);
+    if (aiToggle && aiToggle.parentElement === hubMenuEl) hubMenuEl.insertBefore(fabBtn, aiToggle);
+    else hubMenuEl.prepend(fabBtn);
+  } else if (fabStack) {
+    const aiToggle = document.getElementById("floatingAiToggle");
+    if (aiToggle && aiToggle.parentElement === fabStack) fabStack.insertBefore(fabBtn, aiToggle);
     else fabStack.appendChild(fabBtn);
   }
+  const fabTagEl = fabBtn.querySelector("#bentoVoiceFabTag");
 
   const hud = document.createElement("section");
   hud.id = "bentoVoiceHud";
@@ -1051,6 +1058,12 @@
     state = nextState;
     hud.dataset.state = nextState;
     fabBtn.dataset.state = isActive ? nextState : "idle";
+    if (hubTriggerEl) {
+      hubTriggerEl.dataset.voiceState = isActive ? nextState : "idle";
+    }
+    if (fabTagEl) {
+      fabTagEl.textContent = isActive ? "Tắt giọng nói" : "Trợ lý giọng nói";
+    }
     if (skipSpeakBtn) skipSpeakBtn.hidden = nextState !== "speaking";
     if (statusLabel && statusEl) statusEl.textContent = statusLabel;
     if (stepPillEl) {
@@ -5170,6 +5183,7 @@
 
   // ── UI Event Listeners ──────────────────────────────────────────────────────
   fabBtn.addEventListener("click", () => {
+    window.bentoAssistantHub?.close?.();
     if (isActive) deactivateAssistant(false);
     else activateAssistant(false);
   });

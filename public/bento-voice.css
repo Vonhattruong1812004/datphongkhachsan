@@ -575,3 +575,202 @@
     display: none;
   }
 }
+
+/* ── 2-Bubble Floating Hub: Zalo + Trợ lý đặt phòng (expands into Chat & Voice bubbles) ── */
+#bookingAssistant .floating-assist__fab-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 10px;
+}
+
+#bookingAssistant .floating-assist__fab-link--zalo {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+}
+
+#bookingAssistant .floating-assist__hub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+#bookingAssistant .floating-assist__hub-btn {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background:
+    radial-gradient(circle at 25% 22%, rgba(56, 189, 248, 0.9), transparent 52%),
+    linear-gradient(135deg, #0065d1 0%, #1e3a8a 58%, #0f766e 100%);
+  box-shadow:
+    0 10px 26px rgba(15, 23, 42, 0.28),
+    0 0 18px rgba(0, 101, 209, 0.35),
+    inset 0 1px 2px rgba(255, 255, 255, 0.45);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
+  overflow: visible;
+}
+
+#bookingAssistant .floating-assist__hub-btn:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow:
+    0 14px 30px rgba(15, 23, 42, 0.34),
+    0 0 24px rgba(56, 189, 248, 0.58),
+    inset 0 1px 3px rgba(255, 255, 255, 0.6);
+}
+
+#bookingAssistant .floating-assist__hub.is-open .floating-assist__hub-btn {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.36);
+}
+
+#bookingAssistant .floating-assist__hub-btn[data-voice-state="listening"]::before,
+#bookingAssistant .floating-assist__hub-btn[data-voice-state="speaking"]::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, #22d3ee, #6366f1, #ec4899, #10b981, #22d3ee);
+  opacity: 0.75;
+  filter: blur(6px);
+  z-index: 0;
+  animation: bentoVoiceSpin 2.6s linear infinite;
+}
+
+#bookingAssistant .floating-assist__hub-icon {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+#bookingAssistant .floating-assist__hub-icon--close {
+  display: none;
+}
+
+#bookingAssistant .floating-assist__hub.is-open .floating-assist__hub-icon--default {
+  display: none;
+}
+
+#bookingAssistant .floating-assist__hub.is-open .floating-assist__hub-icon--close {
+  display: inline-flex;
+}
+
+#bookingAssistant .floating-assist__hub-tag {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+#bookingAssistant .floating-assist__hub:not(.is-open) .floating-assist__hub-btn:hover .floating-assist__hub-tag {
+  opacity: 1;
+}
+
+#bookingAssistant .floating-assist__hub-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: bentoHubPopIn 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+#bookingAssistant .floating-assist__hub-menu[hidden] {
+  display: none !important;
+}
+
+#bookingAssistant .floating-assist__hub-menu .bento-voice-fab,
+#bookingAssistant .floating-assist__hub-menu .floating-assist__sub-fab {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  overflow: visible;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+#bookingAssistant .floating-assist__hub-menu .floating-assist__sub-fab--chat {
+  background: linear-gradient(135deg, #0065d1 0%, #0284c7 100%) !important;
+  box-shadow:
+    0 8px 22px rgba(0, 101, 209, 0.34),
+    inset 0 1px 2px rgba(255, 255, 255, 0.45);
+}
+
+#bookingAssistant .floating-assist__hub-menu .floating-assist__sub-fab--chat:hover {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 12px 26px rgba(0, 101, 209, 0.46);
+}
+
+#bookingAssistant .floating-assist__sub-core {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#bookingAssistant .floating-assist__sub-core img {
+  width: 20px;
+  height: 20px;
+  filter: invert(1);
+}
+
+#bookingAssistant .floating-assist__hub-menu .bento-voice-fab__tag,
+#bookingAssistant .floating-assist__hub-menu .floating-assist__sub-tag {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.26);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  opacity: 1;
+  display: inline-block;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+@keyframes bentoHubPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

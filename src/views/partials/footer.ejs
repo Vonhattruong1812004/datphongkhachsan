@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261207-space1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant14" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant15" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -86,13 +86,31 @@
       </span>
     </a>
 
-    <button class="floating-assist__toggle" type="button" id="floatingAiToggle" aria-label="Mở Trợ lý đặt phòng" title="Trợ lý đặt phòng" aria-controls="floatingAiDrawer" aria-expanded="false">
-      <span class="floating-assist__toggle-badge"></span>
-      <span class="floating-assist__toggle-icon" aria-hidden="true">
-        <img src="/vendor/lucide/messages-square.svg" width="24" height="24" alt="" />
-      </span>
-      <span class="floating-assist__toggle-label">Trợ lý đặt phòng</span>
-    </button>
+    <div class="floating-assist__hub" id="floatingAssistantHubWrap">
+      <div class="floating-assist__hub-menu" id="floatingAssistantHubMenu" role="group" aria-label="Chọn chế độ Trợ lý đặt phòng" hidden>
+        <button class="floating-assist__sub-fab floating-assist__sub-fab--chat" type="button" id="floatingAiToggle" aria-label="Mở Trợ lý chat · Trợ lý đặt phòng" title="Chat văn bản với Trợ lý đặt phòng" aria-controls="floatingAiDrawer" aria-expanded="false">
+          <span class="floating-assist__sub-tag">Trợ lý chat</span>
+          <span class="floating-assist__sub-core" aria-hidden="true">
+            <img src="/vendor/lucide/messages-square.svg" width="20" height="20" alt="" />
+          </span>
+        </button>
+      </div>
+
+      <button class="floating-assist__hub-btn" type="button" id="floatingAssistantHub" data-voice-state="idle" aria-label="Trợ lý đặt phòng (Chọn Chat hoặc Giọng nói)" title="Trợ lý đặt phòng" aria-controls="floatingAssistantHubMenu" aria-expanded="false">
+        <span class="floating-assist__hub-tag">Trợ lý đặt phòng</span>
+        <span class="floating-assist__hub-icon floating-assist__hub-icon--default" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+            <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5c-1.35 0-2.62-.36-3.71-.98L4.5 19.2l1.15-3.68A7.46 7.46 0 0 1 5 11.5a7.5 7.5 0 1 1 15 0Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 8.2v3.4M9.7 10.6a2.3 2.3 0 0 0 4.6 0M12 12.9v1.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="floating-assist__hub-icon floating-assist__hub-icon--close" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+            <path d="M18 6 6 18M6 6l12 12" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+          </svg>
+        </span>
+      </button>
+    </div>
   </div>
 
   <section class="floating-assist__drawer" id="floatingAiDrawer" role="dialog" aria-labelledby="floatingAiTitle" hidden>
@@ -1466,7 +1484,44 @@
       }
     }
 
+    const hubWrap = document.getElementById("floatingAssistantHubWrap");
+    const hubBtn = document.getElementById("floatingAssistantHub");
+    const hubMenu = document.getElementById("floatingAssistantHubMenu");
+
+    function setHubOpen(open) {
+      if (!hubWrap || !hubBtn || !hubMenu) return;
+      const next = Boolean(open);
+      hubWrap.classList.toggle("is-open", next);
+      hubMenu.hidden = !next;
+      hubBtn.setAttribute("aria-expanded", String(next));
+    }
+
+    window.bentoAssistantHub = {
+      open: () => setHubOpen(true),
+      close: () => setHubOpen(false),
+      toggle: () => setHubOpen(Boolean(hubMenu?.hidden)),
+      isOpen: () => Boolean(hubMenu && !hubMenu.hidden)
+    };
+
+    hubBtn?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setHubOpen(Boolean(hubMenu?.hidden));
+    });
+
+    document.addEventListener("click", (event) => {
+      if (hubMenu && !hubMenu.hidden && hubWrap && !hubWrap.contains(event.target)) {
+        setHubOpen(false);
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && hubMenu && !hubMenu.hidden) {
+        setHubOpen(false);
+      }
+    });
+
     toggle.addEventListener("click", () => {
+      setHubOpen(false);
       if (drawer.hidden) openWidget();
       else closeWidget();
     });
@@ -2190,6 +2245,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant14" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant15" defer></script><% } %>
 </body>
 </html>
