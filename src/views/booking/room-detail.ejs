@@ -161,12 +161,12 @@
   const priceLabel = room.priceFormatted || `${nightlyPrice.toLocaleString("vi-VN")} đ`;
   const hiddenFilterEntries = Object.entries(filters || {}).filter(([key, value]) => value && !["ngay_nhan", "ngay_tra", "so_khach"].includes(key));
   const facts = [
-    { icon: "🛏️", label: "Kiểu giường", value: room.loaiGiuong ? fmtBed(room.loaiGiuong) : "Giường tiêu chuẩn" },
-    { icon: "🌄", label: "Hướng nhìn", value: room.viewPhong ? fmtView(room.viewPhong) : "Thoáng mát" },
-    { icon: "👥", label: "Số người ở", value: `Tối đa ${room.soKhachToiDa} người` },
-    { icon: "📐", label: "Diện tích phòng", value: Number(room.dienTich || 0) ? `${Number(room.dienTich).toLocaleString("vi-VN")} m²` : "Rộng rãi" },
-    { icon: "🏨", label: "Loại chỗ nghỉ", value: fmtStayType(room.loaiLuuTruTen || "Hotel") },
-    { icon: "🚪", label: "Số phòng", value: `${fmtRoomType(room.loaiPhong)} · P.${room.soPhong}` }
+    { iconSvg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M3 19v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8"/><path d="M3 15h18M6 9V6a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3"/></svg>', label: "Kiểu giường", value: room.loaiGiuong ? fmtBed(room.loaiGiuong) : "Giường tiêu chuẩn" },
+    { iconSvg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>', label: "Hướng nhìn", value: room.viewPhong ? fmtView(room.viewPhong) : "Thoáng mát" },
+    { iconSvg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>', label: "Số người ở", value: `Tối đa ${room.soKhachToiDa} người` },
+    { iconSvg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>', label: "Diện tích phòng", value: Number(room.dienTich || 0) ? `${Number(room.dienTich).toLocaleString("vi-VN")} m²` : "Rộng rãi" },
+    { iconSvg: '<svg class="ui-ico" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4"/></svg>', label: "Loại chỗ nghỉ", value: fmtStayType(room.loaiLuuTruTen || "Hotel") },
+    { iconSvg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h20"/><path d="M13 20V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v16"/><path d="M9 12h.01"/></svg>', label: "Số phòng", value: `${fmtRoomType(room.loaiPhong)} · P.${room.soPhong}` }
   ];
 %>
 
@@ -182,7 +182,7 @@
     </div>
     <h1><%= fmtHotel(room.khachSan) %> · <%= fmtRoomType(room.loaiPhong) %> (P.<%= room.soPhong %>)</h1>
     <div class="rd-address">
-      <span>📍 <%= fmtAddr(room.diaChi, room.tinhThanh) %></span>
+      <span><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> <%= fmtAddr(room.diaChi, room.tinhThanh) %></span>
       <% if (room.userDistanceLabel) { %><span>Cách bạn khoảng <strong><%= room.userDistanceLabel %></strong></span><% } %>
       <% if (directionsHref) { %><a href="<%= directionsHref %>" target="_blank" rel="noopener">Xem chỉ đường ↗</a><% } %>
     </div>
@@ -200,7 +200,7 @@
         <div class="rd-facts">
           <% facts.forEach((fact) => { %>
             <div class="rd-fact">
-              <span class="rd-fact__icon" aria-hidden="true"><%= fact.icon %></span>
+              <span class="rd-fact__icon" aria-hidden="true"><%- fact.iconSvg %></span>
               <div><span><%= fact.label %></span><strong><%= fact.value %></strong></div>
             </div>
           <% }) %>
@@ -211,15 +211,15 @@
         const vividDescription = fmtRoomDesc(room.ghiChu, room) || "Không gian nghỉ dưỡng thoáng sáng, sạch thơm với đầy đủ điều hòa, nước nóng 24/7, Wi-Fi tốc độ cao và chăn ga trắng mịn sẵn sàng đón bạn.";
         const viewLabelClean = fmtView(room.viewPhong);
         const roomHighlights = [
-          "❄️ Điều hòa 2 chiều êm ái",
-          "📶 Wi-Fi tốc độ cao miễn phí",
-          "🚿 Phòng tắm riêng nước nóng 24/7",
-          "📺 Smart TV màn hình phẳng",
-          "🍵 Trà, cà phê & nước suối mỗi ngày",
-          "🛏️ Chăn ga cotton trắng sạch"
+          { svg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07"/></svg>', text: "Điều hòa 2 chiều êm ái" },
+          { svg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>', text: "Wi-Fi tốc độ cao miễn phí" },
+          { svg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 4h4a4 4 0 0 1 4 4v2"/><path d="M7 10h10"/><path d="M9 14v2M12 14v3M15 14v2"/></svg>', text: "Phòng tắm riêng nước nóng 24/7" },
+          { svg: '<svg class="ui-ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>', text: "Smart TV màn hình phẳng" },
+          { svg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v3M10 2v3M14 2v3"/></svg>', text: "Trà, cà phê & nước suối mỗi ngày" },
+          { svg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M3 19v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8"/><path d="M3 15h18"/></svg>', text: "Chăn ga cotton trắng sạch" }
         ];
-        if (viewLabelClean) roomHighlights.push(`🌿 ${viewLabelClean} thoáng sáng`);
-        if (Number(room.soKhachToiDa || 0) >= 4) roomHighlights.push("👨‍👩‍👧‍👦 Không gian sinh hoạt chung rộng rãi");
+        if (viewLabelClean) roomHighlights.push({ svg: '<svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>', text: `${viewLabelClean} thoáng sáng` });
+        if (Number(room.soKhachToiDa || 0) >= 4) roomHighlights.push({ svg: '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>', text: "Không gian sinh hoạt chung rộng rãi" });
       %>
       <section class="rd-card" aria-labelledby="rdDescTitle">
         <h2 id="rdDescTitle">Giới thiệu phòng</h2>
@@ -227,7 +227,7 @@
         <p class="rd-highlights-label">Tiện nghi có sẵn trong phòng</p>
         <div class="rd-highlights">
           <% roomHighlights.forEach((perk) => { %>
-            <span class="rd-highlight"><%= perk %></span>
+            <span class="rd-highlight"><span aria-hidden="true"><%- perk.svg %></span> <%= perk.text %></span>
           <% }) %>
         </div>
       </section>
@@ -244,9 +244,9 @@
       <section class="rd-card" aria-labelledby="rdPolicyTitle">
         <h2 id="rdPolicyTitle">Cách đặt cọc &amp; nhận phòng</h2>
         <div class="rd-policies">
-          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">💳</span><div><strong>Đặt cọc trước 50%, nhận phòng mới trả nốt</strong><p>Mở ứng dụng ngân hàng quét mã QR để đặt cọc, phòng được giữ riêng cho bạn trong 10 phút.</p></div></div>
-          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">✅</span><div><strong>Chuyển khoản xong là có phòng ngay</strong><p>Không cần chụp màn hình gửi lại, hệ thống tự xác nhận đơn đặt phòng ngay lập tức.</p></div></div>
-          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true">🪪</span><div><strong>Nhận phòng nhanh gọn tại quầy</strong><p>Đến ngày đi, bạn chỉ cần mang theo CCCD/CMND ra quầy lễ tân là nhận chìa khóa ngay.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span><div><strong>Đặt cọc trước 50%, nhận phòng mới trả nốt</strong><p>Mở ứng dụng ngân hàng quét mã QR để đặt cọc, phòng được giữ riêng cho bạn trong 10 phút.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span><div><strong>Chuyển khoản xong là có phòng ngay</strong><p>Không cần chụp màn hình gửi lại, hệ thống tự xác nhận đơn đặt phòng ngay lập tức.</p></div></div>
+          <div class="rd-policy"><span class="rd-policy__icon" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></svg></span><div><strong>Nhận phòng nhanh gọn tại quầy</strong><p>Đến ngày đi, bạn chỉ cần mang theo CCCD/CMND ra quầy lễ tân là nhận chìa khóa ngay.</p></div></div>
         </div>
       </section>
     </div>

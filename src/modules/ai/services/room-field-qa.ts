@@ -10,6 +10,7 @@ import {
 } from "../../../shared/utils/vi-location";
 import { formatMoney } from "../../../shared/utils/format";
 import type { SearchBookingInput } from "../../booking/services/booking.service";
+import { expandVietnameseChatShorthand } from "./chat-shorthand";
 
 export type RoomFieldKey =
   | "address"
@@ -81,7 +82,7 @@ function foldVi(input: string): string {
  * without intercepting search, filter, or refinement commands.
  */
 export function detectRequestedRoomFields(message: string): RoomFieldKey[] {
-  const raw = String(message || "").trim();
+  const raw = expandVietnameseChatShorthand(String(message || "").trim());
   if (!raw) return [];
   const norm = foldVi(raw);
   if (!norm) return [];

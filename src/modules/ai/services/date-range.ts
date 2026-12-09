@@ -1,6 +1,8 @@
 import dayjs, { type Dayjs } from "dayjs";
+import { expandVietnameseChatShorthand } from "./chat-shorthand";
 
 export type ParsedDateRange = { checkin: string; checkout: string | null };
+export type ParseDateRangeOptions = { allowContextualBareRange?: boolean };
 
 const SPOKEN_DATE_ONES: Record<string, number> = {
   mot: 1, nhat: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5,
@@ -9,12 +11,21 @@ const SPOKEN_DATE_ONES: Record<string, number> = {
 
 /** Lowercase, strip Vietnamese accents, and convert spoken date numbers ("mùng năm tháng giêng", "ngày mười lăm tháng chạp") into digits. */
 export function normalizeDateText(value: string): string {
-  let s = value
+  let s = expandVietnameseChatShorthand(value)
+    .replace(/[–—−]/g, "-")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
     .replace(/Đ/g, "D")
     .toLowerCase();
+
+  // Fix remaining unaccented / fast-typed date tokens ("nga 17-18", "ng 17-18", "17-18 thg 12", "denf 18")
+  s = s
+    .replace(/\b(?:nga|ngayf|ngyaf|ngayj|ngays|ngayr|ng\.?)(?=\s*\d{1,2}\b)/g, "ngay")
+    .replace(/\b(?:thg|thangf|thnag|thag)(?=\s*\d{1,2}\b)/g, "thang")
+    .replace(/\b(?:mungf|mong)(?=\s*\d{1,2}\b)/g, "mung")
+    .replace(/\b(?:denf|deen)(?=\s*(?:ngay|mung|\d{1,2})\b)/g, "den")
+    .replace(/\b(?:tuf|tuwf)(?=\s*(?:ngay|mung|\d{1,2})\b)/g, "tu");
 
   // Traditional Vietnamese month names & mid-month "rằm"
   s = s
@@ -52,28 +63,41 @@ export function normalizeDateText(value: string): string {
   return s;
 }
 
-const SEP = String.raw`(?:\s*thang\s*|\s*\/\s*|\s*-\s*(?=\d{1,2}\s*(?:-|\/|nam)\s*\d{4}))`;
-const YEAR = String.raw`(?:\s*(?:nam\s*|\/\s*|-\s*)(\d{4}))?`;
-// "ngày 10 tháng 12 năm 2026", "10/12", "10/12/2026", "mùng 5 tháng 1", "10-12-2026"
-const FULL_DATE = new RegExp(String.raw`(?<![\d\/])(?:ngay|mung|hom)?\s*(\d{1,2})${SEP}(\d{1,2})${YEAR}(?![\d\/])`, "g");
-// "từ 10 đến 20 tháng 12", "10 - 20/12/2026" (month written once, after the second day)
+const DOT_DATE_SEP = String.raw`\s*\.\s*(?=\d{1,2}(?!\d)(?!\s*(?:tr\b|trieu|cu\b|k\b|nghin|ngan)))`;
+const SEP = String.raw`(?:\s*thang\s*|\s*\/\s*|${DOT_DATE_SEP}|\s*-\s*(?=\d{1,2}\s*(?:-|\/|\.|nam)\s*\d{4}))`;
+const YEAR = String.raw`(?:\s*(?:nam\s*|\/\s*|-\s*|\.\s*)(\d{4}))?`;
+// "ngày 10 tháng 12 năm 2026", "10/12", "10.12", "10/12/2026", "mùng 5 tháng 1", "10-12-2026"
+const FULL_DATE = new RegExp(String.raw`(?<![\d\/.])(?:ngay|mung|hom)?\s*(\d{1,2})${SEP}(\d{1,2})${YEAR}(?![\d\/.])`, "g");
+// "từ 10 đến 20 tháng 12", "10 - 20/12/2026", "17-18.12" (month written once, after the second day)
 const SHARED_MONTH_RANGE = new RegExp(
-  String.raw`(?<!thang\s{0,3})(?<![\d\/]\s{0,3})(?<![\d\/])(\d{1,2})\s*(?:den|toi|->|-|~|va)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})${SEP}(\d{1,2})${YEAR}(?![\d\/])`
+  String.raw`(?<!thang\s{0,3})(?<![\d\/.]\s{0,3})(?<![\d\/.])(\d{1,2})\s*(?:den|toi|qua|sang|->|=>|-|~|va)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})${SEP}(\d{1,2})${YEAR}(?![\d\/.])`
 );
 // After a full check-in date: "... đến ngày 20" / "- 20" (same month as check-in)
-const DAY_ONLY_CHECKOUT = /^\s*(?:,\s*)?(?:den|toi|->|-|~|va\s+tra\s+phong|tra\s+phong)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})(?!\s*(?:\d|thang|\/|dem|nguoi|khach|pax|tr\b|trieu|k\b|nghin|ngay|gio|h\b|phut|lan|phong))/;
-const NON_DATE_UNIT_AHEAD = String.raw`(?!\s*(?:tr\b|trieu|k\b|nghin|dong|vnd|d\b|nguoi|khach|pax|dem|phong|tuoi|sao|gio|h\b|phut|lan|suat|phan|thang|\/))`;
+const DAY_ONLY_CHECKOUT = /^\s*(?:,\s*)?(?:den|toi|qua|sang|->|=>|-|~|va\s+tra\s+phong|tra\s+phong)\s*(?:het\s*)?(?:ngay\s*)?(\d{1,2})(?!\s*(?:\d|thang|\/|\.|dem|nguoi|khach|pax|tr\b|trieu|cu\b|k\b|nghin|ngan|ngay|gio|h\b|phut|lan|phong))/;
+const NON_DATE_UNIT_AHEAD = String.raw`(?!\s*(?:tr\b|trieu|cu\b|k\b|nghin|ngan|canh|xi|dong|vnd|d\b|nguoi|khach|pax|dem|phong|tuoi|sao|gio|h\b|phut|lan|suat|phan|thang|\/|\.|m2|%))`;
 // "5 ngày bắt đầu từ ngày 11 [tháng 12]", "ở 4 đêm từ ngày 11"
 const DURATION_THEN_START_DAY = new RegExp(
-  String.raw`(?<![\d\/])(\d{1,2})\s*(?:ngay|dem)\s*(?:bat\s*dau\s*)?(?:tu\s*|ke\s*tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:${SEP}(\d{1,2})${YEAR})?(?![\d\/])`
+  String.raw`(?<![\d\/.])(\d{1,2})\s*(?:ngay|dem)\s*(?:bat\s*dau\s*)?(?:tu\s*|ke\s*tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:${SEP}(\d{1,2})${YEAR})?(?![\d\/.])`
 );
 // "bắt đầu từ ngày 11 ở 5 ngày", "từ ngày 11 trong 4 đêm"
 const START_DAY_THEN_DURATION = new RegExp(
-  String.raw`(?:bat\s*dau\s*)?(?:tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:${SEP}(\d{1,2})${YEAR})?\s*(?:o|luu\s*tru|trong|keo\s*dai)?\s*(\d{1,2})\s*(?:ngay|dem)(?![\d\/])`
+  String.raw`(?:bat\s*dau\s*)?(?:tu\s*)?(?:ngay|mung)\s*(\d{1,2})(?:${SEP}(\d{1,2})${YEAR})?\s*(?:o|luu\s*tru|trong|keo\s*dai)?\s*(\d{1,2})\s*(?:ngay|dem)(?![\d\/.])`
 );
-// "tôi muốn từ 11 đến 15", "từ ngày 11 đến ngày 15", "ngày 11 đến 15" (current or next month inferred)
+// "ngà 17-18", "ngày 17-18", "từ 11 đến 15", "đi 17-18", "ở 17-18", "đổi sang 17-18" (current or next month inferred)
 const IMPLIED_MONTH_DAY_RANGE = new RegExp(
-  String.raw`(?:(?:\btu\s+(?:ngay\s*|mung\s*)?)|(?:\b(?:ngay|mung)\s+))(\d{1,2})\s*(?:den|toi|->|~)\s*(?:het\s*)?(?:ngay\s*|mung\s*)?(\d{1,2})${NON_DATE_UNIT_AHEAD}`
+  String.raw`(?:(?:\b(?:tu|di|o|nhan(?:\s+phong)?|dat(?:\s+phong)?|doi(?:\s+sang|\s+lich|\s+ngay)?|chuyen(?:\s+sang)?|lich)\s+(?:ngay\s*|mung\s*)?)|(?:\b(?:ngay|mung)\s+))(\d{1,2})\s*(?:-|->|=>|~|den|toi|qua|sang|va)\s*(?:het\s*)?(?:ngay\s*|mung\s*)?(\d{1,2})${NON_DATE_UNIT_AHEAD}`
+);
+// Standalone bare day range in chat: "17-18", "17 - 18 nhé", "17 đến 18"
+const STANDALONE_BARE_DAY_RANGE = new RegExp(
+  String.raw`^\s*(?:chot\s+|chon\s+|lay\s+)?(\d{1,2})\s*(?:-|->|=>|~|den|toi|qua)\s*(?:ngay\s*|mung\s*)?(\d{1,2})\s*(?:nhe|nha|a|thoi|di|luon)?\s*[.!?]*\s*$`
+);
+// Bare day range inside an active booking/destination turn: "Vũng Tàu 2 người 17-18", "chốt 17-18 nhé"
+const CONTEXT_BARE_DAY_RANGE = new RegExp(
+  String.raw`(?<!(?:gia|tam|khoang|co|muc|sach|duoi|tren|phong|so|tuoi|tu\s+ngan)\s{0,4})(?<![\d\/.])\b(\d{1,2})\s*(?:-|->|=>|~|den|toi)\s*(\d{1,2})${NON_DATE_UNIT_AHEAD}`
+);
+// Single implied-month check-in day: "ngày 17", "ngà 17", "mùng 5", "nhận phòng ngày 17"
+const IMPLIED_MONTH_SINGLE_DAY = new RegExp(
+  String.raw`\b(?:ngay|mung)\s+(\d{1,2})(?!\s*(?:\d|-|->|=>|~|den|toi|qua|thang|\/|\.|nam|dem|ngay|nguoi|khach|pax|tr\b|trieu|cu\b|k\b|nghin|ngan|dong|vnd|phong|tuoi|sao|gio|h\b|phut|m2|%))`
 );
 
 function resolveImpliedMonthDay(day: number, today: Dayjs): Dayjs | null {
@@ -124,7 +148,27 @@ function format(range: { checkin: Dayjs; checkout: Dayjs | null }): ParsedDateRa
  * Supports "từ ngày 10 tháng 12 đến ngày 20 tháng 12 năm 2026", "10/12 - 20/12",
  * "từ 10 đến 20 tháng 12", "ngày 10 tháng 12 đến ngày 20", "10/12/2026".
  */
-export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()): ParsedDateRange | null {
+function resolveImpliedDayPair(d1: number, d2: number, today: Dayjs, maxSpanDays = 45): ParsedDateRange | null {
+  if (d1 < 1 || d1 > 31 || d2 < 1 || d2 > 31 || d1 === d2) return null;
+  const checkin = resolveImpliedMonthDay(d1, today);
+  if (!checkin) return null;
+  const sameMonthCheckout = buildDate(d2, checkin.month() + 1, checkin.year());
+  const nextMonthRef = checkin.add(1, "month");
+  const nextMonthCandidate = buildDate(d2, nextMonthRef.month() + 1, nextMonthRef.year());
+  const checkout =
+    sameMonthCheckout && sameMonthCheckout.isAfter(checkin, "day")
+      ? sameMonthCheckout
+      : nextMonthCandidate && nextMonthCandidate.diff(checkin, "day") <= maxSpanDays
+        ? nextMonthCandidate
+        : null;
+  return checkout ? format({ checkin, checkout }) : null;
+}
+
+export function parseVietnameseDateRange(
+  message: string,
+  now: Dayjs = dayjs(),
+  options?: ParseDateRangeOptions
+): ParsedDateRange | null {
   // Clean common speech-to-text self-corrections before "tháng", e.g. "ngày 10 đến ngày 12 năm 2 tháng 12 năm 2026"
   const text = normalizeDateText(message).replace(/(\d{1,2})\s+nam\s+\d{1,3}(?=\s+thang\s+\d{1,2}\b)/g, "$1");
   const today = now.startOf("day");
@@ -169,20 +213,28 @@ export function parseVietnameseDateRange(message: string, now: Dayjs = dayjs()):
 
     const impliedRange = text.match(IMPLIED_MONTH_DAY_RANGE);
     if (impliedRange) {
-      const d1 = Number(impliedRange[1]);
-      const d2 = Number(impliedRange[2]);
-      const checkin = resolveImpliedMonthDay(d1, today);
-      if (checkin) {
-        const sameMonthCheckout = buildDate(d2, checkin.month() + 1, checkin.year());
-        const nextMonthRef = checkin.add(1, "month");
-        const nextMonthCandidate = buildDate(d2, nextMonthRef.month() + 1, nextMonthRef.year());
-        const checkout = sameMonthCheckout && sameMonthCheckout.isAfter(checkin, "day")
-          ? sameMonthCheckout
-          : nextMonthCandidate && nextMonthCandidate.diff(checkin, "day") <= 45
-            ? nextMonthCandidate
-            : null;
-        if (checkout) return format({ checkin, checkout });
+      const pair = resolveImpliedDayPair(Number(impliedRange[1]), Number(impliedRange[2]), today, 45);
+      if (pair) return pair;
+    }
+
+    const standaloneBare = text.match(STANDALONE_BARE_DAY_RANGE);
+    if (standaloneBare) {
+      const pair = resolveImpliedDayPair(Number(standaloneBare[1]), Number(standaloneBare[2]), today, 30);
+      if (pair) return pair;
+    }
+
+    if (options?.allowContextualBareRange) {
+      const contextualBare = text.match(CONTEXT_BARE_DAY_RANGE);
+      if (contextualBare) {
+        const pair = resolveImpliedDayPair(Number(contextualBare[1]), Number(contextualBare[2]), today, 30);
+        if (pair) return pair;
       }
+    }
+
+    const singleImpliedDay = text.match(IMPLIED_MONTH_SINGLE_DAY);
+    if (singleImpliedDay) {
+      const checkin = resolveImpliedMonthDay(Number(singleImpliedDay[1]), today);
+      if (checkin) return format({ checkin, checkout: null });
     }
 
     return null;

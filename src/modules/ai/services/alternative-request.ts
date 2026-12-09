@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expandVietnameseChatShorthand } from "./chat-shorthand";
 
 export const dialogueContextSchema = z.object({
   topic: z.enum(["booking", "destination", "packing", "itinerary", "clarification", "other"]),
@@ -8,7 +9,7 @@ export const dialogueContextSchema = z.object({
 export type DialogueContext = z.infer<typeof dialogueContextSchema>;
 
 export function alternativeRequest(message: string, context?: DialogueContext): "room" | "destination" | "clarify" | null {
-  const text = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
+  const text = expandVietnameseChatShorthand(message).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
     .toLowerCase().replace(/[.!?,]/g, " ").replace(/\s+/g, " ").trim();
   if (/\b(phong|khach san|homestay|resort|villa|cho nghi|cho o) khac\b/.test(text)) return "room";
   if (

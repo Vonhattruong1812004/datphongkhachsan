@@ -3467,6 +3467,16 @@ export class BookingService {
     }
   }
 
+  private normalizePersonNameForCompare(value: unknown) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/gi, "d")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   private async prepareGuestBookingCustomer<T extends BookingPreviewInput | BookingMultiRoomInput>(
     booking: T,
     preferredCustomerId: number
@@ -3475,36 +3485,40 @@ export class BookingService {
       return { booking, preferredCustomerId };
     }
 
+    // Privacy-first guest checkout without login:
+    // 1. NEVER expose/auto-fill stored PII from `khachhang` onto an unauthenticated session,
+    //    and NEVER throw 409 oracle errors revealing whether a CCCD/phone/email exists in DB.
+    // 2. Allow unauthenticated guests (both new guests and returning guests who skip login,
+    //    whether `use_existing_customer` is checked or unchecked, even if an email/phone changed)
+    //    to place a booking cleanly using the exact contact fields entered for this order.
+    if (!booking.use_existing_customer) {
+      return { booking, preferredCustomerId: 0 };
+    }
+
     const existing = await this.findExistingCustomerByIdentity(booking);
     if (!existing) {
       return { booking, preferredCustomerId: 0 };
     }
 
     const conflicts = this.getCustomerIdentityConflicts(booking, existing);
-    if (conflicts.length > 0) {
-      throw new HttpError(
-        409,
-        `Thông tin khách đã tồn tại trong CSDL nhưng không khớp ${conflicts.join(", ")}. Có thể bạn nhập lộn CCCD/SĐT/email; vui lòng nhập lại đúng thông tin hoặc đăng nhập tài khoản khách hàng cũ.`
-      );
-    }
+    const inputNameNorm = this.normalizePersonNameForCompare(booking.ten_khach);
+    const dbNameNorm = this.normalizePersonNameForCompare(existing.tenKhach);
+    const allFieldsProvidedAndExact =
+      conflicts.length === 0 &&
+      Boolean(String(booking.cccd || "").trim()) &&
+      Boolean(this.normalizePhoneForCompare(booking.sdt)) &&
+      Boolean(String(booking.email || "").trim()) &&
+      Boolean(inputNameNorm) &&
+      (!dbNameNorm || inputNameNorm === dbNameNorm);
 
-    if (!booking.use_existing_customer) {
-      throw new HttpError(
-        409,
-        "Thông tin CCCD/SĐT/email đã có trong CSDL. Nếu nhập nhầm, vui lòng sửa lại. Nếu bạn là khách hàng cũ, hãy tick ô xác nhận dùng hồ sơ cũ rồi bấm tạo QR lại."
-      );
+    if (!allFieldsProvidedAndExact) {
+      // Create an isolated guest customer row for this order so existing DB profiles are neither leaked nor overwritten
+      return { booking, preferredCustomerId: 0 };
     }
 
     return {
       preferredCustomerId: Number(existing.maKhachHang),
-      booking: {
-        ...booking,
-        ten_khach: booking.ten_khach || existing.tenKhach || "",
-        cccd: booking.cccd || existing.cccd || "",
-        sdt: booking.sdt || existing.sdt || "",
-        email: booking.email || existing.email || "",
-        use_existing_customer: true
-      }
+      booking
     };
   }
 
@@ -3701,27 +3715,9 @@ export class BookingService {
       return preferredCustomerId;
     }
 
-    const existing = await client.query(
-      `
-        SELECT makhachhang
-        FROM khachhang
-        WHERE cccd = $1
-           OR sdt = $2
-           OR lower(email) = lower($3)
-        ORDER BY makhachhang DESC
-        LIMIT 1
-      `,
-      [booking.cccd, booking.sdt, booking.email]
-    ) as { rows: Array<{ makhachhang: number }> };
-
-    if (existing.rows[0]?.makhachhang) {
-      await client.query(
-        "UPDATE khachhang SET tenkh = $1, sdt = $2, email = $3, cccd = $4 WHERE makhachhang = $5",
-        [booking.ten_khach, booking.sdt, booking.email, booking.cccd, existing.rows[0].makhachhang]
-      );
-      return existing.rows[0].makhachhang;
-    }
-
+    // Unauthenticated guest checkout (`preferredCustomerId === 0`):
+    // Always insert an isolated guest `khachhang` record for this booking instead of
+    // searching by CCCD/phone/email and overwriting an existing customer's profile without authentication.
     const inserted = await client.query(
       `
         INSERT INTO khachhang (tenkh, sdt, email, cccd, loaikhach, trangthaiekyc)

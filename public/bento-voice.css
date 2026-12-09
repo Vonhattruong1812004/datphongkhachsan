@@ -127,7 +127,9 @@
 .bento-voice-hud.is-minimized .bento-voice-hud__sub,
 .bento-voice-hud.is-minimized .bento-voice-hints,
 .bento-voice-hud.is-minimized .bento-voice-room-card,
-.bento-voice-hud.is-minimized .bento-voice-quickform {
+.bento-voice-hud.is-minimized .bento-voice-quickform,
+.bento-voice-hud.is-minimized .bento-voice-livelog,
+.bento-voice-hud.is-minimized .bento-voice-history {
   display: none !important;
 }
 
@@ -165,7 +167,23 @@
   align-items: center;
   justify-content: center;
   transform: scale(calc(1 + var(--bento-voice-level, 0) * 0.22));
-  transition: transform 0.08s linear, box-shadow 0.2s ease;
+  transition: transform 0.12s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.bento-voice-orb:hover {
+  filter: brightness(1.1);
+  box-shadow:
+    0 0 28px rgba(103, 232, 249, 0.82),
+    inset 0 2px 6px rgba(255, 255, 255, 0.7);
+}
+
+.bento-voice-hud[data-state="paused"] .bento-voice-orb {
+  background:
+    radial-gradient(circle at 30% 25%, rgba(251, 191, 36, 0.85) 0%, transparent 55%),
+    linear-gradient(135deg, #334155 0%, #1e293b 65%, #0f172a 100%);
+  box-shadow:
+    0 0 16px rgba(251, 191, 36, 0.35),
+    inset 0 1px 4px rgba(255, 255, 255, 0.35);
 }
 
 .bento-voice-hud[data-state="listening"] .bento-voice-orb::after,
@@ -217,7 +235,68 @@
 .bento-voice-hud__content {
   min-width: 0;
   display: grid;
-  gap: 3px;
+  gap: 5px;
+}
+
+.bento-voice-user-row,
+.bento-voice-bot-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bento-voice-role-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+
+.bento-voice-role-badge--user {
+  background: rgba(34, 211, 238, 0.2);
+  border: 1px solid rgba(103, 232, 249, 0.55);
+  color: #67e8f9;
+}
+
+.bento-voice-role-badge--bot {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(110, 231, 183, 0.45);
+  color: #6ee7b7;
+}
+
+.bento-voice-user-text {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #67e8f9;
+  overflow-wrap: anywhere;
+}
+
+.bento-voice-user-text.is-live {
+  color: #a5f3fc;
+  text-shadow: 0 0 12px rgba(34, 211, 238, 0.45);
+}
+
+.bento-voice-user-text.is-final {
+  color: #ffffff;
+}
+
+.bento-voice-user-text.is-placeholder {
+  font-weight: 500;
+  font-style: italic;
+  color: #94a3b8;
+}
+
+.bento-voice-livelog {
+  display: none !important;
 }
 
 .bento-voice-hud__meta {
@@ -281,6 +360,78 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.bento-voice-focus-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(103, 232, 249, 0.55);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(16, 185, 129, 0.26));
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.22);
+  transition: transform 0.15s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.bento-voice-focus-btn[hidden] {
+  display: none !important;
+}
+
+.bento-voice-focus-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
+.bento-voice-focus-btn:hover {
+  transform: translateY(-1px);
+  border-color: #67e8f9;
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.35);
+}
+
+.bento-voice-focus-btn--interrupt {
+  border-color: rgba(251, 191, 36, 0.78);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.92), rgba(14, 165, 233, 0.92));
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.36);
+}
+
+.bento-voice-focus-btn--speak {
+  border-color: rgba(52, 211, 153, 0.85);
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.4);
+}
+
+.bento-voice-focus-btn--pause {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(30, 41, 59, 0.88);
+  color: #fde68a;
+}
+
+.bento-voice-focus-btn--send {
+  border-color: rgba(110, 231, 183, 0.9);
+  background: linear-gradient(135deg, #059669, #10b981);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.42);
+}
+
+@media (max-width: 600px) {
+  .bento-voice-focus-btn {
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
 }
 
 .bento-voice-hud[data-state="speaking"] .bento-voice-hud__content {
@@ -746,4 +897,137 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+/* Dedicated Voice Conversation Log & History Panel inside Trợ lý giọng nói */
+.bento-voice-livelog {
+  display: grid;
+  gap: 5px;
+  max-height: 112px;
+  overflow-y: auto;
+  padding: 8px 11px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(103, 232, 249, 0.18);
+  font-size: 12.5px;
+  line-height: 1.42;
+}
+
+.bento-voice-livelog[hidden],
+.bento-voice-history[hidden] {
+  display: none !important;
+}
+
+.bento-voice-livelog__item {
+  margin: 0;
+  color: #e2e8f0;
+}
+
+.bento-voice-livelog__item--user {
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.bento-voice-history {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(103, 232, 249, 0.28);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.bento-voice-history__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bento-voice-history__title {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #67e8f9;
+}
+
+.bento-voice-history__actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.bento-voice-history__btn {
+  border: 1px solid rgba(103, 232, 249, 0.35);
+  background: rgba(14, 116, 144, 0.32);
+  color: #e0f2fe;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bento-voice-history__btn:hover {
+  background: rgba(14, 116, 144, 0.55);
+}
+
+.bento-voice-history__list {
+  display: grid;
+  gap: 6px;
+}
+
+.bento-voice-history__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.bento-voice-history__row.is-current {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: rgba(14, 116, 144, 0.28);
+}
+
+.bento-voice-history__select {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #f8fafc;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.bento-voice-history__select strong {
+  display: block;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bento-voice-history__select span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.bento-voice-history__del {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 5px;
+}
+
+.bento-voice-history__del:hover {
+  color: #fda4af;
 }

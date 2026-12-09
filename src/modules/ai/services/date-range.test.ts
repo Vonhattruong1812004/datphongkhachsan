@@ -42,3 +42,34 @@ test("cleans speech-to-text partial year self-corrections before month", () => {
     { checkin: "2026-12-10", checkout: "2026-12-12" }
   );
 });
+
+test("reads fast Vietnamese chat typos, hyphen implied-month day ranges, dot dates, and bare day ranges", () => {
+  assert.deepEqual(parseVietnameseDateRange("ngà 17-18", today), {
+    checkin: "2026-12-17",
+    checkout: "2026-12-18"
+  });
+  assert.deepEqual(parseVietnameseDateRange("ngayf 17 - 18", today), {
+    checkin: "2026-12-17",
+    checkout: "2026-12-18"
+  });
+  assert.deepEqual(parseVietnameseDateRange("ng 17–19", today), {
+    checkin: "2026-12-17",
+    checkout: "2026-12-19"
+  });
+  assert.deepEqual(parseVietnameseDateRange("17-18", today), {
+    checkin: "2026-12-17",
+    checkout: "2026-12-18"
+  });
+  assert.deepEqual(parseVietnameseDateRange("17.12 - 19.12", today), {
+    checkin: "2026-12-17",
+    checkout: "2026-12-19"
+  });
+  assert.deepEqual(
+    parseVietnameseDateRange("Vũng Tàu 2 người 17-18", today, { allowContextualBareRange: true }),
+    { checkin: "2026-12-17", checkout: "2026-12-18" }
+  );
+  assert.deepEqual(parseVietnameseDateRange("ngà 17", today), {
+    checkin: "2026-12-17",
+    checkout: null
+  });
+});

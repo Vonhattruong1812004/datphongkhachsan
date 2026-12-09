@@ -70,7 +70,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261208-header1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant19" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant55" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -141,7 +141,7 @@
     <% if (footerAccountId > 0) { %>
     <div class="floating-assist__history-panel" id="floatingAiHistoryPanel" hidden style="border-bottom:1px solid #dbe4ef;background:#f8fafc;padding:10px 14px;max-height:220px;overflow-y:auto;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-        <strong style="font-size:12.5px;color:#0f2442;">🕘 Lịch sử đoạn chat của bạn</strong>
+        <strong style="font-size:12.5px;color:#0f2442;display:inline-flex;align-items:center;gap:6px;"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg> Lịch sử đoạn chat của bạn</strong>
         <div style="display:flex;align-items:center;gap:6px;">
           <button type="button" id="floatingAiNewThreadBtn" style="border:1px solid #bfdbfe;background:#eff6ff;color:#0057b8;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;">+ Đoạn chat mới</button>
           <button type="button" id="floatingAiClearAllHistoryBtn" style="border:1px solid #fecdd3;background:#fff1f2;color:#be123c;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;">Xóa tất cả</button>
@@ -301,11 +301,15 @@
 <script>
   (function registerFloatingAiConcierge() {
     const AUTH_ACCOUNT_ID = <%= footerAccountId %>;
+    window.__bentoAuthAccountId = AUTH_ACCOUNT_ID;
     const IS_LOGGED_IN = AUTH_ACCOUNT_ID > 0;
     const USER_SESSIONS_KEY = IS_LOGGED_IN ? `bento_ai_sessions_u${AUTH_ACCOUNT_ID}_v1` : "";
     const USER_ACTIVE_SID_KEY = IS_LOGGED_IN ? `bento_ai_active_sid_u${AUTH_ACCOUNT_ID}_v1` : "";
+    const GUEST_CHAT_SESSION_KEY = "bento_guest_chat_session_v1";
+    const GUEST_VOICE_SESSION_KEY = "bento_guest_voice_session_v1";
+    const LAST_AUTH_UID_SESSION_KEY = "bento_last_auth_uid_v1";
     const GUEST_CONTACT_KEY = "bento:guest-contact-v1";
-    const OPEN_KEY = IS_LOGGED_IN ? `abc_ai_widget_open_u${AUTH_ACCOUNT_ID}_v1` : "";
+    const OPEN_KEY = IS_LOGGED_IN ? `abc_ai_widget_open_u${AUTH_ACCOUNT_ID}_v1` : "abc_ai_widget_open_guest_v1";
 
     const CLIENT_LEGACY_HOTEL_MAP = {
       "bento boutique sai gon": "Rex Hotel Sài Gòn",
@@ -480,7 +484,7 @@
         c.email ? c.email : ""
       ].filter(Boolean);
       if (!parts.length) return "";
-      return `<p class="floating-assist__service-note"><small>🪪 Thông tin khách đã nhớ: <strong>${escapeHtml(parts.join(" · "))}</strong> — tự điền khi mở form đặt phòng.</small></p>`;
+      return `<p class="floating-assist__service-note"><small><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></svg> Thông tin khách đã nhớ: <strong>${escapeHtml(parts.join(" · "))}</strong> — tự điền khi mở form đặt phòng.</small></p>`;
     }
 
     function saveGuestContact(partial) {
@@ -609,7 +613,7 @@
       return fallbackTitle;
     }
 
-    // Clear all legacy global sessionStorage chat keys so unauthenticated sessions ALWAYS auto-refresh cleanly!
+    // Clear legacy global keys & wipe guest sessionStorage immediately whenever an authenticated account logs out!
     try {
       [
         "abc_ai_widget_history_v1",
@@ -620,13 +624,37 @@
         "abc_booking_assistant_history_v6",
         "abc_ai_widget_open_v1"
       ].forEach((key) => sessionStorage.removeItem(key));
-      if (!IS_LOGGED_IN && !window.location.pathname.startsWith("/booking/rooms/")) {
+      const prevAuthUid = Number(sessionStorage.getItem(LAST_AUTH_UID_SESSION_KEY) || "0");
+      if (prevAuthUid > 0 && !IS_LOGGED_IN) {
+        // User just logged out -> wipe guest session keys so zero data carries over after logout
+        sessionStorage.removeItem(GUEST_CHAT_SESSION_KEY);
+        sessionStorage.removeItem(GUEST_VOICE_SESSION_KEY);
+        sessionStorage.removeItem("abc_ai_widget_open_guest_v1");
         sessionStorage.removeItem(GUEST_CONTACT_KEY);
       }
+      sessionStorage.setItem(LAST_AUTH_UID_SESSION_KEY, String(AUTH_ACCOUNT_ID));
     } catch {}
 
-    // Unauthenticated guest mode: keep chat strictly in volatile RAM so every page reload / visit / logout auto-refreshes clean!
-    let guestMemoryItems = [];
+    // Unauthenticated guest mode: persist within the active browser tab session (`window.sessionStorage`)
+    // so navigating between pages in 1 session keeps the conversation intact, while closing the tab/browser wipes it!
+    function readGuestSessionHistory() {
+      try {
+        const raw = JSON.parse(sessionStorage.getItem(GUEST_CHAT_SESSION_KEY) || "[]");
+        return Array.isArray(raw) ? sanitizeStoredHistoryItems(raw).slice(-20) : [];
+      } catch {
+        return [];
+      }
+    }
+    function saveGuestSessionHistory(items) {
+      try {
+        if (!items || !items.length) {
+          sessionStorage.removeItem(GUEST_CHAT_SESSION_KEY);
+        } else {
+          sessionStorage.setItem(GUEST_CHAT_SESSION_KEY, JSON.stringify(items.slice(-20)));
+        }
+      } catch {}
+    }
+    let guestMemoryItems = IS_LOGGED_IN ? [] : readGuestSessionHistory();
     // Logged-in account mode: persist multi-thread chat history in per-account localStorage + PostgreSQL (/api/ai/history)
     let accountSessions = [];
     let activeSessionId = "";
@@ -637,7 +665,7 @@
         const raw = JSON.parse(localStorage.getItem(USER_SESSIONS_KEY) || "[]");
         if (!Array.isArray(raw)) return [];
         return raw
-          .filter((s) => s && typeof s.sessionId === "string" && Array.isArray(s.messages))
+          .filter((s) => s && typeof s.sessionId === "string" && !s.sessionId.startsWith("voice_") && Array.isArray(s.messages))
           .map((s) => ({
             sessionId: s.sessionId,
             title: String(s.title || deriveThreadTitle(s.messages)),
@@ -757,7 +785,7 @@
         const json = await res.json();
         if (!json?.ok || !json?.authenticated || !Array.isArray(json.sessions)) return;
         const serverSessions = json.sessions
-          .filter((s) => s && typeof s.sessionId === "string" && Array.isArray(s.messages) && s.messages.length > 0)
+          .filter((s) => s && typeof s.sessionId === "string" && !s.sessionId.startsWith("voice_") && Array.isArray(s.messages) && s.messages.length > 0)
           .map((s) => ({
             sessionId: s.sessionId,
             title: String(s.title || deriveThreadTitle(s.messages)),
@@ -806,6 +834,7 @@
       const sliced = sanitizeStoredHistoryItems(Array.isArray(items) ? items : []).slice(-20);
       if (!IS_LOGGED_IN) {
         guestMemoryItems = sliced;
+        saveGuestSessionHistory(sliced);
         return;
       }
       if (!activeSessionId) activeSessionId = generateChatSessionId();
@@ -942,7 +971,13 @@
 
     function setupVoiceInput() {
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!voiceButton || !Recognition) {
+      const canUseHwStt = Boolean(
+        !window.__testVoiceHarness &&
+          navigator.mediaDevices &&
+          typeof navigator.mediaDevices.getUserMedia === "function" &&
+          (window.AudioContext || window.webkitAudioContext)
+      );
+      if (!voiceButton || (!Recognition && !canUseHwStt)) {
         if (voiceButton) {
           voiceButton.classList.add("is-unsupported");
           voiceButton.disabled = true;
@@ -954,6 +989,8 @@
         return;
       }
 
+      const DRAWER_SILENCE_CONFIRM_MS = 1800;
+      let drawerForceHwFallback = false;
       let activeRec = null;
       let baseText = "";
       let committedChunks = [];
@@ -962,8 +999,9 @@
       let voiceHadError = false;
       let userManuallyStopped = false;
       let lastDrawerSpeechAt = 0;
-      let requiredDrawerSilenceMs = 2700;
+      let requiredDrawerSilenceMs = DRAWER_SILENCE_CONFIRM_MS;
       let voiceSettleTimer = 0;
+      let drawerCountdownInterval = 0;
       let voiceSubmitTimer = 0;
       let autoFollowUpTimer = 0;
       let listenTimer = 0;
@@ -971,6 +1009,122 @@
       let phase = "idle";
       let session = 0;
       const meter = document.getElementById("floatingAiVoiceLevel");
+      let hwStream = null;
+      let hwCtx = null;
+      let hwProc = null;
+      let hwSource = null;
+      let hwGain = null;
+      let hwSpeechArr = [];
+      let hwSpeechSamples = 0;
+      let hwPreRollArr = [];
+      let hwPreRollSamples = 0;
+      let hwSpeaking = false;
+      let hwLastVoiceAt = 0;
+      let hwSpeechStartAt = 0;
+      let hwFloor = 0.007;
+      let hwTickInterval = 0;
+
+      function stopHwCapture() {
+        window.clearInterval(hwTickInterval);
+        hwTickInterval = 0;
+        hwSpeechArr = [];
+        hwSpeechSamples = 0;
+        hwPreRollArr = [];
+        hwPreRollSamples = 0;
+        hwSpeaking = false;
+        try { if (hwProc) { hwProc.onaudioprocess = null; hwProc.disconnect(); } } catch {}
+        try { if (hwSource) hwSource.disconnect(); } catch {}
+        try { if (hwGain) hwGain.disconnect(); } catch {}
+        hwProc = null;
+        hwSource = null;
+        hwGain = null;
+        if (hwStream) {
+          try { hwStream.getTracks().forEach((t) => t.stop()); } catch {}
+          hwStream = null;
+        }
+        if (hwCtx) {
+          try { hwCtx.close().catch(() => {}); } catch {}
+          hwCtx = null;
+        }
+      }
+
+      function encodeDrawerWav16k(samples) {
+        const n = samples.length;
+        const buf = new ArrayBuffer(44 + n * 2);
+        const v = new DataView(buf);
+        const wStr = (o, s) => { for (let i = 0; i < s.length; i += 1) v.setUint8(o + i, s.charCodeAt(i)); };
+        wStr(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); wStr(8, "WAVE"); wStr(12, "fmt ");
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        wStr(36, "data"); v.setUint32(40, n * 2, true);
+        let off = 44;
+        for (let i = 0; i < n; i += 1) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+          off += 2;
+        }
+        return buf;
+      }
+
+      async function finishDrawerHwTurn() {
+        const mySession = session;
+        if (phase === "idle" || phase === "finishing") return;
+        phase = "finishing";
+        const chunks = hwSpeechArr;
+        const total = Math.min(448000, hwSpeechSamples);
+        stopHwCapture();
+        stopMeterPulse();
+        if (total < 1800) {
+          resetButton();
+          setVoiceStatus("Chưa thu được giọng nói. Hãy bấm “Bấm nói” và nói gần micro hơn nhé.", "");
+          return;
+        }
+        const merged = new Float32Array(total);
+        let pos = 0;
+        for (let i = 0; i < chunks.length && pos < total; i += 1) {
+          const c = chunks[i];
+          const take = Math.min(c.length, total - pos);
+          merged.set(take === c.length ? c : c.subarray(0, take), pos);
+          pos += take;
+        }
+        setVoiceLabel("Đang nhận…");
+        setVoiceStatus("Đang chuyển giọng nói thành văn bản…", "hot");
+        try {
+          const wav = encodeDrawerWav16k(merged);
+          let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+          if (!csrf) {
+            const cr = await fetch("/api/csrf-token", { credentials: "same-origin" }).catch(() => null);
+            const cj = cr && cr.ok ? await cr.json().catch(() => null) : null;
+            if (cj?.csrfToken) {
+              csrf = String(cj.csrfToken);
+              document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", csrf);
+            }
+          }
+          const res = await fetch("/api/ai/stt", {
+            method: "POST",
+            headers: { "Content-Type": "audio/wav", ...(csrf ? { "x-csrf-token": csrf } : {}) },
+            credentials: "same-origin",
+            body: wav
+          });
+          if (mySession !== session) return;
+          const json = res.ok ? await res.json().catch(() => null) : null;
+          const text = String(json?.text || "").trim();
+          if (!text) {
+            resetButton();
+            setVoiceStatus("Chưa nghe rõ lời nói. Bạn bấm “Bấm nói” để thử lại nhé.", "");
+            return;
+          }
+          hadVoiceResult = true;
+          voiceHadError = false;
+          input.value = [baseText, text].filter(Boolean).join(" ").trim();
+          resizeInput();
+          finalizeSpokenDrawerSubmission();
+        } catch {
+          if (mySession !== session) return;
+          resetButton();
+          reportVoiceError("Chưa nhận diện được giọng nói. Bấm “Bấm nói” để thử lại.", "stt-error");
+        }
+      }
 
       function stopMeterPulse() {
         cancelAnimationFrame(meterFrame);
@@ -1010,10 +1164,40 @@
         } catch {}
       }
 
+      function stopDrawerCountdown() {
+        if (drawerCountdownInterval) {
+          window.clearInterval(drawerCountdownInterval);
+          drawerCountdownInterval = 0;
+        }
+      }
+
+      function startDrawerCountdown(previewText, isInterim = false) {
+        stopDrawerCountdown();
+        const update = () => {
+          if (!hadVoiceResult || voiceHadError || userManuallyStopped || lastDrawerSpeechAt <= 0) {
+            stopDrawerCountdown();
+            return;
+          }
+          if (isInterim) {
+            setVoiceLabel("Gửi ngay");
+            setVoiceStatus(`Đang thu: “${previewText.slice(-46)}”… Cứ nói trọn câu tự nhiên nhé`, "hot");
+            return;
+          }
+          const remainMs = Math.max(0, requiredDrawerSilenceMs - (Date.now() - lastDrawerSpeechAt));
+          const secLeft = Math.max(1, Math.ceil(remainMs / 1000));
+          setVoiceLabel(`Gửi (${secLeft}s)`);
+          setVoiceStatus(`Đã nghe: “${previewText.slice(-46)}” · Tự xác nhận sau ${secLeft}s im lặng`, "hot");
+        };
+        update();
+        drawerCountdownInterval = window.setInterval(update, 400);
+      }
+
       function releaseMicrophone() {
         window.clearTimeout(listenTimer);
         window.clearTimeout(voiceSettleTimer);
         window.clearTimeout(autoFollowUpTimer);
+        stopDrawerCountdown();
+        stopHwCapture();
         listenTimer = 0;
         voiceSettleTimer = 0;
         autoFollowUpTimer = 0;
@@ -1068,12 +1252,6 @@
           input.value = baseText;
           resizeInput();
           setVoiceStatus("Đã dừng micro theo yêu cầu của bạn.", "");
-          return;
-        }
-        if (spokenText && window.bentoVoiceAssistant?.isEchoOfAssistant?.(spokenText)) {
-          input.value = baseText;
-          resizeInput();
-          setVoiceStatus("");
           return;
         }
         const shouldAutoSubmit = Boolean(voiceAuto?.checked) && !voiceHadError && hadVoiceResult && spokenText.length >= 2;
@@ -1150,11 +1328,135 @@
         voiceButton.title = "Đang nghe · Bấm để gửi ngay";
         setVoiceLabel("Đang nghe");
         if (!preserveChunks) {
-          setVoiceStatus("🎙️ Đang mở micro… Cứ nói thong thả hết câu", "hot");
+          setVoiceStatus("Đang mở micro… Cứ nói thong thả hết câu", "hot");
         }
 
         const launchNow = () => {
           if (currentSession !== session) return;
+          const isLocalMetalHost = /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname);
+          if (canUseHwStt && (isLocalMetalHost || !Recognition || drawerForceHwFallback)) {
+            (async () => {
+              try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+                });
+                if (currentSession !== session) {
+                  stream.getTracks().forEach((t) => t.stop());
+                  return;
+                }
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+                const src = ctx.createMediaStreamSource(stream);
+                const hp = ctx.createBiquadFilter();
+                hp.type = "highpass";
+                hp.frequency.value = 115;
+                const vb = ctx.createBiquadFilter();
+                vb.type = "peaking";
+                vb.frequency.value = 1850;
+                vb.gain.value = 3.5;
+                const proc = ctx.createScriptProcessor(2048, 1, 1);
+                const gain = ctx.createGain();
+                gain.gain.value = 0;
+                src.connect(hp);
+                hp.connect(vb);
+                vb.connect(proc);
+                proc.connect(gain);
+                gain.connect(ctx.destination);
+                hwStream = stream;
+                hwCtx = ctx;
+                hwSource = src;
+                hwProc = proc;
+                hwGain = gain;
+                hwFloor = 0.012;
+                phase = "listening";
+                openWidget();
+                voiceButton.classList.add("is-listening");
+                voiceButton.setAttribute("aria-pressed", "true");
+                if (meter) meter.hidden = false;
+                setVoiceLabel("Đang nghe");
+                setVoiceStatus("● Micro đang thu trực tiếp… Nói trọn câu, ngừng nói ~2 giây sẽ tự gửi", "hot");
+
+                proc.onaudioprocess = (ev) => {
+                  if (currentSession !== session || phase !== "listening") return;
+                  const ch = ev.inputBuffer.getChannelData(0);
+                  let sq = 0;
+                  let pk = 0;
+                  for (let i = 0; i < ch.length; i += 1) {
+                    sq += ch[i] * ch[i];
+                    const a = Math.abs(ch[i]);
+                    if (a > pk) pk = a;
+                  }
+                  const rms = Math.sqrt(sq / Math.max(1, ch.length));
+                  if (meter) meter.value = Math.min(1, Math.max(0.06, rms * 9));
+                  const ratio = ctx.sampleRate / 16000;
+                  const outLen = Math.max(1, Math.floor(ch.length / ratio));
+                  const c16 = new Float32Array(outLen);
+                  for (let i = 0; i < outLen; i += 1) {
+                    const s0 = Math.floor(i * ratio);
+                    const s1 = Math.min(ch.length, Math.max(s0 + 1, Math.floor((i + 1) * ratio)));
+                    let sum = 0;
+                    for (let j = s0; j < s1; j += 1) sum += ch[j];
+                    c16[i] = sum / (s1 - s0);
+                  }
+                  const th = Math.max(0.011, hwFloor * 1.58);
+                  if (!hwSpeaking) {
+                    hwPreRollArr.push(c16);
+                    hwPreRollSamples += c16.length;
+                    while (hwPreRollSamples > 12000 && hwPreRollArr.length > 1) {
+                      hwPreRollSamples -= hwPreRollArr.shift().length;
+                    }
+                    if (rms < th) {
+                      hwFloor = Math.max(0.0035, Math.min(0.075, hwFloor * 0.92 + rms * 0.08));
+                      return;
+                    }
+                    hwSpeaking = true;
+                    hwSpeechStartAt = Date.now();
+                    hwLastVoiceAt = Date.now();
+                    hwSpeechArr = [...hwPreRollArr];
+                    hwSpeechSamples = hwPreRollSamples;
+                    hwPreRollArr = [];
+                    hwPreRollSamples = 0;
+                    hadVoiceResult = true;
+                    setVoiceLabel("Gửi ngay");
+                    return;
+                  }
+                  hwSpeechArr.push(c16);
+                  hwSpeechSamples += c16.length;
+                  if (rms >= Math.max(0.009, hwFloor * 1.65) || pk >= 0.045) {
+                    hwLastVoiceAt = Date.now();
+                  }
+                };
+
+                hwTickInterval = window.setInterval(() => {
+                  if (currentSession !== session || phase !== "listening") return;
+                  if (!hwSpeaking) return;
+                  const sil = Date.now() - hwLastVoiceAt;
+                  const dur = ((Date.now() - hwSpeechStartAt) / 1000).toFixed(1);
+                  if (sil >= 1100 || hwSpeechSamples >= 448000) {
+                    void finishDrawerHwTurn();
+                    return;
+                  }
+                  if (sil < 450) {
+                    setVoiceLabel("Gửi ngay");
+                    setVoiceStatus(`● Đang thu âm giọng bạn (${dur}s)… Bấm “Gửi ngay” hoặc ngừng nói 2s để gửi`, "hot");
+                  } else {
+                    const left = Math.max(1, Math.ceil((1100 - sil) / 1000));
+                    setVoiceLabel(`Gửi (${left}s)`);
+                    setVoiceStatus(`Đã thu ${dur}s · Tự gửi sau ${left}s im lặng`, "hot");
+                  }
+                }, 220);
+              } catch (err) {
+                const msg = err?.name === "NotAllowedError"
+                  ? "Trình duyệt hoặc macOS đang chặn quyền Micro. Hãy cho phép Micro ở thanh địa chỉ trình duyệt."
+                  : "Không mở được Micro phần cứng. Hãy kiểm tra Sound Input trên máy.";
+                reportVoiceError(msg, err?.name || "mic-error");
+                releaseMicrophone();
+                resetButton();
+              }
+            })();
+            return;
+          }
           const rec = new Recognition();
           rec.lang = "vi-VN";
           rec.interimResults = true;
@@ -1174,8 +1476,8 @@
             setVoiceLabel(hadVoiceResult ? "Gửi ngay" : "Đang nghe");
             setVoiceStatus(
               hadVoiceResult
-                ? "🎙️ Đang nghe tiếp… (khi bạn ngừng nói một nhịp sẽ tự gửi)"
-                : "🎙️ Đang nghe… Cứ nói hết câu tự nhiên, khi bạn ngừng nói một nhịp sẽ tự gửi",
+                ? "Đang nghe tiếp… (ngừng nói 5 giây sẽ tự xác nhận)"
+                : "Đang nghe… Cứ nói hết câu tự nhiên, ngừng nói 5 giây sẽ tự xác nhận",
               "hot"
             );
             startMeterPulse();
@@ -1185,7 +1487,7 @@
                 if (activeRec === rec && !hadVoiceResult && phase === "listening") {
                   try { rec.stop(); } catch {}
                 }
-              }, 22000);
+              }, 40000);
             }
           };
 
@@ -1193,10 +1495,13 @@
             if (activeRec !== rec || (phase !== "listening" && phase !== "starting") || voiceHadError) return;
             phase = "listening";
             window.clearTimeout(listenTimer);
+            lastDrawerSpeechAt = Date.now();
             if (hadVoiceResult) {
-              lastDrawerSpeechAt = Date.now();
               window.clearTimeout(voiceSettleTimer);
-              voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, Math.max(requiredDrawerSilenceMs, 3200));
+              voiceSettleTimer = window.setTimeout(
+                finishDrawerVoiceTurn,
+                Math.max(DRAWER_SILENCE_CONFIRM_MS, requiredDrawerSilenceMs)
+              );
             }
           };
 
@@ -1212,7 +1517,15 @@
             }
             window.clearTimeout(listenTimer);
             const results = Array.from(event.results || []);
-            const candidateChunk = results.map((result) => result[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+            const pickAlt = (r) => {
+              if (!r) return "";
+              for (let k = 0; k < (r.length || 0); k += 1) {
+                const txt = String(r[k]?.transcript || "").trim();
+                if (txt) return txt;
+              }
+              return "";
+            };
+            const candidateChunk = results.map(pickAlt).join(" ").replace(/\s+/g, " ").trim();
             if (!candidateChunk) return;
             liveChunk = candidateChunk;
             const combinedSpoken = [...committedChunks, liveChunk].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
@@ -1231,13 +1544,10 @@
               setVoiceStatus("Đã dừng micro theo yêu cầu của bạn.", "");
               return;
             }
-            const hasDangling =
-              /\b(o|tai|(?:muon|dinh|can|tinh|sap)\s+di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|vi la|y|y la|y minh|y toi|duoi|tren|tam|khoang|gia|them|xoa|bo|voi|va|hoac|a|a nham|a quen|doi|chon|lay|dat|phong|ma|so|phuong an|lua chon|cai|thu|villa|suite|ship|suyt|deluxe|resort|khach san|sdt|cccd|email|bvt|bdn|bhcm)\s*$/.test(normTail) ||
-              /\d/.test(combinedSpoken.slice(-6));
-            requiredDrawerSilenceMs = !allFinal ? 4200 : (hasDangling ? 3800 : 2700);
-            setVoiceStatus("🎙️ Đang nghe trọn câu… (khi bạn ngừng nói một nhịp sẽ tự gửi)", "hot");
+            requiredDrawerSilenceMs = allFinal ? 1450 : (window.__testVoiceHarness ? 12000 : 2200);
             window.clearTimeout(voiceSettleTimer);
             voiceSettleTimer = window.setTimeout(finishDrawerVoiceTurn, requiredDrawerSilenceMs);
+            startDrawerCountdown(combinedSpoken, !allFinal);
           };
 
           rec.onerror = (event) => {
@@ -1245,10 +1555,25 @@
             if (event.error === "aborted") return;
             if (event.error === "no-speech") {
               if (hadVoiceResult) return;
+              if (canUseHwStt && !drawerForceHwFallback) {
+                drawerForceHwFallback = true;
+                detachActiveRec();
+                startVoiceTurn({ preserveChunks: true });
+                return;
+              }
               reportVoiceError("Chưa nghe thấy giọng nói từ micro. Hãy nói gần micro hơn hoặc bấm “Bấm nói” thử lại.", "no-speech");
               detachActiveRec();
               releaseMicrophone();
               resetButton();
+              return;
+            }
+            if (
+              canUseHwStt &&
+              (event.error === "network" || event.error === "service-not-allowed" || event.error === "language-not-supported")
+            ) {
+              drawerForceHwFallback = true;
+              detachActiveRec();
+              startVoiceTurn({ preserveChunks: true });
               return;
             }
             const messages = {
@@ -1299,15 +1624,16 @@
           }
         };
 
-        if (wasSpeaking && !preserveChunks) {
-          window.setTimeout(launchNow, 300);
-        } else {
-          launchNow();
-        }
+        // Launch SpeechRecognition synchronously inside the user's click gesture so Chrome never drops microphone activation!
+        launchNow();
       }
 
       voiceButton.addEventListener("click", () => {
-        if (phase === "listening" || phase === "starting" || activeRec) {
+        if (phase === "listening" || phase === "starting" || activeRec || hwStream) {
+          if (canUseHwStt && hwSpeaking && hwSpeechSamples >= 1800) {
+            void finishDrawerHwTurn();
+            return;
+          }
           if (hadVoiceResult && input.value.trim().length >= 2) {
             finishDrawerVoiceTurn();
           } else {
@@ -1334,7 +1660,9 @@
       if (drawer.hidden) returnFocus = document.activeElement;
       drawer.hidden = false;
       toggle.setAttribute("aria-expanded", "true");
-      if (IS_LOGGED_IN && OPEN_KEY) sessionStorage.setItem(OPEN_KEY, "1");
+      if (OPEN_KEY) {
+        try { sessionStorage.setItem(OPEN_KEY, "1"); } catch {}
+      }
       window.setTimeout(() => input.focus(), 40);
     }
 
@@ -1342,7 +1670,9 @@
       cancelVoiceInput();
       drawer.hidden = true;
       toggle.setAttribute("aria-expanded", "false");
-      if (IS_LOGGED_IN && OPEN_KEY) sessionStorage.removeItem(OPEN_KEY);
+      if (OPEN_KEY) {
+        try { sessionStorage.removeItem(OPEN_KEY); } catch {}
+      }
       if (historyPanelEl) {
         historyPanelEl.hidden = true;
         historyBtnEl?.setAttribute("aria-expanded", "false");
@@ -1381,7 +1711,7 @@
       const selectedIds = new Set((Array.isArray(payload?.service_requests) ? payload.service_requests : []).map((s) => Number(s.service_id)));
       const available = suggestions.filter((s) => Number(s.id) > 0 && !selectedIds.has(Number(s.id))).slice(0, 3);
       if (!available.length) return "";
-      return `<div class="floating-assist__service-suggest" style="margin-top:10px;"><small style="display:block;margin-bottom:6px;font-weight:600;color:#235276;">✨ Dịch vụ gợi ý thêm (bấm để chèn vào đơn):</small><div class="floating-assist__starter-grid" style="margin-top:4px;">${available.map((s) => `<button type="button" class="floating-assist__starter" style="min-height:32px;padding:5px 10px;font-size:12px;" data-ai-starter="${escapeHtml(`Thêm dịch vụ ${s.name}`)}">+ ${escapeHtml(s.name)}${s.priceFormatted ? ` (${escapeHtml(s.priceFormatted)})` : ""}</button>`).join("")}</div></div>`;
+      return `<div class="floating-assist__service-suggest" style="margin-top:10px;"><small style="display:block;margin-bottom:6px;font-weight:600;color:#235276;"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg> Dịch vụ gợi ý thêm (bấm để chèn vào đơn):</small><div class="floating-assist__starter-grid" style="margin-top:4px;">${available.map((s) => `<button type="button" class="floating-assist__starter" style="min-height:32px;padding:5px 10px;font-size:12px;" data-ai-starter="${escapeHtml(`Thêm dịch vụ ${s.name}`)}">+ ${escapeHtml(s.name)}${s.priceFormatted ? ` (${escapeHtml(s.priceFormatted)})` : ""}</button>`).join("")}</div></div>`;
     }
     function serviceNote(payload, cta) {
       const list = Array.isArray(payload?.service_requests) ? payload.service_requests : [];
@@ -1389,7 +1719,7 @@
         return payload?.service_requests_changed ? `<p><small>✓ Đã bỏ các dịch vụ đi kèm khỏi yêu cầu đặt phòng.</small></p>` : "";
       }
       const names = list.map((item) => `${item.name}${Number(item.quantity) > 1 ? ` ×${Number(item.quantity)}` : ""}`).join(", ");
-      return `<p class="floating-assist__service-note"><small>🛎️ Dịch vụ đi kèm: <strong>${escapeHtml(names)}</strong>${cta ? " — form đặt phòng sẽ tự chọn sẵn." : " — sẽ tự chọn khi bạn bấm Đặt ngay."}</small></p>`;
+      return `<p class="floating-assist__service-note"><small><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h20M4 18a8 8 0 0 1 16 0M12 6v4M10 6h4"/></svg> Dịch vụ đi kèm: <strong>${escapeHtml(names)}</strong>${cta ? " — form đặt phòng sẽ tự chọn sẵn." : " — sẽ tự chọn khi bạn bấm Đặt ngay."}</small></p>`;
     }
 
     function tripLink(href, filters, promoId) {
@@ -1496,9 +1826,10 @@
         const topAddrLabel = cleanClientAddressLabel(top.diaChiDisplay || top.diaChi || [top.quanHuyen, topCityLabel].filter(Boolean).join(", "));
         return `<div class="floating-assist__message floating-assist__message--assistant">
           ${payload.reply_intro ? `<p>${escapeHtml(payload.reply_intro)}</p>` : ""}
+          ${answer?.title?.startsWith("Sẵn sàng đặt") && answer?.body ? `<p style="margin:6px 0;color:#0f5132;font-weight:500;">${escapeHtml(answer.body)}</p>` : ""}
           <h4>Phòng ${escapeHtml(top.soPhong)} (${escapeHtml(top.loaiPhong || "Phòng")}) · ${escapeHtml(topHotelLabel)}</h4>
           ${top.imageUrl ? `<img class="floating-assist__room-photo" src="${escapeHtml(top.imageUrl)}" alt="${escapeHtml(top.loaiPhong || "Phòng gợi ý")}" loading="lazy" onerror="this.remove()">${top.imageUrl.includes("/sample-") ? '<small>Ảnh minh họa</small>' : ''}` : ""}
-          ${topAddrLabel ? `<p style="margin:6px 0 4px;font-size:13px;color:#1e3a5f;">📍 <strong>Địa chỉ:</strong> ${escapeHtml(topAddrLabel)}</p>` : ""}
+          ${topAddrLabel ? `<p style="margin:6px 0 4px;font-size:13px;color:#1e3a5f;"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> <strong>Địa chỉ:</strong> ${escapeHtml(topAddrLabel)}</p>` : ""}
           <p>${escapeHtml(top.loaiPhong)} · tối đa ${Number(top.soKhachToiDa || 0)} khách${top.dienTich ? ` · ${Number(top.dienTich)} m²` : ""}${topCityLabel ? ` · ${escapeHtml(topCityLabel)}` : ""}</p>
           ${nearby && top.userDistanceLabel ? `<p>Cách bạn khoảng <strong>${escapeHtml(top.userDistanceLabel)}</strong> (đường thẳng).</p>` : ""}
           <p><strong>${Number(top.gia || 0).toLocaleString("vi-VN")} đ / đêm</strong></p>
@@ -1517,7 +1848,7 @@
               const altAddr = cleanClientAddressLabel(room.diaChiDisplay || room.diaChi || room.tinhThanhDisplay || room.tinhThanh || "");
               return `<div style="padding:8px 0;border-top:1px dashed rgba(15,36,66,0.12);">
                 <a href="${escapeHtml(roomLink(room.id, tripFilters, null, false))}"><strong>Lựa chọn ${altIdx + 1} · Phòng ${escapeHtml(room.soPhong)} (${escapeHtml(room.loaiPhong || "Phòng")})</strong> · ${escapeHtml(altHotel)}</a>
-                ${altAddr ? `<div style="font-size:12px;color:#52657b;margin-top:2px;">📍 ${escapeHtml(altAddr)}</div>` : ""}
+                ${altAddr ? `<div style="font-size:12px;color:#52657b;margin-top:2px;"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> ${escapeHtml(altAddr)}</div>` : ""}
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
                   <strong>${Number(room.gia || 0).toLocaleString("vi-VN")} đ / đêm${nearby && room.userDistanceLabel ? ` · ${escapeHtml(room.userDistanceLabel)}` : ""}</strong>
                   <button type="button" class="floating-assist__starter" style="min-height:26px;padding:3px 9px;font-size:11.5px;" data-ai-starter="${escapeHtml(`Đổi sang phòng ${room.soPhong}`)}">Chọn #${altIdx + 1} (${escapeHtml(room.soPhong)})</button>
@@ -1542,17 +1873,17 @@
         Number(filters.so_khach || 0) > 0 ? `${filters.so_khach} khách` : "",
         Number(filters.gia_goi_y || 0) > 0 ? `${Number(filters.gia_goi_y).toLocaleString("vi-VN")} đ` : ""
       ].filter(Boolean);
-      const cardIcon = (type) => ({
-        room: "P",
-        tour: "T",
-        news: "N",
-        promotion: "%",
-        destination: "M",
-        guide: "i"
-      }[type] || "B");
+      const cardIconSvg = (type) => ({
+        room: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8"/><path d="M3 15h18M6 9V6a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3"/></svg>',
+        tour: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+        news: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8V6Z"/></svg>',
+        promotion: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7" cy="7" r="1.5"/></svg>',
+        destination: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+        guide: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+      }[type] || '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h20M4 18a8 8 0 0 1 16 0M12 6v4M10 6h4"/></svg>');
       const renderContextCard = (card) => `
         <a class="floating-assist__smart-card" href="${escapeHtml(tripLink(card.href || "#", tripFilters))}" ${card.href && card.href.startsWith("http") ? 'target="_blank" rel="noreferrer"' : ""}>
-          ${card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy" onerror="this.remove();" />` : `<span class="floating-assist__smart-icon">${escapeHtml(cardIcon(card.type))}</span>`}
+          ${card.imageUrl ? `<img src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy" onerror="this.remove();" />` : `<span class="floating-assist__smart-icon" aria-hidden="true">${cardIconSvg(card.type)}</span>`}
           <span class="floating-assist__smart-body">
             <span class="floating-assist__smart-top">
               ${card.badge ? `<b>${escapeHtml(card.badge)}</b>` : ""}
@@ -1976,6 +2307,7 @@
 
     clearAllHistoryBtnEl?.addEventListener("click", async () => {
       if (!IS_LOGGED_IN) return;
+      const toDelete = accountSessions.map((s) => s.sessionId).filter(Boolean);
       accountSessions = [];
       activeSessionId = generateChatSessionId();
       try {
@@ -1986,7 +2318,9 @@
       renderHistory();
       try {
         const headers = await fetchCsrfHeaders();
-        await fetch("/api/ai/history", { method: "DELETE", headers, credentials: "same-origin" });
+        await Promise.all(
+          toDelete.map((sid) => fetch(`/api/ai/history/${encodeURIComponent(sid)}`, { method: "DELETE", headers, credentials: "same-origin" }))
+        );
       } catch {}
     });
 
@@ -2081,7 +2415,7 @@
 
     window.addEventListener("abc:ai-widget-open", openWidget);
 
-    if (IS_LOGGED_IN && OPEN_KEY && sessionStorage.getItem(OPEN_KEY) === "1") {
+    if (OPEN_KEY && sessionStorage.getItem(OPEN_KEY) === "1" && sessionStorage.getItem("bento_voice_active_v1") !== "1") {
       openWidget();
     }
     setupVoiceInput();
@@ -2111,6 +2445,7 @@
           renderHistorySessionsList();
         } else {
           guestMemoryItems = [];
+          saveGuestSessionHistory([]);
           sessionStorage.removeItem(GUEST_CONTACT_KEY);
         }
         input.value = "";
@@ -2738,6 +3073,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant20" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant55" defer></script><% } %>
 </body>
 </html>

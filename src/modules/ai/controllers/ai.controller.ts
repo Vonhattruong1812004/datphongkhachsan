@@ -2,8 +2,12 @@ import type { Request, Response } from "express";
 import { ROLE_REDIRECTS } from "../../../shared/constants/roles";
 import { AIService } from "../services/ai.service";
 import { aiChatHistoryService } from "../services/ai-chat-history.service";
+import { neuralVietnameseSttService } from "../services/neural-stt.service";
+import { neuralVietnameseTtsService } from "../services/neural-tts.service";
 
 const aiService = new AIService();
+neuralVietnameseTtsService.prewarmCommonPhrases();
+neuralVietnameseSttService.prewarm();
 
 export async function renderConciergePage(_req: Request, res: Response) {
   return res.render("ai/concierge", {
@@ -94,6 +98,51 @@ export async function clearAiHistoryApi(req: Request, res: Response) {
   return res.json({
     ok: true
   });
+}
+
+export async function synthesizeVietnameseTtsApi(req: Request, res: Response) {
+  const rawText = String(req.query.q ?? "").trim().slice(0, 600);
+  if (!rawText) {
+    return res.status(400).json({ ok: false, message: "Thiếu nội dung giọng đọc." });
+  }
+  try {
+    const mp3Buffer = await neuralVietnameseTtsService.synthesizeSegment(rawText);
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Length", String(mp3Buffer.length));
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.send(mp3Buffer);
+  } catch {
+    return res.status(502).json({ ok: false, message: "Chưa tải được luồng âm thanh neural." });
+  }
+}
+
+export async function transcribeVietnameseSttApi(req: Request, res: Response) {
+  res.setHeader("Cache-Control", "no-store");
+  const bodyBuf = Buffer.isBuffer(req.body) ? req.body : null;
+  if (!bodyBuf || bodyBuf.length < 256) {
+    return res.json({ ok: true, text: "", durationMs: 0, engine: "empty" });
+  }
+  try {
+    const isInterim = req.query.interim === "1";
+    const result = await neuralVietnameseSttService.transcribeAudioBuffer(bodyBuf, { interim: isInterim });
+    return res.json({
+      ok: true,
+      text: result.text,
+      durationMs: result.durationMs,
+      engine: result.engine
+    });
+  } catch {
+    return res.status(502).json({
+      ok: false,
+      text: "",
+      message: "Chưa nhận diện được luồng âm thanh."
+    });
+  }
+}
+
+export async function voiceClientDiagApi(_req: Request, res: Response) {
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(204).end();
 }
 
 export async function analyticsApi(_req: Request, res: Response) {

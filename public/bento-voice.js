@@ -115,11 +115,11 @@
     hai: "2", nhi: "2",
     ba: "3",
     bon: "4", tu: "4",
-    nam: "5", lam: "5",
+    nam: "5", lam: "5", nham: "5",
     sau: "6",
     bay: "7",
     tam: "8",
-    chin: "9"
+    chin: "9", chinh: "9"
   };
 
   const SPOKEN_SMALL_NUMBERS = {
@@ -170,13 +170,35 @@
     const directMobile = rawStr.replace(/[\s.-]/g, "").match(/(?<!\d)(?:\+?84|0)([235789]\d{8})(?!\d)/);
     if (directMobile) return `0${directMobile[1]}`;
 
-    let norm = normalizeVi(segment)
+    // Before stripping Vietnamese tone marks, distinguish accented "mười" (10..19) from "mươi" (20, 30..90),
+    // and preserve comma/semicolon pauses as "|" so "hai mươi, bốn" stays "20 | 4" instead of merging into "24"!
+    const teensMap = {
+      "một": "11", "hai": "12", "ba": "13", "bốn": "14", "tư": "14",
+      "năm": "15", "lăm": "15", "sáu": "16", "bảy": "17", "tám": "18", "chín": "19"
+    };
+    const preAccented = rawStr
+      .replace(/[,;]+/g, " | ")
+      .replace(/\bmười\s+(một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín)\b/giu, (_, ones) => ` ${teensMap[String(ones).toLowerCase()] || "10"} `)
+      .replace(/\bmười\b/giu, " 10 ");
+
+    let norm = normalizeVi(preAccented)
       // Strip conversational preamble before "là" when followed by leading zero/digit ("số thứ hai của anh Ba là không chín...")
-      .replace(/^.*\bla\s+(?=(?:\d|khong|zero)\b)/, "")
+      .replace(/^.*\bla\s+(?=(?:\d|khong|zero|o)\b)/, "")
       .replace(/^\+?84\b/, "0 ")
-      .replace(/\b(?:hai\s+so|cap|kep)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, "$1 $1")
-      .replace(/\b(?:ba\s+so)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, "$1 $1 $1")
-      .replace(/\b(?:bon\s+so|tu\s+quy)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|sau|bay|tam|chin)\b/g, "$1 $1 $1 $1");
+      // Handle Google STT transcribing leading or inter-digit "0" as "ô"/"o"
+      .replace(/^o(?=\s+(?:\d|khong|zero|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|chinh)\b)/, "0")
+      .replace(/(?<=\b(?:\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\s+)o(?=\s+(?:\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\b)/g, "0")
+      .replace(/(?<=\d)o(?=\d)/g, "0")
+      // Explicit prefix multipliers ("hai số 3", "cặp 3", "số kép 3") vs suffix ("3 kép", "ba đôi")
+      .replace(/\b(?:hai\s+so|cap|so\s+kep|so\s+doi)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\b/g, "$1 $1")
+      .replace(/\b(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\s+(?:kep|doi)\b/g, "$1 $1")
+      .replace(/\b(?:kep|doi)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\b/g, "$1 $1")
+      .replace(/\b(?:ba\s+so)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\b/g, "$1 $1 $1")
+      .replace(/\b(?:bon\s+so|tu\s+quy)\s+(\d|khong|zero|linh|le|mot|nhat|hai|nhi|ba|bon|tu|nam|lam|nham|sau|bay|tam|chin|chinh)\b/g, "$1 $1 $1 $1");
+    norm = norm
+      .split("|")
+      .map((clause) => replaceSpokenNumbersInText(clause.trim()))
+      .join(" ");
     const tokens = norm.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
     let out = "";
     for (const token of tokens) {
@@ -230,11 +252,13 @@
   function parseSpokenEmail(segment) {
     let cleaned = String(segment || "").trim().toLowerCase();
     cleaned = cleaned
-      .replace(/\s*(?:a\s*còng|a\s*cong|a\s*móc|a\s*moc|\bat\b)\s*/gi, "@")
-      .replace(/\s*(?:chấm|cham|\bdot\b)\s*/gi, ".")
+      .replace(/\s*(?:a\s*còng|a\s*cong|a\s*móc|a\s*moc|a\s*vòng|a\s*vong|\bat\b)\s*/gi, "@")
+      .replace(/\s*(?:chấm|cham|đót|\bdot\b)\s*/gi, ".")
       .replace(/\s*(?:gạch\s*dưới|gach\s*duoi)\s*/gi, "_")
       .replace(/\s*(?:gạch\s*ngang|gach\s*ngang)\s*/gi, "-")
-      .replace(/\b(?:gờ\s*mail|go\s*mail|g\s*mail)\b/gi, "gmail")
+      .replace(/\b(?:gờ\s*mail|go\s*mail|gờ\s*meo|go\s*meo|gi\s*meo|gì\s*meo|gì\s*mail|gi\s*mail|dờ\s*meo|do\s*meo|chim\s*eo|g\s*mail|g\s*meo)\b/gi, "gmail")
+      .replace(/\b(?:gia\s*hu)\b/gi, "yahoo")
+      .replace(/\b(?:ao\s*lúc|ao\s*luc)\b/gi, "outlook")
       .replace(/\s+/g, "");
     cleaned = cleaned
       .normalize("NFD")
@@ -286,14 +310,60 @@
       .join(", ");
   }
 
-  // Normalizes abbreviations, dates, currencies, phone/CCCD digit groups, and codes into smooth spoken Vietnamese
+  // Normalizes abbreviations, unaccented DB place names, raw room codes, currencies, and phone/CCCD digits into warm, natural spoken Vietnamese
   function humanizeForVietnameseTts(rawText) {
     let s = String(rawText || "")
       .replace(/[*#`_~•]/g, " ")
       .replace(/→/g, " đến ")
-      .replace(/\bSĐT\b/gi, "số điện thoại")
-      .replace(/\bCCCD\b/gi, "căn cước công dân")
-      .replace(/\bCMND\b/gi, "chứng minh nhân dân")
+      // Restore proper Vietnamese accents on any raw ASCII city/province/street tokens so TTS never sounds flat or foreign
+      .replace(/\bBa Ria\s*-\s*Vung Tau\b/gi, "Bà Rịa Vũng Tàu")
+      .replace(/\bTP\.?\s*Ho Chi Minh\b|\bHo Chi Minh\b/gi, "Thành phố Hồ Chí Minh")
+      .replace(/\bDa Nang\b/gi, "Đà Nẵng")
+      .replace(/\bPhu Quoc\b/gi, "Phú Quốc")
+      .replace(/\bKien Giang\b/gi, "Kiên Giang")
+      .replace(/\bDa Lat\b/gi, "Đà Lạt")
+      .replace(/\bLam Dong\b/gi, "Lâm Đồng")
+      .replace(/\bKhanh Hoa\b/gi, "Khánh Hòa")
+      .replace(/\bHoi An\b/gi, "Hội An")
+      .replace(/\bQuang Nam\b/gi, "Quảng Nam")
+      .replace(/\bQuang Ninh\b/gi, "Quảng Ninh")
+      .replace(/\bHa Long\b/gi, "Hạ Long")
+      .replace(/\bCan Tho\b/gi, "Cần Thơ")
+      .replace(/\bHa Noi\b/gi, "Hà Nội")
+      .replace(/\bHai Phong\b/gi, "Hải Phòng")
+      .replace(/\bCat Ba\b/gi, "Cát Bà")
+      .replace(/\bCon Dao\b/gi, "Côn Đảo")
+      .replace(/\bVung Tau\b/gi, "Vũng Tàu")
+      .replace(/\bHo Tram\b/gi, "Hồ Tràm")
+      .replace(/\bMui Ne\b/gi, "Mũi Né")
+      .replace(/\bPhan Thiet\b/gi, "Phan Thiết")
+      .replace(/\bBinh Thuan\b/gi, "Bình Thuận")
+      .replace(/\bQuy Nhon\b/gi, "Quy Nhơn")
+      .replace(/\bBinh Dinh\b/gi, "Bình Định")
+      .replace(/\bThua Thien Hue\b/gi, "Thừa Thiên Huế")
+      .replace(/\bNinh Binh\b/gi, "Ninh Bình")
+      .replace(/\bThuy Van\b/gi, "Thùy Vân")
+      .replace(/\bNguyen Hue\b/gi, "Nguyễn Huệ")
+      // Humanize internal room prefixes (e.g. "Villa BVT-V105" -> "Villa 105", "Suite BHCM-R402" -> "Suite 402") so voice never spells "Bờ Vờ Tờ gạch ngang..."
+      .replace(/\b(?:BVT|BDN|BHCM|BHN|BKH|BKG|BLD|BCT|BQN|BHP|VTB|DNB|PQB|NTB|DLB)-[A-Z]?(\d{2,4})\b/gi, "$1")
+      .replace(/\b(?:VTB|DNB|PQB|NTB|DLB)(\d{3,4})\b/gi, "$1")
+      // Soften parenthetical tags into natural comma breath pauses instead of robotic flat reading
+      .replace(/\s*\(([^)]{1,45})\)/g, ", $1,")
+      // Expand every Vietnamese abbreviation & unit BEFORE TTS + echo history so loudspeaker words match 100% (never leak "CSDL" -> "cơ sở dữ liệu" phantom words!)
+      .replace(/(?<![\p{L}\p{N}])CSDL(?![\p{L}\p{N}])/giu, "cơ sở dữ liệu")
+      .replace(/(?<![\p{L}\p{N}])(?:SĐT|SDT)(?![\p{L}\p{N}])/giu, "số điện thoại")
+      .replace(/(?<![\p{L}\p{N}])CCCD(?![\p{L}\p{N}])/giu, "căn cước công dân")
+      .replace(/(?<![\p{L}\p{N}])CMND(?![\p{L}\p{N}])/giu, "chứng minh nhân dân")
+      .replace(/(?<![\p{L}\p{N}])CSKH(?![\p{L}\p{N}])/giu, "chăm sóc khách hàng")
+      .replace(/(?<![\p{L}\p{N}])TP\.(?=\s*[\p{L}])/giu, "Thành phố ")
+      .replace(/(?<![\p{L}\p{N}])Q\.(?=\s*(?:\d|[\p{L}]))/giu, "Quận ")
+      .replace(/(?<![\p{L}\p{N}])P\.(?=\s*(?:\d|[\p{L}]))/giu, "Phường ")
+      .replace(/(\d+(?:[.,]\d+)?)\s*(?:m²|m2)(?![\p{L}\p{N}])/giu, "$1 mét vuông")
+      .replace(/(\d+(?:[.,]\d+)?)\s*km(?![\p{L}\p{N}])/giu, "$1 ki lô mét")
+      .replace(/(\d+)\s*m(?![\p{L}\p{N}])/gu, "$1 mét")
+      .replace(/(\d+)\s*[’'](?=\s|$|[,.])/gu, "$1 phút")
+      .replace(/([\p{L}])\/([\p{L}])/gu, "$1 hoặc $2")
+      .replace(/\b24\/7\b/g, "24 trên 7")
       .replace(/\bVietQR\b/gi, "Việt Q R")
       .replace(/\bQR\b/g, "Q R")
       // Dates dd/mm/yyyy -> ngày dd tháng mm năm yyyy
@@ -316,7 +386,9 @@
       .replace(/(?<!\d)(0[235789]\d{8})(?!\d)/g, (_, ph10) => speakDigitGroups(ph10, [4, 3, 3]))
       // 9-digit CMND -> 3-3-3 spoken cadence
       .replace(/(?<!\d)(\d{9})(?!\d)/g, (_, d9) => speakDigitGroups(d9, [3, 3, 3]))
-      .replace(/;\s*/g, ", ")
+      .replace(/,\s*,+/g, ",")
+      .replace(/,\s*([.!?])/g, "$1")
+      .replace(/;\s*/g, ". ")
       .replace(/\.\s*\./g, ".")
       .replace(/\s+/g, " ")
       .trim();
@@ -679,7 +751,7 @@
     if (kind === "customer-services") return "Đặt thêm dịch vụ";
     if (kind === "customer-profile") return "Hồ sơ cá nhân";
     if (kind === "feedback-form") return "Đánh giá & Tư vấn CSKH";
-    const hasTop = Boolean(window.bentoAiConcierge?.getLatestPayload?.()?.recommendations?.top_pick);
+    const hasTop = Boolean(getLatestVoicePayload()?.recommendations?.top_pick);
     return hasTop ? "Đã có phòng gợi ý" : "Tư vấn chọn phòng";
   }
 
@@ -689,6 +761,8 @@
       return parsed && typeof parsed === "object" ? parsed : null;
     } catch {
       return null;
+    } finally {
+      conciergeRequestInFlight = false;
     }
   }
 
@@ -733,7 +807,7 @@
     }
     if (kind === "room-detail") {
       const heading = document.querySelector(".rd-head h1")?.textContent?.trim() || "";
-      const addrTxt = document.querySelector(".rd-address span")?.textContent?.replace(/^📍\s*/, "").trim() || "";
+      const addrTxt = document.querySelector(".rd-address span")?.textContent?.replace(/\s+/g, " ").trim() || "";
       const priceTxt = document.querySelector(".rd-book__price strong")?.textContent?.trim() || "";
       const desc = document.querySelector(".rd-desc")?.textContent?.trim() || "";
       const highlights = Array.from(document.querySelectorAll(".rd-highlight")).map((el) => el.textContent.trim()).slice(0, 4);
@@ -760,7 +834,7 @@
       const numericPrice = Number(priceTxt.replace(/[^\d]/g, "")) || 0;
       const roomIdMatch = window.location.pathname.match(/\/booking\/rooms\/(\d+)/);
       const roomId = roomIdMatch ? Number(roomIdMatch[1]) : 0;
-      const aiPayload = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+      const aiPayload = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
       const aiCandidates = [
         aiPayload?.recommendations?.top_pick,
         ...(Array.isArray(aiPayload?.recommendations?.alternatives) ? aiPayload.recommendations.alternatives : [])
@@ -792,7 +866,7 @@
         facts: []
       };
     }
-    const payload = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+    const payload = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
     const top = payload?.recommendations?.top_pick;
     if (top) {
       const hotel = String(top.khachSanDisplay || top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "");
@@ -860,12 +934,12 @@
     }
 
     const checks = [
-      { key: "ten_khach", label: "Họ và tên người nhận phòng", shortLabel: "họ và tên", prompt: "Bạn cho mình xin Họ và tên người nhận phòng nhé (hoặc bạn có thể tự gõ trực tiếp vào ô Họ và tên).", valid: (v) => v.trim().length >= 2 },
-      { key: "sdt", label: "Số điện thoại 10 số", shortLabel: "số điện thoại", prompt: "Tiếp theo bạn đọc giúp mình Số điện thoại liên hệ 10 số nhé.", valid: (v) => /^0\d{8,10}$/.test(v.trim()) },
-      { key: "cccd", label: "Số căn cước công dân 9 hoặc 12 số", shortLabel: "số căn cước", prompt: "Bạn cho mình xin thêm Số căn cước công dân (9 hoặc 12 chữ số) để đối chiếu khi nhận phòng nhé.", valid: (v) => /^(?:\d{9}|\d{12})$/.test(v.trim()) },
-      { key: "email", label: "Địa chỉ Email nhận phiếu xác nhận", shortLabel: "địa chỉ email", prompt: "Cuối cùng bạn đọc địa chỉ Email để hệ thống gửi hóa đơn và phiếu xác nhận đặt phòng nhé.", valid: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) },
-      { key: "ngay_nhan", label: "Ngày nhận phòng", shortLabel: "ngày nhận phòng", prompt: "Bạn muốn nhận phòng từ ngày mấy đến ngày mấy?", valid: (v) => Boolean(v.trim()) },
-      { key: "ngay_tra", label: "Ngày trả phòng", shortLabel: "ngày trả phòng", prompt: "Bạn dự định trả phòng vào ngày nào?", valid: (v) => Boolean(v.trim()) }
+      { key: "ten_khach", label: "Họ và tên người nhận phòng", shortLabel: "họ và tên", prompt: "Mời bạn đọc Họ và tên người nhận phòng.", valid: (v) => v.trim().length >= 2 },
+      { key: "sdt", label: "Số điện thoại 10 số", shortLabel: "số điện thoại", prompt: "Mời bạn đọc Số điện thoại 10 số.", valid: (v) => /^0\d{8,10}$/.test(v.trim()) },
+      { key: "cccd", label: "Số căn cước công dân", shortLabel: "số căn cước", prompt: "Mời bạn đọc Số căn cước công dân.", valid: (v) => /^(?:\d{9}|\d{12})$/.test(v.trim()) },
+      { key: "email", label: "Địa chỉ Email", shortLabel: "địa chỉ email", prompt: "Mời bạn đọc địa chỉ Email.", valid: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) },
+      { key: "ngay_nhan", label: "Ngày nhận phòng", shortLabel: "ngày nhận phòng", prompt: "Bạn nhận phòng từ ngày mấy đến ngày mấy?", valid: (v) => Boolean(v.trim()) },
+      { key: "ngay_tra", label: "Ngày trả phòng", shortLabel: "ngày trả phòng", prompt: "Bạn trả phòng ngày nào?", valid: (v) => Boolean(v.trim()) }
     ];
     for (const item of checks) {
       const el = form.querySelector(`[name="${item.key}"]`);
@@ -919,27 +993,53 @@
   hud.setAttribute("aria-label", "Điều khiển giọng nói Trợ lý đặt phòng");
   hud.innerHTML = `
     <div class="bento-voice-hud__main">
-      <button type="button" class="bento-voice-orb" id="bentoVoiceHudOrb" title="Bấm để nói hoặc tạm dừng">
+      <button type="button" class="bento-voice-orb" id="bentoVoiceHudOrb" title="Bấm để nói hoặc tạm dừng (Phím Space)" aria-label="Bấm để nói hoặc tạm dừng">
         <span class="bento-voice-bars" aria-hidden="true">
           <span></span><span></span><span></span><span></span>
         </span>
       </button>
-      <div class="bento-voice-hud__content" id="bentoVoiceContentArea" title="Chạm để ngắt lời và trả lời ngay">
+      <div class="bento-voice-hud__content" id="bentoVoiceContentArea" title="Bấm để dừng giọng đọc và nói ngay">
         <div class="bento-voice-hud__meta">
           <span id="bentoVoiceStatus">TRỢ LÝ ĐẶT PHÒNG · ĐANG LẮNG NGHE</span>
           <span class="bento-voice-step-pill" id="bentoVoiceStepPill"></span>
         </div>
-        <p class="bento-voice-hud__text" id="bentoVoiceText">Hãy nói yêu cầu tìm phòng hoặc khẩu lệnh thao tác…</p>
+        <div class="bento-voice-user-row" id="bentoVoiceUserRow">
+          <span class="bento-voice-role-badge bento-voice-role-badge--user">Bạn nói</span>
+          <span class="bento-voice-user-text is-placeholder" id="bentoVoiceUserText">Đang chờ bạn nói…</span>
+        </div>
+        <div class="bento-voice-bot-row" id="bentoVoiceBotRow">
+          <span class="bento-voice-role-badge bento-voice-role-badge--bot">Trợ lý</span>
+          <p class="bento-voice-hud__text" id="bentoVoiceText">Hãy nói yêu cầu tìm phòng hoặc khẩu lệnh thao tác…</p>
+        </div>
         <p class="bento-voice-hud__sub" id="bentoVoiceSub" hidden></p>
       </div>
       <div class="bento-voice-hud__tools">
-        <button type="button" class="bento-voice-tool" id="bentoVoiceReplayBtn" title="Nghe lại câu hướng dẫn vừa rồi (Nói: Nhắc lại)" aria-label="Nghe lại câu vừa rồi">↺</button>
-        <button type="button" class="bento-voice-tool" id="bentoVoiceCmdToggleBtn" title="Gõ nhanh câu lệnh cho Trợ lý đặt phòng" aria-label="Gõ câu lệnh nhanh">⌨</button>
-        <button type="button" class="bento-voice-tool" id="bentoVoiceMuteBtn" title="Bật/tắt giọng đọc phản hồi" aria-label="Bật hoặc tắt giọng đọc">🔊</button>
-        <button type="button" class="bento-voice-tool" id="bentoVoiceMinBtn" title="Thu gọn / Mở rộng thanh Trợ lý đặt phòng" aria-label="Thu gọn hoặc mở rộng">–</button>
-        <button type="button" class="bento-voice-tool" id="bentoVoiceCloseBtn" title="Tắt Trợ lý đặt phòng giọng nói (Alt + S)" aria-label="Đóng Trợ lý đặt phòng">✕</button>
+        <button type="button" class="bento-voice-focus-btn bento-voice-focus-btn--pause" id="bentoVoicePauseBtn" title="Tạm dừng hoặc bấm để nói (Phím Space)" aria-label="Tạm dừng hoặc bấm để nói">
+          <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          <span>Tạm dừng</span>
+        </button>
+        <button type="button" class="bento-voice-focus-btn bento-voice-focus-btn--send" id="bentoVoiceSendNowBtn" hidden title="Xác nhận gửi câu vừa nói ngay mà không cần đợi hết 5 giây" aria-label="Xác nhận gửi câu nói ngay">
+          <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          <span>Gửi ngay</span>
+        </button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceHistoryBtn" title="Lịch sử hội thoại Trợ lý giọng nói (Nói: Mở lịch sử)" aria-label="Lịch sử hội thoại giọng nói"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceReplayBtn" title="Nghe lại câu hướng dẫn vừa rồi (Nói: Nhắc lại)" aria-label="Nghe lại câu vừa rồi"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceCmdToggleBtn" title="Gõ nhanh câu lệnh cho Trợ lý giọng nói" aria-label="Gõ câu lệnh nhanh"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10"/></svg></button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceMuteBtn" title="Bật/tắt giọng đọc phản hồi" aria-label="Bật hoặc tắt giọng đọc"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceMinBtn" title="Thu gọn / Mở rộng thanh Trợ lý giọng nói" aria-label="Thu gọn hoặc mở rộng"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+        <button type="button" class="bento-voice-tool" id="bentoVoiceCloseBtn" title="Đóng Trợ lý giọng nói (Nói: Đóng / Stop / Dừng)" aria-label="Đóng Trợ lý giọng nói"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
     </div>
+    <div class="bento-voice-history" id="bentoVoiceHistoryPanel" hidden>
+      <div class="bento-voice-history__head">
+        <span class="bento-voice-history__title">Lịch sử Trợ lý giọng nói</span>
+        <div class="bento-voice-history__actions">
+          <button type="button" class="bento-voice-history__btn" id="bentoVoiceNewSessionBtn">+ Phiên mới</button>
+        </div>
+      </div>
+      <div class="bento-voice-history__list" id="bentoVoiceHistoryList"></div>
+    </div>
+    <div class="bento-voice-livelog" id="bentoVoiceLiveLog" hidden></div>
     <form class="bento-voice-quickform" id="bentoVoiceQuickForm" hidden data-no-loading>
       <input type="text" class="bento-voice-quickinput" id="bentoVoiceQuickInput" placeholder="Gõ câu lệnh như nói giọng (VD: Điền tên Nguyễn Văn An sđt 0912345678, thêm 2 ăn sáng rồi tiếp tục)…" autocomplete="off" />
       <button type="submit" class="bento-voice-quicksend">Thực hiện →</button>
@@ -950,11 +1050,19 @@
   document.body.appendChild(hud);
 
   const hudOrb = document.getElementById("bentoVoiceHudOrb");
+  const pauseBtn = document.getElementById("bentoVoicePauseBtn");
+  const sendNowBtn = document.getElementById("bentoVoiceSendNowBtn");
   const contentArea = document.getElementById("bentoVoiceContentArea");
   const statusEl = document.getElementById("bentoVoiceStatus");
   const stepPillEl = document.getElementById("bentoVoiceStepPill");
+  const userTextEl = document.getElementById("bentoVoiceUserText");
   const textEl = document.getElementById("bentoVoiceText");
   const subEl = document.getElementById("bentoVoiceSub");
+  const liveLogEl = document.getElementById("bentoVoiceLiveLog");
+  const historyBtn = document.getElementById("bentoVoiceHistoryBtn");
+  const historyPanel = document.getElementById("bentoVoiceHistoryPanel");
+  const historyListEl = document.getElementById("bentoVoiceHistoryList");
+  const newSessionBtn = document.getElementById("bentoVoiceNewSessionBtn");
   const roomCardEl = document.getElementById("bentoVoiceRoomCard");
   const replayBtn = document.getElementById("bentoVoiceReplayBtn");
   const cmdToggleBtn = document.getElementById("bentoVoiceCmdToggleBtn");
@@ -964,6 +1072,586 @@
   const minBtn = document.getElementById("bentoVoiceMinBtn");
   const closeBtn = document.getElementById("bentoVoiceCloseBtn");
   const hintsEl = document.getElementById("bentoVoiceHints");
+
+  // ── Dedicated Voice Assistant Conversation & History Store (100% separate from Trợ lý chat!) ─
+  const VOICE_AUTH_ID = Number(window.__bentoAuthAccountId || 0);
+  const IS_VOICE_LOGGED_IN = VOICE_AUTH_ID > 0;
+  const VOICE_SESSIONS_KEY = IS_VOICE_LOGGED_IN ? `bento_voice_sessions_u${VOICE_AUTH_ID}_v1` : "";
+  const VOICE_ACTIVE_SID_KEY = IS_VOICE_LOGGED_IN ? `bento_voice_active_sid_u${VOICE_AUTH_ID}_v1` : "";
+  const GUEST_VOICE_SESSION_KEY = "bento_guest_voice_session_v1";
+  const VOICE_TRIP_LINK_KEYS = ["ngay_nhan", "ngay_tra", "so_khach", "dia_diem", "hotel_city", "gia_goi_y"];
+
+  function readGuestVoiceSessionItems() {
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(GUEST_VOICE_SESSION_KEY) || "[]");
+      return Array.isArray(raw) ? raw.slice(-20) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveGuestVoiceSessionItems(items) {
+    try {
+      if (!items || !items.length) {
+        sessionStorage.removeItem(GUEST_VOICE_SESSION_KEY);
+      } else {
+        sessionStorage.setItem(GUEST_VOICE_SESSION_KEY, JSON.stringify(items.slice(-20)));
+      }
+    } catch {}
+  }
+
+  let guestVoiceItems = IS_VOICE_LOGGED_IN ? [] : readGuestVoiceSessionItems();
+  let voiceAccountSessions = [];
+  let activeVoiceSessionId = "";
+  let voiceAmbientSuppressed = false;
+  let currentVoiceGps = undefined;
+  let pendingLocalUserTurn = "";
+
+  function generateVoiceSessionId() {
+    return `voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function deriveVoiceSessionTitle(items, fallback = "Phiên trò chuyện giọng nói") {
+    const firstUser = (Array.isArray(items) ? items : []).find(
+      (m) => m && m.role === "user" && typeof m.text === "string" && m.text.trim()
+    );
+    if (firstUser) {
+      const clean = firstUser.text.trim().replace(/\s+/g, " ");
+      return clean.length > 56 ? `${clean.slice(0, 53)}…` : clean;
+    }
+    return fallback;
+  }
+
+  function readLocalVoiceSessions() {
+    if (!IS_VOICE_LOGGED_IN || !VOICE_SESSIONS_KEY) return [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(VOICE_SESSIONS_KEY) || "[]");
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((s) => s && typeof s.sessionId === "string" && s.sessionId.startsWith("voice_") && Array.isArray(s.messages))
+        .map((s) => ({
+          sessionId: s.sessionId,
+          title: String(s.title || deriveVoiceSessionTitle(s.messages)),
+          messages: s.messages.slice(-20),
+          updatedAt: s.updatedAt || new Date().toISOString()
+        }))
+        .slice(0, 20);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveLocalVoiceSessions() {
+    if (!IS_VOICE_LOGGED_IN || !VOICE_SESSIONS_KEY) return;
+    try {
+      localStorage.setItem(VOICE_SESSIONS_KEY, JSON.stringify(voiceAccountSessions.slice(0, 20)));
+      if (activeVoiceSessionId && VOICE_ACTIVE_SID_KEY) {
+        localStorage.setItem(VOICE_ACTIVE_SID_KEY, activeVoiceSessionId);
+      }
+    } catch {}
+  }
+
+  async function fetchVoiceCsrfHeaders() {
+    let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+    if (!csrf) {
+      const r = await fetch("/api/csrf-token", { method: "GET", credentials: "same-origin" }).catch(() => null);
+      const j = r && r.ok ? await r.json().catch(() => null) : null;
+      if (j?.csrfToken) {
+        csrf = String(j.csrfToken);
+        document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", csrf);
+      }
+    }
+    const headers = { "Content-Type": "application/json" };
+    if (csrf) headers["x-csrf-token"] = csrf;
+    return headers;
+  }
+
+  async function syncVoiceSessionToServer(sessionObj) {
+    if (!IS_VOICE_LOGGED_IN || !sessionObj?.sessionId) return;
+    const persisted = (Array.isArray(sessionObj.messages) ? sessionObj.messages : []).filter((m) => m && !m.loading);
+    if (!persisted.length) return;
+    try {
+      let headers = await fetchVoiceCsrfHeaders();
+      let res = await fetch("/api/ai/history", {
+        method: "POST",
+        headers,
+        credentials: "same-origin",
+        body: JSON.stringify({
+          sessionId: sessionObj.sessionId,
+          title: sessionObj.title,
+          messages: persisted
+        })
+      });
+      if (res.status === 403) {
+        document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
+        headers = await fetchVoiceCsrfHeaders();
+        await fetch("/api/ai/history", {
+          method: "POST",
+          headers,
+          credentials: "same-origin",
+          body: JSON.stringify({
+            sessionId: sessionObj.sessionId,
+            title: sessionObj.title,
+            messages: persisted
+          })
+        });
+      }
+    } catch {}
+  }
+
+  async function hydrateVoiceHistoryFromServer() {
+    if (!IS_VOICE_LOGGED_IN) return;
+    try {
+      const res = await fetch("/api/ai/history", { method: "GET", credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!json?.ok || !json?.authenticated || !Array.isArray(json.sessions)) return;
+      const srvVoice = json.sessions
+        .filter((s) => s && typeof s.sessionId === "string" && s.sessionId.startsWith("voice_") && Array.isArray(s.messages) && s.messages.length > 0)
+        .map((s) => ({
+          sessionId: s.sessionId,
+          title: String(s.title || deriveVoiceSessionTitle(s.messages)),
+          messages: s.messages.slice(-20),
+          updatedAt: s.updatedAt || new Date().toISOString()
+        }));
+      if (!srvVoice.length && voiceAccountSessions.length > 0) {
+        for (const loc of voiceAccountSessions.slice(0, 5)) void syncVoiceSessionToServer(loc);
+        return;
+      }
+      const byId = new Map();
+      for (const s of srvVoice) byId.set(s.sessionId, s);
+      for (const l of voiceAccountSessions) {
+        const ex = byId.get(l.sessionId);
+        if (!ex || (l.messages?.length || 0) > (ex.messages?.length || 0)) byId.set(l.sessionId, l);
+      }
+      voiceAccountSessions = Array.from(byId.values())
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+        .slice(0, 20);
+      let savedSid = "";
+      try { savedSid = localStorage.getItem(VOICE_ACTIVE_SID_KEY) || ""; } catch {}
+      if (savedSid !== "__NEW__" && (!activeVoiceSessionId || !voiceAccountSessions.some((s) => s.sessionId === activeVoiceSessionId))) {
+        activeVoiceSessionId = voiceAccountSessions[0]?.sessionId || generateVoiceSessionId();
+      }
+      saveLocalVoiceSessions();
+      renderVoiceHistoryUi();
+      renderHints();
+    } catch {}
+  }
+
+  function readVoiceHistory() {
+    if (!IS_VOICE_LOGGED_IN) return [...guestVoiceItems];
+    const found = voiceAccountSessions.find((s) => s.sessionId === activeVoiceSessionId);
+    return found && Array.isArray(found.messages) ? [...found.messages] : [];
+  }
+
+  function writeVoiceHistory(items) {
+    const sliced = (Array.isArray(items) ? items : []).slice(-20);
+    if (!IS_VOICE_LOGGED_IN) {
+      guestVoiceItems = sliced;
+      saveGuestVoiceSessionItems(sliced);
+      renderVoiceHistoryUi();
+      return;
+    }
+    if (!activeVoiceSessionId) activeVoiceSessionId = generateVoiceSessionId();
+    const idx = voiceAccountSessions.findIndex((s) => s.sessionId === activeVoiceSessionId);
+    if (!sliced.length) {
+      if (idx >= 0) voiceAccountSessions.splice(idx, 1);
+      saveLocalVoiceSessions();
+      renderVoiceHistoryUi();
+      return;
+    }
+    const updated = {
+      sessionId: activeVoiceSessionId,
+      title: deriveVoiceSessionTitle(sliced, idx >= 0 ? voiceAccountSessions[idx].title : "Phiên trò chuyện giọng nói"),
+      messages: sliced,
+      updatedAt: new Date().toISOString()
+    };
+    if (idx >= 0) voiceAccountSessions.splice(idx, 1);
+    voiceAccountSessions.unshift(updated);
+    voiceAccountSessions = voiceAccountSessions.slice(0, 20);
+    saveLocalVoiceSessions();
+    renderVoiceHistoryUi();
+    void syncVoiceSessionToServer(updated);
+  }
+
+  function renderVoiceHistoryUi() {
+    const items = readVoiceHistory();
+    if (liveLogEl) {
+      if (!items.length) {
+        liveLogEl.hidden = true;
+        liveLogEl.innerHTML = "";
+      } else {
+        const recent = items.slice(-4);
+        liveLogEl.innerHTML = recent
+          .map((m) => {
+            if (m.role === "user") {
+              return `<p class="bento-voice-livelog__item bento-voice-livelog__item--user"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z"/><path d="M5 10.5a7 7 0 0 0 14 0M12 17.5V21M9 21h6"/></svg> Bạn: ${escapeHtml(m.text || "")}</p>`;
+            }
+            const ansTxt =
+              m.spokenSummary ||
+              m.payload?.answer?.body ||
+              m.payload?.answer?.title ||
+              m.text ||
+              "Đã cập nhật gợi ý phòng.";
+            return `<p class="bento-voice-livelog__item"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg> Trợ lý: ${escapeHtml(String(ansTxt).slice(0, 180))}</p>`;
+          })
+          .join("");
+        liveLogEl.hidden = false;
+        liveLogEl.scrollTop = liveLogEl.scrollHeight;
+      }
+    }
+
+    if (historyListEl) {
+      if (!IS_VOICE_LOGGED_IN) {
+        if (!items.length) {
+          historyListEl.innerHTML = `<p style="margin:0;font-size:12px;color:#94a3b8;">Chưa có câu hỏi nào trong phiên giọng nói này. (Chưa đăng nhập: hội thoại được giữ xuyên suốt trong phiên mở tab hiện tại và tự xóa khi đóng tab).</p>`;
+        } else {
+          historyListEl.innerHTML = items
+            .map((m) => {
+              const iconSvg = m.role === "user"
+                ? '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z"/><path d="M5 10.5a7 7 0 0 0 14 0M12 17.5V21M9 21h6"/></svg>'
+                : '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+              const label = m.role === "user" ? `Bạn: ${m.text || ""}` : `Trợ lý: ${m.spokenSummary || m.payload?.answer?.body || m.text || ""}`;
+              return `<div class="bento-voice-history__row"><span style="font-size:12px;color:#e2e8f0;">${iconSvg} ${escapeHtml(label)}</span></div>`;
+            })
+            .join("");
+        }
+      } else {
+        const nonEmpty = voiceAccountSessions.filter((s) => Array.isArray(s.messages) && s.messages.length > 0);
+        if (!nonEmpty.length) {
+          historyListEl.innerHTML = `<p style="margin:0;font-size:12px;color:#94a3b8;">Chưa có lịch sử giọng nói nào được lưu trong tài khoản.</p>`;
+        } else {
+          historyListEl.innerHTML = nonEmpty
+            .map((s) => {
+              const isCur = s.sessionId === activeVoiceSessionId;
+              const dt = s.updatedAt ? new Date(s.updatedAt) : null;
+              const tStr = dt && !Number.isNaN(dt.getTime())
+                ? dt.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
+                : "";
+              const turns = s.messages.filter((m) => m.role === "user").length;
+              return `<div class="bento-voice-history__row ${isCur ? "is-current" : ""}">
+                <button type="button" class="bento-voice-history__select" data-voice-select-sid="${escapeHtml(s.sessionId)}">
+                  <strong><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z"/><path d="M5 10.5a7 7 0 0 0 14 0M12 17.5V21M9 21h6"/></svg> ${escapeHtml(s.title || "Phiên giọng nói")}</strong>
+                  <span>${escapeHtml(tStr)} · ${turns} lượt nói</span>
+                </button>
+                <button type="button" class="bento-voice-history__del" data-voice-delete-sid="${escapeHtml(s.sessionId)}" title="Xóa phiên giọng nói này" aria-label="Xóa phiên giọng nói">✕</button>
+              </div>`;
+            })
+            .join("");
+        }
+      }
+    }
+  }
+
+  function resetVoiceSession() {
+    voiceAmbientSuppressed = true;
+    if (IS_VOICE_LOGGED_IN) {
+      activeVoiceSessionId = generateVoiceSessionId();
+      try {
+        if (VOICE_ACTIVE_SID_KEY) localStorage.setItem(VOICE_ACTIVE_SID_KEY, "__NEW__");
+      } catch {}
+    } else {
+      guestVoiceItems = [];
+      saveGuestVoiceSessionItems([]);
+    }
+    renderVoiceHistoryUi();
+    renderHints();
+  }
+
+  function getLatestVoicePayload() {
+    const items = readVoiceHistory();
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      if (items[i]?.role === "assistant" && items[i]?.payload) return items[i].payload;
+    }
+    return null;
+  }
+
+  function getLatestVoiceRecommendedPayload() {
+    const items = readVoiceHistory();
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const p = items[i]?.payload;
+      if (items[i]?.role === "assistant" && p) {
+        if (p.dialogue_context?.topic === "other" && !p.dialogue_context?.last_room_id && Object.keys(p.extracted_filters || {}).length === 0) {
+          return null;
+        }
+        if (p.recommendations?.top_pick?.id) return p;
+      }
+    }
+    return null;
+  }
+
+  function getLatestVoiceServiceRequests() {
+    const items = readVoiceHistory();
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const list = items[i]?.payload?.service_requests;
+      if (Array.isArray(list)) {
+        return list
+          .map((it) => ({ service_id: Number(it.service_id), quantity: Number(it.quantity) || 1 }))
+          .filter((it) => it.service_id > 0)
+          .slice(0, 20);
+      }
+    }
+    return [];
+  }
+
+  function readVoiceAmbientFilters() {
+    if (voiceAmbientSuppressed || !window.location.pathname.startsWith("/booking")) return undefined;
+    const params = new URLSearchParams(window.location.search || "");
+    const formGuestEl = document.querySelector('#bookingForm [name="so_nguoi"], #multiBookingForm [name="so_nguoi"], #rdGuests, #search_so_khach');
+    const formCheckinEl = document.querySelector('#bookingForm [name="ngay_nhan"], #multiBookingForm [name="ngay_nhan"], #rdCheckin, #search_ngay_nhan');
+    const formCheckoutEl = document.querySelector('#bookingForm [name="ngay_tra"], #multiBookingForm [name="ngay_tra"], #rdCheckout, #search_ngay_tra');
+    const ambient = {
+      hotel_city: params.get("hotel_city") || "",
+      dia_diem: params.get("dia_diem") || "",
+      loai_phong: params.get("loai_phong") || "",
+      loai_giuong: params.get("loai_giuong") || "",
+      view_phong: params.get("view_phong") || "",
+      loai_luu_tru: params.get("loai_luu_tru") || "",
+      ngay_nhan: formCheckinEl?.value || params.get("ngay_nhan") || "",
+      ngay_tra: formCheckoutEl?.value || params.get("ngay_tra") || "",
+      so_khach: Number(formGuestEl?.value || params.get("so_khach") || params.get("so_nguoi") || 0) || 0,
+      gia_goi_y: Number(params.get("gia_goi_y") || 0) || 0,
+      gia_tu: Number(params.get("gia_tu") || 0) || 0,
+      gia_den: Number(params.get("gia_den") || 0) || 0
+    };
+    return Object.values(ambient).some(Boolean) ? ambient : undefined;
+  }
+
+  function getVoiceConversationFilters() {
+    const items = readVoiceHistory();
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const p = items[i]?.payload;
+      const f = p?.extracted_filters || p?.recommendations?.filters;
+      if (f && typeof f === "object") return f;
+    }
+    return readVoiceAmbientFilters();
+  }
+
+  function getVoiceDialogueContext() {
+    const items = readVoiceHistory();
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const p = items[i]?.payload;
+      if (!p) continue;
+      if (p.dialogue_context) return p.dialogue_context;
+      if (p.intent === "conversation") continue;
+      const isRoom = ["booking", "general"].includes(p.intent) && p.recommendations?.top_pick;
+      return {
+        topic: isRoom ? "booking" : "clarification",
+        last_room_id: p.recommendations?.top_pick ? Number(p.recommendations.top_pick.id) : null,
+        excluded_room_ids: []
+      };
+    }
+    const roomPathM = !voiceAmbientSuppressed ? window.location.pathname.match(/^\/booking\/rooms\/(\d+)/) : null;
+    if (roomPathM) return { topic: "booking", last_room_id: Number(roomPathM[1]), excluded_room_ids: [] };
+    const ambient = readVoiceAmbientFilters();
+    if (ambient && (ambient.hotel_city || ambient.dia_diem || ambient.ngay_nhan)) {
+      return { topic: "booking", last_room_id: null, excluded_room_ids: [] };
+    }
+    return undefined;
+  }
+
+  function buildVoiceTripHref(href, filters, promoId) {
+    if (!href || typeof href !== "string" || !href.startsWith("/booking/")) return href || "#";
+    try {
+      const url = new URL(href, window.location.origin);
+      const src = filters && typeof filters === "object" ? filters : {};
+      VOICE_TRIP_LINK_KEYS.forEach((key) => {
+        if (url.searchParams.has(key)) return;
+        let val = src[key];
+        if (val === undefined || val === null || val === "") return;
+        if (key === "ngay_nhan" || key === "ngay_tra") {
+          val = String(val).slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+        }
+        if ((key === "so_khach" || key === "gia_goi_y") && !(Number(val) > 0)) return;
+        url.searchParams.set(key, String(val));
+      });
+      if (Number(promoId) > 0 && !url.searchParams.has("ma_km")) {
+        url.searchParams.set("ma_km", String(Number(promoId)));
+      }
+      const svcs = getLatestVoiceServiceRequests()
+        .map((it) => `${Number(it.service_id)}:${Math.max(1, Math.min(20, Number(it.quantity) || 1))}`)
+        .join(",");
+      if (svcs && url.pathname.startsWith("/booking/rooms/") && !url.searchParams.has("dich_vu")) {
+        url.searchParams.set("dich_vu", svcs);
+      }
+      return url.pathname + url.search;
+    } catch {
+      return href;
+    }
+  }
+
+  function getVoicePrimaryBookHref() {
+    const recP = getLatestVoiceRecommendedPayload();
+    const latP = getLatestVoicePayload();
+    const top = recP?.recommendations?.top_pick;
+    if (!top?.id) return "";
+    const f = latP?.extracted_filters || recP.extracted_filters || recP.recommendations?.filters || {};
+    const promoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
+    return buildVoiceTripHref(`/booking/rooms/${Number(top.id)}`, f, promoId);
+  }
+
+  function getVoiceDetailHref() {
+    const recP = getLatestVoiceRecommendedPayload();
+    const latP = getLatestVoicePayload();
+    const top = recP?.recommendations?.top_pick;
+    if (!top?.id) return "";
+    const f = latP?.extracted_filters || recP.extracted_filters || recP.recommendations?.filters || {};
+    const promoId = Number(top.recommendation?.deal?.promotionId || 0) || null;
+    return buildVoiceTripHref(`/booking/rooms/${Number(top.id)}/detail`, f, promoId);
+  }
+
+  function getVoiceAlternatives() {
+    const recP = getLatestVoiceRecommendedPayload();
+    return Array.isArray(recP?.recommendations?.alternatives) ? recP.recommendations.alternatives : [];
+  }
+
+  function promoteVoiceAlternative(altIndex = 0) {
+    const items = readVoiceHistory();
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const p = items[i]?.payload;
+      const alts = p?.recommendations?.alternatives;
+      if (items[i]?.role === "assistant" && Array.isArray(alts) && alts[altIndex]) {
+        const prevTop = p.recommendations.top_pick;
+        const nextTop = alts[altIndex];
+        const nextAlts = alts.filter((_, idx) => idx !== altIndex);
+        if (prevTop) nextAlts.unshift(prevTop);
+        p.recommendations.top_pick = nextTop;
+        p.recommendations.alternatives = nextAlts;
+        if (p.dialogue_context) p.dialogue_context.last_room_id = Number(nextTop.id);
+        writeVoiceHistory(items);
+        return nextTop;
+      }
+    }
+    return null;
+  }
+
+  function getVoiceGroupBookingHref() {
+    return getLatestVoicePayload()?.group_booking?.href || "/booking/multi";
+  }
+
+  async function askVoiceConcierge(message) {
+    pendingLocalUserTurn = "";
+    const trimmed = String(message || "").trim();
+    if (!trimmed) return null;
+    window.bentoGuestContact?.capture?.(trimmed);
+
+    const prevFilters = getVoiceConversationFilters();
+    const prevContext = getVoiceDialogueContext();
+    const prevServices = getLatestVoiceServiceRequests();
+
+    const itemsBefore = readVoiceHistory();
+    itemsBefore.push({ role: "user", text: trimmed });
+    writeVoiceHistory(itemsBefore);
+
+    let locationIssue = "";
+    const normMsg = normalizeVi(trimmed);
+    if (/\b(gan day|quanh day|gan toi|gan cho toi|gan vi tri|gan minh|quanh toi|near me|nearby)\b/.test(normMsg)) {
+      currentVoiceGps = undefined;
+      if (navigator.geolocation) {
+        try {
+          currentVoiceGps = await new Promise((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => resolve({
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                capturedAt: pos.timestamp
+              }),
+              reject,
+              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+          });
+          if (currentVoiceGps.accuracy > 5000) {
+            locationIssue = "Vị trí chưa đủ chính xác. Bạn đọc tên khu vực để mình tìm nhé.";
+          }
+        } catch {
+          locationIssue = "Chưa lấy được vị trí hiện tại. Bạn đọc tên thành phố hoặc điểm đến giúp mình nhé.";
+        }
+      }
+    }
+
+    conciergeRequestInFlight = true;
+    try {
+      const location = currentVoiceGps && Date.now() - currentVoiceGps.capturedAt <= 300000 ? currentVoiceGps : undefined;
+      const reqBody = JSON.stringify({
+        message: trimmed,
+        filters: prevFilters,
+        location,
+        dialogue_context: prevContext,
+        services: prevServices
+      });
+      let headers = await fetchVoiceCsrfHeaders();
+      let res = await fetch("/api/ai/concierge", {
+        method: "POST",
+        headers,
+        credentials: "same-origin",
+        body: reqBody
+      });
+      if (res.status === 403) {
+        document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
+        headers = await fetchVoiceCsrfHeaders();
+        res = await fetch("/api/ai/concierge", {
+          method: "POST",
+          headers,
+          credentials: "same-origin",
+          body: reqBody
+        });
+      }
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (!json?.ok || !json?.data) return null;
+
+      // Sync extracted filters onto visible search/booking forms on the current page without opening Chat Drawer!
+      try {
+        const ef = json.data.extracted_filters || {};
+        if (Number(ef.so_khach) > 0) {
+          const gf = document.querySelector('#bookingForm [name="so_nguoi"], #multiBookingForm [name="so_nguoi"], #rdGuests, #search_so_khach, #homeTravelSearchForm [name="so_khach"]');
+          if (gf) {
+            const maxG = Number(gf.getAttribute("max") || 99);
+            setInputValue(gf, String(Math.min(maxG, Math.max(1, Number(ef.so_khach)))));
+          }
+        }
+        const liveSearchForm = document.getElementById("homeTravelSearchForm") || document.getElementById("bookingSearchForm");
+        if (liveSearchForm) {
+          if (ef.dia_diem) setInputValue(liveSearchForm.querySelector('[name="dia_diem"]'), String(ef.dia_diem));
+          if (ef.hotel_city) setInputValue(liveSearchForm.querySelector('[name="hotel_city"]'), String(ef.hotel_city));
+          if (ef.ngay_nhan) setInputValue(liveSearchForm.querySelector('[name="ngay_nhan"]'), String(ef.ngay_nhan).slice(0, 10));
+          if (ef.ngay_tra) setInputValue(liveSearchForm.querySelector('[name="ngay_tra"]'), String(ef.ngay_tra).slice(0, 10));
+          if (Number(ef.gia_goi_y || ef.gia_den || 0) > 0) {
+            setInputValue(liveSearchForm.querySelector('[name="gia_goi_y"]'), String(Number(ef.gia_goi_y || ef.gia_den)));
+          }
+        }
+      } catch {}
+
+      const finalPayload = { ...json.data, location_issue: locationIssue };
+      const afterItems = readVoiceHistory();
+      afterItems.push({
+        role: "assistant",
+        payload: finalPayload,
+        spokenSummary: finalPayload.answer?.body || finalPayload.answer?.title || ""
+      });
+      writeVoiceHistory(afterItems);
+      return finalPayload;
+    } catch {
+      return null;
+    } finally {
+      conciergeRequestInFlight = false;
+    }
+  }
+
+  if (IS_VOICE_LOGGED_IN) {
+    voiceAccountSessions = readLocalVoiceSessions();
+    let savedSid = "";
+    try { savedSid = localStorage.getItem(VOICE_ACTIVE_SID_KEY) || ""; } catch {}
+    if (savedSid === "__NEW__") activeVoiceSessionId = generateVoiceSessionId();
+    else if (savedSid && voiceAccountSessions.some((s) => s.sessionId === savedSid)) activeVoiceSessionId = savedSid;
+    else if (voiceAccountSessions.length > 0) activeVoiceSessionId = voiceAccountSessions[0].sessionId;
+    else activeVoiceSessionId = generateVoiceSessionId();
+    saveLocalVoiceSessions();
+    void hydrateVoiceHistoryFromServer();
+  }
+  renderVoiceHistoryUi();
 
   // ── Runtime State & Dialogue Memory ─────────────────────────────────────────
   let isActive = sessionStorage.getItem(ACTIVE_KEY) === "1";
@@ -977,22 +1665,72 @@
   let bargeInRecognition = null;
   let audioContext = null;
   let mediaStream = null;
+  let micAnalyser = null;
+  let micDataArray = null;
+  let micSourceNode = null;
+  let micProcessorNode = null;
+  let micSilentGainNode = null;
+  let hwMicOpenPromise = null;
+  let hwLiveRms = 0;
+  let hwAmbientFloor = 0.012;
+  let hwPreRollChunks = [];
+  let hwPreRollSamples = 0;
+  let hwSpeechChunks = [];
+  let hwSpeechSamples = 0;
+  let hwVadActive = false;
+  let hwConsecutiveVoiceBlocks = 0;
+  let hwSpeechStartedAt = 0;
+  let hwLastVoiceEnergyAt = 0;
+  let hwSttInFlight = false;
+  let hwInterimInFlight = false;
+  let hwLastInterimAt = 0;
+  let hwLastInterimSamples = 0;
+  let hwLivePreviewText = "";
+  let hwAudioFramesLogged = false;
+  let hwUiTickTimer = 0;
+  let hwIdleStartedAt = 0;
+  let hwNeuralFallbackForced = false;
+  let lastFinalUserSpeech = "";
+  const LAST_USER_SPEECH_KEY = "bento_voice_last_user_v1";
+  try {
+    lastFinalUserSpeech = sessionStorage.getItem(LAST_USER_SPEECH_KEY) || "";
+  } catch {}
+  const HW_SILENCE_FINALIZE_MS = 1100;
+  const HW_PRE_ROLL_MAX_SAMPLES = 12000;
+  const HW_MAX_SPEECH_SAMPLES = 448000;
   let meterFrame = 0;
   let restartTimer = 0;
   let utteranceSettleTimer = 0;
   let maxListenTimer = 0;
   let speakPollTimer = 0;
   let speakHardCapTimer = 0;
+  let breathPauseTimer = 0;
   let speakSeq = 0;
   let commandTurnSeq = 0;
   let activeUtterance = null;
+  const USER_SILENCE_CONFIRM_MS = 1650;
+  let neuralAudioEl = null;
+  const neuralBlobUrlCache = new Map();
+  let silenceCountdownInterval = 0;
   let currentSpeakStartedAt = 0;
   let bargeInListenTimer = 0;
+  let bargeWatchdogTimer = 0;
+  let listenWatchdogTimer = 0;
+  let micBlockedUntilGesture = false;
+  let pageHasUserGesture = Boolean(navigator.userActivation?.hasBeenActive);
+  let speechRecUnlockedOnPage = false;
+  let startAckTimer = 0;
+  let liveSoundDetected = false;
+  let transientMicErrorRetries = 0;
+  let conciergeRequestInFlight = false;
+  let lastSpokenRaw = "";
   let ambientRmsFloor = 0.03;
   let sustainedVoiceFrames = 0;
   let lastSpokenNorm = "";
   let recentSpokenNorms = [];
   let lastSpeakEndedAt = 0;
+  let lastAutoListenAt = 0;
+  let userFocusedMicManually = false;
   let idleNoSpeechCount = 0;
   let idleCheckInDoneForTurn = false;
   let extraHoldPatienceUntil = 0;
@@ -1004,7 +1742,11 @@
   let pendingSpeechChunks = [];
   let currentLiveChunk = "";
   let lastSpeechEventAt = 0;
-  let activeRequiredSilenceMs = 2100;
+  let activeRequiredSilenceMs = USER_SILENCE_CONFIRM_MS;
+  const INTERIM_STREAM_SAFETY_MS = 12000;
+  let hasUnfinalizedInterimSpeech = false;
+  let isFlushingFinalTurn = false;
+  let flushFallbackTimer = 0;
   let navigating = false;
 
   let expectedSlot = null;
@@ -1012,7 +1754,9 @@
 
   function syncMuteUi() {
     if (!muteBtn) return;
-    muteBtn.textContent = isMuted ? "🔇" : "🔊";
+    muteBtn.innerHTML = isMuted
+      ? '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+      : '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
     muteBtn.classList.toggle("is-muted", isMuted);
     muteBtn.title = isMuted ? "Đang tắt giọng đọc · Bấm để bật" : "Đang bật giọng đọc · Bấm để tắt";
   }
@@ -1020,7 +1764,9 @@
   function syncMinimizedUi() {
     hud.classList.toggle("is-minimized", isMinimized);
     if (minBtn) {
-      minBtn.textContent = isMinimized ? "▢" : "–";
+      minBtn.innerHTML = isMinimized
+        ? '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+        : '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>';
       minBtn.title = isMinimized ? "Mở rộng thanh Trợ lý đặt phòng" : "Thu gọn thanh Trợ lý đặt phòng";
     }
   }
@@ -1042,14 +1788,14 @@
       roomCardEl.hidden = true;
       return;
     }
-    const payload = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+    const payload = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
     const top = payload?.recommendations?.top_pick;
     if (!top || !top.id) {
       roomCardEl.hidden = true;
       return;
     }
-    const bookHref = window.bentoAiConcierge?.getPrimaryBookHref?.() || `/booking/rooms/${top.id}`;
-    const detailHref = window.bentoAiConcierge?.getDetailHref?.() || `/booking/rooms/${top.id}/detail`;
+    const bookHref = getVoicePrimaryBookHref() || `/booking/rooms/${top.id}`;
+    const detailHref = getVoiceDetailHref() || `/booking/rooms/${top.id}/detail`;
     const hotel = String(top.khachSanDisplay || top.khachSan || "Khách sạn").replace(/^Bento Demo\s+/i, "");
     const city = (top.tinhThanhDisplay || top.tinhThanh) ? ` · ${top.tinhThanhDisplay || top.tinhThanh}` : "";
     const addr = top.diaChiDisplay || top.diaChi || "";
@@ -1061,11 +1807,11 @@
       <img class="bento-voice-room-card__img" src="${escapeHtml(imgSrc)}" alt="" />
       <div class="bento-voice-room-card__info">
         <div class="bento-voice-room-card__title">${escapeHtml(`Phòng ${top.soPhong || ""} (${top.loaiPhong || "Phòng"}) · ${hotel}`)}</div>
-        ${addr ? `<div class="bento-voice-room-card__meta" style="font-size:11.5px;opacity:0.9;">📍 ${escapeHtml(addr)}</div>` : ""}
+        ${addr ? `<div class="bento-voice-room-card__meta" style="font-size:11.5px;opacity:0.9;"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> ${escapeHtml(addr)}</div>` : ""}
         <div class="bento-voice-room-card__meta">
           <span class="bento-voice-room-card__price">${escapeHtml(price)}</span>
           ${score}
-          <span>👥 Tối đa ${Number(top.soKhachToiDa || 2)} khách${escapeHtml(city)}</span>
+          <span><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Tối đa ${Number(top.soKhachToiDa || 2)} khách${escapeHtml(city)}</span>
         </div>
       </div>
       <div class="bento-voice-room-card__actions">
@@ -1074,6 +1820,47 @@
       </div>
     `;
     roomCardEl.hidden = false;
+  }
+
+  function hasActiveVoiceDraft() {
+    return (
+      state === "listening" &&
+      (getFullAccumulatedSpeech().length >= 2 || (hwVadActive && hwSpeechSamples >= 2400))
+    );
+  }
+
+  function syncFocusActionButton() {
+    if (!pauseBtn) return;
+    const hasSpokenDraft = hasActiveVoiceDraft();
+    if (sendNowBtn) {
+      sendNowBtn.hidden = !hasSpokenDraft;
+    }
+    if (state === "speaking") {
+      pauseBtn.className = "bento-voice-focus-btn bento-voice-focus-btn--interrupt";
+      pauseBtn.innerHTML =
+        '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><span>Tạm dừng · Để nói</span>';
+      pauseBtn.title = "Tạm dừng giọng đọc để AI tập trung nghe câu nói của bạn (Phím Space)";
+      pauseBtn.setAttribute("aria-label", "Tạm dừng giọng đọc để nói");
+      if (hudOrb) hudOrb.title = "Bấm để dừng giọng đọc và nói ngay (Phím Space)";
+    } else if (state === "listening") {
+      pauseBtn.className = "bento-voice-focus-btn bento-voice-focus-btn--pause";
+      pauseBtn.innerHTML =
+        '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><span>Tạm dừng</span>';
+      pauseBtn.title = "Tạm dừng Micro (chỉ mở lại khi bạn bấm Bấm để nói)";
+      pauseBtn.setAttribute("aria-label", "Tạm dừng Micro");
+      if (hudOrb) {
+        hudOrb.title = hasSpokenDraft
+          ? "Bấm quả cầu để gửi câu vừa nói ngay"
+          : "Đang tập trung nghe bạn · Bấm để tạm dừng Micro";
+      }
+    } else {
+      pauseBtn.className = "bento-voice-focus-btn bento-voice-focus-btn--speak";
+      pauseBtn.innerHTML =
+        '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a3.5 3.5 0 0 0-3.5 3.5v5a3.5 3.5 0 1 0 7 0V7A3.5 3.5 0 0 0 12 3.5Z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5M9 20.5h6"/></svg><span>Bấm để nói</span>';
+      pauseBtn.title = "Bấm để mở Micro cho AI tập trung nghe câu nói của bạn (Phím Space)";
+      pauseBtn.setAttribute("aria-label", "Bấm để nói");
+      if (hudOrb) hudOrb.title = "Bấm để mở Micro và bắt đầu nói (Phím Space)";
+    }
   }
 
   function setState(nextState, statusLabel) {
@@ -1092,6 +1879,7 @@
       stepPillEl.textContent = badge;
       stepPillEl.hidden = !badge;
     }
+    syncFocusActionButton();
   }
 
   function getContextHints() {
@@ -1229,7 +2017,7 @@
         { text: "Tìm phòng gần điểm này" }
       ];
     }
-    const latest = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+    const latest = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
     if (latest?.recommendations?.top_pick) {
       const hasAlts = Array.isArray(latest.recommendations.alternatives) && latest.recommendations.alternatives.length > 0;
       return [
@@ -1259,16 +2047,54 @@
         const label = typeof item === "string" ? item : item.text;
         const cmd = typeof item === "string" ? item : (item.cmd || item.text);
         const extraCls = typeof item === "object" && item.cls ? ` ${item.cls}` : "";
-        return `<button type="button" class="bento-voice-hint${extraCls}" data-voice-hint="${escapeHtml(cmd)}">🎙️ ${escapeHtml(label)}</button>`;
+        return `<button type="button" class="bento-voice-hint${extraCls}" data-voice-hint="${escapeHtml(cmd)}"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z"/><path d="M5 10.5a7 7 0 0 0 14 0M12 17.5V21M9 21h6"/></svg> <span>${escapeHtml(label)}</span></button>`;
       })
       .join("");
   }
 
-  function showTranscript(mainText, subText = "") {
-    if (textEl) textEl.textContent = mainText;
+  function setUserVoiceTranscript(text, mode = "waiting") {
+    if (!userTextEl) return;
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    userTextEl.classList.remove("is-live", "is-final", "is-placeholder");
+    if (mode === "live" && clean) {
+      userTextEl.textContent = clean;
+      userTextEl.classList.add("is-live");
+      return;
+    }
+    if (mode === "final" && clean) {
+      lastFinalUserSpeech = clean;
+      try {
+        sessionStorage.setItem(LAST_USER_SPEECH_KEY, clean);
+      } catch {}
+      userTextEl.textContent = `“${clean}”`;
+      userTextEl.classList.add("is-final");
+      return;
+    }
+    if (mode === "paused") {
+      if (lastFinalUserSpeech) {
+        userTextEl.textContent = `“${lastFinalUserSpeech}” (Micro đang tạm dừng)`;
+        userTextEl.classList.add("is-placeholder");
+      } else {
+        userTextEl.textContent = "Micro đang tạm dừng — Bấm “Bấm để nói” khi muốn nói";
+        userTextEl.classList.add("is-placeholder");
+      }
+      return;
+    }
+    if (lastFinalUserSpeech) {
+      userTextEl.textContent = `“${lastFinalUserSpeech}”`;
+      userTextEl.classList.add("is-final");
+    } else {
+      userTextEl.textContent = clean || "Đang nghe giọng của bạn — mời bạn nói…";
+      userTextEl.classList.add("is-placeholder");
+    }
+  }
+
+  function showTranscript(mainText, subText = "", forceSub = false) {
+    if (textEl && mainText) textEl.textContent = mainText;
     if (subEl) {
-      subEl.textContent = subText;
-      subEl.hidden = !subText;
+      const showSub = Boolean(forceSub && subText);
+      subEl.textContent = showSub ? subText : "";
+      subEl.hidden = !showSub;
     }
   }
 
@@ -1283,24 +2109,78 @@
   }
 
   // ── Audio Meter & Echo-Protected Full-Duplex Barge-In Engine ────────────────
-  function stopAudioMeter() {
+  function resetHardwareVadBuffer() {
+    hwPreRollChunks = [];
+    hwPreRollSamples = 0;
+    hwSpeechChunks = [];
+    hwSpeechSamples = 0;
+    hwVadActive = false;
+    hwConsecutiveVoiceBlocks = 0;
+    hwSpeechStartedAt = 0;
+    hwLastVoiceEnergyAt = 0;
+    hwLastInterimAt = 0;
+    hwLastInterimSamples = 0;
+    hwLivePreviewText = "";
+    if (hwUiTickTimer) {
+      window.clearInterval(hwUiTickTimer);
+      hwUiTickTimer = 0;
+    }
+    syncFocusActionButton();
+  }
+
+  function releaseHardwareMicNodes() {
+    resetHardwareVadBuffer();
+    hwMicOpenPromise = null;
+    hwLiveRms = 0;
+    try {
+      if (micProcessorNode) {
+        micProcessorNode.onaudioprocess = null;
+        micProcessorNode.disconnect();
+      }
+    } catch {}
+    try {
+      if (micSourceNode) micSourceNode.disconnect();
+    } catch {}
+    try {
+      if (micAnalyser) micAnalyser.disconnect();
+    } catch {}
+    try {
+      if (micSilentGainNode) micSilentGainNode.disconnect();
+    } catch {}
+    micProcessorNode = null;
+    micSourceNode = null;
+    micAnalyser = null;
+    micDataArray = null;
+    micSilentGainNode = null;
+    if (mediaStream) {
+      try {
+        mediaStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+      mediaStream = null;
+    }
+    if (audioContext) {
+      try {
+        audioContext.close().catch(() => {});
+      } catch {}
+      audioContext = null;
+    }
+  }
+
+  function stopAudioMeter(releaseStream = false) {
     if (meterFrame) window.cancelAnimationFrame(meterFrame);
     meterFrame = 0;
     sustainedVoiceFrames = 0;
     hud.style.setProperty("--bento-voice-level", "0");
-    if (mediaStream) {
-      mediaStream.getTracks().forEach((t) => t.stop());
-      mediaStream = null;
-    }
-    if (audioContext) {
-      audioContext.close().catch(() => {});
-      audioContext = null;
+    if (releaseStream) {
+      releaseHardwareMicNodes();
     }
   }
 
   function stopBargeInWatcher() {
     window.clearTimeout(bargeInListenTimer);
+    window.clearInterval(bargeWatchdogTimer);
     bargeInListenTimer = 0;
+    bargeWatchdogTimer = 0;
     if (bargeInRecognition) {
       try {
         bargeInRecognition.onstart = null;
@@ -1340,41 +2220,214 @@
     /\b(dung lai|dung doc|dung noi|thoi dung|ngung doc|ngung noi|khoan da|khoan khoan|im lang|trat tu|alo tro ly|tro ly oi|nghe ne|nghe minh noi|nghe toi noi|cho chut|tu tu da)\b/;
 
   const HUMAN_BARGE_IN_ANCHOR_GLOBAL_RE =
-    /(?:(?:tôi|mình|em|anh|chị)\s+(?:muốn|cần|định|tính|hỏi|chọn|lấy|đặt|đổi)|cho\s+(?:tôi|mình|em|anh|chị|xin|xem|biết|hỏi)|giúp\s+(?:tôi|mình)|tìm\s+(?:phòng|khách\s*sạn|resort|villa|homestay|chỗ\s*nghỉ|giúp|ở|tại|gần)|(?<!trợ\s+lý\s+)đặt\s+(?:phòng|ngay|luôn|chỗ|giúp)|chốt\s+(?:phòng|luôn|đơn)|chọn\s+(?:phòng|phương\s*án|lựa\s*chọn|cái\s*số|dịch\s*vụ|ưu\s*đãi)|lấy\s+(?:phòng|phương\s*án|lựa\s*chọn|cái\s*số|mã\s*qr|lại\s*phòng)|đổi\s+(?:phòng|khách\s*sạn|địa\s*điểm|sang|thành|lại|ngày|lịch|số|tên|email|cccd|giường|view)|phòng\s+khác|(?:giá\s+)?(?:rẻ\s+hơn|thấp\s+hơn|mềm\s+hơn|tiết\s+kiệm\s+hơn|cao\s+cấp\s+hơn|xịn\s+hơn|đắt\s+hơn|rộng\s+hơn|gần\s+hơn)|chỉnh\s+(?:lại|số|ngày|tên|thông\s*tin|giá)|sửa\s+(?:lại|thông\s*tin|số|tên|ngày|email|cccd|đơn)|cập\s+nhật|thêm\s+(?:\d+|một|hai|ba|bốn|năm|sáu|dịch\s*vụ|ăn\s*sáng|buffet|đêm|ngày|người|khách)|bỏ\s+(?:dịch\s*vụ|ăn\s*sáng|hết|toàn\s*bộ|ra)|xóa\s+(?:dịch\s*vụ|ô|thông\s*tin|lịch\s*sử)|không\s+(?:lấy|dùng|cần|đặt)|điền\s+(?:thông\s*tin|mẫu|nhanh|giúp|tên|họ\s*tên|số|sđt|cccd|email)|(?:họ\s*tên|tên\s*(?:tôi|mình|khách)|số\s*điện\s*thoại|sđt|căn\s*cước|cccd|cmnd|email)\s+là|địa\s*chỉ(?:\s+ở\s+đâu|\s+khách\s+sạn|\s+phòng)?|(?:nằm\s+)?ở\s+(?:đâu|chỗ\s*nào|đường\s*nào|khách\s*sạn\s*nào|cái\s*khách\s*sạn\s*nào)|thuộc\s+khách\s+sạn\s+nào|khách\s+sạn\s+nào|diện\s*tích(?:\s+bao\s+nhiêu)?|bao\s+nhiêu\s+(?:mét\s*vuông|m2|tiền|một\s*đêm|đêm|người|khách)|loại\s+giường|giường\s+gì|hướng\s+nhìn|view\s+(?:gì|nào|biển)|tối\s+đa\s+(?:mấy|bao\s+nhiêu)|ở\s+được\s+(?:mấy|bao\s+nhiêu)|giá\s+(?:bao\s+nhiêu|sao|thế\s+nào|phòng)|hết\s+bao\s+nhiêu|cọc\s+bao\s+nhiêu|có\s+(?:dịch\s*vụ|những\s*dịch\s*vụ|ăn\s*sáng|hồ\s*bơi|wifi|bãi\s*đậu\s*xe)|dịch\s*vụ\s+bổ\s+sung|(?:tại\s+sao|vì\s+sao)\s+(?:đề\s*xuất|chọn|gợi\s*ý)|so\s+sánh|giới\s+thiệu\s+chi\s+tiết|nói\s+rõ\s+hơn|(?:phương\s*án|lựa\s*chọn|cái)\s+(?:số\s+|thứ\s+)?(?:\d+|một|hai|ba|bốn)|xem\s+(?:chi\s*tiết|hóa\s*đơn|phòng\s*trống|khuyến\s*mãi|tour|đơn)|tiếp\s+tục|quay\s+lại|về\s+trang\s+chủ|hủy\s+(?:đặt\s*phòng|đơn)|đồng\s+ý|(?<!gợi\s+ý\s+phòng\s+)(?:đi|ở|tại|sang|ra|vào)\s+(?:đà\s*nẵng|vũng\s*tàu|phú\s*quốc|đà\s*lạt|nha\s*trang|hội\s*an|hạ\s*long|cần\s*thơ|hà\s*nội|sài\s*gòn|hồ\s*chí\s*minh|quy\s*nhơn|huế|phan\s*thiết|mũi\s*né|sa\s*pa|côn\s*đảo|hồ\s*tràm|cát\s*bà))/giu;
+    /(?:(?:tôi|mình|em|anh|chị)\s+(?:muốn|cần|định|tính|hỏi|chọn|lấy|đặt|đổi|đi|ở)|cho\s+(?:tôi|mình|em|anh|chị|xin|xem|biết|hỏi)|giúp\s+(?:tôi|mình)|tìm\s+(?:phòng|khách\s*sạn|resort|villa|homestay|chỗ\s*nghỉ|giúp|ở|tại|gần)|(?<!trợ\s+lý\s+)đặt\s+(?:phòng|ngay|luôn|chỗ|giúp)|chốt\s+(?:phòng|luôn|đơn)|chọn\s+(?:phòng|phương\s*án|lựa\s*chọn|cái\s*số|dịch\s*vụ|ưu\s*đãi)|lấy\s+(?:phòng|phương\s*án|lựa\s*chọn|cái\s*số|mã\s*qr|lại\s*phòng)|đổi\s+(?:phòng|khách\s*sạn|địa\s*điểm|sang|thành|lại|ngày|lịch|số|tên|email|cccd|giường|view)|phòng\s+khác|(?:giá\s+)?(?:rẻ\s+hơn|thấp\s+hơn|mềm\s+hơn|tiết\s+kiệm\s+hơn|cao\s+cấp\s+hơn|xịn\s+hơn|đắt\s+hơn|rộng\s+hơn|gần\s+hơn)|chỉnh\s+(?:lại|số|ngày|tên|thông\s*tin|giá)|sửa\s+(?:lại|thông\s*tin|số|tên|ngày|email|cccd|đơn)|cập\s+nhật|thêm\s+(?:\d+|một|hai|ba|bốn|năm|sáu|dịch\s*vụ|ăn\s*sáng|buffet|đêm|ngày|người|khách)|bỏ\s+(?:dịch\s*vụ|ăn\s*sáng|hết|toàn\s*bộ|ra)|xóa\s+(?:dịch\s*vụ|ô|thông\s*tin|lịch\s*sử)|không\s+(?:lấy|dùng|cần|đặt)|điền\s+(?:thông\s*tin|mẫu|nhanh|giúp|tên|họ\s*tên|số|sđt|cccd|email)|(?:họ\s*tên|tên\s*(?:tôi|mình|khách)|số\s*điện\s*thoại|sđt|căn\s*cước|cccd|cmnd|email)\s+là|địa\s*chỉ(?:\s+ở\s+đâu|\s+khách\s+sạn|\s+phòng)?|(?:nằm\s+)?ở\s+(?:đâu|chỗ\s*nào|đường\s*nào|khách\s*sạn\s*nào|cái\s*khách\s*sạn\s*nào)|thuộc\s+khách\s+sạn\s+nào|khách\s+sạn\s+nào|diện\s*tích(?:\s+bao\s+nhiêu)?|bao\s+nhiêu\s+(?:mét\s*vuông|m2|tiền|một\s*đêm|đêm|người|khách)|loại\s+giường|giường\s+gì|hướng\s+nhìn|view\s+(?:gì|nào|biển)|tối\s+đa\s+(?:mấy|bao\s+nhiêu)|ở\s+được\s+(?:mấy|bao\s+nhiêu)|giá\s+(?:bao\s+nhiêu|sao|thế\s+nào|phòng)|hết\s+bao\s+nhiêu|cọc\s+bao\s+nhiêu|có\s+(?:dịch\s*vụ|những\s*dịch\s*vụ|ăn\s*sáng|hồ\s*bơi|wifi|bãi\s*đậu\s*xe)|dịch\s*vụ\s+bổ\s+sung|(?:tại\s+sao|vì\s+sao)\s+(?:đề\s*xuất|chọn|gợi\s*ý)|so\s+sánh|giới\s+thiệu\s+chi\s+tiết|nói\s+rõ\s+hơn|(?:phương\s*án|lựa\s*chọn|cái)\s+(?:số\s+|thứ\s+)?(?:\d+|một|hai|ba|bốn)|xem\s+(?:chi\s*tiết|hóa\s*đơn|phòng\s*trống|khuyến\s*mãi|tour|đơn)|tiếp\s+tục|quay\s+lại|về\s+trang\s+chủ|hủy\s+(?:đặt\s*phòng|đơn)|đồng\s+ý|(?<!gợi\s+ý\s+phòng\s+)(?:(?:đi|ở|tại|sang|ra|vào)\s+)?(?:đà\s*nẵng|vũng\s*tàu|phú\s*quốc|đà\s*lạt|nha\s*trang|hội\s*an|hạ\s*long|cần\s*thơ|hà\s*nội|sài\s*gòn|hồ\s*chí\s*minh|quy\s*nhơn|huế|phan\s*thiết|mũi\s*né|sa\s*pa|côn\s*đảo|hồ\s*tràm|cát\s*bà|mỹ\s*khê|bãi\s*sau|bãi\s*trước|ninh\s*kiều|nguyễn\s*huệ)|(?:gia\s*đình\s+)?(?:\d+|một|hai|ba|bốn|năm|sáu|bảy|tám)\s+(?:người|khách|đêm|phòng)|cuối\s+tuần(?:\s+này|\s+sau)?|ngày\s+mai|từ\s+ngày\s+\d+|(?:dưới|tầm|khoảng)\s+\d+\s*(?:nghìn|ngàn|triệu|củ|k))/giu;
 
   function expandPhoneticEchoPool(normStr) {
     if (!normStr) return "";
-    return `${normStr} ${normStr
+    const vSingular = normStr
+      .replace(/\bvillas\b/g, "villa")
+      .replace(/\bresorts\b/g, "resort")
+      .replace(/\bhotels\b/g, "hotel");
+    const numToWord = {
+      "0": "khong", "1": "mot", "2": "hai", "3": "ba", "4": "bon",
+      "5": "nam", "6": "sau", "7": "bay", "8": "tam", "9": "chin",
+      "10": "muoi", "15": "muoi lam", "20": "hai muoi", "25": "hai lam",
+      "30": "ba muoi", "40": "bon muoi", "50": "nam muoi", "60": "sau muoi",
+      "70": "bay muoi", "80": "tam muoi", "90": "chin muoi", "100": "mot tram",
+      "101": "mot khong mot", "102": "mot khong hai", "103": "mot khong ba",
+      "105": "mot khong nam", "201": "hai khong mot", "202": "hai khong hai",
+      "205": "hai khong nam", "301": "ba khong mot", "302": "ba khong hai"
+    };
+    const vSpokenNums = vSingular.replace(/\b(\d+)\b/g, (m) => numToWord[m] || m);
+    const vDigitNums = vSingular
+      .replace(/\bba muoi\b/g, "30")
+      .replace(/\bhai muoi\b/g, "20")
+      .replace(/\bbon muoi\b/g, "40")
+      .replace(/\bnam muoi\b/g, "50")
+      .replace(/\bmuoi\b/g, "10")
+      .replace(/\bmot\b/g, "1")
+      .replace(/\bhai\b/g, "2")
+      .replace(/\bba\b/g, "3")
+      .replace(/\bbon\b/g, "4")
+      .replace(/\bnam\b/g, "5")
+      .replace(/\bsau\b/g, "6")
+      .replace(/\bbay\b/g, "7")
+      .replace(/\btam\b/g, "8")
+      .replace(/\bchin\b/g, "9");
+    const applyBrandHomophones = (s) =>
+      s
+        .replace(/\bda\b/g, "dao")
+        .replace(/\bmercure\b/g, "messenger")
+        .replace(/\bmalibu\b/g, "ma li bu")
+        .replace(/\bpullman\b/g, "pun man")
+        .replace(/\bnovotel\b/g, "no vo ten")
+        .replace(/\bsheraton\b/g, "se ra ton")
+        .replace(/\bfusion\b/g, "phu son")
+        .replace(/\bmelia\b/g, "me li a")
+        .replace(/\bimperial\b/g, "im pe ri an")
+        .replace(/\bvinpearl\b/g, "vin pon")
+        .replace(/\bintercontinental\b/g, "in to con")
+        .replace(/\bhomestay\b/g, "hom tay")
+        .replace(/\bresort\b/g, "ri sot")
+        .replace(/\bdeluxe\b/g, "di lac")
+        .replace(/\bsuite\b/g, "suyt");
+    const vHomo1 = applyBrandHomophones(vSingular);
+    const vHomo2 = applyBrandHomophones(vSpokenNums);
+    const vHomo3 = applyBrandHomophones(vDigitNums);
+    const extraTokens = normStr
       .replace(/\bvilla\b/g, "vi la bi la")
       .replace(/\bsuite\b/g, "suyt ship sup")
       .replace(/\bdeluxe\b/g, "do lac di lac")
       .replace(/\bresort\b/g, "ri sot")
       .replace(/\bhomestay\b/g, "hom tay ho may")
       .replace(/\bbvt\b/g, "bo voi")
-      .replace(/\bmercure\b/g, "mo cua me cua")}`;
+      .replace(/\bmercure\b/g, "messenger mo cua me cua");
+    return [normStr, vSingular, vSpokenNums, vDigitNums, vHomo1, vHomo2, vHomo3, extraTokens].join("  ");
   }
 
-  function extractVerifiedHandsFreeBargeIn(rawTranscript, normTranscript) {
-    if (!normTranscript) return null;
-    const rawWords = String(rawTranscript || "").trim().split(/\s+/).filter(Boolean);
-    const tailRaw = rawWords.slice(-14).join(" ");
-    const tailNorm = normalizeVi(tailRaw);
-    if (!tailNorm) return null;
+  const ECHO_WORD_TO_DIGIT = {
+    khong: "0", linh: "0", le: "0",
+    mot: "1", hai: "2", ba: "3", bon: "4", tu: "4",
+    nam: "5", lam: "5", sau: "6", bay: "7", tam: "8", chin: "9"
+  };
 
-    // 1. Explicit human stop / wake / attention cues (phrases the assistant never speaks itself!)
-    if (/^(dung|khoan|ngung|alo|alo alo)$/.test(tailNorm) || HUMAN_BARGE_IN_STOP_RE.test(tailNorm)) {
-      return { kind: "stop_only", cleanText: "" };
+  const ECHO_HOMOPHONE_CANON = {
+    dao: "da", villas: "villa", resorts: "resort", hotels: "hotel",
+    messenger: "mercure"
+  };
+
+  const HARD_HUMAN_STOP_RAW_RE = /^(dừng|ngừng|khoan|đóng|tắt|thoát|stop|close|exit|bye|alo)$/i;
+
+  function toCanonicalEchoTokens(rawWords) {
+    const out = [];
+    for (let idx = 0; idx < rawWords.length; idx += 1) {
+      const rawClean = String(rawWords[idx] || "").toLowerCase().replace(/[.,!?;:"“”()]/g, "");
+      const w = normalizeVi(rawClean).replace(/[^a-z0-9]/g, "");
+      if (!w) continue;
+      const nextW = idx + 1 < rawWords.length ? normalizeVi(rawWords[idx + 1]).replace(/[^a-z0-9]/g, "") : "";
+      if (ECHO_WORD_TO_DIGIT[w] !== undefined && nextW === "muoi") {
+        out.push({ tok: ECHO_WORD_TO_DIGIT[w], raw: rawClean, rawIdx: idx });
+        out.push({ tok: "0", raw: "muoi", rawIdx: idx + 1 });
+        idx += 1;
+        continue;
+      }
+      if (/^\d+$/.test(w)) {
+        for (const ch of w) out.push({ tok: ch, raw: rawClean, rawIdx: idx });
+        continue;
+      }
+      const prevW = idx > 0 ? normalizeVi(rawWords[idx - 1]).replace(/[^a-z0-9]/g, "") : "";
+      const isDigitContext =
+        (w !== "khong" && w !== "tu" && ECHO_WORD_TO_DIGIT[w] !== undefined) ||
+        ((w === "khong" || w === "tu") &&
+          (ECHO_WORD_TO_DIGIT[prevW] !== undefined ||
+            ECHO_WORD_TO_DIGIT[nextW] !== undefined ||
+            /^\d+$/.test(prevW) ||
+            /^\d+$/.test(nextW)));
+      if (isDigitContext && ECHO_WORD_TO_DIGIT[w] !== undefined) {
+        out.push({ tok: ECHO_WORD_TO_DIGIT[w], raw: rawClean, rawIdx: idx });
+        continue;
+      }
+      out.push({ tok: ECHO_HOMOPHONE_CANON[w] || w, raw: rawClean, rawIdx: idx });
     }
+    return out;
+  }
 
-    // 2. Build active spoken pool from currently playing & very recent TTS chunks (including STT homophone variants)
-    const activeSpokenSegments = [];
-    if (lastSpokenNorm) activeSpokenSegments.push(expandPhoneticEchoPool(lastSpokenNorm));
-    for (let i = recentSpokenNorms.length - 1; i >= 0; i -= 1) {
-      if (Date.now() - recentSpokenNorms[i].at <= 8000) {
-        activeSpokenSegments.push(expandPhoneticEchoPool(recentSpokenNorms[i].text));
+  function isLongEchoOneEdit(a, b) {
+    if (a === b) return true;
+    if (a.length < 6 || b.length < 6 || Math.abs(a.length - b.length) > 1) return false;
+    let edits = 0;
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        i += 1;
+        j += 1;
+      } else {
+        edits += 1;
+        if (edits > 1) return false;
+        if (a.length > b.length) i += 1;
+        else if (b.length > a.length) j += 1;
+        else {
+          i += 1;
+          j += 1;
+        }
       }
     }
+    if (i < a.length || j < b.length) edits += 1;
+    return edits <= 1;
+  }
+
+  function echoItemEq(hItem, sItem) {
+    if (!hItem || !sItem || sItem.tok === "__SEP__") return false;
+    const hHasAccent = /[^\x00-\x7f]/.test(hItem.raw);
+    const sHasAccent = /[^\x00-\x7f]/.test(sItem.raw);
+    if (hHasAccent && sHasAccent && hItem.tok === sItem.tok && hItem.raw !== sItem.raw) {
+      const pair = `${hItem.raw}|${sItem.raw}`;
+      if (!/^(dạo\|dạ|dạ\|dạo|tải\|tại|tại\|tải|à\|ạ|ạ\|à)$/.test(pair)) {
+        return false;
+      }
+    }
+    return hItem.tok === sItem.tok || isLongEchoOneEdit(hItem.tok, sItem.tok);
+  }
+
+  function bestOrderedEchoWindowMatch(hItems, sItems) {
+    const m = hItems.length;
+    if (!m || !sItems.length) return { matched: 0, ratio: 0, lastMatchedHIdx: -1 };
+    let best = 0;
+    let bestLastH = -1;
+    const maxWin = m + Math.max(4, Math.ceil(m * 0.45));
+    for (let start = 0; start < sItems.length; start += 1) {
+      if (!echoItemEq(hItems[0], sItems[start]) && (m < 3 || !echoItemEq(hItems[1], sItems[start]))) continue;
+      const endLimit = Math.min(sItems.length, start + maxWin);
+      let sPtr = start;
+      let matched = 0;
+      let lastH = -1;
+      for (let hi = 0; hi < m && sPtr < endLimit; hi += 1) {
+        for (let look = sPtr; look < Math.min(endLimit, sPtr + 4); look += 1) {
+          if (sItems[look].tok === "__SEP__") {
+            look = endLimit;
+            break;
+          }
+          if (echoItemEq(hItems[hi], sItems[look])) {
+            matched += 1;
+            lastH = hi;
+            sPtr = look + 1;
+            break;
+          }
+        }
+      }
+      if (matched > best || (matched === best && lastH > bestLastH)) {
+        best = matched;
+        bestLastH = lastH;
+      }
+      if (best === m) break;
+    }
+    return { matched: best, ratio: best / m, lastMatchedHIdx: bestLastH };
+  }
+
+  function buildActiveSpokenEchoPool(maxAgeMs = 15000) {
+    const now = Date.now();
+    const activeSpokenSegments = [];
+    const activeRawSentences = [];
+    if (lastSpokenNorm) activeSpokenSegments.push(expandPhoneticEchoPool(lastSpokenNorm));
+    if (lastSpokenRaw) activeRawSentences.push(lastSpokenRaw);
+    for (let i = recentSpokenNorms.length - 1; i >= 0; i -= 1) {
+      const item = recentSpokenNorms[i];
+      const belongsToRecentUtterance =
+        (item.seq === speakSeq || item.seq === speakSeq - 1) && now - lastSpeakEndedAt <= 6500;
+      if (state === "speaking" || belongsToRecentUtterance || now - item.at <= maxAgeMs) {
+        activeSpokenSegments.push(expandPhoneticEchoPool(item.text));
+        activeRawSentences.push(item.rawText || item.text);
+      }
+    }
+    const sItems = [];
+    activeRawSentences.forEach((sr) => {
+      toCanonicalEchoTokens(String(sr || "").split(/\s+/)).forEach((it) => sItems.push(it));
+      sItems.push({ tok: "__SEP__", raw: "__SEP__", rawIdx: -1 });
+    });
     const activeSpokenJoined = activeSpokenSegments.join("  ");
+    const paddedSpoken = activeSpokenJoined ? ` ${activeSpokenJoined.replace(/\s+/g, " ")} ` : "";
+    const hasSpokenPhrase = (phrase) => Boolean(phrase && paddedSpoken && paddedSpoken.includes(` ${phrase} `));
     const poolWords = [];
     activeSpokenJoined.split(/\s+/).forEach((w) => {
       const cleanW = w.replace(/[^a-z0-9]/g, "");
@@ -1383,30 +2436,320 @@
     const exactPool = new Set(poolWords);
     const matchesSpokenWord = (w) => {
       if (exactPool.has(w)) return true;
-      // Only use 1-edit fuzzy matching on 6+ char foreign proper nouns (never on 3-5 char Vietnamese syllables where toi!=tai, dia!=gia, chi!=cho!)
       if (w.length >= 6) {
         for (let k = 0; k < poolWords.length; k += 1) {
-          if (isOneEditOrPrefixMatch(w, poolWords[k])) return true;
+          if (isLongEchoOneEdit(w, poolWords[k])) return true;
         }
       }
       return false;
     };
+    return { activeSpokenJoined, paddedSpoken, hasSpokenPhrase, exactPool, matchesSpokenWord, sItems };
+  }
 
-    const noiseFillers = new Set(["a", "o", "u", "e", "i", "uh", "um", "hm", "hmm", "ha", "ho", "hi", "he", "er", "ah", "oh", "de", "la"]);
+  function stripOrderedSpeakerEcho(rawText, echoPool = null) {
+    const pool = echoPool || buildActiveSpokenEchoPool(15000);
+    let curWords = String(rawText || "").trim().split(/\s+/).filter(Boolean);
+    const initialLen = curWords.length;
+    if (!initialLen || !pool.sItems?.length) {
+      return { strippedRaw: curWords.join(" "), wasEchoStripped: false };
+    }
+    const sItems = pool.sItems;
+    const isUnalignedHumanHead = (wordsSlice) => {
+      if (!wordsSlice.length) return false;
+      const w0Clean = wordsSlice[0].replace(/[.,!?;:]/g, "");
+      if (HARD_HUMAN_STOP_RAW_RE.test(w0Clean)) return true;
+      const headNorm = normalizeVi(wordsSlice.join(" "));
+      if (
+        !/^(?:(?:toi|minh|anh|chi|em)\s+(?:muon|can|dinh|tinh|hoi|chon|lay|dat|doi|di|o)|cho\s+(?:toi|minh|anh|chi|em|xin|xem|hoi|biet)|giup\s+(?:toi|minh)|dat\s+(?:ngay|luon|phong)|chot\s+(?:phong|luon)|phong\s+khac|re\s+hon|mem\s+hon|sai\s+roi|khong\s+phai|khoan\s+da|dung\s+lai|dung\s+doc)\b/.test(
+          headNorm
+        )
+      ) {
+        return false;
+      }
+      const twoItems = toCanonicalEchoTokens(wordsSlice.slice(0, 2));
+      if (twoItems.length >= 2) {
+        for (let i = 0; i < sItems.length - 1; i += 1) {
+          if (echoItemEq(twoItems[0], sItems[i]) && echoItemEq(twoItems[1], sItems[i + 1])) return false;
+        }
+      }
+      return true;
+    };
+
+    for (let clausePass = 0; clausePass < 3 && curWords.length > 0; clausePass += 1) {
+      if (clausePass > 0 && isUnalignedHumanHead(curWords)) break;
+      const hItems = toCanonicalEchoTokens(curWords);
+      if (!hItems.length) return { strippedRaw: "", wasEchoStripped: true };
+      const lastWordRaw = curWords[curWords.length - 1].replace(/[.,!?;:]/g, "");
+      const hasHardStopTail = HARD_HUMAN_STOP_RAW_RE.test(lastWordRaw);
+
+      const full = bestOrderedEchoWindowMatch(hItems, sItems);
+      const unmatchedTailTokens = hItems.length - 1 - full.lastMatchedHIdx;
+      if (!hasHardStopTail && unmatchedTailTokens === 0) {
+        if (hItems.length >= 3 && full.ratio >= 0.74) {
+          return { strippedRaw: "", wasEchoStripped: true };
+        }
+        if (hItems.length === 2 && full.matched === 2) {
+          for (let i = 0; i < sItems.length - 1; i += 1) {
+            if (echoItemEq(hItems[0], sItems[i]) && echoItemEq(hItems[1], sItems[i + 1])) {
+              return { strippedRaw: "", wasEchoStripped: true };
+            }
+          }
+        }
+      }
+
+      let bestRwCut = 0;
+      let prevMatched = 0;
+      for (let rwEnd = 2; rwEnd <= curWords.length; rwEnd += 1) {
+        if (isUnalignedHumanHead(curWords.slice(rwEnd - 1))) break;
+        const prefixItems = toCanonicalEchoTokens(curWords.slice(0, rwEnd));
+        const res = bestOrderedEchoWindowMatch(prefixItems, sItems);
+        const prefixTailUnmatched = prefixItems.length - 1 - res.lastMatchedHIdx;
+        if (res.ratio >= 0.72 && res.matched > prevMatched && prefixTailUnmatched === 0) {
+          if (res.matched >= 3) bestRwCut = rwEnd;
+          prevMatched = res.matched;
+        } else if (bestRwCut > 0 && res.matched === prevMatched) {
+          const nextItems = rwEnd + 1 <= curWords.length ? toCanonicalEchoTokens(curWords.slice(0, rwEnd + 1)) : [];
+          const nextRes = nextItems.length
+            ? bestOrderedEchoWindowMatch(nextItems, sItems)
+            : { matched: prevMatched, ratio: 0, lastMatchedHIdx: -1 };
+          if (nextRes.matched === prevMatched || nextRes.ratio < 0.72) {
+            if (rwEnd < curWords.length && HARD_HUMAN_STOP_RAW_RE.test(curWords[rwEnd].replace(/[.,!?;:]/g, ""))) {
+              bestRwCut = rwEnd;
+            }
+            break;
+          }
+        }
+      }
+      if (bestRwCut === 0) break;
+      curWords = curWords.slice(bestRwCut);
+    }
+
+    while (curWords.length > 0 && /^(a|o|nhe|nhi|ha)$/.test(normalizeVi(curWords[0])) && pool.exactPool.has(normalizeVi(curWords[0]))) {
+      curWords.shift();
+    }
+    const outStr = curWords.join(" ").trim();
+    if (curWords.length < initialLen) {
+      return { strippedRaw: outStr, wasEchoStripped: true };
+    }
+    return stripWindowedSpeakerEcho(rawText, pool);
+  }
+
+  function stripWindowedSpeakerEcho(rawText, echoPool = null) {
+    const rawWords = String(rawText || "").trim().split(/\s+/).filter(Boolean);
+    const k = rawWords.length;
+    if (!k) return { strippedRaw: "", wasEchoStripped: false };
+    const pool = echoPool || buildActiveSpokenEchoPool(15000);
+    if (!pool.activeSpokenJoined) {
+      return { strippedRaw: rawWords.join(" "), wasEchoStripped: false };
+    }
+    const normWords = rawWords.map((w) => normalizeVi(w).replace(/[^a-z0-9]/g, ""));
+    const isEcho = new Array(k).fill(false);
+
+    // Pass 1: mark every consecutive 3-word trigram present in the assistant's active spoken pool
+    for (let i = 0; i <= k - 3; i += 1) {
+      if (normWords[i] && normWords[i + 1] && normWords[i + 2]) {
+        const tri = `${normWords[i]} ${normWords[i + 1]} ${normWords[i + 2]}`;
+        if (tri.length >= 6 && pool.hasSpokenPhrase(tri)) {
+          isEcho[i] = true;
+          isEcho[i + 1] = true;
+          isEcho[i + 2] = true;
+        }
+      }
+    }
+    if (!isEcho.some(Boolean)) {
+      return { strippedRaw: rawWords.join(" "), wasEchoStripped: false };
+    }
+
+    const isHumanCommandStartAt = (idx) => {
+      const tailWordsHere = normWords.slice(idx).filter(Boolean);
+      if (!tailWordsHere.length) return false;
+      const firstTwo = tailWordsHere.slice(0, 2).join(" ");
+      if (firstTwo && pool.hasSpokenPhrase(firstTwo)) return false;
+      const tailSlice = tailWordsHere.join(" ");
+      return /^(?:(?:toi|minh|anh|chi|em)\s+(?:muon|can|dinh|tinh|hoi|chon|lay|dat|doi|di|o)|cho\s+(?:toi|minh|anh|chi|em|xin|xem|hoi|biet)|giup\s+(?:toi|minh)|dat\s+(?:ngay|luon|phong)|chot\s+(?:phong|luon)|phong\s+khac|re\s+hon|mem\s+hon|dong\b|dung\b|stop\b|thoat\b|khoan\b|alo\b)/.test(tailSlice);
+    };
+
+    // Pass 2: extend echo spans by adjacent 2-word bigrams and bridge 1-2 STT typo words inside echo blocks
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (!isEcho[0] && k >= 4 && isEcho[1] && isEcho[2] && isEcho[3] && !isHumanCommandStartAt(0)) {
+        isEcho[0] = true;
+      }
+      if (!isEcho[0] && !isEcho[1] && k >= 5 && isEcho[2] && isEcho[3] && isEcho[4] && !isHumanCommandStartAt(0) && !isHumanCommandStartAt(1)) {
+        isEcho[0] = true;
+        isEcho[1] = true;
+      }
+      for (let i = 1; i < k; i += 1) {
+        if (!isEcho[i] && isEcho[i - 1] && normWords[i - 1] && normWords[i] && !isHumanCommandStartAt(i)) {
+          if (pool.hasSpokenPhrase(`${normWords[i - 1]} ${normWords[i]}`)) {
+            isEcho[i] = true;
+          }
+        }
+      }
+      for (let i = k - 2; i >= 0; i -= 1) {
+        if (!isEcho[i] && isEcho[i + 1] && normWords[i] && normWords[i + 1] && !isHumanCommandStartAt(i)) {
+          if (pool.hasSpokenPhrase(`${normWords[i]} ${normWords[i + 1]}`)) {
+            isEcho[i] = true;
+          }
+        }
+      }
+      for (let i = 1; i < k - 1; i += 1) {
+        if (!isEcho[i] && isEcho[i - 1] && isEcho[i + 1] && !isHumanCommandStartAt(i)) {
+          isEcho[i] = true;
+        } else if (
+          !isEcho[i] &&
+          i + 2 < k &&
+          isEcho[i - 1] &&
+          !isEcho[i + 1] &&
+          isEcho[i + 2] &&
+          !isHumanCommandStartAt(i) &&
+          !isHumanCommandStartAt(i + 1)
+        ) {
+          isEcho[i] = true;
+          isEcho[i + 1] = true;
+        }
+      }
+    }
+
+    // Strip only the contiguous leading loudspeaker echo prefix so genuine user speech at the tail is preserved 100%
+    if (!isEcho[0]) {
+      return { strippedRaw: rawWords.join(" "), wasEchoStripped: false };
+    }
+    let cut = 0;
+    while (cut < k && isEcho[cut]) cut += 1;
+    while (cut < k && /^(a|o|nhe|nhi|ha)$/.test(normWords[cut]) && pool.exactPool.has(normWords[cut])) {
+      cut += 1;
+    }
+    return {
+      strippedRaw: rawWords.slice(cut).join(" ").trim(),
+      wasEchoStripped: cut > 0
+    };
+  }
+
+  const NOISE_FILLERS_SET = new Set([
+    "a", "o", "u", "e", "i", "uh", "um", "uhm", "om", "am", "hm", "hmm", "ha", "ho", "hi", "he", "er", "ah", "oh", "de", "la"
+  ]);
+
+  // Multi-word unambiguous close phrases + English close keywords (safe even in ASCII)
+  const VOICE_CLOSE_MULTI_OR_EN_RE =
+    /^(dong lai|dong tro ly|dong khung|tat di|tat luon|tat tro ly|tat tro ly dat phong|tat tro ly bento|tat giong noi|tat mic|tat micro|ngung lai|ngung giong noi|dung lai|dung tro ly|tam dung|thoi dung|thoi tat|thoat ra|thoat giong noi|ket thuc giong noi|tam biet|stop|close|exit|bye)(\s+(di|nhe|nha|luon|tro ly|giong noi|micro|mic))?$/;
+
+  // Single-word Vietnamese close verbs MUST preserve Vietnamese diacritics so "đồng" (currency), "Đông"/"Dũng" (names), "đúng", "tất", "nghỉ", "thôi" NEVER close the assistant!
+  const VOICE_CLOSE_ACCENTED_VI_SINGLE_RE =
+    /^(đóng|tắt|dừng|ngừng|ngưng|thoát)(\s+(đi|nhé|nha|luôn|trợ\s*lý|giọng\s*nói|micro|mic))?$/iu;
+
+  function isVoiceStopCloseCommand(rawText, normText = "") {
+    const rawClean = String(rawText || "")
+      .trim()
+      .replace(/^[“"'(]+|[”"').,!?;:]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!rawClean) return false;
+    const norm = normText || normalizeVi(rawClean);
+    if (!norm) return false;
+    if (VOICE_CLOSE_MULTI_OR_EN_RE.test(norm)) return true;
+    if (VOICE_CLOSE_ACCENTED_VI_SINGLE_RE.test(rawClean)) return true;
+    return false;
+  }
+
+  const DIRECT_USER_BARGE_COMMAND_RE =
+    /^(?:(?:u|uh|um|ok|oke|vang|da|thoi|vay|cho\s+(?:toi|minh|anh|chi|em)|(?:toi|minh|anh|chi|em)(?:\s+muon|\s+can)?)\s+)*(?:dat\s+ngay(?:\s+di|\s+luon|\s+nhe|\s+nha|\s+phong\s+nay|\s+dat\s+ngay)*|dat\s+luon(?:\s+di|\s+nhe|\s+dat\s+luon)*|dat\s+phong\s+nay|chot\s+phong(?:\s+nay|\s+luon)?|chot\s+luon|giu\s+cho(?:\s+phong\s+nay|\s+luon)?|lay\s+phong\s+nay|chon\s+phong\s+nay|phong\s+khac(?:\s+di)?|doi\s+phong(?:\s+khac)?|re\s+hon|mem\s+hon|gia\s+re\s+hon|gia\s+thap\s+hon|cao\s+cap\s+hon|xin\s+hon|tiep\s+tuc|quay\s+lai|ve\s+trang\s+chu|xem\s+chi\s+tiet|xem\s+hoa\s+don|dong\s+y|xac\s+nhan|huy\s+don|huy\s+dat\s+phong)$/;
+
+  function extractVerifiedHandsFreeBargeIn(rawTranscript, normTranscript, isFinalResult = true) {
+    if (!normTranscript) return null;
+    const echoPool = buildActiveSpokenEchoPool(15000);
+    const { strippedRaw, wasEchoStripped } = stripOrderedSpeakerEcho(rawTranscript, echoPool);
+    if (!strippedRaw) return null;
+
+    const rawWords = strippedRaw.trim().split(/\s+/).filter(Boolean);
+    const tailRaw = rawWords.slice(-16).join(" ");
+    const tailNorm = normalizeVi(tailRaw);
+    if (!tailNorm) return null;
+
+    const lastWordRawClean = (rawWords[rawWords.length - 1] || "").replace(/[.,!?;:]/g, "");
+    const lastTwoNorm = normalizeVi(rawWords.slice(-2).join(" "));
+    const lastOneNorm = normalizeVi(rawWords.slice(-1).join(" "));
+
+    // 1a. Explicit voice close / stop commands ("đóng", "stop", "dừng", "tắt", "thoát"...)
+    // Never match unaccented "dong" ("đồng") / "tat" ("tất") / "dung" ("đúng"/"Dũng") / "nghi" ("nghỉ")!
+    const isMultiOrEnClose =
+      VOICE_CLOSE_MULTI_OR_EN_RE.test(tailNorm) ||
+      (/^(stop|close|exit|bye)$/.test(lastOneNorm) && !echoPool.hasSpokenPhrase(lastOneNorm)) ||
+      (/^(dong lai|dong tro ly|dung lai|ngung lai|tat di|tat luon|tam biet|thoi tat|thoi dung)$/.test(lastTwoNorm) &&
+        !echoPool.hasSpokenPhrase(lastTwoNorm));
+    const isAccentedSingleClose =
+      isVoiceStopCloseCommand(tailRaw, tailNorm) ||
+      /^(dừng|ngừng|ngưng|đóng|tắt|thoát)$/iu.test(lastWordRawClean);
+    if (isMultiOrEnClose || isAccentedSingleClose) {
+      if (!isFinalResult && !isMultiOrEnClose) {
+        // On unfinished interim 1-word syllable (e.g. user starting "tắt dịch vụ..."), stop TTS audio without killing HUD mid-sentence!
+        return { kind: "stop_only", cleanText: "" };
+      }
+      return { kind: "close_assistant", cleanText: "" };
+    }
+
+    // 1b. Explicit interrupt-reading / wake cues ANYWHERE in stripped tail ("khoan", "dừng đọc", "chờ chút", "đợi xíu", "alo"...) -> stop reading & listen!
+    if (
+      /\b(khoan|khoan da|alo|em oi|ban oi|tro ly oi|dung doc|ngung doc|dung noi|ngung noi|im lang|trat tu|cho chut|cho xiu|doi chut|doi xiu|tu tu|nghe ne|nghe minh noi|nghe toi noi)\b/.test(
+        tailNorm
+      ) ||
+      HUMAN_BARGE_IN_STOP_RE.test(tailNorm)
+    ) {
+      return { kind: "stop_only", cleanText: "" };
+    }
+
+    // Reject pure unstripped fragment that aligns or is verbatim inside the currently playing TTS chunk
+    if (!wasEchoStripped && echoPool.hasSpokenPhrase(tailNorm)) {
+      return null;
+    }
+    const tailCanon = toCanonicalEchoTokens(rawWords);
+    const tailAlign = tailCanon.length ? bestOrderedEchoWindowMatch(tailCanon, echoPool.sItems || []) : { matched: 0, ratio: 0, lastMatchedHIdx: -1 };
+    if (tailCanon.length >= 3 && tailAlign.ratio >= 0.74 && tailCanon.length - 1 - tailAlign.lastMatchedHIdx === 0) {
+      return null;
+    }
+
+    // 1c. Explicit direct user action command ("đặt ngay", "phòng khác", "rẻ hơn", "chốt phòng", "tiếp tục"...)
+    if (DIRECT_USER_BARGE_COMMAND_RE.test(tailNorm) && (wasEchoStripped || !echoPool.hasSpokenPhrase(tailNorm))) {
+      return { kind: "command", cleanText: tailRaw };
+    }
+
+    const { activeSpokenJoined, hasSpokenPhrase, matchesSpokenWord } = echoPool;
     const tailTokens = tailNorm.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
-    const meaningfulTail = tailTokens.filter((w) => !noiseFillers.has(w) && (/[a-z]{2,}/.test(w) || /^\d+$/.test(w)));
-    // Isolated ambient noise, cough, clap, or single stray syllable NEVER interrupts TTS!
-    if (meaningfulTail.length < 2) return null;
+    const meaningfulTail = tailTokens.filter((w) => !NOISE_FILLERS_SET.has(w) && (/[a-z]{2,}/.test(w) || /^\d+$/.test(w)));
+    if (!meaningfulTail.length) return null;
 
-    // 3. Scan candidate human command/question anchors in the tail window (stripping any preceding speaker TTS words)
+    // 2a. On booking / multi form: immediate interrupt when user dictates 3+ non-echo digits (phone/CCCD), email cues, or field labels
+    const curPageKind = detectPageKind();
+    if (curPageKind === "booking-form" || curPageKind === "multi-form") {
+      const spokenDigits = parseSpokenDigits(tailRaw);
+      const hasEmailCue = /@|\b(a cong|a moc|a vong|gmail|go meo|go mail|gi meo|chim eo|yahoo|outlook|hotmail|cham com)\b/.test(tailNorm);
+      const hasFormLabelCue = /\b(ho ten|ten toi|ten minh|minh ten|so dien thoai|dien thoai|can cuoc|cccd|cmnd|email)\b/.test(tailNorm) && !hasSpokenPhrase(tailNorm);
+      if ((spokenDigits.length >= 3 && tailAlign.ratio < 0.6) || hasEmailCue || hasFormLabelCue) {
+        return { kind: "command", cleanText: tailRaw };
+      }
+    }
+
+    // 2b. Fast 0ms interrupt when user begins speaking with an unambiguous 1st-person / direct action word not in current TTS!
+    if (meaningfulTail.length === 1) {
+      const singleWord = meaningfulTail[0];
+      if (!matchesSpokenWord(singleWord) && /^(toi|anh|chi|em|minh|chot|xoa|huy|sai|khong|dat|doi|tiep)$/.test(singleWord)) {
+        return { kind: "command", cleanText: tailRaw };
+      }
+      return null;
+    }
+
+    // 3. Scan candidate human command/question anchors in the echo-stripped tail window (no rigid 0.45 ratio blocking reused greeting words!)
     HUMAN_BARGE_IN_ANCHOR_GLOBAL_RE.lastIndex = 0;
     const matches = [...tailRaw.matchAll(HUMAN_BARGE_IN_ANCHOR_GLOBAL_RE)];
     for (const m of matches) {
       if (typeof m.index !== "number") continue;
-      const beforeWord = normalizeVi(tailRaw.slice(0, m.index)).split(/\s+/).filter(Boolean).slice(-1)[0] || "";
+      const prefixNorm = normalizeVi(tailRaw.slice(0, m.index));
+      const beforeWord = prefixNorm.split(/\s+/).filter(Boolean).slice(-1)[0] || "";
       const anchorHeadNorm = normalizeVi(m[0]);
-      // If "[prevWord] [anchorHead]" is verbatim inside the speaker's current TTS chunk, this anchor belonged to the speaker prefix -> keep scanning!
-      if (beforeWord && anchorHeadNorm && activeSpokenJoined.includes(`${beforeWord} ${anchorHeadNorm}`)) {
+      if (beforeWord && anchorHeadNorm && hasSpokenPhrase(`${beforeWord} ${anchorHeadNorm}`)) {
+        continue;
+      }
+      const isBareSlotAnchor = /^(?:(?:di|o|tai|sang|ra|vao)\s+)?(?:da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|can tho|ha noi|sai gon|ho chi minh|quy nhon|hue|phan thiet|mui ne|sa pa|con dao|ho tram|cat ba|my khe|bai sau|bai truoc|ninh kieu|nguyen hue|(?:gia dinh\s+)?(?:\d+|mot|hai|ba|bon|nam|sau|bay|tam)\s+(?:nguoi|khach|dem|phong)|cuoi tuan|ngay mai|tu ngay|duoi|tam|khoang)\b/.test(anchorHeadNorm);
+      if (isBareSlotAnchor && /\b(minh goi y|goi y phong|goi y villa|goi y phu hop|de xuat|ban dang xem|dia chi cua)\b/.test(prefixNorm)) {
         continue;
       }
       const candidateRaw = tailRaw.slice(m.index).trim();
@@ -1414,82 +2757,309 @@
       if (!candidateNorm || ASSISTANT_SELF_PHRASE_PATTERNS.some((re) => re.test(candidateNorm))) {
         continue;
       }
-      // Reject verbatim echo of the assistant's own prompt
-      if (activeSpokenJoined.includes(candidateNorm)) {
+      if (hasSpokenPhrase(candidateNorm) || activeSpokenJoined.includes(candidateNorm)) {
         continue;
       }
-      const candWords = candidateNorm
-        .replace(/[^a-z0-9\s]/g, " ")
-        .split(/\s+/)
-        .filter((w) => !noiseFillers.has(w) && (/[a-z]{2,}/.test(w) || /^\d+$/.test(w)));
-      if (candWords.length < 2) continue;
-      const novelCandWords = candWords.filter((w) => !matchesSpokenWord(w));
-      const novelRatio = novelCandWords.length / candWords.length;
-      if (novelCandWords.length >= 2 || (novelCandWords.length >= 1 && novelRatio >= 0.34)) {
+      if (DIRECT_USER_BARGE_COMMAND_RE.test(candidateNorm)) {
         return { kind: "command", cleanText: candidateRaw };
       }
+      const candCanon = toCanonicalEchoTokens(candidateRaw.split(/\s+/));
+      const candAlign = candCanon.length ? bestOrderedEchoWindowMatch(candCanon, echoPool.sItems || []) : { matched: 0, ratio: 0, lastMatchedHIdx: -1 };
+      if (candCanon.length >= 2 && candAlign.ratio < 0.72) {
+        const candWords = candidateNorm
+          .replace(/[^a-z0-9\s]/g, " ")
+          .split(/\s+/)
+          .filter((w) => !NOISE_FILLERS_SET.has(w) && (/[a-z]{2,}/.test(w) || /^\d+$/.test(w)));
+        const novelCandWords = candWords.filter((w) => !matchesSpokenWord(w));
+        if (candWords.length >= 2 && (novelCandWords.length >= 1 || candAlign.ratio < 0.55)) {
+          return { kind: "command", cleanText: candidateRaw };
+        }
+      }
     }
+
+    // 4. Universal Echo-Subtraction Detector for free-form Vietnamese speech (2+ non-echo words like "Võ Nhật", "sai rồi", "chưa đúng" stops TTS immediately!)
+    if (
+      !ASSISTANT_SELF_PHRASE_PATTERNS.some((re) => re.test(tailNorm)) &&
+      !hasSpokenPhrase(tailNorm) &&
+      !activeSpokenJoined.includes(tailNorm) &&
+      tailAlign.ratio < 0.6
+    ) {
+      const novelTailWords = meaningfulTail.filter((w) => !matchesSpokenWord(w));
+      if (
+        meaningfulTail.length >= 2 &&
+        (novelTailWords.length >= 2 ||
+          (novelTailWords.length >= 1 && tailAlign.ratio < 0.5) ||
+          (meaningfulTail.length >= 3 && tailAlign.ratio < 0.45))
+      ) {
+        return { kind: "command", cleanText: tailRaw };
+      }
+    }
+
     return null;
   }
 
+  function pickBestRecognitionTranscript(resultItem) {
+    if (!resultItem) return "";
+    const altCount = Number(resultItem.length || 0);
+    if (altCount <= 1) {
+      return String(resultItem[0]?.transcript || "").trim();
+    }
+    const alts = [];
+    for (let k = 0; k < altCount; k += 1) {
+      const t = String(resultItem[k]?.transcript || "").trim();
+      if (t) {
+        alts.push({
+          text: t,
+          conf: Number(resultItem[k]?.confidence || 0),
+          idx: k
+        });
+      }
+    }
+    if (!alts.length) return "";
+    if (alts.length === 1) return alts[0].text;
+
+    const kind = detectPageKind();
+    const onForm = kind === "booking-form" || kind === "multi-form";
+    if (onForm || expectedSlot === "sdt" || expectedSlot === "cccd") {
+      let bestDigitAlt = alts[0];
+      let bestDigitLen = parseSpokenDigits(alts[0].text).length;
+      for (let k = 1; k < alts.length; k += 1) {
+        const dLen = parseSpokenDigits(alts[k].text).length;
+        const isExactIdLen = dLen === 10 || dLen === 12 || dLen === 9;
+        const prevExact = bestDigitLen === 10 || bestDigitLen === 12 || bestDigitLen === 9;
+        if ((isExactIdLen && !prevExact) || (dLen >= 4 && dLen > bestDigitLen + 1)) {
+          bestDigitAlt = alts[k];
+          bestDigitLen = dLen;
+        }
+      }
+      if (bestDigitAlt !== alts[0]) return bestDigitAlt.text;
+    }
+    if (onForm || expectedSlot === "email") {
+      const emailCueRe = /@|a\s*còng|a\s*cong|a\s*móc|gmail|gờ\s*meo|go\s*meo|gờ\s*mail|chấm\s*com/i;
+      if (!emailCueRe.test(alts[0].text)) {
+        const betterEmail = alts.find((a) => emailCueRe.test(a.text));
+        if (betterEmail) return betterEmail.text;
+      }
+    }
+    const primaryWords = normalizeVi(alts[0].text).split(/\s+/).filter(Boolean);
+    if (primaryWords.length <= 1 && (alts[0].conf > 0 && alts[0].conf < 0.45)) {
+      const richer = alts.find((a) => normalizeVi(a.text).split(/\s+/).filter(Boolean).length >= 2);
+      if (richer) return richer.text;
+    }
+    return alts[0].text;
+  }
+
+  function stripSpeakerEchoPrefix(rawText) {
+    const trimmed = String(rawText || "").replace(/\s+/g, " ").trim();
+    if (!trimmed) return "";
+    const norm = normalizeVi(trimmed);
+    if (!norm) return "";
+    // Because SpeechRecognition stays strictly OFF while TTS is speaking, only guard the immediate 300ms hardware tail after manual stop!
+    // Never strip real user words during focused listening.
+    const activelySpeaking = state === "speaking";
+    const inImmediateCutoffTail = !activelySpeaking && Date.now() - lastSpeakEndedAt <= 300;
+    if (activelySpeaking || inImmediateCutoffTail) {
+      const pool = activelySpeaking ? null : buildActiveSpokenEchoPool(1500);
+      const { strippedRaw, wasEchoStripped } = stripOrderedSpeakerEcho(trimmed, pool);
+      if (wasEchoStripped) {
+        if (!strippedRaw) return "";
+        const strippedNorm = normalizeVi(strippedRaw);
+        return isLikelySpeakerEcho(strippedNorm, activelySpeaking) ? "" : strippedRaw;
+      }
+    }
+    if (ASSISTANT_SELF_PHRASE_PATTERNS.some((re) => re.test(norm))) {
+      const extracted = extractVerifiedHandsFreeBargeIn(trimmed, norm);
+      return extracted?.cleanText ? extracted.cleanText.trim() : "";
+    }
+    if (isLikelySpeakerEcho(norm, activelySpeaking)) {
+      return "";
+    }
+    return trimmed;
+  }
+
+  function stopSilenceCountdownTicker() {
+    if (silenceCountdownInterval) {
+      window.clearInterval(silenceCountdownInterval);
+      silenceCountdownInterval = 0;
+    }
+  }
+
+  function startSilenceCountdownTicker() {
+    stopSilenceCountdownTicker();
+  }
+
+  function sendVoiceDiag(evt, detail = "") {
+    if (isTestSpeechMockActive()) return;
+    try {
+      const qs = new URLSearchParams({
+        e: String(evt || ""),
+        s: String(state || ""),
+        d: String(detail || "").slice(0, 120)
+      });
+      void fetch(`/api/ai/voice-diag?${qs.toString()}`, { method: "GET", credentials: "same-origin", keepalive: true }).catch(() => {});
+    } catch {}
+  }
+
+  function handleFatalMicError(errorCode) {
+    if (errorCode !== "not-allowed" && errorCode !== "service-not-allowed" && errorCode !== "audio-capture") {
+      return false;
+    }
+    sendVoiceDiag("fatal_mic_error", errorCode);
+    micBlockedUntilGesture = true;
+    cancelAllSpeech();
+    stopRecognition();
+    stopAudioMeter();
+    if ((errorCode === "not-allowed" || errorCode === "service-not-allowed") && !pageHasUserGesture) {
+      setState("paused", "TRỢ LÝ ĐẶT PHÒNG · BẤM “BẤM ĐỂ NÓI” ĐỂ MỞ MICRO");
+      showTranscript(
+        "Trang vừa tải lại — Micro cần 1 cú bấm để kích hoạt.",
+        "Hãy bấm nút “Bấm để nói” (hoặc nhấn phím Space) để AI tập trung nghe câu nói của bạn ngay."
+      );
+      return true;
+    }
+    if (errorCode === "not-allowed" || errorCode === "service-not-allowed") {
+      setState("paused", "CẦN KÍCH HOẠT HOẶC CẤP QUYỀN MICRO");
+      showTranscript(
+        "Chưa mở được Micro tự động — Bạn hãy bấm nút “Bấm để nói” nhé.",
+        "Nếu vẫn bị chặn, bấm biểu tượng cài đặt cạnh thanh địa chỉ Chrome → Cho phép Micro (và bật Chrome trong macOS Privacy & Security → Microphone)."
+      );
+    } else if (errorCode === "audio-capture") {
+      setState("paused", "KHÔNG THU ĐƯỢC TÍN HIỆU TỪ MICRO CỦA MÁY");
+      showTranscript(
+        "Không mở được thiết bị Micro đầu vào.",
+        "Kiểm tra thiết bị Sound Input trên máy Mac rồi bấm “Bấm để nói” để thử lại."
+      );
+    } else if (errorCode === "network") {
+      setState("paused", "DỊCH VỤ NHẬN GIỌNG NÓI TẠM GIÁN ĐOẠN");
+      showTranscript(
+        "Kết nối nhận diện giọng nói Web Speech vừa bị ngắt.",
+        "Bấm “Bấm để nói” để kết nối lại Micro trên Google Chrome hoặc Microsoft Edge."
+      );
+    }
+    return true;
+  }
+
+  function isTestSpeechMockActive() {
+    return Boolean(
+      window.__testVoiceHarness ||
+      (window.speechSynthesis && !String(window.speechSynthesis.speak || "").includes("[native code]"))
+    );
+  }
+
   function startBargeInWatcher(expectedToken) {
-    stopBargeInWatcher();
+    window.clearTimeout(bargeInListenTimer);
+    bargeInListenTimer = 0;
+    if (bargeInRecognition) {
+      try {
+        bargeInRecognition.onstart = null;
+        bargeInRecognition.onresult = null;
+        bargeInRecognition.onerror = null;
+        bargeInRecognition.onend = null;
+        bargeInRecognition.abort();
+      } catch {}
+      bargeInRecognition = null;
+    }
     if (!SpeechRecognition || !isActive || navigating || state !== "speaking" || expectedToken !== speakSeq) return;
     const bRec = new SpeechRecognition();
     bRec.__isBargeInWatcher = true;
+    bRec.__pureEchoFinalCount = 0;
+    bRec.__echoWordLoad = 0;
     bargeInRecognition = bRec;
     bRec.lang = "vi-VN";
     bRec.continuous = true;
     bRec.interimResults = true;
-    bRec.maxAlternatives = 1;
+    bRec.maxAlternatives = 3;
+
+    if (!bargeWatchdogTimer && !isTestSpeechMockActive()) {
+      bargeWatchdogTimer = window.setInterval(() => {
+        if (!isActive || navigating || state !== "speaking" || expectedToken !== speakSeq) {
+          window.clearInterval(bargeWatchdogTimer);
+          bargeWatchdogTimer = 0;
+          return;
+        }
+        if (!bargeInRecognition && !bargeInListenTimer) {
+          startBargeInWatcher(expectedToken);
+        }
+      }, 850);
+    }
 
     bRec.onresult = (event) => {
       if (bargeInRecognition !== bRec || expectedToken !== speakSeq || state !== "speaking" || !isActive || navigating) {
         return;
       }
       const results = Array.from(event.results || []);
-      const chunkText = results.map((r) => r[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+      let startIdx = Number(bRec.__pureEchoFinalCount || 0);
+      if (startIdx >= results.length) {
+        startIdx = 0;
+        bRec.__pureEchoFinalCount = 0;
+      }
+      while (startIdx < results.length - 1 && results[startIdx]?.isFinal) {
+        const segTxt = pickBestRecognitionTranscript(results[startIdx]);
+        if (segTxt && extractVerifiedHandsFreeBargeIn(segTxt, normalizeVi(segTxt))) {
+          break;
+        }
+        startIdx += 1;
+        bRec.__pureEchoFinalCount = startIdx;
+      }
+      const activeResults = results.slice(startIdx);
+      const allActiveFinal = activeResults.every((r) => Boolean(r?.isFinal));
+      const chunkText = activeResults.map((r) => pickBestRecognitionTranscript(r)).join(" ").replace(/\s+/g, " ").trim();
       if (!chunkText) return;
+      bRec.__echoWordLoad = chunkText.split(/\s+/).length;
       const normChunk = normalizeVi(chunkText);
-      const verified = extractVerifiedHandsFreeBargeIn(chunkText, normChunk);
+      const verified = extractVerifiedHandsFreeBargeIn(chunkText, normChunk, allActiveFinal);
       if (!verified) return;
 
-      // Genuine human voice interruption confirmed -> stop TTS immediately without touching any button!
-      stopBargeInWatcher();
-      cancelAllSpeech();
-      idleNoSpeechCount = 0;
-      idleCheckInDoneForTurn = false;
-      setState("listening", "TRỢ LÝ ĐẶT PHÒNG · ĐANG NGHE BẠN");
-
-      if (verified.kind === "stop_only" || !verified.cleanText) {
-        clearPendingSpeechBuffer();
-        showTranscript("Mình đã dừng đọc, mời bạn nói yêu cầu…", "Bạn cứ nói tự nhiên, mình đang nghe đây.");
-        restartTimer = window.setTimeout(() => {
-          if (isActive && !navigating) startListening();
-        }, 200);
+      if (verified.kind === "close_assistant") {
+        deactivateAssistant(false);
         return;
       }
 
+      // Genuine human voice interruption confirmed -> stop TTS and abort dirty barge-in recognizer buffer immediately!
+      cancelAllSpeech();
+      stopBargeInWatcher();
+      idleNoSpeechCount = 0;
+      idleCheckInDoneForTurn = false;
+      setState("listening", "TRỢ LÝ ĐẶT PHÒNG · ĐANG NGHE BẠN");
+      const freshListenDelayMs = isTestSpeechMockActive() ? 60 : 220;
+
+      if (verified.kind === "stop_only" || !verified.cleanText) {
+        clearPendingSpeechBuffer();
+        showTranscript("Dạ mình đã dừng đọc, mời bạn nói nhé…", "Micro đang mở sẵn — sau khi bạn ngừng nói 5 giây mình mới xác nhận yêu cầu.");
+        window.clearTimeout(restartTimer);
+        restartTimer = window.setTimeout(() => {
+          restartTimer = 0;
+          if (isActive && !navigating) startListening();
+        }, freshListenDelayMs);
+        return;
+      }
+
+      showTranscript(`“${verified.cleanText}”`);
       pendingSpeechChunks = [verified.cleanText];
       currentLiveChunk = "";
       lastSpeechEventAt = Date.now();
-      activeRequiredSilenceMs = Math.max(3600, computeNaturalPauseDelayMs(verified.cleanText, normalizeVi(verified.cleanText), true));
-      showTranscript(`“${verified.cleanText}”`, "Đã tự động dừng đọc để nghe trọn câu nói của bạn…");
+      activeRequiredSilenceMs = computeNaturalPauseDelayMs(verified.cleanText, normalizeVi(verified.cleanText), true);
       window.clearTimeout(utteranceSettleTimer);
       utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, activeRequiredSilenceMs);
+      startSilenceCountdownTicker();
+      window.clearTimeout(restartTimer);
       restartTimer = window.setTimeout(() => {
+        restartTimer = 0;
         if (isActive && !navigating && pendingSpeechChunks.length > 0) {
           startListening({ preservePending: true });
         }
-      }, 190);
+      }, freshListenDelayMs);
     };
 
-    bRec.onerror = () => {};
+    bRec.onerror = (event) => {
+      if (bargeInRecognition !== bRec) return;
+      handleFatalMicError(event.error);
+    };
     bRec.onend = () => {
       if (bargeInRecognition !== bRec) return;
       bargeInRecognition = null;
       if (isActive && !navigating && state === "speaking" && expectedToken === speakSeq) {
-        bargeInListenTimer = window.setTimeout(() => startBargeInWatcher(expectedToken), 260);
+        bargeInListenTimer = window.setTimeout(() => startBargeInWatcher(expectedToken), 160);
       }
     };
 
@@ -1497,6 +3067,9 @@
       bRec.start();
     } catch {
       bargeInRecognition = null;
+      if (isActive && !navigating && state === "speaking" && expectedToken === speakSeq) {
+        bargeInListenTimer = window.setTimeout(() => startBargeInWatcher(expectedToken), 260);
+      }
     }
   }
 
@@ -1513,7 +3086,9 @@
       showTranscript("Mình đã dừng đọc, mời bạn nói tiếp…", "Bạn cứ nói tự nhiên, mình đang nghe đây.");
     }
     if (!recognition) {
+      window.clearTimeout(restartTimer);
       restartTimer = window.setTimeout(() => {
+        restartTimer = 0;
         if (isActive && !navigating) startListening();
       }, 220);
     }
@@ -1544,6 +3119,409 @@
     return false;
   }
 
+  const IS_LOCAL_METAL_HOST = /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname);
+
+  function useHardwareNeuralStt() {
+    // On local macOS (127.0.0.1 / localhost), always use Direct Hardware Microphone + Dual-Tier Apple Metal GPU Whisper (/api/ai/stt).
+    // On deployed Render Free (512MB RAM, 0.1 vCPU, no GPU), use zero-CPU streaming SpeechRecognition first and fall back to /api/ai/stt only when needed!
+    if (isTestSpeechMockActive()) return false;
+    const hasHw = Boolean(
+      navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === "function" &&
+        (window.AudioContext || window.webkitAudioContext)
+    );
+    if (!hasHw) return false;
+    if (IS_LOCAL_METAL_HOST) return true;
+    return Boolean(!SpeechRecognition || hwNeuralFallbackForced);
+  }
+
+  function downsampleBlockTo16k(input, srcRate) {
+    if (!input || !input.length) return new Float32Array(0);
+    if (srcRate === 16000) return new Float32Array(input);
+    const ratio = srcRate / 16000;
+    const outLen = Math.max(1, Math.floor(input.length / ratio));
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j += 1) sum += input[j];
+      out[i] = sum / (end - start);
+    }
+    return out;
+  }
+
+  function encodeFloat32ToWav16k(samples) {
+    const numSamples = samples.length;
+    const buf = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buf);
+    const writeAscii = (off, str) => {
+      for (let i = 0; i < str.length; i += 1) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeAscii(0, "RIFF");
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeAscii(8, "WAVE");
+    writeAscii(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, 16000, true);
+    view.setUint32(28, 16000 * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeAscii(36, "data");
+    view.setUint32(40, numSamples * 2, true);
+    let offset = 44;
+    for (let i = 0; i < numSamples; i += 1) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+    return buf;
+  }
+
+  async function postWavToNeuralStt(wavBuffer, isInterim = false) {
+    let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+    if (!csrf) {
+      const h = await fetchVoiceCsrfHeaders();
+      csrf = h["x-csrf-token"] || "";
+    }
+    const endpoint = isInterim ? "/api/ai/stt?interim=1" : "/api/ai/stt";
+    const doPost = (tok) =>
+      fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "audio/wav",
+          ...(tok ? { "x-csrf-token": tok } : {})
+        },
+        credentials: "same-origin",
+        body: wavBuffer
+      });
+    let res = await doPost(csrf);
+    if (res.status === 403) {
+      document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
+      const h = await fetchVoiceCsrfHeaders();
+      res = await doPost(h["x-csrf-token"] || "");
+    }
+    if (!res.ok) return "";
+    const json = await res.json().catch(() => null);
+    return String(json?.text || "").trim();
+  }
+
+  async function runHardwareInterimPreview() {
+    if (hwInterimInFlight || hwSttInFlight || !hwVadActive || hwSpeechSamples < 10400) return;
+    if (hwSpeechSamples - hwLastInterimSamples < 5600) return;
+    const snapChunks = hwSpeechChunks.slice();
+    const snapLen = Math.min(HW_MAX_SPEECH_SAMPLES, hwSpeechSamples);
+    const snapStartedAt = hwSpeechStartedAt;
+    hwInterimInFlight = true;
+    hwLastInterimAt = Date.now();
+    hwLastInterimSamples = snapLen;
+    try {
+      const merged = new Float32Array(snapLen);
+      let cursor = 0;
+      for (let i = 0; i < snapChunks.length && cursor < snapLen; i += 1) {
+        const c = snapChunks[i];
+        const take = Math.min(c.length, snapLen - cursor);
+        merged.set(take === c.length ? c : c.subarray(0, take), cursor);
+        cursor += take;
+      }
+      const preview = await postWavToNeuralStt(encodeFloat32ToWav16k(merged), true);
+      const cleanPreview = String(preview || "").replace(/\s+/g, " ").trim();
+      if (cleanPreview.length >= 2 && hwVadActive && !hwSttInFlight && hwSpeechStartedAt === snapStartedAt) {
+        hwLivePreviewText = cleanPreview;
+        setUserVoiceTranscript(cleanPreview, "live");
+      }
+    } catch {
+    } finally {
+      hwInterimInFlight = false;
+    }
+  }
+
+  async function submitHardwareSpeechTurn(forceNow = false) {
+    if (hwSttInFlight || !hwVadActive || hwSpeechSamples < 1800) {
+      if (forceNow && !hwSttInFlight) {
+        resetHardwareVadBuffer();
+      }
+      return;
+    }
+    const previewCarry = hwLivePreviewText;
+    const chunksCopy = hwSpeechChunks;
+    const totalLen = Math.min(HW_MAX_SPEECH_SAMPLES, hwSpeechSamples);
+    resetHardwareVadBuffer();
+    if (!isActive || navigating) return;
+
+    const merged = new Float32Array(totalLen);
+    let cursor = 0;
+    for (let i = 0; i < chunksCopy.length && cursor < totalLen; i += 1) {
+      const c = chunksCopy[i];
+      const take = Math.min(c.length, totalLen - cursor);
+      merged.set(take === c.length ? c : c.subarray(0, take), cursor);
+      cursor += take;
+    }
+
+    hwSttInFlight = true;
+    sendVoiceDiag("hw_stt_submit", `${(totalLen / 16000).toFixed(2)}s`);
+    setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG XỬ LÝ…");
+    setUserVoiceTranscript(previewCarry || "Đang nhận diện câu nói…", "live");
+
+    try {
+      const wavBuf = encodeFloat32ToWav16k(merged);
+      const recognized = await postWavToNeuralStt(wavBuf);
+      hwSttInFlight = false;
+      if (!isActive || navigating || state === "paused") return;
+
+      const clean = String(recognized || "").replace(/\s+/g, " ").trim();
+      const normClean = normalizeVi(clean);
+      sendVoiceDiag("hw_stt_result", clean.slice(0, 80));
+
+      if (clean.length < 2 || isLikelySpeakerEcho(normClean, false)) {
+        hwIdleStartedAt = Date.now();
+        setState("listening", "● ĐANG NGHE BẠN");
+        setUserVoiceTranscript("", "waiting");
+        attachAudioMeter();
+        return;
+      }
+
+      idleNoSpeechCount = 0;
+      idleCheckInDoneForTurn = false;
+      setUserVoiceTranscript(clean, "final");
+      if (isVoiceStopCloseCommand(clean, normClean)) {
+        deactivateAssistant(false);
+        return;
+      }
+      await handleVoiceCommand(clean);
+    } catch (err) {
+      hwSttInFlight = false;
+      sendVoiceDiag("hw_stt_error", err?.message || "err");
+      if (isActive && !navigating && state !== "paused" && state !== "speaking") {
+        setState("listening", "● ĐANG NGHE BẠN");
+        setUserVoiceTranscript("", "waiting");
+        attachAudioMeter();
+      }
+    }
+  }
+
+  function startHardwareUiTicker() {
+    if (hwUiTickTimer) return;
+    hwUiTickTimer = window.setInterval(() => {
+      if (!isActive || state !== "listening" || hwSttInFlight || navigating) {
+        window.clearInterval(hwUiTickTimer);
+        hwUiTickTimer = 0;
+        return;
+      }
+      const now = Date.now();
+      if (!hwVadActive) {
+        // Proactive idle check-in after 55s of complete silence
+        if (hwIdleStartedAt > 0 && now - hwIdleStartedAt >= 55000 && !idleCheckInDoneForTurn) {
+          idleCheckInDoneForTurn = true;
+          hwIdleStartedAt = now;
+          const prompt = buildIdleCheckInPrompt();
+          speak(prompt.spoken, { displayText: prompt.display, isIdleCheckIn: true });
+        }
+        return;
+      }
+      const silenceElapsed = now - hwLastVoiceEnergyAt;
+      const spokenSec = ((now - hwSpeechStartedAt) / 1000).toFixed(1);
+      if (silenceElapsed >= HW_SILENCE_FINALIZE_MS || hwSpeechSamples >= HW_MAX_SPEECH_SAMPLES) {
+        void submitHardwareSpeechTurn(false);
+        return;
+      }
+      // Stream 720ms live interim GPU previews only on local Metal GPU host (prevents overloading Render Free 0.1-vCPU!)
+      if (IS_LOCAL_METAL_HOST && !hwInterimInFlight && now - hwLastInterimAt >= 720 && hwSpeechSamples >= 8800) {
+        void runHardwareInterimPreview();
+      }
+      if (hwLivePreviewText) {
+        setUserVoiceTranscript(hwLivePreviewText, "live");
+      } else {
+        setUserVoiceTranscript(`Đang thu giọng bạn (${spokenSec}s)…`, "live");
+      }
+      syncFocusActionButton();
+    }, 180);
+  }
+
+  async function startHardwareListening(listenOpts = {}) {
+    if (!isActive || navigating || state === "speaking") return;
+    if (listenOpts.fromUserGesture) {
+      pageHasUserGesture = true;
+      micBlockedUntilGesture = false;
+    } else if (micBlockedUntilGesture) {
+      return;
+    }
+
+    window.bentoAiConcierge?.stopDrawerMic?.();
+    stopRecognition();
+    resetHardwareVadBuffer();
+    hwIdleStartedAt = Date.now();
+
+    const streamStillLive =
+      mediaStream &&
+      audioContext &&
+      micProcessorNode &&
+      mediaStream.getAudioTracks().some((t) => t.readyState === "live");
+
+    if (!streamStillLive) {
+      if (!hwMicOpenPromise) {
+        setState("listening", "TRỢ LÝ ĐẶT PHÒNG · ĐANG KẾT NỐI MICRO PHẦN CỨNG…");
+        hwMicOpenPromise = (async () => {
+          releaseHardwareMicNodes();
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1
+            }
+          });
+          if (!isActive || state === "paused") {
+            stream.getTracks().forEach((t) => t.stop());
+            return false;
+          }
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AudioCtx();
+          if (ctx.state === "suspended") {
+            await ctx.resume().catch(() => {});
+          }
+          const source = ctx.createMediaStreamSource(stream);
+          // 2-stage Vocal Conditioner: 115Hz High-Pass strips low-freq fan/AC/desk rumble + 1850Hz Presence Boost sharpens Vietnamese speech!
+          const highPass = ctx.createBiquadFilter();
+          highPass.type = "highpass";
+          highPass.frequency.value = 115;
+          highPass.Q.value = 0.707;
+          const vocalBoost = ctx.createBiquadFilter();
+          vocalBoost.type = "peaking";
+          vocalBoost.frequency.value = 1850;
+          vocalBoost.Q.value = 1.0;
+          vocalBoost.gain.value = 3.5;
+
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          analyser.smoothingTimeConstant = 0.6;
+          const dataArr = new Float32Array(analyser.fftSize);
+          const processor = ctx.createScriptProcessor(2048, 1, 1);
+          const silentGain = ctx.createGain();
+          silentGain.gain.value = 0;
+
+          source.connect(highPass);
+          highPass.connect(vocalBoost);
+          vocalBoost.connect(analyser);
+          analyser.connect(processor);
+          processor.connect(silentGain);
+          silentGain.connect(ctx.destination);
+
+          mediaStream = stream;
+          audioContext = ctx;
+          micSourceNode = source;
+          micAnalyser = analyser;
+          micDataArray = dataArr;
+          micProcessorNode = processor;
+          micSilentGainNode = silentGain;
+          hwAmbientFloor = 0.012;
+
+          processor.onaudioprocess = (audioEvt) => {
+            if (!hwAudioFramesLogged) {
+              hwAudioFramesLogged = true;
+              sendVoiceDiag("hw_pcm_flowing", `rate=${ctx.sampleRate}`);
+            }
+            if (!isActive || navigating || state !== "listening" || hwSttInFlight) {
+              hwLiveRms = 0;
+              return;
+            }
+            // Ignore the first 520ms after loudspeaker TTS stops so zero speaker reverb enters VAD
+            if (lastSpeakEndedAt > 0 && Date.now() - lastSpeakEndedAt < 520) {
+              return;
+            }
+            const inputChan = audioEvt.inputBuffer.getChannelData(0);
+            let sumSq = 0;
+            let peak = 0;
+            for (let i = 0; i < inputChan.length; i += 1) {
+              const v = inputChan[i];
+              sumSq += v * v;
+              const a = Math.abs(v);
+              if (a > peak) peak = a;
+            }
+            const rms = Math.sqrt(sumSq / Math.max(1, inputChan.length));
+            hwLiveRms = rms;
+            liveSoundDetected = rms >= Math.max(0.011, hwAmbientFloor * 1.58);
+
+            const chunk16k = downsampleBlockTo16k(inputChan, ctx.sampleRate);
+            const startThresh = Math.max(0.011, hwAmbientFloor * 1.58);
+            const contThresh = Math.max(0.0085, hwAmbientFloor * 1.32);
+
+            if (!hwVadActive) {
+              if (rms < startThresh) {
+                hwConsecutiveVoiceBlocks = 0;
+                hwAmbientFloor = Math.max(0.0035, Math.min(0.075, hwAmbientFloor * 0.92 + rms * 0.08));
+                hwPreRollChunks.push(chunk16k);
+                hwPreRollSamples += chunk16k.length;
+                while (hwPreRollSamples > HW_PRE_ROLL_MAX_SAMPLES && hwPreRollChunks.length > 1) {
+                  const dropped = hwPreRollChunks.shift();
+                  hwPreRollSamples -= dropped ? dropped.length : 0;
+                }
+                return;
+              }
+              hwConsecutiveVoiceBlocks += 1;
+              hwPreRollChunks.push(chunk16k);
+              hwPreRollSamples += chunk16k.length;
+              // High-sensitivity vocal trigger (2048-frame = 42ms blocks -> triggers within ~42-85ms of speaking!)
+              if (
+                hwConsecutiveVoiceBlocks >= 2 ||
+                rms >= startThresh * 1.25 ||
+                peak >= Math.max(0.042, hwAmbientFloor * 2.65)
+              ) {
+                hwVadActive = true;
+                hwSpeechStartedAt = Date.now();
+                hwLastVoiceEnergyAt = Date.now();
+                hwSpeechChunks = [...hwPreRollChunks];
+                hwSpeechSamples = hwPreRollSamples;
+                hwPreRollChunks = [];
+                hwPreRollSamples = 0;
+                sendVoiceDiag("hw_vad_speech_start", `rms=${rms.toFixed(4)},fl=${hwAmbientFloor.toFixed(4)}`);
+                syncFocusActionButton();
+                startHardwareUiTicker();
+              }
+              return;
+            }
+
+            // Active speech recording: append 100% of audio until user stops speaking for 1.1s!
+            hwSpeechChunks.push(chunk16k);
+            hwSpeechSamples += chunk16k.length;
+            if (rms >= contThresh || peak >= Math.max(0.032, hwAmbientFloor * 1.8)) {
+              hwLastVoiceEnergyAt = Date.now();
+            }
+          };
+          sendVoiceDiag("hw_mic_opened", `rate=${ctx.sampleRate}`);
+          return true;
+        })().finally(() => {
+          hwMicOpenPromise = null;
+        });
+      }
+
+      try {
+        const ok = await hwMicOpenPromise;
+        if (!ok || !isActive || navigating || state === "paused" || state === "speaking") return;
+      } catch (err) {
+        const code = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError" ? "not-allowed" : "audio-capture";
+        handleFatalMicError(code);
+        return;
+      }
+    } else if (audioContext?.state === "suspended") {
+      await audioContext.resume().catch(() => {});
+    }
+
+    if (!isActive || navigating || state === "paused" || state === "speaking") return;
+    if (audioContext && audioContext.state !== "running") {
+      sendVoiceDiag("hw_ctx_suspended", audioContext.state);
+      setState("paused", "BẤM “BẤM ĐỂ NÓI” ĐỂ MỞ MICRO");
+      setUserVoiceTranscript("Bấm “Bấm để nói” (hoặc phím Space) để bật Micro nói tiếp", "paused");
+      return;
+    }
+    setState("listening", "● ĐANG NGHE BẠN");
+    setUserVoiceTranscript("", "waiting");
+    attachAudioMeter();
+    startHardwareUiTicker();
+  }
+
   function attachAudioMeter() {
     if (meterFrame) return;
     const tick = (ts) => {
@@ -1552,10 +3530,24 @@
         hud.style.setProperty("--bento-voice-level", "0");
         return;
       }
-      const activeSpeech = pendingSpeechChunks.length > 0 || Boolean(currentLiveChunk) || state === "speaking";
+      if (state === "listening" && micAnalyser && micDataArray) {
+        try {
+          micAnalyser.getFloatTimeDomainData(micDataArray);
+          let sumSq = 0;
+          for (let i = 0; i < micDataArray.length; i += 1) {
+            sumSq += micDataArray[i] * micDataArray[i];
+          }
+          const rms = Math.sqrt(sumSq / micDataArray.length);
+          const realLevel = Math.min(1, Math.max(0.06, rms * 9.2));
+          hud.style.setProperty("--bento-voice-level", realLevel.toFixed(2));
+          meterFrame = window.requestAnimationFrame(tick);
+          return;
+        } catch {}
+      }
+      const activeSpeech = liveSoundDetected || pendingSpeechChunks.length > 0 || Boolean(currentLiveChunk) || state === "speaking";
       const uiLevel = activeSpeech
-        ? 0.38 + 0.34 * Math.abs(Math.sin(ts / 140))
-        : 0.12 + 0.1 * Math.abs(Math.sin(ts / 310));
+        ? 0.42 + 0.36 * Math.abs(Math.sin(ts / 135))
+        : 0.12 + 0.08 * Math.abs(Math.sin(ts / 310));
       hud.style.setProperty("--bento-voice-level", uiLevel.toFixed(2));
       meterFrame = window.requestAnimationFrame(tick);
     };
@@ -1565,14 +3557,26 @@
   function clearPendingSpeechBuffer() {
     window.clearTimeout(utteranceSettleTimer);
     utteranceSettleTimer = 0;
+    window.clearTimeout(flushFallbackTimer);
+    flushFallbackTimer = 0;
+    isFlushingFinalTurn = false;
+    hasUnfinalizedInterimSpeech = false;
+    stopSilenceCountdownTicker();
     pendingSpeechChunks = [];
     currentLiveChunk = "";
     lastSpeechEventAt = 0;
+    resetHardwareVadBuffer();
+    syncFocusActionButton();
   }
 
   function stopRecognition(opts = {}) {
     window.clearTimeout(restartTimer);
+    restartTimer = 0;
     window.clearTimeout(maxListenTimer);
+    maxListenTimer = 0;
+    window.clearTimeout(startAckTimer);
+    startAckTimer = 0;
+    liveSoundDetected = false;
     if (!opts.preservePending) {
       clearPendingSpeechBuffer();
     }
@@ -1588,60 +3592,182 @@
     }
   }
 
-  function cancelAllSpeech() {
+  function cancelAllSpeech(opts = {}) {
     speakSeq += 1;
     activeUtterance = null;
-    stopBargeInWatcher();
+    if (!opts.keepBargeRecognizer) {
+      stopBargeInWatcher();
+    }
     window.clearInterval(speakPollTimer);
     window.clearTimeout(speakHardCapTimer);
     window.clearTimeout(bargeInListenTimer);
+    window.clearTimeout(breathPauseTimer);
     speakPollTimer = 0;
     speakHardCapTimer = 0;
     bargeInListenTimer = 0;
+    breathPauseTimer = 0;
     sustainedVoiceFrames = 0;
+    if (neuralAudioEl) {
+      const prevEl = neuralAudioEl;
+      neuralAudioEl = null;
+      try {
+        prevEl.onended = null;
+        prevEl.onerror = null;
+        prevEl.onloadedmetadata = null;
+        prevEl.pause();
+      } catch {}
+    }
     try {
       window.speechSynthesis?.cancel();
     } catch {}
     lastSpeakEndedAt = Date.now();
   }
 
-  function interruptSpeakingAndListen() {
+  function pauseVoiceListening(customStatusLabel = "") {
     if (!isActive || navigating) return;
+    sendVoiceDiag("pause_listening");
+    userFocusedMicManually = false;
+    clearListenWatchdog();
     cancelAllSpeech();
+    stopBargeInWatcher();
     stopRecognition();
+    stopAudioMeter(true);
+    setState("paused", customStatusLabel || "ĐANG TẠM DỪNG MICRO");
+    setUserVoiceTranscript("", "paused");
+  }
+
+  function resumeFocusedListening() {
+    if (!isActive || navigating) return;
+    sendVoiceDiag("resume_focused_listening");
+    pageHasUserGesture = true;
+    micBlockedUntilGesture = false;
+    transientMicErrorRetries = 0;
+    userFocusedMicManually = true;
+    const hadPlayingAudio = Boolean(neuralAudioEl || (window.speechSynthesis && window.speechSynthesis.speaking));
+    cancelAllSpeech();
+    stopBargeInWatcher();
+    // Clear speaker timestamp so 0% of user's immediate speech is treated as speaker echo!
+    lastSpeakEndedAt = 0;
     idleNoSpeechCount = 0;
     idleCheckInDoneForTurn = false;
-    setState("listening", "TRỢ LÝ ĐẶT PHÒNG · MỜI BẠN NÓI");
-    showTranscript("Mình đang nghe đây, mời bạn nói…", "Bạn cứ nói tự nhiên (có thể ngắt nhịp) hoặc tự nhập trên màn hình.");
-    restartTimer = window.setTimeout(() => {
-      if (isActive && !navigating) startListening();
-    }, 220);
+    setState("listening", "● ĐANG NGHE BẠN");
+    setUserVoiceTranscript("Đang nghe giọng của bạn — mời bạn nói…", "waiting");
+    window.clearTimeout(restartTimer);
+    if (hadPlayingAudio && !isTestSpeechMockActive()) {
+      restartTimer = window.setTimeout(() => {
+        restartTimer = 0;
+        if (isActive && state === "listening" && !navigating) {
+          startListening({ fromUserGesture: true });
+        }
+      }, 280);
+    } else {
+      startListening({ fromUserGesture: true });
+    }
+  }
+
+  function interruptSpeakingAndListen() {
+    if (!isActive || navigating) return;
+    sendVoiceDiag("interrupt_speaking_and_listen");
+    pageHasUserGesture = true;
+    micBlockedUntilGesture = false;
+    transientMicErrorRetries = 0;
+    userFocusedMicManually = true;
+    const hadPlayingAudio = Boolean(neuralAudioEl || (window.speechSynthesis && window.speechSynthesis.speaking));
+    cancelAllSpeech();
+    stopBargeInWatcher();
+    // Transition state out of "speaking" BEFORE startListening()!
+    lastSpeakEndedAt = 0;
+    idleNoSpeechCount = 0;
+    idleCheckInDoneForTurn = false;
+    setState("listening", "● ĐANG NGHE BẠN");
+    setUserVoiceTranscript("Đang nghe giọng của bạn — mời bạn nói…", "waiting");
+    window.clearTimeout(restartTimer);
+    if (hadPlayingAudio && !isTestSpeechMockActive()) {
+      // Let macOS CoreAudio finish closing speaker output (280ms) so SpeechRecognition never receives a muted input stream!
+      restartTimer = window.setTimeout(() => {
+        restartTimer = 0;
+        if (isActive && state === "listening" && !navigating) {
+          startListening({ fromUserGesture: true });
+        }
+      }, 280);
+    } else {
+      startListening({ fromUserGesture: true });
+    }
+  }
+
+  function handlePrimaryVoiceFocusAction(source = "pauseBtn") {
+    if (!isActive) {
+      unlockNeuralAudioOnGesture();
+      activateAssistant(false);
+      return;
+    }
+    if (isMinimized) {
+      setMinimized(false);
+    }
+    if (state === "speaking" || state === "thinking") {
+      interruptSpeakingAndListen();
+      return;
+    }
+    if (state === "listening") {
+      if (source === "sendBtn" || (source === "orb" && hasActiveVoiceDraft())) {
+        if (useHardwareNeuralStt() && hwVadActive) {
+          void submitHardwareSpeechTurn(true);
+        } else {
+          finalizeAccumulatedUtterance(true);
+        }
+        return;
+      }
+      // Guard: If TTS JUST ended < 1.6s ago and auto-transitioned to listening right as the user clicked "Tạm dừng · Để nói",
+      // keep the mic focused for them instead of accidentally turning the mic off!
+      if (!userFocusedMicManually && lastAutoListenAt > 0 && Date.now() - lastAutoListenAt < 1600 && !hasActiveVoiceDraft()) {
+        userFocusedMicManually = true;
+        startListening({ fromUserGesture: true });
+        return;
+      }
+      pauseVoiceListening();
+      return;
+    }
+    resumeFocusedListening();
   }
 
   function splitSpeechChunks(fullText) {
     const clean = humanizeForVietnameseTts(fullText);
     if (!clean) return [];
-    const parts = clean.split(/(?<!\d)(?<=[.!?])\s+(?!\d)/).filter(Boolean);
+    // Split into natural 45-115 char prosodic breath phrases so Neural TTS pauses gently between ideas
+    const rawSentences = clean.split(/(?<!\d)(?<=[.!?])\s+(?!\d)/).filter(Boolean);
     const chunks = [];
-    let current = "";
-    for (const seg of parts) {
-      const s = seg.trim();
-      if (!s) continue;
-      if (!current) {
-        current = s;
-      } else if ((current + " " + s).length <= 185) {
-        current += " " + s;
+    for (const rawSent of rawSentences) {
+      const sent = rawSent.trim();
+      if (!sent) continue;
+      if (sent.length <= 125) {
+        chunks.push(sent);
       } else {
-        chunks.push(current);
-        current = s;
+        // Break extra-long sentences at natural Vietnamese clause connectors so the voice breathes
+        const subClauses = sent.split(/(?<=,)\s+(?=(?:và|hoặc|hay|nhưng|đồng thời|ngoài ra|nếu|khi|sau đó)\b)/i);
+        let cur = "";
+        for (const cl of subClauses) {
+          const piece = cl.trim();
+          if (!piece) continue;
+          if (!cur) cur = piece;
+          else if ((cur + " " + piece).length <= 120) cur += " " + piece;
+          else {
+            chunks.push(cur);
+            cur = piece;
+          }
+        }
+        if (cur) chunks.push(cur);
       }
     }
-    if (current) chunks.push(current);
     return chunks;
   }
 
   const ASSISTANT_SELF_PHRASE_PATTERNS = [
     /\bminh la tro ly\b/,
+    /\bda chao ban minh la tro ly\b/,
+    /\bhom nay ban muon (?:tim phong|di nghi duong)\b/,
+    /\bban muon tim phong (?:nghi duong )?o dau\b/,
+    /\bban muon di nghi duong o dau\b/,
+    /\bvi la bo voi\b/,
     /\btro ly ben toi\b/,
     /\bchao ban minh la tro ly dat phong\b/,
     /\btro ly dat phong dong hanh\b/,
@@ -1657,12 +3783,13 @@
     /\bminh da cap nhat chuyen di cho\b/
   ];
 
-  function recordSpokenHistory(normStr) {
+  function recordSpokenHistory(normStr, rawStr = "") {
     if (!normStr) return;
     lastSpokenNorm = normStr;
-    recentSpokenNorms.push({ text: normStr, at: Date.now() });
-    if (recentSpokenNorms.length > 6) {
-      recentSpokenNorms = recentSpokenNorms.slice(-6);
+    lastSpokenRaw = rawStr || normStr;
+    recentSpokenNorms.push({ text: normStr, rawText: rawStr || normStr, at: Date.now(), seq: speakSeq });
+    if (recentSpokenNorms.length > 12) {
+      recentSpokenNorms = recentSpokenNorms.slice(-12);
     }
   }
 
@@ -1716,29 +3843,128 @@
 
   function scheduleListenAfterSpeech(token) {
     window.clearTimeout(restartTimer);
-    let waitChecks = 0;
-    const checkSilent = () => {
-      if (token !== speakSeq || !isActive || navigating) return;
-      const synthBusy = Boolean(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending));
-      if (synthBusy && waitChecks < 30) {
-        waitChecks += 1;
-        restartTimer = window.setTimeout(checkSilent, 150);
-        return;
+    try {
+      if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+        window.speechSynthesis.cancel();
       }
-      if (synthBusy) {
-        try { window.speechSynthesis.cancel(); } catch {}
-      }
-      lastSpeakEndedAt = Date.now();
-      // Wait 1000ms after OS speaker finishes so room echo/reverb completely decays before mic opens!
-      restartTimer = window.setTimeout(() => {
-        if (token !== speakSeq || !isActive || navigating) return;
-        if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) return;
-        idleNoSpeechCount = 0;
-        startListening();
-      }, 1000);
-    };
-    checkSilent();
+    } catch {}
+    lastSpeakEndedAt = Date.now();
+    // Allow 420ms CoreAudio & room-reverb drain on real hardware before opening a fresh clean SpeechRecognition (25ms in mock tests)
+    const delayMs = isTestSpeechMockActive() ? 25 : 420;
+    restartTimer = window.setTimeout(() => {
+      restartTimer = 0;
+      if (token !== speakSeq || !isActive || navigating || state === "paused") return;
+      try {
+        if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {}
+      idleNoSpeechCount = 0;
+      userFocusedMicManually = false;
+      lastAutoListenAt = Date.now();
+      startListening();
+    }, delayMs);
   }
+
+  const neuralInflightCache = new Map();
+
+  async function fetchNeuralTtsBlobUrl(chunkText) {
+    if (neuralBlobUrlCache.has(chunkText)) {
+      return neuralBlobUrlCache.get(chunkText);
+    }
+    if (neuralInflightCache.has(chunkText)) {
+      return neuralInflightCache.get(chunkText);
+    }
+    const job = (async () => {
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (attempt > 0) {
+          await new Promise((r) => window.setTimeout(r, attempt * 220));
+        }
+        try {
+          const res = await fetch(`/api/ai/tts?q=${encodeURIComponent(chunkText)}`, {
+            method: "GET",
+            credentials: "same-origin"
+          });
+          if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+          const blob = await res.blob();
+          if (!blob || blob.size < 200) throw new Error("Empty TTS blob");
+          const objUrl = URL.createObjectURL(blob);
+          if (neuralBlobUrlCache.size >= 110) {
+            const firstKey = neuralBlobUrlCache.keys().next().value;
+            if (firstKey) {
+              const oldUrl = neuralBlobUrlCache.get(firstKey);
+              neuralBlobUrlCache.delete(firstKey);
+              if (oldUrl) {
+                try { URL.revokeObjectURL(oldUrl); } catch {}
+              }
+            }
+          }
+          neuralBlobUrlCache.set(chunkText, objUrl);
+          return objUrl;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error("Neural TTS fetch failed after retries");
+    })();
+
+    neuralInflightCache.set(chunkText, job);
+    try {
+      return await job;
+    } finally {
+      neuralInflightCache.delete(chunkText);
+    }
+  }
+
+  let neuralAudioUnlocked = false;
+  function unlockNeuralAudioOnGesture() {
+    if (neuralAudioUnlocked || isTestSpeechMockActive() || typeof window.Audio !== "function") return;
+    neuralAudioUnlocked = true;
+    try {
+      // Use a dedicated throwaway Audio instance so unlocking NEVER collides with neuralAudioEl playback!
+      const unlockEl = new window.Audio(
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA"
+      );
+      unlockEl.volume = 0.001;
+      const p = unlockEl.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          try { unlockEl.pause(); } catch {}
+        }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  // Record user gesture cleanly WITHOUT spinning up/aborting a dummy SpeechRecognition (which collides with Chrome's single-session SpeechRecognitionDispatcher!)
+  function primeSpeechRecognitionOnUserGesture() {
+    pageHasUserGesture = true;
+    micBlockedUntilGesture = false;
+  }
+
+  // Unlock HTML5 Audio on general page clicks, EXCEPT when clicking microphone controls (so dummy audio playback never contends with CoreAudio mic input!)
+  ["pointerdown", "keydown", "touchstart"].forEach((evtName) => {
+    document.addEventListener(
+      evtName,
+      (evt) => {
+        pageHasUserGesture = true;
+        micBlockedUntilGesture = false;
+        if (isActive && audioContext && audioContext.state === "suspended") {
+          audioContext.resume().then(() => {
+            if (isActive && state === "paused" && !navigating) {
+              void startHardwareListening({ fromUserGesture: true });
+            }
+          }).catch(() => {});
+        }
+        const t = evt?.target;
+        if (t && typeof t.closest === "function" && t.closest("#bentoVoicePauseBtn, #bentoVoiceHudOrb, #bentoVoiceSendNowBtn, #bentoVoiceContentArea, #floatingAiVoice")) {
+          return;
+        }
+        unlockNeuralAudioOnGesture();
+      },
+      { capture: true, passive: true }
+    );
+  });
 
   function setVoiceRate(nextRate) {
     voiceRate = Math.max(0.75, Math.min(1.35, Number(nextRate) || 1.03));
@@ -1765,6 +3991,14 @@
     const displayClean = String(options.displayText || rawClean).replace(/\.\s*\./g, ".").replace(/\s+/g, " ").trim();
     if (rawClean && !options.skipHistory && !options.isIdleCheckIn) {
       lastSpokenPayload = { raw: rawClean, display: displayClean || rawClean };
+      if (pendingLocalUserTurn) {
+        const userQ = pendingLocalUserTurn;
+        pendingLocalUserTurn = "";
+        const curItems = readVoiceHistory();
+        curItems.push({ role: "user", text: userQ });
+        curItems.push({ role: "assistant", text: rawClean, spokenSummary: displayClean || rawClean });
+        writeVoiceHistory(curItems);
+      }
     }
 
     cancelAllSpeech();
@@ -1775,24 +4009,28 @@
 
     const afterSpeak = () => {
       if (token !== speakSeq) return;
-      stopBargeInWatcher();
       lastSpeakEndedAt = Date.now();
       if (typeof options.onDone === "function") {
+        stopBargeInWatcher();
         options.onDone();
       } else if (isActive && !navigating && options.autoListen !== false) {
+        // Always abort barge-in recognizer so buffered loudspeaker audio never carries over into user speech!
+        stopBargeInWatcher();
         if (recognition) {
           stopRecognition();
         }
         setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG MỞ MICRO…");
         scheduleListenAfterSpeech(token);
+      } else {
+        stopBargeInWatcher();
       }
     };
 
     showTranscript(
       displayClean || rawClean,
-      options.subText || "Bạn cứ nói trực tiếp bất cứ lúc nào — Trợ lý đặt phòng sẽ tự động dừng đọc để lắng nghe."
+      options.subText || "Đang phản hồi — Khi muốn nói ngay, bạn bấm “Tạm dừng · Để nói” (hoặc phím Space) để AI dừng đọc và tập trung nghe bạn."
     );
-    if (!rawClean || isMuted || !window.speechSynthesis) {
+    if (!rawClean || isMuted || (!window.speechSynthesis && !window.Audio)) {
       afterSpeak();
       return;
     }
@@ -1801,7 +4039,7 @@
     stopRecognition();
     window.bentoAiConcierge?.stopDrawerMic?.();
     if (options.autoListen === false) {
-      stopAudioMeter();
+      stopAudioMeter(false);
     } else {
       attachAudioMeter();
     }
@@ -1812,92 +4050,239 @@
       return;
     }
 
-    recordSpokenHistory(normalizeVi(chunks[0]));
+    const joinedChunksRaw = chunks.join(" ");
+    recordSpokenHistory(normalizeVi(joinedChunksRaw), joinedChunksRaw);
+    recordSpokenHistory(normalizeVi(chunks[0]), chunks[0]);
     currentSpeakStartedAt = Date.now();
     sustainedVoiceFrames = 0;
-    setState("speaking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG ĐỌC (NÓI ĐỂ NGẮT LỜI)");
-    if (isActive && !navigating && options.autoListen !== false) {
-      bargeInListenTimer = window.setTimeout(() => startBargeInWatcher(token), 320);
-    }
+    // Half-Duplex Echo-Free Architecture: Keep SpeechRecognition 100% OFF while TTS loudspeaker plays!
+    // Zero speaker audio ever enters STT ("0% tự đọc tự trả lời"). User presses "Tạm dừng · Để nói" (or Space) anytime to interrupt,
+    // or speaks naturally as soon as TTS finishes and opens the microphone cleanly.
+    setState("speaking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG PHẢN HỒI (BẤM TẠM DỪNG ĐỂ NÓI)");
 
-    try {
-      window.speechSynthesis.resume?.();
-    } catch {}
-
-    const viVoice = refreshVietnameseVoice();
-    let chunkIdx = 0;
     let settled = false;
-
     const finishAll = (forceCancel = false) => {
       if (settled || token !== speakSeq) return;
       settled = true;
       activeUtterance = null;
       window.clearInterval(speakPollTimer);
       window.clearTimeout(speakHardCapTimer);
+      window.clearTimeout(breathPauseTimer);
       speakPollTimer = 0;
       speakHardCapTimer = 0;
+      breathPauseTimer = 0;
       if (forceCancel) {
-        try { window.speechSynthesis.cancel(); } catch {}
+        if (neuralAudioEl) {
+          const prevEl = neuralAudioEl;
+          neuralAudioEl = null;
+          try {
+            prevEl.onended = null;
+            prevEl.onerror = null;
+            prevEl.onloadedmetadata = null;
+            prevEl.pause();
+          } catch {}
+        }
+        try { window.speechSynthesis?.cancel(); } catch {}
       }
       afterSpeak();
     };
 
-    const speakNextChunk = () => {
-      if (settled || token !== speakSeq) return;
-      if (chunkIdx >= chunks.length) {
+    const maxDurationMs = Math.min(34000, Math.max(9000, rawClean.length * 120));
+    speakHardCapTimer = window.setTimeout(() => finishAll(true), maxDurationMs);
+
+    const runBrowserSpeechFallback = (startIndex = 0) => {
+      if (!window.speechSynthesis) {
         finishAll(false);
         return;
       }
-      const chunkText = chunks[chunkIdx++];
-      recordSpokenHistory(normalizeVi(chunkText));
-      const utterance = new SpeechSynthesisUtterance(chunkText);
-      activeUtterance = utterance;
-      utterance.lang = "vi-VN";
-      utterance.rate = voiceRate;
-      utterance.pitch = 1.01;
-      if (viVoice) utterance.voice = viVoice;
+      try { window.speechSynthesis.resume?.(); } catch {}
+      const viVoice = refreshVietnameseVoice();
+      let chunkIdx = startIndex;
 
-      utterance.onend = () => {
-        if (token !== speakSeq || settled) return;
-        speakNextChunk();
-      };
-      utterance.onerror = () => {
-        finishAll(true);
+      const speakNextBrowserChunk = () => {
+        if (settled || token !== speakSeq) return;
+        if (chunkIdx >= chunks.length) {
+          finishAll(false);
+          return;
+        }
+        const chunkText = chunks[chunkIdx++];
+        recordSpokenHistory(normalizeVi(chunkText), chunkText);
+        const utterance = new SpeechSynthesisUtterance(chunkText);
+        activeUtterance = utterance;
+        utterance.lang = "vi-VN";
+        utterance.rate = voiceRate;
+        utterance.pitch = 1.02;
+        if (viVoice) utterance.voice = viVoice;
+        utterance.onend = () => {
+          if (token !== speakSeq || settled) return;
+          if (chunkIdx < chunks.length && !isTestSpeechMockActive()) {
+            breathPauseTimer = window.setTimeout(speakNextBrowserChunk, 180);
+          } else {
+            speakNextBrowserChunk();
+          }
+        };
+        utterance.onerror = () => finishAll(true);
+        try {
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          finishAll(true);
+        }
       };
 
-      try {
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        finishAll(true);
-      }
+      let silentTicks = 0;
+      const startedAt = Date.now();
+      speakPollTimer = window.setInterval(() => {
+        if (token !== speakSeq || settled) {
+          window.clearInterval(speakPollTimer);
+          return;
+        }
+        if (Date.now() - startedAt < 650) return;
+        const busy = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+        if (!busy) {
+          silentTicks += 1;
+          if (chunkIdx >= chunks.length && silentTicks >= 2) {
+            finishAll(false);
+          } else if (chunkIdx < chunks.length && silentTicks >= 3) {
+            silentTicks = 0;
+            speakNextBrowserChunk();
+          }
+        } else {
+          silentTicks = 0;
+        }
+      }, 220);
+
+      speakNextBrowserChunk();
     };
 
-    let silentTicks = 0;
-    const startedAt = Date.now();
-    speakPollTimer = window.setInterval(() => {
-      if (token !== speakSeq || settled) {
-        window.clearInterval(speakPollTimer);
-        return;
-      }
-      if (Date.now() - startedAt < 650) return;
-      const busy = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
-      if (!busy) {
-        silentTicks += 1;
-        if (chunkIdx >= chunks.length && silentTicks >= 2) {
+    // Always use the expressive Neural Vietnamese MP3 pipeline on real browsers (never fall back to robotic browser speechSynthesis!)
+    if (!isTestSpeechMockActive() && typeof window.Audio === "function") {
+      const prefetchPromises = chunks.map((c, idx) => (idx <= 1 ? fetchNeuralTtsBlobUrl(c).catch(() => null) : null));
+      let neuralIdx = 0;
+
+      const advanceAfterChunk = (chunkText) => {
+        if (settled || token !== speakSeq) return;
+        if (neuralIdx >= chunks.length) {
           finishAll(false);
-        } else if (chunkIdx < chunks.length && silentTicks >= 3) {
-          silentTicks = 0;
-          speakNextChunk();
+        } else {
+          const naturalBreathMs = /[?!]$/.test(chunkText) ? 140 : 110;
+          breathPauseTimer = window.setTimeout(() => {
+            void playNextNeuralChunk();
+          }, naturalBreathMs);
         }
-      } else {
-        silentTicks = 0;
-      }
-    }, 220);
+      };
 
-    const maxDurationMs = Math.min(30000, Math.max(8500, rawClean.length * 110));
-    speakHardCapTimer = window.setTimeout(() => finishAll(true), maxDurationMs);
+      const playBlobWithRetry = async (blobUrl, chunkText, attempt = 0) => {
+        if (settled || token !== speakSeq) return;
+        if (neuralAudioEl) {
+          const oldEl = neuralAudioEl;
+          neuralAudioEl = null;
+          try {
+            oldEl.onended = null;
+            oldEl.onerror = null;
+            oldEl.pause();
+          } catch {}
+        }
+        const audio = new window.Audio();
+        neuralAudioEl = audio;
+        audio.preload = "auto";
+        const effectiveRate = Math.max(0.88, Math.min(1.35, Number((voiceRate * 1.09).toFixed(2))));
+        audio.muted = false;
+        audio.volume = 0.68;
+        if ("preservesPitch" in audio) audio.preservesPitch = true;
+        if ("webkitPreservesPitch" in audio) audio.webkitPreservesPitch = true;
+        audio.defaultPlaybackRate = effectiveRate;
+        audio.onloadedmetadata = () => {
+          if (neuralAudioEl !== audio) return;
+          audio.defaultPlaybackRate = effectiveRate;
+          audio.playbackRate = effectiveRate;
+        };
+        audio.onended = () => {
+          if (neuralAudioEl !== audio || settled || token !== speakSeq) return;
+          neuralAudioEl = null;
+          advanceAfterChunk(chunkText);
+        };
+        audio.onerror = () => {
+          if (neuralAudioEl !== audio || settled || token !== speakSeq) return;
+          neuralAudioEl = null;
+          if (attempt < 1) {
+            breathPauseTimer = window.setTimeout(() => {
+              void playBlobWithRetry(blobUrl, chunkText, attempt + 1);
+            }, 90);
+          } else {
+            advanceAfterChunk(chunkText);
+          }
+        };
+        audio.src = blobUrl;
+        audio.playbackRate = effectiveRate;
+        try {
+          await audio.play();
+          if (neuralAudioEl === audio) {
+            audio.playbackRate = effectiveRate;
+          }
+        } catch (err) {
+          if (settled || token !== speakSeq || neuralAudioEl !== audio) return;
+          neuralAudioEl = null;
+          const errName = String(err?.name || "");
+          if (errName === "NotAllowedError") {
+            // Autoplay blocked on freshly reloaded tab before any user click:
+            // Do NOT call `rec.start()` without a user gesture (which triggers Chrome `not-allowed`!) —
+            // enter clean ready-to-speak state so 1 click on "Bấm để nói" (or Space) opens mic synchronously!
+            if (!pageHasUserGesture && !isTestSpeechMockActive()) {
+              settled = true;
+              window.clearInterval(speakPollTimer);
+              window.clearTimeout(speakHardCapTimer);
+              window.clearTimeout(breathPauseTimer);
+              speakPollTimer = 0;
+              speakHardCapTimer = 0;
+              breathPauseTimer = 0;
+              setState("paused", "TRỢ LÝ ĐẶT PHÒNG · BẤM “BẤM ĐỂ NÓI” ĐỂ BẮT ĐẦU");
+              showTranscript(
+                displayClean || rawClean,
+                "Hãy bấm nút “Bấm để nói” (hoặc nhấn phím Space) để mở Micro và bắt đầu nói yêu cầu của bạn."
+              );
+              return;
+            }
+            finishAll(false);
+            return;
+          }
+          if (attempt < 1) {
+            breathPauseTimer = window.setTimeout(() => {
+              void playBlobWithRetry(blobUrl, chunkText, attempt + 1);
+            }, 90);
+          } else {
+            advanceAfterChunk(chunkText);
+          }
+        }
+      };
 
-    speakNextChunk();
+      const playNextNeuralChunk = async () => {
+        if (settled || token !== speakSeq) return;
+        if (neuralIdx >= chunks.length) {
+          finishAll(false);
+          return;
+        }
+        const myIdx = neuralIdx++;
+        const chunkText = chunks[myIdx];
+        recordSpokenHistory(normalizeVi(chunkText), chunkText);
+        // Prefetch the next breath group in parallel while current sentence plays
+        if (myIdx + 1 < chunks.length && !prefetchPromises[myIdx + 1]) {
+          prefetchPromises[myIdx + 1] = fetchNeuralTtsBlobUrl(chunks[myIdx + 1]).catch(() => null);
+        }
+        const blobUrl = await (prefetchPromises[myIdx] || fetchNeuralTtsBlobUrl(chunkText).catch(() => null));
+        if (settled || token !== speakSeq) return;
+        if (!blobUrl) {
+          // Skip failed chunk cleanly onto next Neural chunk or open mic — never drop to robotic speechSynthesis!
+          advanceAfterChunk(chunkText);
+          return;
+        }
+        await playBlobWithRetry(blobUrl, chunkText, 0);
+      };
+
+      void playNextNeuralChunk();
+      return;
+    }
+
+    runBrowserSpeechFallback(0);
   }
 
   function navigateWithVoice(href, announcement) {
@@ -1905,18 +4290,46 @@
     navigating = true;
     sessionStorage.setItem(ACTIVE_KEY, "1");
     sessionStorage.removeItem("abc_ai_widget_open_v1");
+    sessionStorage.removeItem("abc_ai_widget_open_guest_v1");
     window.bentoAiConcierge?.close?.();
     stopRecognition();
-    stopAudioMeter();
+    stopAudioMeter(true);
+    let didGo = false;
     const go = () => {
+      if (didGo) return;
+      didGo = true;
       window.location.href = href;
     };
     if (announcement) {
-      showTranscript(announcement, "Đang chuyển sang bước kế tiếp…");
+      showTranscript(announcement, "Đang chuyển sang bước đặt phòng ngay…");
       speak(announcement, { autoListen: false, onDone: go });
-      window.setTimeout(go, 2800);
+      window.setTimeout(go, 1150);
     } else {
       go();
+    }
+  }
+
+  function submitFormWithVoice(form, submitBtn, announcement, speakOpts = {}) {
+    const targetBtn = submitBtn || form?.querySelector('button[type="submit"]');
+    if (!form && !targetBtn) return;
+    flashElement(targetBtn || form);
+    navigating = true;
+    sessionStorage.setItem(ACTIVE_KEY, "1");
+    stopRecognition();
+    stopAudioMeter(true);
+    let didSubmit = false;
+    const doSubmit = () => {
+      if (didSubmit) return;
+      didSubmit = true;
+      if (targetBtn) targetBtn.click();
+      else if (form) form.requestSubmit();
+    };
+    if (announcement) {
+      showTranscript(speakOpts.displayText || announcement, "Đang chuyển sang bước kế tiếp ngay…");
+      speak(announcement, { ...speakOpts, autoListen: false, onDone: doSubmit });
+      window.setTimeout(doSubmit, 1150);
+    } else {
+      doSubmit();
     }
   }
 
@@ -1948,12 +4361,9 @@
       }
       expectedSlot = "service";
       const topItems = domServices.slice(0, 6);
-      const spokenItems = topItems
-        .map((s) => `số ${s.index} là ${s.name} giá ${formatSpokenVnd(s.price)}`)
-        .join(", ");
-      const moreNote = domServices.length > 6 ? ` và ${domServices.length - 6} dịch vụ khác trên màn hình` : "";
+      const shortNames = topItems.slice(0, 4).map((s) => s.name).join(", ");
       speak(
-        `Hiện khách sạn có các dịch vụ bổ sung sau: ${spokenItems}${moreNote}. Bạn muốn chọn dịch vụ nào và bao nhiêu suất? Ví dụ bạn nói Dịch vụ số 1 ba suất nhé!`,
+        `Hiện có ${shortNames}. Bạn muốn thêm dịch vụ nào?`,
         {
           displayText: `Dịch vụ hiện có: ${topItems.map((s) => `${s.index}) ${s.name} (${s.priceText})`).join(" · ")}. Nói tên dịch vụ kèm số suất để mình tự điền!`
         }
@@ -1961,20 +4371,17 @@
       return true;
     }
 
-    let payload = window.bentoAiConcierge?.getLatestPayload?.();
+    let payload = getLatestVoicePayload();
     let suggestions = payload?.recommendations?.booking_decision?.serviceSuggestions || [];
-    if (!suggestions.length && window.bentoAiConcierge?.ask) {
-      payload = await window.bentoAiConcierge.ask("Khách sạn có những dịch vụ bổ sung nào?");
+    if (!suggestions.length) {
+      payload = await askVoiceConcierge("Khách sạn có những dịch vụ bổ sung nào?");
       suggestions = payload?.recommendations?.booking_decision?.serviceSuggestions || [];
     }
     expectedSlot = "service";
     if (suggestions.length > 0) {
-      const spokenList = suggestions
-        .slice(0, 5)
-        .map((s, idx) => `số ${idx + 1} là ${s.name} giá ${formatSpokenVnd(s.price)}`)
-        .join(", ");
+      const shortNames = suggestions.slice(0, 4).map((s) => s.name).join(", ");
       speak(
-        `Các dịch vụ bổ sung được ưa chuộng gồm: ${spokenList}. Bạn muốn gắn sẵn dịch vụ nào và mấy suất vào đơn đặt phòng?`,
+        `Hiện có ${shortNames}. Bạn muốn thêm dịch vụ nào?`,
         {
           displayText: `Dịch vụ gợi ý: ${suggestions.slice(0, 5).map((s) => `${s.name} (${s.priceFormatted || formatSpokenVnd(s.price)})`).join(" · ")}.`
         }
@@ -1982,7 +4389,7 @@
       return true;
     }
 
-    speak("Tại bước điền thông tin đặt phòng, bạn có thể chọn thêm ăn sáng buffet, xe đưa đón sân bay, thuê xe đạp, tiệc BBQ hải sản, giặt ủi hoặc spa. Bạn cứ nói tên dịch vụ kèm số suất để mình ghi nhớ sẵn nhé!");
+    speak("Có ăn sáng buffet, xe sân bay, BBQ và spa. Bạn muốn chọn dịch vụ nào?");
     return true;
   }
 
@@ -2067,7 +4474,9 @@
       });
       if (silentMode) return ["bỏ toàn bộ dịch vụ bổ sung"];
       const totalTxt = getLiveEstimateTotalText();
-      speak(`Đã bỏ toàn bộ các dịch vụ bổ sung ra khỏi đơn${totalTxt ? `, tổng tạm tính hiện còn ${totalTxt}` : ""}. Bạn nói Tiếp tục nếu muốn kiểm tra tổng tiền nhé.`);
+      speak(`Đã bỏ dịch vụ bổ sung${totalTxt ? `, tổng ${totalTxt}` : ""}.`, {
+        displayText: `✓ Đã bỏ toàn bộ dịch vụ bổ sung${totalTxt ? ` · Tổng tạm tính: ${totalTxt}` : ""}.`
+      });
       return true;
     }
 
@@ -2163,7 +4572,7 @@
       window.setTimeout(() => {
         const totalTxt = getLiveEstimateTotalText();
         speak(
-          `Đã bỏ toàn bộ dịch vụ bổ sung ra khỏi đơn đặt phòng${totalTxt ? `, tổng tạm tính hiện còn ${totalTxt}` : ""}. Bạn cần điều chỉnh gì thêm hay nói Tiếp tục nhé?`,
+          `Đã bỏ dịch vụ bổ sung${totalTxt ? `, tổng ${totalTxt}` : ""}.`,
           { displayText: `✓ Đã bỏ dịch vụ bổ sung${totalTxt ? ` · Tổng tạm tính: ${totalTxt}` : ""}.` }
         );
       }, 60);
@@ -2178,10 +4587,10 @@
         const totalTxt = getLiveEstimateTotalText();
         const missing = getActiveFormMissingFields();
         const nextHint = missing.length
-          ? `Bạn nhớ bổ sung tiếp ${missing[0].shortLabel} nhé.`
-          : "Thông tin người nhận đã đủ, bạn có thể nói Tiếp tục để sang bước kiểm tra tổng tiền.";
+          ? `Mời đọc tiếp ${missing[0].shortLabel}.`
+          : "Nói Tiếp tục nhé.";
         speak(
-          `Đã cập nhật ${applied.join(", ")} vào đơn${totalTxt ? `, tổng tạm tính mới là ${totalTxt}` : ""}. ${nextHint}`,
+          `Đã chọn ${applied.join(", ")}. ${nextHint}`,
           {
             displayText: `✓ Đã chọn: ${applied.join(", ")}${totalTxt ? ` · Tổng tạm tính: ${totalTxt}` : ""}.`
           }
@@ -2250,7 +4659,7 @@
     flashElement(editLinkEl);
     navigateWithVoice(
       url.pathname + url.search,
-      `Mình đang mở lại biểu mẫu thông tin để bạn cập nhật ${fieldLabel} ngay nhé!`
+      `Đang mở biểu mẫu sửa ${fieldLabel}.`
     );
   }
 
@@ -2274,7 +4683,9 @@
       fExistingCustomer.checked = true;
       fExistingCustomer.dispatchEvent(new Event("change", { bubbles: true }));
       flashElement(fExistingCustomer);
-      speak("Đã bật tùy chọn khách từng đặt phòng để tự động đồng bộ hồ sơ khách hàng cũ của bạn!");
+      speak("Đã bật đặt nhanh không cần đăng nhập.", {
+        displayText: "✓ Đã bật chế độ đặt nhanh không cần đăng nhập · Bảo mật tuyệt đối hồ sơ cũ."
+      });
       return true;
     }
 
@@ -2283,7 +4694,7 @@
       extraHoldPatienceUntil = Date.now() + 45000;
       idleCheckInDoneForTurn = false;
       speak(
-        "Dạ vâng, mình đợi bạn nhé! Khi nào sẵn sàng bạn cứ đọc tiếp thông tin hoặc tự gõ lên màn hình.",
+        "Vâng, mình đợi bạn nhé.",
         { displayText: "Đang chờ bạn chuẩn bị thông tin · Bạn cứ nói hoặc gõ khi sẵn sàng." }
       );
       return true;
@@ -2292,23 +4703,22 @@
     // 0b. Read back all currently filled information on the form!
     if (/\b(doc lai thong tin|kiem tra thong tin da dien|da dien gi|doc lai don|xem lai thong tin|con thieu gi|con thieu o nao)\b/.test(normText)) {
       const summaryParts = [];
-      if (fName?.value.trim()) summaryParts.push(`Họ tên là ${fName.value.trim()}`);
-      if (fPhone?.value.trim()) summaryParts.push(`Số điện thoại ${fPhone.value.trim()}`);
-      if (fCccd?.value.trim()) summaryParts.push(`Căn cước ${fCccd.value.trim()}`);
+      if (fName?.value.trim()) summaryParts.push(`Tên ${fName.value.trim()}`);
+      if (fPhone?.value.trim()) summaryParts.push(`SĐT ${fPhone.value.trim()}`);
+      if (fCccd?.value.trim()) summaryParts.push(`CCCD ${fCccd.value.trim()}`);
       if (fEmail?.value.trim()) summaryParts.push(`Email ${fEmail.value.trim()}`);
       if (fGuests?.value) summaryParts.push(`${fGuests.value} khách`);
-      if (fCheckin?.value && fCheckout?.value) {
-        summaryParts.push(`Nhận phòng ${formatViDateLabel(fCheckin.value)} đến ${formatViDateLabel(fCheckout.value)}`);
-      }
       const totalTxt = getLiveEstimateTotalText();
-      if (totalTxt) summaryParts.push(`Tổng tạm tính ${totalTxt}`);
+      if (totalTxt) summaryParts.push(`Tổng ${totalTxt}`);
       const missing = getActiveFormMissingFields();
       const tail = missing.length
-        ? `Hiện bạn còn thiếu ${missing.map((m) => m.shortLabel).join(", ")}.`
+        ? `Còn thiếu ${missing.map((m) => m.shortLabel).join(", ")}.`
         : isEditBookingForm
-          ? "Thông tin đã hợp lệ, bạn có thể nói Lưu cập nhật để hoàn tất đổi lịch!"
-          : "Tất cả thông tin bắt buộc đã đầy đủ, bạn có thể nói Tiếp tục để sang bước kiểm tra đơn!";
-      speak(`${summaryParts.length ? summaryParts.join(", ") + ". " : "Biểu mẫu hiện chưa có thông tin cá nhân. "}${tail}`);
+          ? "Nói Lưu cập nhật nhé."
+          : "Nói Tiếp tục nhé.";
+      speak(`${summaryParts.length ? summaryParts.slice(0, 3).join(", ") + ". " : "Chưa có thông tin. "}${tail}`, {
+        displayText: `${summaryParts.length ? summaryParts.join(" · ") + ". " : "Biểu mẫu trống. "}${tail}`
+      });
       return true;
     }
 
@@ -2348,10 +4758,13 @@
     if (/\b(can dien gi|dien nhung gi|truong gi|huong dan buoc nay|lam gi o buoc nay|nhan nut gi|bam nut nao)\b/.test(normText)) {
       const missing = getActiveFormMissingFields();
       const missingText = missing.length
-        ? `Hiện bạn còn thiếu ${missing.map((m) => m.shortLabel).join(", ")}.`
-        : "Hiện tất cả các ô bắt buộc của bạn đã được điền đầy đủ!";
+        ? `Còn thiếu ${missing.map((m) => m.shortLabel).join(", ")}.`
+        : "Đã điền đủ, nói Tiếp tục nhé.";
       speak(
-        `Ở bước này bạn có thể đọc liền một câu gồm Họ tên, Số điện thoại, Căn cước, Email, ngày nhận trả và dịch vụ đi kèm — mình sẽ tự tách và điền hết cùng lúc cho bạn! ${missingText}`
+        `Bạn cứ đọc họ tên, số điện thoại, căn cước và email. ${missingText}`,
+        {
+          displayText: `Đọc liền Họ tên, Số điện thoại, Căn cước, Email — mình tự tách và điền luôn. ${missingText}`
+        }
       );
       if (missing[0]?.el) {
         expectedSlot = missing[0].key;
@@ -2365,9 +4778,16 @@
     const isPolicyOrQuestion =
       /\?$/.test(String(rawText || "").trim()) ||
       /\b(bao nhieu|may phan tram|may gio|nhu the nao|the nao|la sao|la gi|la ai|ten gi|dang dien|da dien|o dau|chinh sach|hoan coc|hoan tien|mat coc|co phai|co can)\b/.test(normText);
+    const isNegatedFormSubmit =
+      /\bđừng\b/iu.test(String(rawText || "")) ||
+      /\b(khong|ko|chua|huy|doi\s+phong|phong\s+khac|tim\s+phong\s+khac|dung\s+(?:dat|chot|tiep|gui|luu|xac\s+nhan))\b/.test(normText);
     const wantsChainedSubmit =
       !isPolicyOrQuestion &&
-      /\b(tiep tuc|xem tong tien|kiem tra don|hoan tat|xong roi|lay ma qr|dat coc|qua buoc tiep|luu cap nhat|luu don)\b/.test(normText);
+      !isNegatedFormSubmit &&
+      (/\b(tiep\s*tuc|xem\s*tong\s*tien|tinh\s*tong\s*tien|kiem\s*tra\s*don|hoan\s*tat|hoan\s*thanh|xong\s*roi|lay\s*ma\s*qr|tao\s*ma\s*qr|dat\s*coc|qua\s*buoc\s*tiep|sang\s*buoc\s*(?:tiep|ke)|chuyen\s*buoc|xac\s*nhan(?:\s*thong\s*tin|\s*dat|\s*don)?|luu\s*cap\s*nhat|luu\s*don|dat\s*ngay|dat\s*luon|ngay\s*lap\s*tuc|dat\s*phong(?:\s*nay|\s*do|\s*ngay|\s*luon)?|dat\s*(?:giup|ho|cho)\s*(?:toi|minh|anh|chi|em)|cho\s*(?:toi|minh|anh|chi|em)\s*dat|(?:toi|minh|anh|chi|em)\s*muon\s*dat|chot(?:\s*don|\s*phong|\s*luon|\s*ngay|\s*di|\s*nhe)?|dong\s*y(?:\s*dat)?)\b/.test(
+        normText
+      ) ||
+        /^(?:(?:u|uh|ok|oke|oki|vang|da|dung\s+roi)\s+)*(?:dat|book|chot|xac\s*nhan|dong\s*y|ok|oke|oki|duoc|xong)(?:\s+(?:di|luon|ngay|nhe|nha|a|roi))*$/.test(normText));
 
     if (/\b(dien thong tin mau|dien mau|dien nhanh|tu dien thong tin|dung thong tin mau|dien giup toi|dien ho toi)\b/.test(normText)) {
       const suffix6 = String(Math.floor(100000 + (Date.now() % 899999)));
@@ -2393,17 +4813,11 @@
       partialDigitsBuffer = "";
       if (wantsChainedSubmit && getActiveFormMissingFields().length === 0) {
         const submitBtn = form.querySelector('button[type="submit"]');
-        flashElement(submitBtn || form);
-        navigating = true;
-        sessionStorage.setItem(ACTIVE_KEY, "1");
-        speak("Đã điền đầy đủ thông tin mẫu và chuyển sang bước kiểm tra tổng tiền cho bạn ngay!", {
-          autoListen: false,
-          onDone: () => (submitBtn ? submitBtn.click() : form.requestSubmit())
-        });
+        submitFormWithVoice(form, submitBtn, "Đã điền mẫu, chuyển sang kiểm tra tổng tiền.");
         return true;
       }
       speak(
-        "Mình đã điền đầy đủ Họ tên, Số điện thoại, Căn cước và Email mẫu hợp lệ cho bạn. Bạn có muốn thêm dịch vụ đi kèm không, hay nói Tiếp tục để sang bước kiểm tra tổng tiền?",
+        "Đã điền đủ thông tin mẫu. Nói Tiếp tục để kiểm tra tiền nhé.",
         {
           displayText: "Đã điền đầy đủ thông tin người nhận phòng mẫu. Nói “Có dịch vụ gì?” hoặc nói “Tiếp tục” để sang bước kiểm tra đơn."
         }
@@ -2417,29 +4831,104 @@
     let capacityWarning = "";
     let lastTouchedSlot = "";
 
-    // B. Field Clearing ("xóa ô email", "xóa số điện thoại", "xóa họ tên")
-    if (/\b(xoa|lam trong)\s+(?:o\s+)?(ho ten|ten nguoi nhan)\b/.test(normText) && fName) {
+    // B. Field Clearing & Bare Edit-Field Slot Focus ("xóa họ tên", "thay đổi căn cước", "đổi tên lại", "sửa số điện thoại", "thay đổi email", "thay đổi ngày ở")
+    const bareEditSlotM = normText.match(
+      /^(?:(?:da|vang|oi|alo|ban\s+oi|em\s+oi)\s+)*(?:(?:cho\s+(?:toi|minh|anh|chi|em)|(?:toi|minh|anh|chi|em)\s+(?:muon|can|dinh)|giup\s+(?:toi|minh))\s+)?(?:thay\s+doi|chinh\s+sua|doi|thay|sua|chinh|cap\s+nhat|nhap|dien|doc)(?:\s+lai)?\s+(?:o\s+|muc\s+|phan\s+|thong\s+tin\s+)?(ho\s*(?:va\s*)?ten|ten(?:\s+nguoi\s+nhan(?:\s+phong)?|\s+khach)?|(?:so\s+)?dien\s+thoai|(?:so\s+)?sdt|so\s+lien\s+he|(?:so\s+)?can\s+cuoc(?:\s+cong\s+dan)?|(?:so\s+)?cccd|(?:so\s+)?cmnd|(?:so\s+)?chung\s+minh(?:\s+nhan\s+dan|\s+thu)?|(?:dia\s+chi\s+)?(?:email|e\s*mail|mail|thu\s+dien\s+tu|hop\s+thu)|ngay\s+(?:o|nhan(?:\s+phong)?|tra(?:\s+phong)?|den|ve|di)|lich(?:\s+o|\s+nhan\s+phong)?|thoi\s+gian(?:\s+o|\s+luu\s+tru)?|so\s+(?:luong\s+)?(?:nguoi(?:\s+o)?|khach)|dich\s+vu(?:\s+bo\s+sung|\s+di\s+kem)?)(?:\s+(?:lai|khac|moi|cua\s+(?:toi|minh)|tren\s+don|nhe|nha|di|a|voi|giup\s+(?:toi|minh)|cho\s+(?:toi|minh)))*$/
+    );
+    if (bareEditSlotM) {
+      const targetTok = bareEditSlotM[1];
+      if (/ten/.test(targetTok) && fName) {
+        expectedSlot = "ten_khach";
+        flashElement(fName);
+        fName.focus?.();
+        speak("Mời bạn đọc Họ và tên mới.", {
+          displayText: `Đang chờ Họ và tên mới${fName.value.trim() ? ` (hiện tại: ${fName.value.trim()})` : ""} · Mời bạn đọc tên mới.`
+        });
+        return true;
+      }
+      if (/dien\s+thoai|sdt|lien\s+he/.test(targetTok) && fPhone) {
+        expectedSlot = "sdt";
+        partialDigitsBuffer = "";
+        flashElement(fPhone);
+        fPhone.focus?.();
+        speak("Mời bạn đọc 10 số điện thoại mới.", {
+          displayText: `Đang chờ Số điện thoại mới${fPhone.value.trim() ? ` (hiện tại: ${fPhone.value.trim()})` : ""} · Mời bạn đọc 10 số.`
+        });
+        return true;
+      }
+      if (/can\s+cuoc|cccd|cmnd|chung\s+minh/.test(targetTok) && fCccd) {
+        expectedSlot = "cccd";
+        partialDigitsBuffer = "";
+        flashElement(fCccd);
+        fCccd.focus?.();
+        speak("Mời bạn đọc số căn cước mới.", {
+          displayText: `Đang chờ Căn cước mới${fCccd.value.trim() ? ` (hiện tại: ${fCccd.value.trim()})` : ""} · Mời bạn đọc 12 số căn cước.`
+        });
+        return true;
+      }
+      if (/email|mail|thu\s+dien\s+tu|hop\s+thu/.test(targetTok) && fEmail) {
+        expectedSlot = "email";
+        flashElement(fEmail);
+        fEmail.focus?.();
+        speak("Mời bạn đọc địa chỉ Email mới.", {
+          displayText: `Đang chờ Email mới${fEmail.value.trim() ? ` (hiện tại: ${fEmail.value.trim()})` : ""} · Mời bạn đọc Email.`
+        });
+        return true;
+      }
+      if (/ngay|lich|thoi\s+gian/.test(targetTok) && fCheckin) {
+        expectedSlot = "ngay_nhan";
+        flashElement(fCheckin);
+        fCheckin.focus?.();
+        speak("Mời bạn nói ngày nhận và trả phòng mới.", {
+          displayText: "Đang chờ ngày nhận và trả phòng mới (VD: “Từ ngày 20 đến ngày 23”)."
+        });
+        return true;
+      }
+      if (/nguoi|khach/.test(targetTok) && fGuests) {
+        expectedSlot = "so_nguoi";
+        flashElement(fGuests);
+        fGuests.focus?.();
+        speak("Mời bạn nói số người ở mới.", {
+          displayText: `Đang chờ số người ở mới${fGuests.value ? ` (hiện tại: ${fGuests.value} khách)` : ""}.`
+        });
+        return true;
+      }
+      if (/dich\s+vu/.test(targetTok)) {
+        const detailsBox = form.querySelector("details.book-service-box, details");
+        if (detailsBox) {
+          detailsBox.open = true;
+          flashElement(detailsBox);
+        }
+        expectedSlot = "service";
+        speak("Mời bạn nói dịch vụ muốn thêm hoặc bỏ.", {
+          displayText: "Đang chỉnh dịch vụ bổ sung · Nói “Có dịch vụ gì?” hoặc tên dịch vụ kèm số suất."
+        });
+        return true;
+      }
+    }
+
+    if (/\b(xoa|lam trong)\s+(?:o\s+|so\s+)?(ho ten|ten nguoi nhan|ten)\b/.test(normText) && fName) {
       setInputValue(fName, "");
       expectedSlot = "ten_khach";
-      speak("Đã xóa ô Họ và tên. Mời bạn đọc Họ và tên mới nhé!");
+      speak("Đã xóa Họ tên, mời đọc mới.");
       return true;
     }
-    if (/\b(xoa|lam trong)\s+(?:o\s+)?(so dien thoai|sdt|dien thoai)\b/.test(normText) && fPhone) {
+    if (/\b(xoa|lam trong)\s+(?:o\s+|so\s+)?(so dien thoai|sdt|dien thoai)\b/.test(normText) && fPhone) {
       setInputValue(fPhone, "");
       expectedSlot = "sdt";
-      speak("Đã xóa ô Số điện thoại. Mời bạn đọc 10 chữ số điện thoại mới nhé!");
+      speak("Đã xóa Số điện thoại, mời đọc mới.");
       return true;
     }
-    if (/\b(xoa|lam trong)\s+(?:o\s+)?(can cuoc|cccd|cmnd)\b/.test(normText) && fCccd) {
+    if (/\b(xoa|lam trong)\s+(?:o\s+|so\s+)?(can cuoc|cccd|cmnd|chung minh)\b/.test(normText) && fCccd) {
       setInputValue(fCccd, "");
       expectedSlot = "cccd";
-      speak("Đã xóa ô Căn cước công dân. Mời bạn đọc lại dãy số căn cước nhé!");
+      speak("Đã xóa Căn cước, mời đọc mới.");
       return true;
     }
-    if (/\b(xoa|lam trong)\s+(?:o\s+)?(email|mail)\b/.test(normText) && fEmail) {
+    if (/\b(xoa|lam trong)\s+(?:o\s+|dia chi\s+)?(email|mail)\b/.test(normText) && fEmail) {
       setInputValue(fEmail, "");
       expectedSlot = "email";
-      speak("Đã xóa ô Email. Mời bạn đọc địa chỉ Email mới nhé!");
+      speak("Đã xóa Email, mời đọc mới.");
       return true;
     }
 
@@ -2526,9 +5015,10 @@
       }
 
       // E. Email
-      const emailMatch = segRaw.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:là|:)?\s*(.+?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bhọ\s*tên\b|\bthêm\b|\bở\s*từ\b|\btừ\s*ngày\b|\btiếp\s*tục\b|\bxong\b|$))/i);
-      const bareEmailCandidate = !emailMatch && (/@|a\s*còng|a\s*cong|gmail\s*(?:chấm|cham|\.)\s*com/i.test(segRaw))
-        ? parseSpokenEmail(segRaw.split(/[,;]/).find((part) => /@|a\s*còng|a\s*cong|gmail/i.test(part)) || segRaw)
+      const emailMatch = segRaw.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:mới\s*|lại\s*)?(?:thành|sang|là|:)?\s*(.+?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bhọ\s*tên\b|\bthêm\b|\bở\s*từ\b|\btừ\s*ngày\b|\btiếp\s*tục\b|\bxong\b|$))/i);
+      const bareEmailCueRe = /@|a\s*còng|a\s*cong|a\s*móc|a\s*moc|a\s*vòng|a\s*vong|(?:gmail|gờ\s*meo|go\s*meo|gi\s*meo|gờ\s*mail|go\s*mail|chim\s*eo)\s*(?:chấm|cham|đót|dot|\.)\s*com/i;
+      const bareEmailCandidate = !emailMatch && bareEmailCueRe.test(segRaw)
+        ? parseSpokenEmail(segRaw.split(/[,;]/).find((part) => bareEmailCueRe.test(part) || /gmail|gờ\s*meo|go\s*meo|@|a\s*còng/i.test(part)) || segRaw)
         : "";
       const finalEmail = emailMatch?.[1] ? parseSpokenEmail(emailMatch[1]) : bareEmailCandidate;
       if (finalEmail && fEmail) {
@@ -2539,8 +5029,8 @@
         segFilledCount += 1;
       }
 
-      // F. CCCD & Phone
-      const cccdMatch = segRaw.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:số\s*|là\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s.-]{8,75}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bđiện\s*thoại\b|\bsđt\b|\bsdt\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/i);
+      // F. CCCD & Phone (allow Chrome STT breathing commas between digit groups while stopping at field/clause boundaries)
+      const cccdMatch = segRaw.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:mới\s*|lại\s*)?(?:số\s*|thành\s*|sang\s*|là\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s,.-]{8,95}?)(?=\s*(?:[,;](?!\s*(?:\d|không|một|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|tám|chín|chính|mười|mươi|linh|lẻ|số|kép|đôi|cặp)(?=$|[\s,;.]))|\bsố\s*điện\s*thoại\b|\bđiện\s*thoại\b|\bsđt\b|\bsdt\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/iu);
       if (cccdMatch && cccdMatch[1] && fCccd) {
         const digits = parseSpokenDigits(cccdMatch[1]);
         if (digits.length === 9 || digits.length === 12) {
@@ -2553,7 +5043,7 @@
         }
       }
 
-      const phoneMatch = segRaw.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|liên\s*hệ)\s*(?:là\s*|số\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s+.-]{8,65}?)(?=\s*(?:,|;|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/i);
+      const phoneMatch = segRaw.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|liên\s*hệ)\s*(?:mới\s*|lại\s*)?(?:thành\s*|sang\s*|là\s*|số\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s+,.-]{8,85}?)(?=\s*(?:[,;](?!\s*(?:\d|không|một|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|tám|chín|chính|mười|mươi|linh|lẻ|số|kép|đôi|cặp)(?=$|[\s,;.]))|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/iu);
       if (phoneMatch && phoneMatch[1] && fPhone) {
         const digits = parseSpokenDigits(phoneMatch[1]);
         if (/^0\d{8,10}$/.test(digits)) {
@@ -2566,9 +5056,11 @@
         }
       }
 
+      let bare12Matched = false;
       if (!cccdMatch && fCccd) {
         const bare12 = segRaw.match(/\b(\d{12})\b/);
         if (bare12) {
+          bare12Matched = true;
           setInputValue(fCccd, bare12[1]);
           window.bentoGuestContact?.save?.({ cccd: bare12[1] });
           labelMap.set("cccd", `căn cước ${bare12[1]}`);
@@ -2576,7 +5068,7 @@
           segFilledCount += 1;
         }
       }
-      if (!phoneMatch && fPhone) {
+      if (!phoneMatch && fPhone && expectedSlot !== "cccd" && !bare12Matched) {
         const withoutCccd = fCccd?.value ? segRaw.replace(fCccd.value, " ") : segRaw;
         const bare10 = withoutCccd.match(/\b(0[35789]\d{8})\b/);
         if (bare10) {
@@ -2635,9 +5127,9 @@
           } else if (correctionSegments.length === 1 && rawDigits.length >= 3 && rawDigits.length <= 11 && !/[a-z]{4}/.test(segNorm.replace(/\b(khong|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|linh|le|so|dien|thoai|cccd|can|cuoc|cap|kep)\b/g, ""))) {
             partialDigitsBuffer = combinedDigits.length <= 12 ? combinedDigits : rawDigits;
             partialDigitsAt = Date.now();
-            const targetLabel = expectedSlot === "cccd" ? "12 chữ số căn cước" : "10 chữ số điện thoại";
+            const targetLabel = expectedSlot === "cccd" ? "12 số căn cước" : "10 số điện thoại";
             speak(
-              `Mình đã ghi nhận ${partialDigitsBuffer.length} số đầu là ${partialDigitsBuffer.split("").join(" ")}. Bạn đọc tiếp các số còn lại cho đủ ${targetLabel} nhé!`,
+              `Mới có ${partialDigitsBuffer.length} số, mời đọc tiếp cho đủ ${targetLabel}.`,
               { displayText: `Đang ghép dãy số: ${partialDigitsBuffer}… (Cần đủ ${targetLabel})` }
             );
             return true;
@@ -2646,25 +5138,34 @@
       }
 
       // G. Guest Name (labeled, repair-followup leading name, OR strictly validated Vietnamese surname full name)
-      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|doi sang|doi phong|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc|so nguoi|so khach|luong khach|nguoi o|chinh lai|sua lai)\b/;
-      const nonNameTokensRe = /\b(khong|ko|chua|sao|gi|nao|may|dau|bao|nhieu|vay|nhi|alo|hello|xin|chao|cam|oi|nhe|nha|vang|ok|oke|oki|khoan|doi|nghe|ro|thay|biet|co|cua|voi|di|den|ve|tai|can|muon|tim|dat|chon|lay|xem|mo|dong|tat|bat|xoa|sua|huy|giu|doc|noi|nhac|hoi|giup|phong|giuong|bien|boi|trua|toi|dem|ngay|thang|tuan|gio|phut|tien|gia|coc|wifi|voucher|buoi|san)\b/;
+      const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|thay doi|chinh sua|doi sang|doi phong|doi ten|sua ten|nhap lai|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc|so nguoi|so khach|luong khach|nguoi o|chinh lai|sua lai)\b/;
+      const nonNameTokensRe = /\b(khong|ko|chua|sao|gi|nao|may|dau|bao|nhieu|vay|nhi|alo|hello|xin|chao|cam|oi|nhe|nha|vang|ok|oke|oki|khoan|doi|nghe|ro|thay|biet|co|cua|voi|di|den|ve|tai|can|muon|tim|dat|chon|lay|xem|mo|dong|tat|bat|xoa|sua|chinh|nhap|huy|giu|doc|noi|nhac|hoi|giup|phong|giuong|bien|boi|trua|toi|dem|ngay|thang|tuan|gio|phut|tien|gia|coc|wifi|voucher|buoi|san|moi|khac)\b/;
       const viSurnameStartRe = /^(nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|do|ho|ngo|duong|ly|dinh|doan|truong|luong|trinh|mai|dao|cao|ta|to|thai|chau|ha|kieu|lam|phung|quach|tu|vuong|tang|luu|nghiem|mac|diep|dam|la|ton|trieu|chu|au|bach|khong|banh|cat|chung|cu|danh|giang|giap|han|hua|khuat|kim|lac|lai|lieu|lo|luc|ma|manh|ninh|nong|ong|phi|pho|phu|quan|quang|sam|su|thach|than|thieu|thoi|tieu|tong|trang|uong|van|vi|vien)\b/;
 
-      const nameMatch = segRaw.match(/(?:họ\s*(?:và\s*)?tên|mình\s*tên|đổi\s*tên\s*(?:thành|sang)?|\btên(?:\s+(?:người\s*nhận|khách|tôi|mình))?)\s*(?:là|:)?\s*([A-Za-zÀ-ỹ][^\d,@;]{1,45}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bđiện\s*thoại\b|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bchứng\s*minh\b|\bemail\b|\bmail\b|\bthư\s*điện\s*tử\b|\bsố\s*người\b|\bở\s*từ\b|\btừ\s*ngày\b|\bthêm\b|\btiếp\s*tục\b|$))/i);
-      const repairLeadingNameM = (!nameMatch && isRepairFollowup && prevSegSlot === "ten_khach")
+      const nameMatch = segRaw.match(
+        /(?:(?:thay\s*đổi|chỉnh\s*sửa|đổi|thay|sửa|chỉnh|cập\s*nhật|nhập)\s*(?:lại\s*)?(?:họ\s*(?:và\s*)?)?tên\s*(?:mới\s*|lại\s*)?(?:thành|sang|là|:)|họ\s*(?:và\s*)?tên\s*(?:là|:)?|mình\s*tên\s*(?:là)?|\btên(?:\s+(?:người\s*nhận|khách|tôi|mình))?\s*(?:là|:))\s*([A-Za-zÀ-ỹ][^\d,@;]{1,45}?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bđiện\s*thoại\b|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bchứng\s*minh\b|\bemail\b|\bmail\b|\bthư\s*điện\s*tử\b|\bsố\s*người\b|\bở\s*từ\b|\btừ\s*ngày\b|\bthêm\b|\btiếp\s*tục\b|\bđặt\s*ngay\b|$))/i
+      );
+      const leadingCompoundNameM = (!nameMatch && !fName?.value.trim())
+        ? segRaw.match(/^([A-Za-zÀ-ỹ]+(?:\s+[A-Za-zÀ-ỹ]+){1,4})\s*(?:,|;)\s*(?=(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|căn\s*cước|cccd|cmnd|chứng\s*minh|email|mail)\b)/i)
+        : null;
+      const repairLeadingNameM = (!nameMatch && !leadingCompoundNameM && isRepairFollowup && prevSegSlot === "ten_khach")
         ? segRaw.match(/^([A-Za-zÀ-ỹ]+(?:\s+[A-Za-zÀ-ỹ]+){1,4})(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bemail\b|$))/i)
         : null;
-      if ((nameMatch?.[1] || repairLeadingNameM?.[1]) && fName) {
-        const rawCandidate = (nameMatch?.[1] || repairLeadingNameM?.[1] || "")
-          .replace(/(?:^|\s)(?:la|là|cua\s+toi|của\s+tôi|thanh|thành|sang|nhé|nha)(?=\s|$)/giu, " ")
+      if ((nameMatch?.[1] || leadingCompoundNameM?.[1] || repairLeadingNameM?.[1]) && fName) {
+        const rawCandidate = (nameMatch?.[1] || leadingCompoundNameM?.[1] || repairLeadingNameM?.[1] || "")
+          .replace(/^(?:lại|mới)\s+(?:là|thành|sang)\s+/giu, "")
+          .replace(/(?:^|\s)(?:la|là|cua\s+toi|của\s+tôi|thanh|thành|sang|nhé|nha|đi|ạ)(?=\s|$)/giu, " ")
           .replace(/\s+/g, " ")
           .trim();
         const candNorm = normalizeVi(rawCandidate);
+        const isBareCommandAdverb = /^(lai|moi|khac|nay|do|xong|roi|nua|luon|ngay|giup|cho|toi|minh)$/.test(candNorm);
         const isQuestionClause =
+          isBareCommandAdverb ||
           /\?/.test(rawCandidate) ||
           /\b(la gi|la ai|ten gi|dang dien|da dien|dien chua|co chua|bao nhieu|so may|o dau|the nao|nhu the nao|gi|chua)\b/.test(candNorm);
+        const blockedForUnlabeled = Boolean(leadingCompoundNameM?.[1]) && nonNameTokensRe.test(candNorm);
         const candidateName = toTitleCaseVi(rawCandidate);
-        if (candidateName.length >= 2 && !isQuestionClause && !reservedPhrases.test(candNorm)) {
+        if (candidateName.length >= 2 && !isQuestionClause && !blockedForUnlabeled && !reservedPhrases.test(candNorm)) {
           setInputValue(fName, candidateName);
           window.bentoGuestContact?.save?.({ ten_khach: candidateName });
           labelMap.set("ten_khach", `họ tên ${candidateName}`);
@@ -2684,7 +5185,7 @@
           allLetters &&
           !reservedPhrases.test(segNorm) &&
           !nonNameTokensRe.test(segNorm) &&
-          (viSurnameStartRe.test(segNorm) || (isRepairFollowup && prevSegSlot === "ten_khach"));
+          (viSurnameStartRe.test(segNorm) || expectedSlot === "ten_khach" || (isRepairFollowup && prevSegSlot === "ten_khach"));
         if (looksLikeGenuinePersonName) {
           const candidateName = toTitleCaseVi(words.join(" "));
           setInputValue(fName, candidateName);
@@ -2716,7 +5217,7 @@
         lastTouchedSlot = "so_nguoi";
         if (requestedGuests > maxG) {
           setInputValue(fGuests, String(maxG));
-          capacityWarning = ` Lưu ý phòng này tối đa ${maxG} người nên mình để mức tối đa ${maxG} khách; nếu đoàn bạn đi ${requestedGuests} người, bạn có thể nói Đặt nhiều phòng hoặc Tìm phòng gia đình rộng hơn nhé.`;
+          capacityWarning = ` Phòng tối đa ${maxG} khách.`;
           labelMap.set("so_nguoi", `${maxG} người (tối đa của phòng)`);
         } else {
           setInputValue(fGuests, String(requestedGuests));
@@ -2730,6 +5231,13 @@
       labelMap.set("services", [...serviceLabelSet].join(", "));
     }
     const filledLabels = [...labelMap.values()];
+    const spokenFieldNames = [...labelMap.keys()].map((k) => {
+      if (k === "sdt") return "số điện thoại";
+      if (k === "cccd") return "số căn cước";
+      if (k === "email") return "địa chỉ hộp thư";
+      if (k === "ten_khach") return labelMap.get(k);
+      return labelMap.get(k);
+    });
 
     // Summary & Optional Chained Submit!
     if (filledLabels.length > 0) {
@@ -2738,15 +5246,11 @@
         const missing = getActiveFormMissingFields();
         if (wantsChainedSubmit && missing.length === 0) {
           const submitBtn = form.querySelector('button[type="submit"]');
-          flashElement(submitBtn || form);
-          navigating = true;
-          sessionStorage.setItem(ACTIVE_KEY, "1");
-          speak(
-            `Đã cập nhật ${filledLabels.join(", ")}${totalTxt ? `, tạm tính ${totalTxt}` : ""}. Thông tin đã hợp lệ, mình chuyển sang bước kế tiếp cho bạn ngay!`,
-            {
-              autoListen: false,
-              onDone: () => (submitBtn ? submitBtn.click() : form.requestSubmit())
-            }
+          submitFormWithVoice(
+            form,
+            submitBtn,
+            `Đã điền ${spokenFieldNames.join(", ")}. Chuyển sang bước kế tiếp.`,
+            { displayText: `✓ Đã cập nhật: ${filledLabels.join(", ")}${totalTxt ? ` (${totalTxt})` : ""}. Đang chuyển bước…` }
           );
           return;
         }
@@ -2756,7 +5260,7 @@
           flashElement(missing[0].el);
           missing[0].el.focus?.();
           speak(
-            `Đã cập nhật ${filledLabels.join(", ")}${totalTxt ? `, tổng tạm tính ${totalTxt}` : ""}.${capacityWarning} ${missing[0].prompt}`,
+            `Đã điền ${spokenFieldNames.join(", ")}.${capacityWarning} ${missing[0].prompt}`,
             {
               displayText: `✓ Đã cập nhật: ${filledLabels.join(", ")}${totalTxt ? ` (${totalTxt})` : ""} · Còn cần: ${missing.map((m) => m.shortLabel).join(", ")}.`
             }
@@ -2767,7 +5271,7 @@
           flashElement(submitBtn);
           const nextActionLabel = isEditBookingForm ? "Lưu cập nhật" : "Tiếp tục";
           speak(
-            `Đã cập nhật ${filledLabels.join(", ")}${totalTxt ? `, tổng tạm tính hiện là ${totalTxt}` : ""}.${capacityWarning} Tất cả thông tin bắt buộc đã đầy đủ! Bạn có muốn điều chỉnh thêm gì không, hay nói ${nextActionLabel} để hoàn tất bước này?`,
+            `Đã điền ${spokenFieldNames.join(", ")}.${capacityWarning} Nói ${nextActionLabel} để qua bước tiếp nhé.`,
             {
               displayText: `✓ Hoàn tất biểu mẫu (${filledLabels.join(", ")}${totalTxt ? ` · ${totalTxt}` : ""}). Nói “${nextActionLabel}” để tiếp tục.`
             }
@@ -2785,25 +5289,17 @@
         expectedSlot = firstMiss.key;
         flashElement(firstMiss.el);
         firstMiss.el.focus?.();
-        speak(`Trước khi chuyển bước, bạn cần bổ sung ${firstMiss.label}. Bạn hãy đọc lên cho mình điền, tự gõ vào ô đang sáng, hoặc nói Điền thông tin mẫu nhé.`);
+        speak(`Còn thiếu ${firstMiss.shortLabel}, mời bạn đọc tiếp nhé.`);
         return true;
       }
 
       const submitBtn = form.querySelector('button[type="submit"]');
-      flashElement(submitBtn || form);
-      navigating = true;
-      sessionStorage.setItem(ACTIVE_KEY, "1");
-      speak(
+      submitFormWithVoice(
+        form,
+        submitBtn,
         isEditBookingForm
-          ? "Thông tin chỉnh sửa đơn đặt phòng đã hợp lệ! Mình đang lưu cập nhật đơn cho bạn."
-          : "Thông tin người nhận phòng đã đầy đủ và hợp lệ! Mình chuyển sang bước kiểm tra bảng tính tiền cho bạn nhé.",
-        {
-          autoListen: false,
-          onDone: () => {
-            if (submitBtn) submitBtn.click();
-            else form.requestSubmit();
-          }
-        }
+          ? "Đang lưu cập nhật đơn."
+          : "Đang chuyển sang kiểm tra tổng tiền."
       );
       return true;
     }
@@ -2841,7 +5337,9 @@
           const missing = getActiveFormMissingFields();
           if (missing.length === 0 && expectedSlot !== null) {
             expectedSlot = null;
-            speak("Mình thấy bạn vừa nhập đầy đủ các trường thông tin rồi! Bạn có thể chọn thêm dịch vụ, hoặc nói Tiếp tục để sang bước kiểm tra tổng tiền nhé.");
+            speak("Đã đủ thông tin. Nói Tiếp tục để kiểm tra tiền nhé.", {
+              displayText: "✓ Biểu mẫu đã đủ thông tin · Nói “Có dịch vụ gì?” hoặc “Tiếp tục”."
+            });
           } else if (missing.length > 0 && expectedSlot === name && missing[0].key !== name) {
             expectedSlot = missing[0].key;
             showTranscript(
@@ -2882,41 +5380,48 @@
       const addedText = addedServices.map((s) => `${s.quantity} suất ${s.name}`).join(", ");
       const hotel = String(top.khachSanDisplay || top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "");
       return {
-        spoken: `Đã ghi nhận thêm ${addedText} vào yêu cầu đặt phòng của bạn! Khi mở biểu mẫu đặt phòng ${top.loaiPhong || ""} ${top.soPhong || ""} tại ${hotel}, hệ thống sẽ tự điền sẵn số lượng này. Bạn muốn nói Đặt ngay hay điều chỉnh thêm gì không?`,
+        spoken: `Đã thêm ${addedText}. Nói Đặt ngay để điền thông tin nhé.`,
         display: `✓ Đã gắn dịch vụ: ${addedText} · Phòng đề xuất: ${top.loaiPhong || ""} ${top.soPhong || ""} (${hotel}). Nói “Đặt ngay” để sang điền thông tin.`
       };
     }
 
     if (top && (payload.intent === "booking" || payload.intent === "general")) {
       const hotel = String(top.khachSanDisplay || top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "");
-      const city = String(top.tinhThanh || "").trim();
+      const city = String(top.tinhThanhDisplay || top.tinhThanh || "").trim();
+      const normHotel = normalizeVi(hotel);
+      const cityParts = city
+        .replace(/^TP\.?\s*|^Thành phố\s*|^Tỉnh\s*/i, "")
+        .split(/[-–,/]/)
+        .map((p) => normalizeVi(p))
+        .filter((p) => p.length >= 4);
+      const cityAlreadyInHotel = cityParts.some((part) => normHotel.includes(part));
+      const spokenAreaTail = city && !cityAlreadyInHotel ? ` ở ${city}` : "";
       const roomName = `${top.loaiPhong || "Phòng"} ${top.soPhong || ""}`.trim();
       const newPrice = Number(top.gia || 0);
       const spokenPrice = formatSpokenVnd(newPrice);
       const fullPrice = `${newPrice.toLocaleString("vi-VN")} đ/đêm`;
       const score = top.recommendation?.score ? `${top.recommendation.score}/99` : "";
       const reasons = Array.isArray(top.recommendation?.reasons) ? top.recommendation.reasons.filter(Boolean) : [];
-      const primaryReason = String(reasons[0] || `đáp ứng tốt sức chứa tối đa ${top.soKhachToiDa || 2} khách và đang sẵn sàng nhận khách`).replace(/[.]+$/, "");
+      const primaryReason = String(reasons[0] || `phù hợp thoải mái cho ${top.soKhachToiDa || 2} khách và đang còn phòng trống`).replace(/[.]+$/, "");
 
       if (isAskingCheaper) {
         const oldPrice = Number(prevRoom?.gia || 0);
         const diff = oldPrice > newPrice ? oldPrice - newPrice : 0;
         if (diff > 0) {
           return {
-            spoken: `Mình tìm được ${roomName} tại ${hotel} giá ${spokenPrice} một đêm, thấp hơn phòng trước ${formatSpokenVnd(diff)}, được chọn vì ${primaryReason}. Bạn muốn đặt ngay hay tìm giá thấp hơn nữa?`,
+            spoken: `Có ${roomName} tại ${hotel}, chỉ ${spokenPrice} một đêm. Bạn đặt căn này nhé?`,
             display: `Tiết kiệm hơn ${diff.toLocaleString("vi-VN")} đ/đêm → ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}. Lý do: ${primaryReason}.`
           };
         }
         return {
-          spoken: `${roomName} tại ${hotel} giá ${spokenPrice} một đêm hiện đã là phương án tiết kiệm nhất ở khu vực này. Bạn muốn đặt phòng này hay đổi địa điểm?`,
+          spoken: `${roomName} giá ${spokenPrice} đã rẻ nhất khu này. Bạn đặt luôn chứ?`,
           display: `Phương án tối ưu giá hiện tại: ${roomName} · ${hotel} · ${fullPrice}. Nói “Đặt ngay” hoặc “Đổi địa điểm”.`
         };
       }
 
       if (isAskingHigher && prevRoom && newPrice > Number(prevRoom.gia || 0)) {
-        const diffUp = newPrice - Number(prevRoom.gia || 0);
         return {
-          spoken: `Mình nâng cấp lên ${roomName} tại ${hotel}, giá ${spokenPrice} một đêm (cao hơn ${formatSpokenVnd(diffUp)}). Bạn muốn đặt ngay hay xem chi tiết?`,
+          spoken: `Có hạng sang ${roomName} tại ${hotel}, ${spokenPrice} một đêm. Bạn đặt căn này nhé?`,
           display: `Nâng cấp hạng phòng: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}.`
         };
       }
@@ -2925,20 +5430,16 @@
       const hasSpecificArea = Boolean(filters.hotel_city || filters.dia_diem);
       if (isVagueBookingOnly && !hasSpecificArea) {
         return {
-          spoken: `Mình gợi ý ${roomName} tại ${hotel}${city ? ` (${city})` : ""}, giá ${spokenPrice} một đêm. Bạn muốn nghỉ ở khu vực nào và đi mấy người để mình lọc chuẩn nhất?`,
+          spoken: `Gợi ý ${roomName} tại ${hotel}, ${spokenPrice} một đêm. Bạn muốn đi đâu và mấy người?`,
           display: `Gợi ý mở đầu: ${roomName} · ${hotel} · ${fullPrice}. Hãy nói Điểm đến, Số người, Ngày ở hoặc “Giới thiệu chi tiết phòng”.`
         };
       }
 
       const missingSignals = Array.isArray(decision?.requiredNextInputs) ? decision.requiredNextInputs : [];
       const altCount = Array.isArray(payload.recommendations?.alternatives) ? payload.recommendations.alternatives.length : 0;
-      const guestNote = Number(filters.so_khach) > 0 ? ` cho ${Number(filters.so_khach)} khách` : "";
-      const nextStepShort = (!filters.ngay_nhan || !filters.ngay_tra)
-        ? " Bạn muốn ở ngày nào, hay nói Đặt ngay luôn?"
-        : " Bạn muốn nói Đặt ngay, xem phòng rẻ hơn, hay chỉnh lại yêu cầu?";
 
       return {
-        spoken: `Mình gợi ý ${roomName} tại ${hotel}${city ? ` (${city})` : ""}${guestNote}, giá ${spokenPrice} một đêm.${nextStepShort}`,
+        spoken: `Gợi ý ${roomName} tại ${hotel}${spokenAreaTail}, ${spokenPrice} một đêm. Bạn đặt ngay hay đổi phòng khác?`,
         display: `Đề xuất: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}${altCount ? ` · +${altCount} lựa chọn khác` : ""}${services.length ? ` · +${services.length} dịch vụ` : ""}${missingSignals.length ? ` · Có thể bổ sung: ${missingSignals.join(", ")}` : ""}.`
       };
     }
@@ -2948,13 +5449,12 @@
     const bullets = Array.isArray(payload.answer?.bullets)
       ? payload.answer.bullets.slice(0, 2).map((b) => String(b || "").replace(/[.!?]+$/, "").trim()).filter(Boolean)
       : [];
-    // Never read clarification bullet lists out loud like a menu; keep conversational replies crisp and natural!
-    const includeBulletsInSpeech = payload.intent !== "conversation" && bullets.length > 0 && (title.length + body.length < 110);
-    const bulletSpeech = includeBulletsInSpeech ? ` Cụ thể: ${bullets.join("; ")}.` : "";
-    const fullSpoken = ([title, body].filter(Boolean).join(". ") + "." + bulletSpeech).replace(/\.\s*\./g, ".");
+    const primaryLine = body || title;
+    const firstSentence = primaryLine.split(/(?<=[.!?])\s+/)[0] || primaryLine;
+    const shortSpoken = (firstSentence.length > 135 ? `${firstSentence.slice(0, 132)}...` : firstSentence).replace(/[.!?]*$/, ".");
     return {
-      spoken: fullSpoken,
-      display: [title, body, bullets[0] || ""].filter(Boolean).join(" — ").slice(0, 260) || fullSpoken.slice(0, 260)
+      spoken: shortSpoken,
+      display: [title, body, bullets[0] || ""].filter(Boolean).join(" — ").slice(0, 260) || shortSpoken
     };
   }
 
@@ -3161,24 +5661,18 @@
   // ── Room Detail & Recommendation Reason Narrators ───────────────────────────
   async function handleIntroduceRoomDetail() {
     let ctx = inspectCurrentRoomContext();
-    if (!ctx && window.bentoAiConcierge?.ask) {
-      await window.bentoAiConcierge.ask("Gợi ý phòng nổi bật cho tôi");
+    if (!ctx) {
+      await askVoiceConcierge("Gợi ý phòng nổi bật cho tôi");
       ctx = inspectCurrentRoomContext();
     }
     if (!ctx) {
-      speak("Hiện bạn chưa chọn phòng nào. Bạn hãy nói điểm đến hoặc số người ở để mình gợi ý phòng phù hợp rồi giới thiệu chi tiết cho bạn nhé!");
+      speak("Chưa chọn phòng. Bạn muốn tìm phòng ở đâu và mấy người?");
       return;
     }
 
     if (ctx.source === "ai") {
-      const descPart = ctx.description
-        ? ctx.description
-        : `Phòng trang bị ${ctx.loaiGiuong}, hướng nhìn ${ctx.viewPhong}, ở thoải mái tối đa ${ctx.soKhachToiDa} khách.`;
-      const promoPart = ctx.deal?.hasPromotion
-        ? ` Đặc biệt đang có ưu đãi ${ctx.deal.label} giúp tiết kiệm ${ctx.deal.savingLabel}.`
-        : "";
       speak(
-        `Mình xin giới thiệu chi tiết về thông tin phòng nhé: Đây là hạng ${ctx.loaiPhong} mã phòng ${ctx.soPhong} thuộc ${ctx.khachSan}${ctx.tinhThanh ? ` tại ${ctx.tinhThanh}` : ""}, mức giá ${formatSpokenVnd(ctx.gia)} một đêm. ${descPart}${promoPart} Khi đặt trực tuyến bạn chỉ cần đặt cọc trước 50 phần trăm qua VietQR. Bạn muốn nói Đặt ngay phòng này, Mở trang chi tiết xem ảnh, hỏi dịch vụ đi kèm, hay tìm phòng giá thấp hơn?`,
+        `${ctx.loaiPhong} ${ctx.soPhong} tại ${ctx.khachSan}, ${formatSpokenVnd(ctx.gia)} một đêm, tối đa ${ctx.soKhachToiDa} khách. Bạn đặt ngay chứ?`,
         {
           displayText: `Chi tiết ${ctx.title} · Giá ${ctx.priceLabel} · Tối đa ${ctx.soKhachToiDa} khách · ${ctx.loaiGiuong} · View ${ctx.viewPhong}.`
         }
@@ -3186,10 +5680,8 @@
       return;
     }
 
-    const factsSummary = ctx.facts?.length ? ctx.facts.slice(0, 4).join(", ") + ". " : "";
-    const hlSummary = ctx.highlights?.length ? `Tiện nghi nổi bật gồm: ${ctx.highlights.join(", ")}. ` : "";
     speak(
-      `Mình xin giới thiệu chi tiết về phòng trên màn hình: ${ctx.title}, giá niêm yết ${formatSpokenVnd(ctx.gia) || ctx.priceLabel} một đêm. ${factsSummary}${ctx.description ? ctx.description + " " : ""}${hlSummary}Bạn muốn chốt đặt phòng này, hỏi các dịch vụ đi kèm, hay tìm phòng giá thấp hơn?`,
+      `${ctx.title}, giá ${formatSpokenVnd(ctx.gia) || ctx.priceLabel} một đêm. Bạn muốn đặt phòng này không?`,
       {
         displayText: `Giới thiệu: ${ctx.title} · ${ctx.priceLabel}. ${ctx.description ? ctx.description.slice(0, 140) : ""}`
       }
@@ -3197,17 +5689,17 @@
   }
 
   function handleExplainRecommendationReason() {
-    const payload = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+    const payload = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
     const top = payload?.recommendations?.top_pick;
     if (!top) {
       const ctx = inspectCurrentRoomContext();
       if (ctx) {
         speak(
-          `Phòng ${ctx.title} có mức giá ${formatSpokenVnd(ctx.gia) || ctx.priceLabel} một đêm, hiện đang còn trống, tình trạng phòng tốt và đầy đủ tiện nghi lưu trú tiêu chuẩn, chỉ cần cọc 50 phần trăm để giữ chỗ ngay. Bạn muốn đặt phòng này hay để mình so sánh thêm phòng khác?`
+          `${ctx.title} giá ${formatSpokenVnd(ctx.gia) || ctx.priceLabel}, đang còn trống. Bạn đặt luôn nhé?`
         );
         return;
       }
-      speak("Mình chưa có phương án đề xuất nào đang mở. Bạn hãy nói điểm đến, số người hoặc ngân sách để mình chấm điểm và giải thích lý do chọn phòng cho bạn nhé!");
+      speak("Chưa có phòng đề xuất. Bạn muốn đi đâu và mấy người?");
       return;
     }
 
@@ -3215,17 +5707,14 @@
     const reasons = Array.isArray(top.recommendation?.reasons) ? top.recommendation.reasons.filter(Boolean) : [];
     const badges = Array.isArray(top.recommendation?.badges) ? top.recommendation.badges.filter(Boolean) : [];
     const score = top.recommendation?.score || 85;
-    const reasonSpeech = reasons.length
-      ? reasons.slice(0, 3).map((r, idx) => `thứ ${idx + 1} là ${String(r).replace(/[.]+$/, "")}`).join(", ")
-      : `phòng đáp ứng đúng sức chứa tối đa ${top.soKhachToiDa || 2} người, giá ${formatSpokenVnd(top.gia)} cân đối và tình trạng phòng sẵn sàng phục vụ`;
-    const promoSpeech = top.recommendation?.deal?.hasPromotion
-      ? ` Ngoài ra phòng còn áp dụng được ưu đãi ${top.recommendation.deal.label} giảm ${top.recommendation.deal.savingLabel}.`
-      : "";
+    const topReason = reasons[0]
+      ? String(reasons[0]).replace(/[.]+$/, "")
+      : `vừa ${top.soKhachToiDa || 2} khách, giá tốt ${formatSpokenVnd(top.gia)}`;
 
     speak(
-      `Lý do hệ thống ưu tiên đề xuất phòng ${top.loaiPhong || ""} ${top.soPhong || ""} tại ${hotel} với điểm phù hợp ${score} trên 99 là vì: ${reasonSpeech}.${promoSpeech} Bạn thấy phương án này hợp lý để Đặt ngay chưa, hay muốn mình tìm phòng giá thấp hơn?`,
+      `Phòng đạt ${score} điểm vì ${topReason}. Bạn đặt ngay nhé?`,
       {
-        displayText: `Lý do đề xuất (${score}/99): ${reasons.slice(0, 3).join(" · ") || badges.join(" · ") || "Khớp tiêu chí lưu trú & sẵn sàng nhận phòng"}.`
+        displayText: `Lý do đề xuất ${top.loaiPhong || ""} ${top.soPhong || ""} tại ${hotel} (${score}/99): ${reasons.slice(0, 3).join(" · ") || badges.join(" · ") || "Khớp tiêu chí lưu trú & sẵn sàng nhận phòng"}.`
       }
     );
   }
@@ -3244,9 +5733,9 @@
     const gross = Number(ctx.gia) * nights;
     const deposit = Math.round(gross * 0.5);
     speak(
-      `Với mức giá ${formatSpokenVnd(ctx.gia)} một đêm của ${ctx.title}, nếu ở ${nights} đêm thì tiền phòng tạm tính là ${formatSpokenVnd(gross)} (chưa trừ mã ưu đãi nếu có), và số tiền đặt cọc trước 50 phần trăm qua VietQR chỉ là ${formatSpokenVnd(deposit)}. Bạn muốn chốt đặt phòng này luôn không?`,
+      `Ở ${nights} đêm tạm tính ${formatSpokenVnd(gross)}, cọc ${formatSpokenVnd(deposit)}. Bạn đặt luôn nhé?`,
       {
-        displayText: `Tạm tính ${nights} đêm: ${gross.toLocaleString("vi-VN")} đ · Đặt cọc 50%: ${deposit.toLocaleString("vi-VN")} đ.`
+        displayText: `Tạm tính ${nights} đêm (${ctx.title}): ${gross.toLocaleString("vi-VN")} đ · Đặt cọc 50%: ${deposit.toLocaleString("vi-VN")} đ.`
       }
     );
     return true;
@@ -3272,15 +5761,9 @@
           };
           const r1 = readCard(c1, i1);
           const r2 = readCard(c2, i2);
-          const diff = Math.abs(r1.numPrice - r2.numPrice);
-          const cheaperNote = diff > 0
-            ? (r1.numPrice < r2.numPrice
-                ? `Lựa chọn ${i1 + 1} tiết kiệm hơn ${formatSpokenVnd(diff)} mỗi đêm.`
-                : `Lựa chọn ${i2 + 1} tiết kiệm hơn ${formatSpokenVnd(diff)} mỗi đêm.`)
-            : "Hai phòng có mức giá ngang nhau.";
           flashElement(c1);
           speak(
-            `So sánh trên danh sách: Lựa chọn số ${i1 + 1} là ${r1.title} giá ${formatSpokenVnd(r1.numPrice) || r1.priceTxt} một đêm; còn lựa chọn số ${i2 + 1} là ${r2.title} giá ${formatSpokenVnd(r2.numPrice) || r2.priceTxt} một đêm. ${cheaperNote} Bạn muốn Đặt phòng số ${i1 + 1} hay Đặt phòng số ${i2 + 1}?`,
+            `Số ${i1 + 1} giá ${formatSpokenVnd(r1.numPrice) || r1.priceTxt}, số ${i2 + 1} giá ${formatSpokenVnd(r2.numPrice) || r2.priceTxt}. Bạn đặt số mấy?`,
             {
               displayText: `So sánh: #${i1 + 1} ${r1.title} (${r1.priceTxt}) vs #${i2 + 1} ${r2.title} (${r2.priceTxt}).`
             }
@@ -3291,21 +5774,15 @@
     }
 
     // 2. Compare AI top_pick vs alternatives
-    const payload = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+    const payload = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
     const top = payload?.recommendations?.top_pick;
-    const alts = window.bentoAiConcierge?.getAlternatives?.() || [];
+    const alts = getVoiceAlternatives();
     if (!top || !alts.length) return false;
 
-    const topHotel = String(top.khachSanDisplay || top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "");
-    const altListSpeech = alts.slice(0, 3).map((a, idx) => {
-      const h = String(a.khachSanDisplay || a.khachSan || "").replace(/^Bento Demo\s+/i, "");
-      const diff = Number(a.gia || 0) - Number(top.gia || 0);
-      const diffTxt = diff < 0 ? `rẻ hơn ${formatSpokenVnd(Math.abs(diff))}` : diff > 0 ? `cao hơn ${formatSpokenVnd(diff)}` : "cùng mức giá";
-      return `phương án ${idx + 2} là ${a.loaiPhong || "Phòng"} ${a.soPhong || ""} tại ${h}, tối đa ${a.soKhachToiDa || 2} khách, giá ${formatSpokenVnd(a.gia)} (${diffTxt})`;
-    }).join("; ");
+    const altShort = alts.slice(0, 2).map((a, idx) => `số ${idx + 2} ${a.loaiPhong || "Phòng"} ${formatSpokenVnd(a.gia)}`).join(", ");
 
     speak(
-      `So với phương án số 1 đang đề xuất là ${top.loaiPhong || ""} ${top.soPhong || ""} tại ${topHotel} giá ${formatSpokenVnd(top.gia)}, hệ thống còn có: ${altListSpeech}. Bạn muốn giữ phương án 1 hay nói Chọn phương án 2, Chọn phương án 3 để mình đổi sang nhé?`,
+      `Ngoài ra còn ${altShort}. Bạn chọn phương án mấy?`,
       {
         displayText: `Phương án khác: ${alts.slice(0, 3).map((a, i) => `#${i + 2} ${a.loaiPhong} ${a.soPhong} (${Number(a.gia || 0).toLocaleString("vi-VN")} đ)`).join(" · ")}.`
       }
@@ -3873,7 +6350,8 @@
     idleNoSpeechCount = 0;
 
     const norm = normalizeVi(raw);
-    showTranscript(`“${raw}”`, "Đang phân tích ngữ cảnh…");
+    sendVoiceDiag("cmd_exec", raw.slice(0, 80));
+    setUserVoiceTranscript(raw, "final");
     setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG XỬ LÝ");
 
     // 0a. In-Page Bento Confirmation Modal Interceptor (#bentoModalOk / #bentoModalCancel)
@@ -3918,27 +6396,33 @@
 
     const pageKind = detectPageKind();
 
-    // 1. Immediate Voice Stop / Pause / Turn-Off (zero extra TTS chatter, never re-opens mic!)
-    if (/^(tat tro ly|tat tro ly dat phong|tat tro ly bento|dong tro ly|tat giong noi|ngung giong noi|thoat giong noi|ket thuc giong noi)(\s+(di|nhe|nha|luon))?$/.test(norm)) {
+    // 1. Immediate Voice Stop / Close Commands ("đóng", "stop", "dừng", "tắt", "thoát"...) -> automatically close Voice Assistant!
+    if (isVoiceStopCloseCommand(raw, norm)) {
       deactivateAssistant(false);
       return;
     }
 
-    if (
-      /^(dung|dung lai|dung doc|dung noi|ngung|ngung lai|ngung doc|ngung noi|im|im di|thoi|thoi dung|tat mic|tat micro|tam dung|nghi|nghi di|khoan|khoan da|stop)(\s+(di|nhe|nha|luon))?$/.test(
-        norm
-      )
-    ) {
+    if (/^(dung doc|ngung doc|khoan|khoan da)(\s+(di|nhe|nha|luon))?$/.test(norm)) {
       cancelAllSpeech();
-      stopRecognition();
-      stopAudioMeter();
-      setState("paused", "ĐÃ DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
-      showTranscript(
-        "Đã dừng micro theo yêu cầu của bạn.",
-        "Micro đang tắt hoàn toàn. Khi nào cần nói tiếp, bạn bấm quả cầu Trợ lý hoặc nhấn phím Space nhé."
-      );
+      setState("listening", "TRỢ LÝ ĐẶT PHÒNG · MỜI BẠN NÓI");
+      showTranscript("Mình đã dừng đọc, mời bạn nói yêu cầu nhé…", "Sau khi bạn ngừng nói 5 giây mình sẽ tự xác nhận.");
+      startListening();
       return;
     }
+
+    if (/^(mo lich su|xem lich su|lich su giong noi|lich su hoi thoai)$/.test(norm)) {
+      if (historyPanel) historyPanel.hidden = false;
+      renderVoiceHistoryUi();
+      speak("Đã mở lịch sử hội thoại ngay trong Trợ lý giọng nói cho bạn.");
+      return;
+    }
+    if (/^(dong lich su|an lich su)$/.test(norm)) {
+      if (historyPanel) historyPanel.hidden = true;
+      speak("Đã ẩn bảng lịch sử giọng nói.", { skipHistory: true });
+      return;
+    }
+
+    pendingLocalUserTurn = raw;
 
     if (
       /\b(huy dat phong|huy don|bo don nay|khong muon dat|khong dat nua|thoi khong dat|ngung dat|thoat dat phong)\b/.test(norm)
@@ -4027,47 +6511,102 @@
       }
     }
 
-    // 3. Scroll & Step Back Navigation
-    if (/^(cuon xuong|keo xuong|xem ben duoi|xuong duoi)$/.test(norm) || norm === "xuong") {
+    // 3. Scroll & Step Back Navigation (natural Vietnamese phrasing with pronouns/fillers allowed)
+    if (/\b(cuon\s+xuong|keo\s+xuong|luot\s+xuong|xem\s+ben\s+duoi|xuong\s+ben\s+duoi|xuong\s+duoi)\b/.test(norm) || norm === "xuong") {
       window.scrollBy({ top: 520, behavior: "smooth" });
       speak("Đã cuộn màn hình xuống dưới.");
       return;
     }
-    if (/^(cuon len|keo len|xem ben tren)$/.test(norm)) {
+    if (/\b(cuon\s+len|keo\s+len|luot\s+len|xem\s+ben\s+tren|len\s+ben\s+tren)\b/.test(norm)) {
       window.scrollBy({ top: -520, behavior: "smooth" });
       speak("Đã cuộn màn hình lên trên.");
       return;
     }
-    if (/\b(len dau trang|dau trang)\b/.test(norm)) {
+    if (/\b(len\s+dau\s+trang|ve\s+dau\s+trang|dau\s+trang)\b/.test(norm)) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       speak("Đã đưa màn hình lên đầu trang.");
       return;
     }
-    if (/\b(xuong cuoi trang|cuoi trang)\b/.test(norm)) {
+    if (/\b(xuong\s+cuoi\s+trang|ve\s+cuoi\s+trang|cuoi\s+trang)\b/.test(norm)) {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
       speak("Đã cuộn xuống cuối trang.");
       return;
     }
 
-    const stepJumpMatch = replaceSpokenNumbersInText(norm).match(/\b(?:ve|quay lai|lui ve)\s+buoc\s+(1|2|3|tim phong|chon phong|nhap thong tin)\b/);
-    if (stepJumpMatch) {
-      const token = stepJumpMatch[1];
-      const stepNum = token === "1" || token === "tim phong" ? "1"
-        : token === "2" || token === "chon phong" ? "2" : "3";
-      const stepLink = document.querySelector(`[data-step-back="${stepNum}"]`);
-      if (stepLink && stepLink.getAttribute("href")) {
-        flashElement(stepLink);
-        navigateWithVoice(stepLink.getAttribute("href"), `Đang lùi về bước ${stepNum} và giữ nguyên dữ liệu của bạn.`);
+    // 3b. Named Step-Back & Multi-Step Navigation ("quay về bước chọn phòng", "quay về bước điền thông tin", "quay về bước kiểm tra", "quay lại")
+    if (
+      /\b(quay\s+(?:ve|lai)|tro\s+(?:ve|lai)|lui\s+ve|ve\s+lai|ve\s+buoc|chuyen\s+ve\s+buoc)\b.*\b(chon\s+phong|tim\s+phong|danh\s+sach\s+phong|buoc\s*(?:1|mot))\b/.test(
+        norm
+      ) ||
+      /^(?:chon\s+lai\s+phong|tim\s+lai\s+phong|doi\s+sang\s+phong\s+khac)$/.test(norm)
+    ) {
+      const roomSelectBack =
+        document.querySelector('#payPending .pay-actions a[href*="/booking/search"]') ||
+        document.querySelector('.review-actions a[href*="/booking/search"]') ||
+        document.querySelector('[data-step-back="1"]') ||
+        document.querySelector('[data-step-back="2"]');
+      const targetHref = roomSelectBack?.getAttribute("href") || "/booking/search";
+      if (roomSelectBack) flashElement(roomSelectBack);
+      navigateWithVoice(targetHref, "Đang quay về bước chọn phòng.");
+      return;
+    }
+
+    if (
+      /\b(quay\s+(?:ve|lai)|tro\s+(?:ve|lai)|lui\s+ve|ve\s+lai|ve\s+buoc|chuyen\s+ve\s+buoc)\b.*\b(chi\s+tiet\s+phong|xem\s+lai\s+phong|buoc\s*(?:2|hai))\b/.test(
+        norm
+      )
+    ) {
+      const detailBack =
+        document.querySelector('[data-step-back="2"]') ||
+        document.querySelector('#payPending .pay-actions a[href*="/detail"]');
+      if (detailBack?.getAttribute("href")) {
+        flashElement(detailBack);
+        navigateWithVoice(detailBack.getAttribute("href"), "Đang quay về chi tiết phòng.");
         return;
       }
     }
 
-    if (/^(quay lai|tro lai|trang truoc|lui lai|lui buoc|quay lai buoc truoc)$/.test(norm)) {
+    if (
+      /\b(quay\s+(?:ve|lai)|tro\s+(?:ve|lai)|ve\s+lai|ve\s+buoc|chuyen\s+ve\s+buoc)\b.*\b(dien\s+thong\s+tin|nhap\s+thong\s+tin|thong\s+tin\s+don|sua\s+thong\s+tin|bieu\s+mau|buoc\s*(?:3|ba))\b/.test(
+        norm
+      )
+    ) {
+      const formStepBack =
+        document.querySelector('[data-step-back="3"]') ||
+        document.querySelector('#payPending .pay-actions a[href^="/booking/rooms/"]:not([href*="/detail"])') ||
+        document.querySelector('#payPending .pay-actions a[href^="/booking/multi"]') ||
+        document.querySelector('.review-actions a[href^="/booking/rooms/"]:not([href*="/detail"])');
+      if (formStepBack?.getAttribute("href")) {
+        flashElement(formStepBack);
+        navigateWithVoice(formStepBack.getAttribute("href"), "Đang quay về bước điền thông tin.");
+        return;
+      }
+    }
+
+    if (
+      /\b(quay\s+(?:ve|lai)|tro\s+(?:ve|lai)|ve\s+lai|ve\s+buoc|chuyen\s+ve\s+buoc)\b.*\b(kiem\s+tra(?:\s+don|\s+tien)?|xem\s+tong\s+tien|buoc\s*(?:4|bon|tu))\b/.test(
+        norm
+      )
+    ) {
+      const reviewStepBack = document.querySelector('[data-step-back="4"]');
+      if (reviewStepBack?.getAttribute("href")) {
+        flashElement(reviewStepBack);
+        navigateWithVoice(reviewStepBack.getAttribute("href"), "Đang quay về bước kiểm tra đơn.");
+        return;
+      }
+    }
+
+    if (
+      /\b(quay\s+lai|quay\s+ve|tro\s+lai|tro\s+ve|trang\s+truoc|lui\s+lai|lui\s+buoc|buoc\s+truoc)\b/.test(norm) &&
+      !/\b(phong\s+truoc|phong\s+cu|phong\s+luc\s+nay|trang\s+chu)\b/.test(norm) &&
+      norm.split(/\s+/).length <= 8
+    ) {
       const smartBack = document.querySelector('.booking-page-nav a[href]:not([href="/"])') ||
-        Array.from(document.querySelectorAll("[data-step-back]")).pop();
+        Array.from(document.querySelectorAll("[data-step-back]")).pop() ||
+        document.querySelector('#payPending .pay-actions a[href^="/booking/"]');
       if (smartBack && smartBack.getAttribute("href")) {
         flashElement(smartBack);
-        navigateWithVoice(smartBack.getAttribute("href"), "Đang lùi lại bước trước và giữ nguyên thông tin bạn đã nhập.");
+        navigateWithVoice(smartBack.getAttribute("href"), "Đang quay lại bước trước.");
         return;
       }
       navigating = true;
@@ -4099,28 +6638,28 @@
       }
     }
 
-    // Select an AI alternative ("chọn phương án 2", "chọn lựa chọn 1", "lấy cái số 2")
+    // Select an AI alternative ("chọn cho tôi phương án 2", "đặt cái lựa chọn số 1", "lấy cái số 2")
     const expandedNorm = replaceSpokenNumbersInText(norm);
-    const luaChonMatch = expandedNorm.match(/\b(chon|dat|doi sang|lay|xem)\s+(?:lua\s+chon|phong\s+khac)\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
-    const phuongAnMatch = expandedNorm.match(/\b(chon|dat|doi sang|lay|xem)\s+(?:phuong\s+an|cai)\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
-    if ((luaChonMatch || phuongAnMatch) && window.bentoAiConcierge?.promoteAlternative) {
+    const luaChonMatch = expandedNorm.match(/\b(chon|dat|doi\s+sang|lay|xem)(?:\s+(?:cho|giup|ho)\s+(?:toi|minh|anh|chi|em))?(?:\s+cai|\s+can)?\s+(?:lua\s+chon|phong\s+khac)\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
+    const phuongAnMatch = expandedNorm.match(/\b(chon|dat|doi\s+sang|lay|xem)(?:\s+(?:cho|giup|ho)\s+(?:toi|minh|anh|chi|em))?(?:\s+cai|\s+can)?\s+(?:phuong\s+an|cai)\s+(?:so\s+|thu\s+)?(\d{1,2})\b/);
+    if ((luaChonMatch || phuongAnMatch)) {
       const verb = (luaChonMatch || phuongAnMatch)[1];
       const rawIdx = Number((luaChonMatch || phuongAnMatch)[2]);
       // "Lựa chọn 1 / 2 / 3" maps directly to alternative index 0 / 1 / 2; "Phương án 1" = current top_pick, "Phương án 2" = alternative 0
       const altZeroIdx = luaChonMatch ? rawIdx - 1 : rawIdx - 2;
       if (!luaChonMatch && rawIdx === 1) {
-        const href1 = window.bentoAiConcierge.getPrimaryBookHref?.();
+        const href1 = getVoicePrimaryBookHref();
         if (href1 && verb === "dat") {
           navigateWithVoice(href1, "Đang mở biểu mẫu đặt phòng cho phương án số 1!");
           return;
         }
       } else if (altZeroIdx >= 0) {
-        const promoted = window.bentoAiConcierge.promoteAlternative(altZeroIdx);
+        const promoted = promoteVoiceAlternative(altZeroIdx);
         if (promoted) {
           renderHints();
           const h = String(promoted.khachSanDisplay || promoted.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "");
           if (verb === "dat") {
-            const bookHref = window.bentoAiConcierge.getPrimaryBookHref?.();
+            const bookHref = getVoicePrimaryBookHref();
             if (bookHref) {
               navigateWithVoice(bookHref, `Đã chuyển sang ${promoted.loaiPhong || "phòng"} ${promoted.soPhong || ""} tại ${h} và mở ngay biểu mẫu đặt phòng!`);
               return;
@@ -4149,13 +6688,15 @@
       }
     }
 
-    // 6. Room Introduction vs Open Visual Detail Page
+    // 6. Room Introduction vs Open Visual Detail Page (supports natural Vietnamese sentences like "cho tôi xem chi tiết cái phòng này")
     if (
-      /^(?:bam\s+(?:vo|vao)\s+)?(?:mo\s+|vao\s+)?(?:trang\s+)?(?:xem\s+chi\s+tiet|mo\s+chi\s+tiet|xem\s+anh\s+phong|xem\s+ban\s+do\s+phong)(?:\s+phong(?:\s+nay)?)?(?:\s+(?:di|nhe|nha|luon))?$/.test(
+      !/\b(khong|ko|dung)\b/.test(norm) &&
+      /\b(xem\s+chi\s+tiet|mo\s+(?:trang\s+)?chi\s+tiet|vao\s+(?:trang\s+)?chi\s+tiet|coi\s+chi\s+tiet|xem\s+(?:hinh\s+)?anh(?:\s+(?:cua\s+)?(?:phong|can|villa|resort))?|xem\s+ban\s+do(?:\s+phong)?)\b/.test(
         norm
-      )
+      ) &&
+      !/\bdon\b/.test(norm)
     ) {
-      const aiDetailHref = window.bentoAiConcierge?.getDetailHref?.();
+      const aiDetailHref = getVoiceDetailHref();
       if (aiDetailHref) {
         navigateWithVoice(aiDetailHref, "Đang mở trang chi tiết hình ảnh, tiện nghi và bản đồ của phòng.");
         return;
@@ -4168,8 +6709,8 @@
       }
     }
     if (
-      /^(chi tiet|chi tiet phong|chi tiet phong nay|gioi thieu|gioi thieu phong|gioi thieu chi tiet|gioi thieu chi tiet phong|thong tin phong|phong nay co gi|review phong nay)(\s+(nhe|nha|di|giup minh|voi))?$/.test(norm) ||
-      /\b(gioi thieu chi tiet|gioi thieu ve phong|gioi thieu phong nay|gioi thieu phong vua roi|thong tin chi tiet phong|ke chi tiet ve phong|mo ta phong nay|noi ro hon ve phong|phong nay co tien nghi gi|phong nay co nhung gi)\b/.test(norm)
+      /^(chi tiet|chi tiet phong|chi tiet phong nay|gioi thieu|gioi thieu phong|gioi thieu chi tiet|gioi thieu chi tiet phong|thong tin phong|phong nay co gi|review phong nay)(\s+(nhe|nha|di|giup minh|giup toi|cho minh|cho toi|voi))?$/.test(norm) ||
+      /\b(gioi thieu chi tiet|gioi thieu (?:cho\s+(?:toi|minh)\s+)?(?:ve\s+)?(?:cai\s+|can\s+)?phong|thong tin chi tiet phong|ke chi tiet ve phong|mo ta (?:cai\s+|can\s+)?phong|noi ro hon ve phong|tu van ky hon ve phong|phong nay co tien nghi gi|phong nay co nhung gi)\b/.test(norm)
     ) {
       await handleIntroduceRoomDetail();
       return;
@@ -4233,14 +6774,14 @@
           navigateWithVoice(inv.getAttribute("href"), "Đang mở phiếu xác nhận và hóa đơn đặt phòng của bạn.");
           return;
         }
-        speak("Hiện hệ thống đang chờ ngân hàng xác nhận giao dịch đặt cọc. Ngay khi nhận được tiền, màn hình sẽ báo thành công và mình sẽ mở hóa đơn cho bạn ngay nhé!");
+        speak("Đang chờ ngân hàng xác nhận cọc, xong mình mở hóa đơn ngay.");
         return;
       }
       if (/\b(sao chep|copy)\b/.test(norm)) {
         const codeText = document.querySelectorAll(".pay-content")?.[1]?.textContent?.trim() || document.querySelector(".pay-content")?.textContent?.trim();
         if (codeText && navigator.clipboard) {
           await navigator.clipboard.writeText(codeText).catch(() => {});
-          speak(`Đã sao chép nội dung chuyển khoản ${codeText}. Bạn có thể dán vào ứng dụng ngân hàng nhé.`);
+          speak(`Đã sao chép mã ${codeText}.`);
           return;
         }
       }
@@ -4249,7 +6790,8 @@
         const codeText = document.querySelectorAll(".pay-content")?.[1]?.textContent?.trim() || document.querySelector(".pay-content")?.textContent?.trim() || "";
         const remainTime = document.getElementById("countdown")?.textContent?.trim() || "10 phút";
         speak(
-          `Ở bước thanh toán này, số tiền bạn cần đặt cọc 50 phần trăm là ${dep}, nội dung chuyển khoản là ${codeText}, thời gian giữ chỗ còn ${remainTime}. Bạn mở ứng dụng ngân hàng quét mã QR bên phải màn hình, hoặc nếu cần sửa số điện thoại hay đổi phòng thì cứ nói với mình nhé!`
+          `Cọc ${dep}, nội dung ${codeText}, còn ${remainTime}. Mời bạn quét mã QR nhé.`,
+          { displayText: `Đặt cọc 50%: ${dep} · Nội dung CK: ${codeText} · Còn ${remainTime}.` }
         );
         return;
       }
@@ -4257,26 +6799,29 @@
 
     // 9. Review Page Commands
     if (pageKind === "review") {
-      if (/\b(lay ma qr|xac nhan|dong y|thanh toan|dat coc|tiep tuc|ok|oke|chot don)\b/.test(norm)) {
+      if (
+        (/\b(lay\s*ma\s*qr|tao\s*ma\s*qr|xuat\s*ma\s*qr|mo\s*ma\s*qr|quet\s*ma|ma\s*qr|xac\s*nhan|dong\s*y|thanh\s*toan|dat\s*coc|tiep\s*tuc|chot\s*don|chot\s*dat|chot\s*phong|chot\s*luon|chot\s*ngay|dat\s*ngay|dat\s*luon|dat\s*phong|dat\s*cho\s*(?:toi|minh)|ok|oke)\b/.test(norm) ||
+          /^(?:dat|chot|dong\s*y|xac\s*nhan)(?:\s+(?:di|luon|ngay|nhe|nha))*$/.test(norm)) &&
+        !/\b(khong|ko|chua|huy|sua|doi)\b/.test(norm)
+      ) {
         const confirmBtn = document.querySelector('button[form="reviewBookingForm"][value="confirm"]') ||
           document.querySelector('#reviewBookingForm button[type="submit"]');
         if (confirmBtn) {
-          flashElement(confirmBtn);
-          navigating = true;
-          sessionStorage.setItem(ACTIVE_KEY, "1");
-          speak("Đã xác nhận thông tin! Mình đang tạo phiên giữ phòng 10 phút và mở mã VietQR đặt cọc cho bạn ngay.", {
-            autoListen: false,
-            onDone: () => confirmBtn.click()
-          });
+          submitFormWithVoice(
+            document.getElementById("reviewBookingForm"),
+            confirmBtn,
+            "Đã xác nhận, đang mở mã VietQR."
+          );
           return;
         }
       }
       if (/\b(doc lai|tong tien|bao nhieu tien|kiem tra|chi tiet don|lam gi o buoc nay)\b/.test(norm)) {
         const total = document.querySelector(".review-line--total strong")?.textContent?.trim() || "";
         const dep = document.querySelector(".review-line--deposit strong")?.textContent?.trim() || "";
-        const guestBoxes = Array.from(document.querySelectorAll(".review-box")).map((b) => b.textContent.replace(/\s+/g, ": ").trim()).slice(0, 3).join(", ");
+        const guestBoxes = Array.from(document.querySelectorAll(".review-box")).map((b) => b.textContent.replace(/\s+/g, ": ").trim()).slice(0, 3).join(" · ");
         speak(
-          `Đây là bước kiểm tra lại toàn bộ đơn trước khi thanh toán: ${guestBoxes}. Tổng hóa đơn trọn gói là ${total}, số tiền cần đặt cọc trước 50 phần trăm là ${dep}. Nếu thông tin đã chính xác, bạn nhấn nút màu xanh hoặc nói Lấy mã QR; nếu cần sửa số điện thoại hay ngày ở thì nói Sửa thông tin nhé!`
+          `Tổng đơn ${total}, cọc ${dep}. Nói Lấy mã QR để thanh toán nhé.`,
+          { displayText: `${guestBoxes ? guestBoxes + " · " : ""}Tổng: ${total} · Cọc 50%: ${dep}.` }
         );
         return;
       }
@@ -4292,21 +6837,19 @@
       if (curRoom?.gia) savePrevRoomSnapshot(curRoom);
 
       requestUserConfirmation({
-        question: "Bạn đang trong quá trình hoàn tất đặt phòng hiện tại. Bạn có chắc muốn đổi sang tìm phương án phòng mới theo yêu cầu vừa nói không? Thông tin cá nhân bạn đã nhập vẫn sẽ được giữ nguyên. Nói Đồng ý hoặc Không nhé.",
+        question: "Bạn muốn đổi sang tìm phòng mới phải không? Nói Đồng ý hoặc Không nhé.",
         display: `Xác nhận đổi phòng theo yêu cầu “${raw}”? (Thông tin Họ tên, SĐT, CCCD, Email vẫn được lưu).`,
         onConfirm: async () => {
-          if (window.bentoAiConcierge?.ask) {
-            const prevSnap = readPrevRoomSnapshot();
-            const payload = await window.bentoAiConcierge.ask(raw);
-            const newHref = window.bentoAiConcierge.getPrimaryBookHref?.();
-            const speech = buildIntelligentAiSpeech(payload, raw, norm, prevSnap);
-            if (newHref && payload?.recommendations?.top_pick) {
-              navigateWithVoice(newHref, `${speech.spoken.split(".")[0]}. Mình chuyển thẳng sang biểu mẫu của phòng mới và giữ sẵn thông tin cá nhân cho bạn nhé!`);
-              return;
-            }
+          const prevSnap = readPrevRoomSnapshot();
+          const payload = await askVoiceConcierge(raw);
+          const newHref = getVoicePrimaryBookHref();
+          const speech = buildIntelligentAiSpeech(payload, raw, norm, prevSnap);
+          if (newHref && payload?.recommendations?.top_pick) {
+            navigateWithVoice(newHref, `${speech.spoken.split(".")[0]}. Đang mở biểu mẫu phòng mới.`);
+            return;
           }
           const searchBack = document.querySelector('[data-step-back="1"]')?.getAttribute("href") || "/booking/search";
-          navigateWithVoice(searchBack, "Đang mở lại danh sách phòng để bạn chọn phương án mới.");
+          navigateWithVoice(searchBack, "Đang mở lại danh sách phòng.");
         }
       });
       return;
@@ -4390,20 +6933,20 @@
       }
     }
 
-    // 13. Global Navigation & UI Control Shortcuts
-    if (/^(mo khung chat|hien khung chat|mo hop chat|mo lich su chat)$/.test(norm)) {
+    // 13. Global Navigation & UI Control Shortcuts (flexible natural Vietnamese phrasing)
+    if (/\b(mo|hien|bat)\s+(?:khung|hop|cua\s*so)\s+chat\b|^mo lich su chat$/.test(norm)) {
       window.bentoAiConcierge?.open?.();
       speak("Đã mở khung chat Trợ lý đặt phòng.");
       return;
     }
-    if (/^(dong khung chat|an khung chat|dong hop chat|tat khung chat)$/.test(norm)) {
+    if (/\b(dong|an|tat)\s+(?:khung|hop|cua\s*so)\s+chat\b/.test(norm)) {
       window.bentoAiConcierge?.close?.();
       speak("Đã đóng khung chat.");
       return;
     }
-    if (/^(xem phong trong|mo danh sach phong phu hop|tim theo bo loc tren trang|bam xem phong trong)$/.test(norm)) {
+    if (/^(xem phong trong|mo danh sach phong phu hop|tim theo bo loc tren trang|bam xem phong trong)$/.test(norm) || /\b(xem\s+danh\s+sach\s+phong\s+trong|bam\s+nut\s+xem\s+phong\s+trong)\b/.test(norm)) {
       const liveForm = document.getElementById("homeTravelSearchForm") || document.getElementById("bookingSearchForm");
-      const latestCta = (window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.())?.cta?.href;
+      const latestCta = (getLatestVoiceRecommendedPayload() || getLatestVoicePayload())?.cta?.href;
       if (latestCta) {
         navigateWithVoice(latestCta, "Đang mở danh sách phòng trống khớp theo các tiêu chí của bạn!");
         return;
@@ -4418,78 +6961,78 @@
         return;
       }
     }
-    if (/^(ve trang chu|mo trang chu|trang chu)$/.test(norm)) {
+    if (/\b(ve|mo|ra|quay\s+ve|chuyen\s+ve)\s+trang\s+chu\b|^trang chu$/.test(norm)) {
       navigateWithVoice("/", "Đang đưa bạn về Trang chủ.");
       return;
     }
-    if (/^(mo trang tim phong|mo tim phong|danh sach phong)$/.test(norm)) {
+    if (/\b(mo|vao|chuyen\s+sang)\s+(?:trang\s+)?(?:tim\s+phong|danh\s+sach\s+phong)\b|^danh sach phong$/.test(norm)) {
       navigateWithVoice("/booking/search", "Đang mở trang tìm kiếm danh sách phòng.");
       return;
     }
-    if (/^(xem khuyen mai|mo khuyen mai|ma giam gia)$/.test(norm)) {
+    if (/\b(xem|mo|vao)\s+(?:trang\s+|danh\s+sach\s+)?(?:khuyen\s+mai|chuong\s+trinh\s+giam\s+gia|ma\s+giam\s+gia)\b|^ma giam gia$/.test(norm)) {
       navigateWithVoice("/promotions", "Đang mở danh sách chương trình khuyến mãi.");
       return;
     }
-    if (/^(xem tour|mo tour|tour du lich)$/.test(norm)) {
+    if (/\b(xem|mo|vao)\s+(?:trang\s+|danh\s+sach\s+)?tour(\s+du\s+lich|\s+tham\s+quan)?\b|^tour du lich$/.test(norm)) {
       navigateWithVoice("/tours", "Đang mở trang tour trải nghiệm.");
       return;
     }
-    if (/^(xem tin tuc|mo tin tuc|cam nang diem den|mo diem den|xem bai viet du lich)$/.test(norm)) {
+    if (/\b(xem|mo|vao)\s+(?:trang\s+)?(?:tin\s+tuc|cam\s+nang|diem\s+den|bai\s+viet\s+du\s+lich)\b/.test(norm)) {
       navigateWithVoice("/news", "Đang mở trang điểm đến và kinh nghiệm du lịch.");
       return;
     }
-    if (/^(mo trang gioi thieu|gioi thieu he thong|ve chung toi)$/.test(norm)) {
+    if (/\b(mo|xem|vao)\s+trang\s+gioi\s+thieu\b|^(gioi thieu he thong|ve chung toi)$/.test(norm)) {
       navigateWithVoice("/about", "Đang mở trang giới thiệu hệ thống.");
       return;
     }
-    if (/^(xem don da dat|don dat phong cua toi|lich su dat phong)$/.test(norm)) {
+    if (/\b(xem|mo|kiem\s+tra)\s+(?:danh\s+sach\s+)?(?:don\s+da\s+dat|don\s+dat\s+phong\s+cua\s+toi|lich\s+su\s+dat\s+phong)\b|^(don dat phong cua toi|lich su dat phong)$/.test(norm)) {
       navigateWithVoice("/customer/bookings", "Đang mở danh sách đơn đặt phòng của bạn.");
       return;
     }
-    if (/^(dat nhieu phong|dat phong theo doan|dat phong doan|mo dat nhieu phong)$/.test(norm)) {
-      const groupHref = window.bentoAiConcierge?.getGroupBookingHref?.() || "/booking/multi";
+    if (/\b(dat\s+nhieu\s+phong|dat\s+(?:phong\s+)?(?:theo\s+|cho\s+)?doan|mo\s+dat\s+nhieu\s+phong)\b/.test(norm)) {
+      const groupHref = getVoiceGroupBookingHref();
       navigateWithVoice(groupHref, "Đang mở trang đặt gộp nhiều phòng cùng lúc cho đoàn của bạn.");
       return;
     }
-    if (/^(mo ho so|ho so ca nhan|thong tin tai khoan)$/.test(norm)) {
+    if (/\b(mo|xem|vao)\s+(?:trang\s+)?ho\s+so(\s+ca\s+nhan)?\b|^(ho so ca nhan|thong tin tai khoan)$/.test(norm)) {
       navigateWithVoice("/customer/profile", "Đang mở trang hồ sơ cá nhân của bạn.");
       return;
     }
-    if (/^(mo dat them dich vu|dich vu bo sung cua toi|trang dich vu bo sung)$/.test(norm)) {
+    if (/\b(mo\s+dat\s+them\s+dich\s+vu|dich\s+vu\s+bo\s+sung\s+cua\s+toi|trang\s+dich\s+vu\s+bo\s+sung)\b/.test(norm)) {
       navigateWithVoice("/customer/services", "Đang mở trang đặt dịch vụ bổ sung.");
       return;
     }
-    if (/^(gui danh gia|viet danh gia|danh gia luu tru)$/.test(norm) && pageKind !== "feedback-form") {
+    if (/\b(gui\s+danh\s+gia|viet\s+danh\s+gia|danh\s+gia\s+luu\s+tru)\b/.test(norm) && pageKind !== "feedback-form") {
       navigateWithVoice("/feedback/new", "Đang mở trang gửi đánh giá lưu trú.");
       return;
     }
-    if (/^(yeu cau tu van|gui yeu cau tu van|lien he cham soc khach hang|nhan nhan vien ho tro)$/.test(norm)) {
+    if (/\b(yeu\s+cau\s+tu\s+van|gui\s+yeu\s+cau\s+tu\s+van|lien\s+he\s+cham\s+soc\s+khach\s+hang|nhan\s+nhan\s+vien\s+ho\s+tro)\b/.test(norm)) {
       navigateWithVoice("/customer/advisory", "Đang mở trang gửi yêu cầu tư vấn chăm sóc khách hàng.");
       return;
     }
-    if (/^(mo trang dang nhap|dang nhap tai khoan)$/.test(norm)) {
+    if (/\b(mo|vao)\s+(?:trang\s+)?dang\s+nhap\b|^dang nhap tai khoan$/.test(norm)) {
       navigateWithVoice("/auth/login", "Đang mở trang đăng nhập.");
       return;
     }
-    if (/^(mo trang dang ky|dang ky tai khoan|tao tai khoan moi)$/.test(norm)) {
+    if (/\b(mo|vao)\s+(?:trang\s+)?dang\s+ky\b|\btao\s+tai\s+khoan\s+moi\b|^dang ky tai khoan$/.test(norm)) {
       navigateWithVoice("/auth/register", "Đang mở trang tạo tài khoản mới.");
       return;
     }
-    if (/^(lam moi hoi thoai|xoa lich su chat|bat dau lai tu dau)$/.test(norm)) {
+    if (/\b(lam\s+moi\s+hoi\s+thoai|xoa\s+lich\s+su(?:\s+chat|\s+giong\s+noi)?|tao\s+phien\s+moi|bat\s+dau\s+lai\s+tu\s+dau)\b|^phien moi$/.test(norm)) {
       requestUserConfirmation({
-        question: "Bạn muốn làm mới toàn bộ hội thoại tư vấn để bắt đầu tìm chuyến đi mới phải không? Nói Đồng ý hoặc Không nhé.",
+        question: "Bạn muốn làm mới toàn bộ hội thoại Trợ lý giọng nói để bắt đầu tìm chuyến đi mới phải không? Nói Đồng ý hoặc Không nhé.",
         onConfirm: () => {
-          window.bentoAiConcierge?.reset?.();
+          resetVoiceSession();
           sessionStorage.removeItem(PREV_ROOM_KEY);
           renderHints();
-          speak("Đã làm mới cuộc trò chuyện. Lần này bạn muốn tìm phòng nghỉ ở đâu và đi mấy người?");
+          speak("Đã làm mới phiên Trợ lý giọng nói. Lần này bạn muốn tìm phòng nghỉ ở đâu và đi mấy người?");
         }
       });
       return;
     }
 
-    // 14. Direct Room Selection & Proceed to Booking
-    const nthRoomMatch = replaceSpokenNumbersInText(norm).match(/\b(?:dat|chon|mo)\s+phong\s+(?:so|thu)\s+(\d{1,2})\b/);
+    // 14. Direct Room Selection (by index, by room code on HUD/page, or semantic "Book This Room")
+    const nthRoomMatch = replaceSpokenNumbersInText(norm).match(/\b(?:dat|chon|mo|lay)(?:\s+(?:cho|giup|ho)\s+(?:toi|minh|anh|chi|em))?(?:\s+cai|\s+can)?\s+phong\s+(?:so|thu)\s+(\d{1,2})\b/);
     if (nthRoomMatch) {
       const idx = Math.max(1, Number(nthRoomMatch[1])) - 1;
       const searchBookLinks = Array.from(document.querySelectorAll('main a[href^="/booking/rooms/"]:not([href*="/detail"])'));
@@ -4500,77 +7043,144 @@
       }
     }
 
-    if (/^(dat ngay|dat ngay phong nay|dat phong nay|chot phong nay|chon phong nay|chon dat phong nay|dat phong de xuat|chot phong|tien hanh dat phong|dat luon|ok dat phong nay)$/.test(norm)) {
-      if (pageKind === "room-detail") {
+    // Match booking by explicit room code ("đặt cho tôi phòng 105", "đặt căn BVT-V105", "đặt phòng DNS02")
+    if (/\b(dat|book|chot)\b/.test(norm) && !/\b(khong|ko|huy|phong\s+khac|doi\s+phong)\b/.test(norm) && !/\?$/.test(raw)) {
+      const curTop = getLatestVoiceRecommendedPayload()?.recommendations?.top_pick;
+      const topCodeClean = String(curTop?.soPhong || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const topCodeTailDigits = topCodeClean.match(/(\d{2,4})$/)?.[1] || "";
+      const normCompact = norm.replace(/[^a-z0-9\s]/g, " ");
+      if (
+        curTop?.id &&
+        ((topCodeClean.length >= 3 && norm.replace(/[^a-z0-9]/g, "").includes(topCodeClean)) ||
+          (topCodeTailDigits && new RegExp(`\\b(?:phong|can|villa|suite)\\s+${topCodeTailDigits}\\b`).test(normCompact)))
+      ) {
+        const aiBookHref = getVoicePrimaryBookHref();
+        if (aiBookHref) {
+          navigateWithVoice(aiBookHref, `Tuyệt vời! Mình đang mở biểu mẫu đặt ${curTop.loaiPhong || "phòng"} ${curTop.soPhong || ""} cho bạn ngay.`);
+          return;
+        }
+      }
+    }
+
+    const isOnCheckoutFlowStep = /^(booking-form|multi-form|customer-booking-edit|review|payment)$/.test(pageKind);
+    const hasActiveRecommendedRoom = Boolean(getVoicePrimaryBookHref()) || pageKind === "room-detail";
+    const isDirectBookNow = !isOnCheckoutFlowStep && (() => {
+      if (!norm || /\?$/.test(raw)) return false;
+      if (/\bđừng\b/iu.test(raw)) return false;
+      // Exclude negations, room-switching/comparison, service/tour add-ons, informational Q&A, new destination/guest/budget/date filters, or numbered options
+      if (
+        /\b(khong|ko|chua|huy|bo|dung\s+(?:dat|book|chot|lay|chon)|phong\s+khac|can\s+khac|cho\s+khac|doi\s+phong|re\s+hon|mem\s+hon|thap\s+hon|cao\s+cap\s+hon|xin\s+hon|dat\s+hon|so\s+sanh|chi\s+tiet|dia\s+chi|o\s+dau|bao\s+nhieu|may\s+gio|dich\s+vu|an\s+sang|buffet|dua\s+don|san\s+bay|spa|massage|tour|khuyen\s+mai|vi\s+sao|tai\s+sao|the\s+nao|la\s+gi|nhieu\s+phong|theo\s+doan)\b/.test(norm) ||
+        /\b(da\s+nang|vung\s+tau|phu\s+quoc|da\s+lat|nha\s+trang|hoi\s+an|ha\s+long|can\s+tho|ha\s+noi|sai\s+gon|ho\s+chi\s+minh|quy\s+nhon|hue|phan\s+thiet|mui\s+ne|sa\s+pa|con\s+dao|ho\s+tram|cat\s+ba)\b/.test(norm) ||
+        /\b(?:\d+|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s+(?:nguoi|khach|dem|ngay|trieu|cu|nghin|ngan)\b/.test(norm) ||
+        /\b(?:phong|phuong\s+an|lua\s+chon)\s+(?:so|thu)\s+(?:\d+|mot|hai|ba|bon|nam)\b/.test(norm) ||
+        Boolean(parseNaturalStayDates(raw, norm, ""))
+      ) {
+        return false;
+      }
+
+      if (
+        hasActiveRecommendedRoom &&
+        /\b(?:(?:chuyen\s+sang|sang|vao)\s+(?:buoc\s+)?dien\s+thong\s+tin|xac\s+nhan\s+giu\s+cho|tien\s+hanh\s+giu\s+cho)\b/.test(norm)
+      ) {
+        return true;
+      }
+
+      // Semantic check: Any booking verb ("đặt", "book", "chốt", "lấy", "chọn", "giữ chỗ", "thuê")
+      // combined with a demonstrative target ("phòng này", "cái phòng này", "căn này", "villa này", "phòng đó", "phòng gợi ý"...)
+      // OR an immediate execution cue ("ngay", "ngay lập tức", "luôn", "liền", "tiến hành", "mở form/biểu mẫu") — regardless of word order!
+      const hasBookVerb = /\b(dat|book|chot|lay|chon|giu\s*cho|giu|thue)\b/.test(norm);
+      const hasDemonstrativeRoomTarget =
+        /\b(?:(?:cai|can|chiec)\s+)?(?:phong|can|villa|biet\s+thu|resort|homestay|penthouse|cho)\s+(?:nay|do|day|vua\s+roi|vua\s+goi\s+y|goi\s+y|de\s+xuat|dang\s+xem|tren)\b/.test(norm) ||
+        /\b(?:cai|can)\s+(?:nay|do|day)\b/.test(norm);
+      const hasImmediateExecutionCue =
+        /\b(dat\s+ngay|dat\s+luon|chot\s+luon|chot\s+ngay|chot\s+don|chot\s+phong|ngay\s+lap\s+tuc|tien\s+hanh\s+dat|mo\s+(?:form|bieu\s+mau)\s+dat)\b/.test(norm) ||
+        (hasBookVerb && /\b(ngay|ngay\s+lap\s+tuc|luon|lien)\b/.test(norm));
+
+      if (hasBookVerb && (hasDemonstrativeRoomTarget || hasImmediateExecutionCue)) {
+        return true;
+      }
+
+      // When a recommended room is ALREADY active on screen/HUD, ANY natural booking confirmation
+      // ("đặt", "đặt đi", "đặt phòng", "tôi muốn đặt", "tôi muốn đặt phòng", "ưng ý rồi đặt cho tôi", "đúng rồi chốt đi", "lấy phòng")
+      // books that recommended room immediately instead of re-suggesting!
+      if (hasActiveRecommendedRoom) {
+        if (
+          /\b(dat|book|chot|giu\s+cho)\b/.test(norm) ||
+          /\b(?:lay|chon|thue)\s+(?:cai\s+|can\s+)?(?:phong|can|villa|resort|homestay|luon|ngay|di|nhe|nha)\b/.test(norm)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    })();
+
+    if (isDirectBookNow) {
+      const aiBookHref = getVoicePrimaryBookHref();
+      if (pageKind === "room-detail" && (!aiBookHref || window.location.pathname.startsWith(`${aiBookHref.split("?")[0]}/`))) {
         const quickForm = document.getElementById("roomQuickBookForm");
         const submitBtn = quickForm?.querySelector('button[type="submit"]:not(:disabled)');
         if (submitBtn && quickForm) {
-          flashElement(submitBtn);
-          navigating = true;
-          sessionStorage.setItem(ACTIVE_KEY, "1");
-          speak("Tuyệt vời! Mình chuyển sang bước điền thông tin người nhận phòng và sẽ hướng dẫn bạn từng ô nhé.", {
-            autoListen: false,
-            onDone: () => submitBtn.click()
-          });
+          submitFormWithVoice(
+            quickForm,
+            submitBtn,
+            "Tuyệt vời! Mình chuyển sang bước điền thông tin người nhận phòng ngay."
+          );
           return;
         }
       }
 
-      const aiBookHref = window.bentoAiConcierge?.getPrimaryBookHref?.();
       if (aiBookHref) {
-        navigateWithVoice(aiBookHref, "Tuyệt vời! Mình đang mở biểu mẫu đặt phòng với ngày ở và dịch vụ bạn đã chọn.");
+        navigateWithVoice(aiBookHref, "Đang mở biểu mẫu đặt phòng.");
         return;
       }
 
       const firstPageRoomLink = document.querySelector('main a[href^="/booking/rooms/"]:not([href*="/detail"])');
       if (firstPageRoomLink) {
         flashElement(firstPageRoomLink);
-        navigateWithVoice(firstPageRoomLink.getAttribute("href"), "Đang mở biểu mẫu đặt phòng đầu tiên trên danh sách cho bạn.");
+        navigateWithVoice(firstPageRoomLink.getAttribute("href"), "Đang mở biểu mẫu đặt phòng.");
         return;
       }
 
-      if (window.bentoAiConcierge?.ask) {
-        const featuredPayload = await window.bentoAiConcierge.ask("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
-        renderHints();
-        const summary = buildIntelligentAiSpeech(featuredPayload, raw, "toi muon dat phong", null);
-        speak(summary.spoken, { displayText: summary.display });
-        return;
-      }
+      const featuredPayload = await askVoiceConcierge("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
+      renderHints();
+      const summary = buildIntelligentAiSpeech(featuredPayload, raw, "toi muon dat phong", null);
+      speak(summary.spoken, { displayText: summary.display });
+      return;
     }
 
     // 15. Mid-Form Policy Q&A, Room Switch Pass-Through, & Guard on booking-form / multi-form
     if (pageKind === "booking-form" || pageKind === "multi-form") {
       const missing = getActiveFormMissingFields();
       const nextPromptTail = missing.length > 0
-        ? ` Hiện biểu mẫu còn cần ${missing[0].shortLabel}, bạn đọc tiếp để mình điền luôn nhé!`
-        : " Các ô bắt buộc đã đủ, bạn nói Tiếp tục để sang bước kiểm tra đơn nhé!";
+        ? ` Mời đọc tiếp ${missing[0].shortLabel}.`
+        : " Nói Tiếp tục nhé.";
 
       if (/\b(nhan phong may gio|check\s*in may gio|gio nhan phong|tra phong may gio|check\s*out may gio|gio tra phong|nhan phong som|tra phong muon|den khuya|11 gio dem|12 gio dem)\b/.test(norm)) {
-        speak(`Giờ nhận phòng tiêu chuẩn từ 14 giờ chiều, trả phòng trước 12 giờ trưa, và lễ tân trực 24 trên 7 nên bạn đến khuya vẫn được giữ phòng đảm bảo sau khi đặt cọc.${nextPromptTail}`);
+        speak(`Nhận phòng từ 14 giờ, trả trước 12 giờ trưa, lễ tân trực 24/7.${nextPromptTail}`);
         return;
       }
       if (/\b(thu cung|cho meo|mang cho|mang meo|mang pet)\b/.test(norm)) {
-        speak(`Đa số phòng khách sạn tiêu chuẩn hạn chế thú cưng để đảm bảo vệ sinh chung; nếu đi cùng chó mèo bạn nên chọn Homestay hoặc Villa riêng và nhắn CSKH xác nhận trước nhé.${nextPromptTail}`);
+        speak(`Phòng tiêu chuẩn hạn chế thú cưng; bạn nên chọn Homestay hoặc Villa riêng.${nextPromptTail}`);
         return;
       }
       if (/\b(hut thuoc|thuoc la|vape)\b/.test(norm)) {
-        speak(`Không gian kín trong phòng ngủ áp dụng quy định không hút thuốc; quý khách có thể sử dụng khu vực ngoài trời hoặc ban công thoáng theo hướng dẫn lễ tân.${nextPromptTail}`);
+        speak(`Trong phòng không hút thuốc; có khu vực ban công hoặc ngoài trời.${nextPromptTail}`);
         return;
       }
       if (/\b(hoa don do|vat\b|xuat hoa don|hoa don cong ty|ma so thue)\b/.test(norm)) {
-        speak(`Hệ thống cấp ngay phiếu xác nhận điện tử sau khi đặt cọc và hỗ trợ xuất hóa đơn VAT công ty tại quầy lễ tân khi bạn cung cấp mã số thuế lúc trả phòng.${nextPromptTail}`);
+        speak(`Hỗ trợ xuất hóa đơn VAT tại lễ tân khi trả phòng.${nextPromptTail}`);
         return;
       }
       if (/\b(dat ho|dat gium|dat dum|dien ten ai|nguoi dat khac nguoi o)\b/.test(norm)) {
-        speak(`Nếu đặt hộ người thân, bạn hãy điền Họ tên, Số điện thoại và Căn cước của người trực tiếp đến nhận phòng, còn ô Email có thể điền của bạn để nhận phiếu xác nhận.${nextPromptTail}`);
+        speak(`Điền tên và SĐT người nhận phòng, Email của bạn nhận phiếu.${nextPromptTail}`);
         return;
       }
       if (/\b(phu thu tre em|ngu chung|ke them giuong|noi em be)\b/.test(norm)) {
-        speak(`Trẻ nhỏ ngủ chung giường với bố mẹ được hỗ trợ theo sức chứa phòng; nếu cần rộng rãi hơn bạn có thể chọn thêm dịch vụ Giường phụ ngay bên dưới biểu mẫu.${nextPromptTail}`);
+        speak(`Trẻ nhỏ ngủ chung theo sức chứa phòng, hoặc chọn thêm Giường phụ.${nextPromptTail}`);
         return;
       }
       if (/\b(chinh sach huy|huy phong|hoan coc|hoan tien|mat coc|dat coc bao nhieu|coc may phan tram|coc bao nhieu|thanh toan nhu the nao|thanh toan sao|het 10 phut|chuyen khoan nham)\b/.test(norm)) {
-        speak(`Đơn đặt phòng giữ chỗ độc quyền 10 phút bằng đặt cọc 50 phần trăm qua mã VietQR tự động, 50 phần trăm còn lại thanh toán khi trả phòng. Nếu thay đổi kế hoạch trước ngày nhận phòng hoặc cần đối soát chuyển khoản, hệ thống hỗ trợ trực tuyến minh bạch trong mục Đơn đã đặt.${nextPromptTail}`);
+        speak(`Cọc trước 50 phần trăm qua VietQR giữ chỗ 10 phút, phần còn lại trả khi trả phòng.${nextPromptTail}`);
         return;
       }
       if (tryAnswerGranularFieldQuestion(raw, norm, pageKind, nextPromptTail)) {
@@ -4578,27 +7188,48 @@
       }
 
       const wantsSwitchRoomOrSearch = /\b(doi sang phong|tim phong khac|chon phong khac|doi dia diem|tim phong o|chuyen sang o|tim resort|tim villa|tim homestay|tim khach san|phong re hon|phong rong hon|phong cao cap hon)\b/.test(norm);
-      if (!wantsSwitchRoomOrSearch && missing.length > 0) {
-        expectedSlot = missing[0].key;
-        flashElement(missing[0].el);
+      if (!wantsSwitchRoomOrSearch) {
+        if (missing.length > 0) {
+          expectedSlot = missing[0].key;
+          flashElement(missing[0].el);
+          speak(
+            `Chưa nghe rõ. ${missing[0].prompt}`,
+            {
+              displayText: `Chưa nhận diện được thông tin · Đang cần: ${missing[0].shortLabel} (hoặc nói “Điền thông tin mẫu”).`
+            }
+          );
+          return;
+        }
+        const formAlert = document.querySelector(".book-alert, .online-alert")?.textContent?.trim() || "";
+        if (formAlert) {
+          speak(
+            "Vui lòng kiểm tra lại thông tin trên biểu mẫu nhé.",
+            {
+              displayText: `Biểu mẫu cần chỉnh thông tin: ${formAlert}`
+            }
+          );
+          return;
+        }
         speak(
-          `Mình chưa nghe rõ thông tin vừa rồi. Hiện biểu mẫu đang cần ${missing[0].label}, bạn đọc lại chậm rãi từng cụm hoặc nói Điền thông tin mẫu giúp mình nhé!`
+          "Thông tin đã đủ. Nói Tiếp tục để kiểm tra tiền nhé.",
+          {
+            displayText: "Biểu mẫu đã đủ thông tin · Đọc mục cần sửa, nói “Có dịch vụ gì?” hoặc “Tiếp tục”."
+          }
         );
         return;
       }
     }
 
-    // 16. Conversational AI Search / Refinement / Price Comparison / Destination Switch
-    if (window.bentoAiConcierge?.ask) {
+    // 16. Conversational AI Search / Refinement / Price Comparison / Destination Switch (stored EXCLUSIVELY inside Trợ lý giọng nói!)
+    {
       if (isMinimized) setMinimized(false);
       const prevRoom = inspectCurrentRoomContext() || readPrevRoomSnapshot();
       const isBroadBookingIntent = /^(toi |minh |em |anh |chi )?(muon |can |cho )?(dat phong|tim phong|book phong|dat cho|tim khach san|goi y phong|chon phong|tu van dat phong|tu van|chua biet o dau|chua biet di dau)( thoi| giup toi| giup minh| nhe| nha| di| voi)?$/.test(norm);
 
-      // If user says bare "thấp hơn" / "rẻ hơn" / "cao cấp hơn" on a room detail or search page before any chat history exists, seed context from the visible room/URL!
       let queryToSend = raw;
-      const hasChatHistory = Boolean(window.bentoAiConcierge.getLatestRecommendedPayload?.() || window.bentoAiConcierge.getLatestPayload?.());
+      const hasVoiceHistory = Boolean(getLatestVoiceRecommendedPayload() || getLatestVoicePayload());
       const isBarePriceCompare = /^(tim\s+(?:phong\s+)?)?(?:gia\s+)?(thap hon|re hon|mem hon|tiet kiem hon|cao cap hon|xin hon)(\s+(?:nua|nhe|nha|di))?$/.test(norm);
-      if (!hasChatHistory && isBarePriceCompare && prevRoom?.gia) {
+      if (!hasVoiceHistory && isBarePriceCompare && prevRoom?.gia) {
         const urlParams = new URLSearchParams(window.location.search);
         const citySeed = urlParams.get("hotel_city") || prevRoom.tinhThanh || "";
         const wantHigher = /cao cap|xin/.test(norm);
@@ -4607,11 +7238,11 @@
           : `Tìm phòng${citySeed ? ` ở ${citySeed}` : ""} giá rẻ hơn dưới ${Math.max(1000, prevRoom.gia - 1000)} đồng`;
       }
 
-      let payload = await window.bentoAiConcierge.ask(queryToSend);
+      let payload = await askVoiceConcierge(queryToSend);
       if (myTurn !== commandTurnSeq || !isActive || navigating) return;
 
       if (isBroadBookingIntent && !payload?.recommendations?.top_pick) {
-        const featuredPayload = await window.bentoAiConcierge.ask("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
+        const featuredPayload = await askVoiceConcierge("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
         if (myTurn !== commandTurnSeq || !isActive || navigating) return;
         if (featuredPayload?.recommendations?.top_pick) {
           payload = featuredPayload;
@@ -4622,7 +7253,7 @@
           const spokenPrice = formatSpokenVnd(top.gia);
           renderHints();
           speak(
-            `Mình gợi ý mở đầu ${roomName} tại ${hotel} (Đà Nẵng), giá ${spokenPrice} một đêm. Bạn muốn đi khu vực nào và mấy người để mình lọc chuẩn nhất?`,
+            `Gợi ý ${roomName} tại ${hotel}, ${spokenPrice} một đêm. Bạn muốn đi đâu và mấy người?`,
             {
               displayText: `Gợi ý mở đầu: ${roomName} · ${hotel} (${Number(top.gia || 0).toLocaleString("vi-VN")} đ/đêm). Hãy nói Điểm đến, Số người, Ngày ở hoặc “Giới thiệu chi tiết phòng”.`
             }
@@ -4632,22 +7263,37 @@
       }
 
       renderHints();
-      // Express One-Shot Booking: if user explicitly said "đặt luôn phòng ... ở ..." / "mở form đặt luôn ...", jump straight to booking form!
-      const isExpressBookWithCriteria = /\b(dat luon|mo form dat|tien hanh dat luon|chot luon)\b/.test(norm) && payload?.recommendations?.top_pick;
+      const hasExplicitBookSpecificRoomCode =
+        /\b(dat|book|chot)\b/.test(norm) &&
+        /\b(?:phong|can|villa|suite)\s+[a-z0-9-]*\d{2,4}\b/.test(norm.replace(/[^a-z0-9\s-]/g, " "));
+      const isExpressBookWithCriteria =
+        (/\b(dat\s+luon|dat\s+ngay|ngay\s+lap\s+tuc|mo\s+(?:form|bieu\s+mau)\s+dat|tien\s+hanh\s+dat|chot\s+luon|chot\s+ngay|chot\s+don|chot\s+phong|(?:roi|va)\s+dat(?:\s+(?:phong|luon|ngay))?|dat\s+(?:phong\s+)?(?:cho|giup|ho)\s+(?:toi|minh|anh|chi|em)|chot\s+(?:cho|giup)\s+(?:toi|minh|anh|chi|em))\b/.test(
+          norm
+        ) ||
+          hasExplicitBookSpecificRoomCode) &&
+        !/\bđừng\b/iu.test(raw) &&
+        !/\b(khong|ko|chua|huy|dung\s+(?:dat|book|chot))\b/.test(norm) &&
+        payload?.recommendations?.top_pick;
       if (isExpressBookWithCriteria) {
-        const directHref = window.bentoAiConcierge.getPrimaryBookHref?.();
+        const directHref = getVoicePrimaryBookHref();
         if (directHref) {
           const top = payload.recommendations.top_pick;
           const hotel = String(top.khachSanDisplay || top.khachSan || "khách sạn").replace(/^Bento Demo\s+/i, "");
           navigateWithVoice(
             directHref,
-            `Đã tìm được ${top.loaiPhong || "phòng"} ${top.soPhong || ""} tại ${hotel} giá ${formatSpokenVnd(top.gia)} một đêm và chuyển thẳng sang biểu mẫu đặt phòng cho bạn!`
+            `Đã chọn ${top.loaiPhong || "phòng"} ${top.soPhong || ""}, đang mở biểu mẫu đặt phòng.`
           );
           return;
         }
       }
 
       const summary = buildIntelligentAiSpeech(payload, raw, norm, prevRoom);
+      // Update spokenSummary in Voice History so the live log inside Voice HUD matches the concise concierge speech
+      const curVoiceItems = readVoiceHistory();
+      if (curVoiceItems.length && curVoiceItems[curVoiceItems.length - 1]?.role === "assistant") {
+        curVoiceItems[curVoiceItems.length - 1].spokenSummary = summary.display || summary.spoken;
+        writeVoiceHistory(curVoiceItems);
+      }
       speak(summary.spoken, { displayText: summary.display });
       return;
     }
@@ -4664,18 +7310,18 @@
         expectedSlot = missing[0].key;
         flashElement(missing[0].el);
         return {
-          spoken: `Bạn ơi, hiện biểu mẫu còn thiếu ${missing[0].shortLabel}. Bạn có thể đọc lên để mình điền giúp, tự gõ vào màn hình, hoặc nói Điền thông tin mẫu nhé.`,
+          spoken: `Đang chờ ${missing[0].shortLabel}, mời bạn đọc tiếp nhé.`,
           display: `Đang chờ bổ sung ${missing[0].shortLabel} · Bạn có thể đọc giọng nói hoặc tự gõ bàn phím.`
         };
       }
       return {
-        spoken: "Thông tin trên biểu mẫu đã đầy đủ rồi. Bạn muốn hỏi thêm dịch vụ đi kèm, hay nói Tiếp tục để sang bước kiểm tra tổng tiền nhé?",
+        spoken: "Đã đủ thông tin, bạn nói Tiếp tục nhé.",
         display: "Biểu mẫu đã đủ thông tin · Nói “Có dịch vụ gì?” hoặc “Tiếp tục xem tổng tiền”."
       };
     }
     if (kind === "review") {
       return {
-        spoken: "Bạn đã kiểm tra xong bảng tổng tiền chưa? Nếu thông tin đã đúng, bạn nói Lấy mã QR để giữ phòng, hoặc nói Sửa thông tin nếu muốn thay đổi nhé.",
+        spoken: "Bạn nói Lấy mã QR để thanh toán cọc nhé.",
         display: "Đang chờ xác nhận đơn · Nói “Lấy mã QR” hoặc “Đổi số điện thoại / Sửa thông tin”."
       };
     }
@@ -4683,30 +7329,30 @@
       const isPaid = document.getElementById("paySuccess")?.classList.contains("is-show");
       if (isPaid) {
         return {
-          spoken: "Đơn đặt phòng của bạn đã hoàn tất đặt cọc! Bạn có muốn mình mở phiếu xác nhận hóa đơn cho bạn lưu lại không?",
+          spoken: "Đã đặt phòng xong! Nói Xem hóa đơn nhé.",
           display: "Đã đặt phòng thành công · Nói “Xem hóa đơn” để mở phiếu xác nhận."
         };
       }
       return {
-        spoken: "Mã VietQR vẫn đang giữ phòng cho bạn. Bạn có cần mình đọc lại số tiền chuyển khoản, hay muốn đổi số điện thoại người nhận không?",
+        spoken: "Mã QR vẫn còn hiệu lực, mời bạn quét mã nhé.",
         display: "Đang giữ phòng chờ quét QR · Nói “Đọc thông tin chuyển khoản” hoặc “Đổi số điện thoại”."
       };
     }
     if (kind === "room-detail") {
       return {
-        spoken: "Bạn có muốn nghe mình giới thiệu chi tiết tiện nghi phòng này, tìm phòng giá thấp hơn, hay chọn đặt phòng này luôn không?",
+        spoken: "Bạn muốn đặt phòng này hay xem phòng khác?",
         display: "Nói “Giới thiệu chi tiết phòng”, “Tìm phòng giá thấp hơn” hoặc “Chọn đặt phòng này”."
       };
     }
-    const latest = window.bentoAiConcierge?.getLatestRecommendedPayload?.() || window.bentoAiConcierge?.getLatestPayload?.();
+    const latest = getLatestVoiceRecommendedPayload() || getLatestVoicePayload();
     if (latest?.recommendations?.top_pick) {
       return {
-        spoken: "Bạn thấy phương án phòng mình vừa gợi ý thế nào? Bạn có thể nói Giới thiệu chi tiết phòng, Hỏi lý do đề xuất, Tìm giá thấp hơn, hoặc nói Đặt ngay nhé.",
+        spoken: "Bạn muốn đặt ngay phòng này hay tìm phòng khác?",
         display: "Nói “Giới thiệu chi tiết”, “Vì sao đề xuất?”, “Giá thấp hơn” hoặc “Đặt ngay”."
       };
     }
     return {
-      spoken: "Bạn đang phân vân chưa biết chọn phòng ở đâu phải không? Bạn chỉ cần nói thích đi biển Đà Nẵng, Vũng Tàu hay đi nghỉ mát Đà Lạt và đi mấy người, mình sẽ chọn sẵn phòng tốt nhất cho bạn nhé!",
+      spoken: "Bạn muốn tìm phòng ở đâu và mấy người?",
       display: "Gợi ý nhanh: Nói “Tìm phòng biển Đà Nẵng 2 người” hoặc “Tôi muốn đặt phòng”."
     };
   }
@@ -4722,40 +7368,21 @@
   }
 
   function computeNaturalPauseDelayMs(fullText, normFull, allFinal) {
-    const isStopOnly =
-      /^(dung|dung lai|dung doc|dung noi|ngung|ngung lai|ngung doc|ngung noi|im|im di|thoi|thoi dung|tat mic|tat micro|tam dung|tat giong noi|tat tro ly|stop)$/.test(
-        normFull
-      );
-    if (isStopOnly) return 900;
-    // While Chrome is still actively streaming interim results, NEVER cut off the speaker early!
-    if (!allFinal) return 4200;
-
-    const hasDanglingConnector =
-      /\b(o|tai|(?:muon|dinh|can|tinh|sap)\s+di|den|tu|ngay|mung|thang|nam|cho|len|xuong|thanh|sang|la|vi la|y|y la|y minh|y toi|con|duoi|tren|tam|khoang|gia|them|xoa|bo|kem|voi|va|hoac|nhung|ma|a|a nham|a quen|o nham|sua lai|chinh lai|doi|doi sang|doi thanh|chon|lay|dat|phong|ma|so|phuong an|lua chon|cai|thu|villa|suite|ship|suyt|deluxe|resort|khach san|sdt|dien thoai|can cuoc|cccd|email|mail|ten|ho ten|loai|view|huong|bvt|bdn|bhcm|bhn|bkh|bkg|bld)\s*$/.test(
-        normFull
-      ) ||
-      /\b(?:bvt|bdn|bhcm|bhn|bkh|bkg|bld|[rvph])[-.\s]*\d{0,3}$/i.test(normFull) ||
-      /\d{1,2}\s*$/.test(normFull);
-    const isDictatingContactOrMultiDigits =
-      /\d{3,}/.test(fullText) ||
-      /\b(so dien thoai|dien thoai|sdt|can cuoc|cccd|cmnd|email|mail|a cong)\b/.test(normFull) ||
-      expectedSlot === "sdt" ||
-      expectedSlot === "cccd" ||
-      expectedSlot === "email";
-    if (hasDanglingConnector || isDictatingContactOrMultiDigits) return 3800;
-    return 2650;
+    if (allFinal && isVoiceStopCloseCommand(fullText, normFull)) return 650;
+    if (!allFinal) {
+      // On real browsers, Chrome continuous SpeechRecognition often leaves isFinal=false for 6-8s after the user stops speaking!
+      // While the user IS speaking, onresult fires every ~200-400ms and resets this timer; 2.2s of zero new words means they finished!
+      return isTestSpeechMockActive() ? INTERIM_STREAM_SAFETY_MS : 2200;
+    }
+    return 1350;
   }
 
-  function finalizeAccumulatedUtterance() {
-    utteranceSettleTimer = 0;
+  function commitFinalizedUtterance() {
+    window.clearTimeout(flushFallbackTimer);
+    flushFallbackTimer = 0;
+    isFlushingFinalTurn = false;
     if (!isActive || navigating) {
       clearPendingSpeechBuffer();
-      return;
-    }
-    const elapsedSinceLastSpeech = Date.now() - lastSpeechEventAt;
-    if (lastSpeechEventAt > 0 && elapsedSinceLastSpeech < activeRequiredSilenceMs - 100) {
-      const remaining = Math.max(300, activeRequiredSilenceMs - elapsedSinceLastSpeech);
-      utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, remaining);
       return;
     }
     const clean = getFullAccumulatedSpeech();
@@ -4770,47 +7397,105 @@
     stopRecognition();
     idleNoSpeechCount = 0;
     idleCheckInDoneForTurn = false;
-    if (
-      /^(dung|dung lai|dung doc|dung noi|ngung|ngung lai|ngung doc|ngung noi|im|im di|thoi|thoi dung|tat mic|tat micro|tam dung|nghi|nghi di|khoan|stop)(\s+(di|nhe|nha|luon))?$/.test(
-        normClean
-      )
-    ) {
-      cancelAllSpeech();
-      stopAudioMeter();
-      setState("paused", "ĐÃ DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
-      showTranscript(
-        "Đã dừng micro theo yêu cầu của bạn.",
-        "Micro đang tắt hoàn toàn. Khi nào cần nói tiếp, bạn bấm quả cầu Trợ lý hoặc nhấn phím Space nhé."
-      );
+    if (isVoiceStopCloseCommand(clean, normClean)) {
+      deactivateAssistant(false);
       return;
     }
     handleVoiceCommand(clean);
   }
 
+  function finalizeAccumulatedUtterance(forceImmediate = false) {
+    window.clearTimeout(utteranceSettleTimer);
+    utteranceSettleTimer = 0;
+    if (!isActive || navigating) {
+      clearPendingSpeechBuffer();
+      return;
+    }
+    if (!forceImmediate) {
+      const elapsedSinceLastSpeech = Date.now() - lastSpeechEventAt;
+      if (lastSpeechEventAt > 0 && elapsedSinceLastSpeech < activeRequiredSilenceMs - 100) {
+        const remaining = Math.max(300, activeRequiredSilenceMs - elapsedSinceLastSpeech);
+        utteranceSettleTimer = window.setTimeout(() => finalizeAccumulatedUtterance(false), remaining);
+        return;
+      }
+    }
+    // Flush any pending words still inside Chrome's SpeechRecognition decoder via `.stop()` (NEVER `.abort()`!)
+    if (recognition && !isFlushingFinalTurn) {
+      isFlushingFinalTurn = true;
+      window.clearTimeout(flushFallbackTimer);
+      flushFallbackTimer = window.setTimeout(() => {
+        commitFinalizedUtterance();
+      }, 420);
+      try {
+        recognition.stop();
+        return;
+      } catch {
+        window.clearTimeout(flushFallbackTimer);
+        flushFallbackTimer = 0;
+        isFlushingFinalTurn = false;
+      }
+    }
+    commitFinalizedUtterance();
+  }
+
+  function ensureListenWatchdog() {
+    // Intentionally disabled: 950ms polling raced with native Chromium SpeechRecognition session transitions;
+    // `rec.onend` handles continuous session rotation cleanly without interrupting active audio streams.
+  }
+
+  function clearListenWatchdog() {
+    if (listenWatchdogTimer) {
+      window.clearInterval(listenWatchdogTimer);
+      listenWatchdogTimer = 0;
+    }
+  }
+
   function startListening(listenOpts = {}) {
     if (!isActive || navigating) return;
+    if (useHardwareNeuralStt()) {
+      void startHardwareListening(listenOpts);
+      return;
+    }
+    if (listenOpts.fromUserGesture) {
+      pageHasUserGesture = true;
+      micBlockedUntilGesture = false;
+      transientMicErrorRetries = 0;
+    } else if (micBlockedUntilGesture) {
+      return;
+    }
     const preservePending = Boolean(listenOpts.preservePending);
     const waitRetry = Number(listenOpts.waitRetry || 0);
     // Never open SpeechRecognition while TTS is actively presenting
     if (state === "speaking") {
       return;
     }
-    if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
-      if (waitRetry < 6) {
+    if (!listenOpts.fromUserGesture && window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+      if (waitRetry < 4) {
         try { window.speechSynthesis.cancel(); } catch {}
-        restartTimer = window.setTimeout(() => startListening({ ...listenOpts, waitRetry: waitRetry + 1 }), 180);
+        restartTimer = window.setTimeout(() => {
+          restartTimer = 0;
+          startListening({ ...listenOpts, waitRetry: waitRetry + 1 });
+        }, 120);
         return;
       }
       try { window.speechSynthesis.cancel(); } catch {}
+    } else if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+      try { window.speechSynthesis.cancel(); } catch {}
     }
     if (!SpeechRecognition) {
-      setState("paused", "TRÌNH DUYỆT CHƯA HỖ TRỢ NHẬN GIỌNG NÓI");
+      setState("thinking", "TRÌNH DUYỆT CHƯA HỖ TRỢ NHẬN GIỌNG NÓI");
       showTranscript("Trình duyệt hiện tại chưa hỗ trợ Web Speech API. Bạn vui lòng mở bằng Google Chrome hoặc Microsoft Edge nhé.");
       return;
     }
 
     window.bentoAiConcierge?.stopDrawerMic?.();
+    // Ensure zero getUserMedia AudioContext contention while native streaming SpeechRecognition runs!
+    releaseHardwareMicNodes();
     stopRecognition({ preservePending });
+    setState("listening", "● ĐANG NGHE BẠN");
+    if (!preservePending) {
+      setUserVoiceTranscript("", "waiting");
+    }
     attachAudioMeter();
 
     const rec = new SpeechRecognition();
@@ -4824,55 +7509,101 @@
 
     rec.onstart = () => {
       if (recognition !== rec) return;
-      if (state === "speaking") {
+      speechRecUnlockedOnPage = true;
+      window.clearTimeout(startAckTimer);
+      startAckTimer = 0;
+      if (state === "speaking" || state === "paused") {
         try { rec.abort(); } catch {}
         return;
       }
-      setState("listening", "TRỢ LÝ ĐẶT PHÒNG · MỜI BẠN NÓI");
-      // Recycle recognition ONLY when completely idle (never cut off an active or paused speaker!)
+      transientMicErrorRetries = 0;
+      sendVoiceDiag("rec_onstart");
+      setState("listening", "● ĐANG NGHE BẠN");
+      if (!preservePending && !gotAnySpeechInThisSession && !getFullAccumulatedSpeech()) {
+        setUserVoiceTranscript("", "waiting");
+      }
       maxListenTimer = window.setTimeout(() => {
         if (recognition === rec && !gotAnySpeechInThisSession && pendingSpeechChunks.length === 0 && !currentLiveChunk) {
           if (state !== "speaking") idleNoSpeechCount += 1;
           try { rec.stop(); } catch {}
         }
-      }, 15000);
+      }, 30000);
+    };
+
+    rec.onaudiostart = () => {
+      if (recognition !== rec || state === "speaking" || state === "paused") return;
+      speechRecUnlockedOnPage = true;
+      sendVoiceDiag("rec_onaudiostart");
+      setState("listening", "● ĐANG NGHE BẠN");
+    };
+
+    rec.onsoundstart = () => {
+      if (recognition !== rec || state === "speaking" || state === "paused") return;
+      liveSoundDetected = true;
+    };
+
+    rec.onsoundend = () => {
+      liveSoundDetected = false;
     };
 
     rec.onspeechstart = () => {
-      if (recognition !== rec || state === "speaking") return;
-      // User just started vocalizing again during a thinking pause -> extend settle timer so we never cut them off!
-      if (pendingSpeechChunks.length > 0 || currentLiveChunk) {
-        lastSpeechEventAt = Date.now();
-        activeRequiredSilenceMs = Math.max(activeRequiredSilenceMs, 2200);
+      if (recognition !== rec || state === "speaking" || state === "paused") return;
+      liveSoundDetected = true;
+      lastSpeechEventAt = Date.now();
+      sendVoiceDiag("rec_onspeechstart");
+      // Whenever voice resumes during a pause window, reset the full silence patience so user is NEVER cut off mid-sentence!
+      if ((pendingSpeechChunks.length > 0 || currentLiveChunk) && !isFlushingFinalTurn) {
         window.clearTimeout(utteranceSettleTimer);
-        utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, activeRequiredSilenceMs);
+        utteranceSettleTimer = window.setTimeout(
+          () => finalizeAccumulatedUtterance(false),
+          Math.max(USER_SILENCE_CONFIRM_MS, activeRequiredSilenceMs)
+        );
       }
     };
 
     rec.onresult = (event) => {
       if (recognition !== rec) return;
+      transientMicErrorRetries = 0;
+      liveSoundDetected = true;
       const results = Array.from(event.results || []);
-      const chunkText = results.map((r) => r[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
-      if (!chunkText) return;
-      const normChunk = normalizeVi(chunkText);
       const currentlySpeaking = state === "speaking";
 
       if (currentlySpeaking) {
-        // Require verified spoken Vietnamese words (never interrupt on ambient noise, coughs, or echo!)
-        if (!isGenuineHumanSpeechBargeIn(chunkText, normChunk, results)) {
-          return;
+        const rawAll = results.map((r) => r[0]?.transcript || "").join(" ").replace(/\s+/g, " ").trim();
+        if (!rawAll) return;
+        const verified = extractVerifiedHandsFreeBargeIn(rawAll, normalizeVi(rawAll));
+        if (!verified) return;
+        triggerHandsFreeBargeIn(verified.cleanText || "");
+        if (!verified.cleanText) return;
+      }
+
+      const cleanedParts = [];
+      let allActiveFinal = true;
+      for (let i = 0; i < results.length; i += 1) {
+        const segRaw = String(results[i]?.[0]?.transcript || "").trim();
+        if (!segRaw) continue;
+        // SpeechRecognition is strictly OFF during TTS + 420ms speaker drain, so 100% of words captured in listening state are the user's real voice!
+        // Only filter verbatim assistant self-greeting phrases if any room reverb leaked.
+        if (ASSISTANT_SELF_PHRASE_PATTERNS.some((re) => re.test(normalizeVi(segRaw)))) {
+          continue;
         }
-        triggerHandsFreeBargeIn(chunkText);
-      } else if (isLikelySpeakerEcho(normChunk, false)) {
-        currentLiveChunk = "";
+        if (!results[i]?.isFinal) allActiveFinal = false;
+        cleanedParts.push(segRaw);
+      }
+
+      const chunkText = cleanedParts.join(" ").replace(/\s+/g, " ").trim();
+      if (!chunkText) {
         return;
       }
 
-      // Never allow idle recycle timer to interrupt once user has begun speaking
       window.clearTimeout(maxListenTimer);
       maxListenTimer = 0;
 
+      if (!gotAnySpeechInThisSession) {
+        sendVoiceDiag("rec_first_result", chunkText.slice(0, 50));
+      }
       currentLiveChunk = chunkText;
+      hasUnfinalizedInterimSpeech = !allActiveFinal;
       gotAnySpeechInThisSession = true;
       lastSpeechEventAt = Date.now();
       idleNoSpeechCount = 0;
@@ -4880,88 +7611,129 @@
 
       const combinedDisplay = getFullAccumulatedSpeech();
       const normCombined = normalizeVi(combinedDisplay);
-      const allFinal = results.every((r) => r.isFinal);
-      showTranscript(
-        `“${combinedDisplay}”`,
-        "Bạn cứ nói tiếp thoải mái — khi bạn ngừng nói một nhịp mình mới phản hồi."
-      );
+      if (allActiveFinal && isVoiceStopCloseCommand(combinedDisplay, normCombined)) {
+        setUserVoiceTranscript(combinedDisplay, "final");
+        deactivateAssistant(false);
+        return;
+      }
+      setUserVoiceTranscript(combinedDisplay, "live");
+      syncFocusActionButton();
 
-      activeRequiredSilenceMs = computeNaturalPauseDelayMs(combinedDisplay, normCombined, allFinal);
+      if (isFlushingFinalTurn) {
+        return;
+      }
+
+      activeRequiredSilenceMs = computeNaturalPauseDelayMs(combinedDisplay, normCombined, allActiveFinal);
       window.clearTimeout(utteranceSettleTimer);
-      utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, activeRequiredSilenceMs);
+      utteranceSettleTimer = window.setTimeout(() => finalizeAccumulatedUtterance(false), activeRequiredSilenceMs);
     };
 
     rec.onerror = (event) => {
       if (recognition !== rec) return;
+      sendVoiceDiag("rec_onerror", event.error || "");
       if (event.error === "no-speech") {
         if (pendingSpeechChunks.length === 0 && !currentLiveChunk) {
           idleNoSpeechCount += 1;
+          // Self-Healing Hardware Fallback: if the user explicitly clicked "Tạm dừng · Để nói" / "Bấm để nói" (or 2 consecutive no-speech timeouts occur)
+          // and Chrome's cloud SpeechRecognition failed to deliver audio, switch directly to getUserMedia + local Metal GPU Whisper (/api/ai/stt)!
+          if (
+            !isTestSpeechMockActive() &&
+            (userFocusedMicManually || idleNoSpeechCount >= 2) &&
+            navigator.mediaDevices &&
+            typeof navigator.mediaDevices.getUserMedia === "function"
+          ) {
+            sendVoiceDiag("rec_nospeech_auto_hw_whisper", userFocusedMicManually ? "manual" : "idle2");
+            hwNeuralFallbackForced = true;
+            recognition = null;
+            void startHardwareListening({ fromUserGesture: userFocusedMicManually });
+            return;
+          }
         }
         return;
       }
-      if (event.error === "aborted") return;
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        clearPendingSpeechBuffer();
-        stopAudioMeter();
-        setState("paused", "CHẠM QUẢ CẦU ĐỂ CẤP QUYỀN MICRO");
-        if (subEl) {
-          subEl.textContent = "Hãy cho phép quyền Micro trên trình duyệt Chrome rồi bấm quả cầu Trợ lý đặt phòng để nói tiếp.";
-          subEl.hidden = false;
-        }
+      if (event.error === "aborted") {
         return;
       }
+      // If browser cloud SpeechRecognition is unreachable or blocked by browser vendor (e.g. Brave/Safari/offline),
+      // seamlessly switch to direct getUserMedia + local Apple Metal GPU Whisper (/api/ai/stt)!
+      if (
+        (event.error === "network" || event.error === "service-not-allowed" || event.error === "language-not-supported") &&
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === "function"
+      ) {
+        sendVoiceDiag("rec_fallback_to_hw_whisper", event.error);
+        hwNeuralFallbackForced = true;
+        recognition = null;
+        void startHardwareListening({ fromUserGesture: userFocusedMicManually });
+        return;
+      }
+      if (handleFatalMicError(event.error)) return;
       if (pendingSpeechChunks.length > 0 || currentLiveChunk) {
         return;
       }
-      stopAudioMeter();
-      setState("paused", "BẤM QUẢ CẦU ĐỂ TIẾP TỤC NÓI");
+      if (isActive && state !== "paused" && !navigating) {
+        window.clearTimeout(restartTimer);
+        restartTimer = window.setTimeout(() => {
+          restartTimer = 0;
+          if (isActive && state !== "speaking" && state !== "paused" && !navigating) startListening({ preservePending: true });
+        }, 260);
+      }
     };
 
     rec.onend = () => {
       window.clearTimeout(maxListenTimer);
       if (recognition !== rec) return;
       recognition = null;
+      hasUnfinalizedInterimSpeech = false;
 
       if (currentLiveChunk.trim()) {
         pendingSpeechChunks.push(currentLiveChunk.trim());
         currentLiveChunk = "";
       }
 
+      if (isFlushingFinalTurn) {
+        commitFinalizedUtterance();
+        return;
+      }
+
       // If user already spoke and we are still inside the post-speech pause window,
-      // DO NOT cut them off immediately! Keep listening seamlessly until the full silence pause elapses.
+      // DO NOT cut them off immediately! Reopen SpeechRecognition seamlessly until the full silence pause elapses.
       if (pendingSpeechChunks.length > 0 && isActive && !navigating) {
+        activeRequiredSilenceMs = USER_SILENCE_CONFIRM_MS;
         const elapsed = Date.now() - lastSpeechEventAt;
         const remaining = activeRequiredSilenceMs - elapsed;
         if (remaining > 180) {
           window.clearTimeout(utteranceSettleTimer);
-          utteranceSettleTimer = window.setTimeout(finalizeAccumulatedUtterance, remaining);
-          restartTimer = window.setTimeout(() => {
-            if (isActive && !navigating && pendingSpeechChunks.length > 0) {
-              startListening({ preservePending: true });
-            }
-          }, 80);
+          utteranceSettleTimer = window.setTimeout(() => finalizeAccumulatedUtterance(false), remaining);
+          startSilenceCountdownTicker();
+          window.clearTimeout(restartTimer);
+          if (isActive && state === "listening" && !navigating) {
+            startListening({ preservePending: true });
+          }
           return;
         }
-        finalizeAccumulatedUtterance();
+        commitFinalizedUtterance();
         return;
       }
 
-      if (state === "speaking") {
+      if (state === "speaking" || state === "paused" || conciergeRequestInFlight || micBlockedUntilGesture) {
         return;
       }
 
-      if (isActive && state === "listening" && !navigating) {
+      if (isActive && !navigating) {
         const recentlyTyped = Date.now() - lastTypingAt < 8000;
         const holdingPatience = Date.now() < extraHoldPatienceUntil;
         if (recentlyTyped || holdingPatience) {
           idleNoSpeechCount = 0;
+          window.clearTimeout(restartTimer);
           restartTimer = window.setTimeout(() => {
-            if (isActive && state === "listening" && !navigating) startListening();
-          }, 500);
+            restartTimer = 0;
+            if (isActive && state !== "speaking" && state !== "paused" && !navigating) startListening();
+          }, 220);
           return;
         }
 
-        // Proactive idle check-in once after ~30s of genuine silence ("chủ động hỏi khách khi treo máy"), echo-protected
+        // Proactive idle check-in once after ~30-45s of genuine silence ("chủ động hỏi khách khi treo máy"), echo-protected
         if (idleNoSpeechCount >= 2 && !idleCheckInDoneForTurn) {
           idleCheckInDoneForTurn = true;
           idleNoSpeechCount = 0;
@@ -4973,27 +7745,30 @@
           return;
         }
 
-        if (idleNoSpeechCount >= 6) {
-          stopAudioMeter();
-          setState("paused", "ĐANG CHỜ BẠN · CHẠM QUẢ CẦU ĐỂ NÓI TIẾP");
-          showTranscript(
-            "Micro đang nghỉ chờ lệnh tiếp theo của bạn.",
-            "Chạm quả cầu Trợ lý đặt phòng hoặc nhấn phím Space khi muốn nói tiếp."
-          );
-          return;
-        }
-
+        // Reopen microphone within 65ms when in active listening mode so there is zero deaf window between stream rotations!
+        window.clearTimeout(restartTimer);
         restartTimer = window.setTimeout(() => {
-          if (isActive && state === "listening" && !navigating) startListening();
-        }, 320);
+          restartTimer = 0;
+          if (isActive && state !== "speaking" && state !== "paused" && !navigating) startListening();
+        }, 65);
       }
     };
 
     try {
+      sendVoiceDiag("rec_start", listenOpts.fromUserGesture ? "gesture" : "auto");
       rec.start();
-    } catch {
-      stopAudioMeter();
-      setState("paused", "BẤM QUẢ CẦU ĐỂ TIẾP TỤC NÓI");
+    } catch (err) {
+      sendVoiceDiag("rec_start_throw", err?.message || err?.name || "err");
+      window.clearTimeout(startAckTimer);
+      startAckTimer = 0;
+      recognition = null;
+      if (isActive && state !== "paused" && !navigating && !micBlockedUntilGesture) {
+        window.clearTimeout(restartTimer);
+        restartTimer = window.setTimeout(() => {
+          restartTimer = 0;
+          if (isActive && state !== "speaking" && state !== "paused" && !navigating) startListening({ preservePending });
+        }, 240);
+      }
     }
   }
 
@@ -5018,16 +7793,16 @@
           }
           expectedSlot = "service";
           return {
-            spoken: "Đã mở mục Dịch vụ bổ sung cho bạn! Bạn muốn thêm dịch vụ nào và mấy suất, hoặc nói Có dịch vụ gì để mình đọc danh sách lên nhé?",
+            spoken: "Mời bạn chọn dịch vụ bổ sung.",
             display: "Cập nhật dịch vụ bổ sung · Nói “Có dịch vụ gì?” hoặc đọc tên dịch vụ kèm số suất."
           };
         }
         const targetEl = form.querySelector(`[name="${editTarget}"]`);
         const fieldNamesMap = {
           sdt: "Số điện thoại",
-          ten_khach: "Họ và tên người nhận phòng",
-          cccd: "Số căn cước công dân",
-          email: "Địa chỉ Email",
+          ten_khach: "Họ và tên",
+          cccd: "Số căn cước",
+          email: "Email",
           ngay_nhan: "Ngày nhận và trả phòng"
         };
         const friendly = fieldNamesMap[editTarget] || "thông tin";
@@ -5039,8 +7814,8 @@
           }, 180);
           const curVal = targetEl.value?.trim();
           return {
-            spoken: `Đã mở lại bước thông tin tại ô ${friendly}${curVal ? ` (hiện đang là ${curVal})` : ""}. Bạn hãy đọc ${friendly} mới hoặc tự gõ vào ô đang sáng, sau đó nói Tiếp tục để lấy lại mã QR nhé!`,
-            display: `Chỉnh sửa ${friendly} · Đọc giá trị mới hoặc tự nhập rồi nói “Tiếp tục”.`
+            spoken: `Mời bạn đọc ${friendly} mới.`,
+            display: `Chỉnh sửa ${friendly}${curVal ? ` (hiện tại: ${curVal})` : ""} · Đọc giá trị mới hoặc tự nhập rồi nói “Tiếp tục”.`
           };
         }
       }
@@ -5058,7 +7833,7 @@
       if (missing.length === 0) {
         expectedSlot = null;
         return {
-          spoken: "Chào mừng bạn đến Bước 3: Điền thông tin nhận phòng. Hiện Họ tên, Số điện thoại, Căn cước, Email và ngày ở của bạn đã được điền sẵn đầy đủ! Bạn có thể nói Có dịch vụ gì để chọn thêm dịch vụ, đổi ngày lưu trú, hoặc nói Tiếp tục để nhấn nút Xem tổng tiền nhé.",
+          spoken: "Thông tin nhận phòng đã đủ. Nói Tiếp tục để kiểm tra tiền nhé.",
           display: "Bước 3: Đã điền sẵn đủ thông tin · Nói “Có dịch vụ gì?” hoặc “Tiếp tục xem tổng tiền”."
         };
       }
@@ -5069,7 +7844,7 @@
         missing[0].el.focus?.();
       }, 220);
       return {
-        spoken: `Đây là Bước 3: Điền thông tin người nhận phòng (gồm Họ tên, Số điện thoại, Căn cước, Email, ngày ở và dịch vụ thêm). Bạn có thể đọc từng mục hoặc tự gõ trực tiếp. Trước tiên, ${missing[0].prompt}`,
+        spoken: missing[0].prompt,
         display: `Bước 3 · Cần điền: ${missing.map((m) => m.shortLabel).join(", ")} (hoặc nói “Điền thông tin mẫu”).`
       };
     }
@@ -5079,7 +7854,7 @@
       const total = document.querySelector(".review-line--total strong")?.textContent?.trim() || "";
       const dep = document.querySelector(".review-line--deposit strong")?.textContent?.trim() || "";
       return {
-        spoken: `Đây là Bước 4: Kiểm tra lại đơn trước khi thanh toán. Tổng hóa đơn của bạn là ${total}, số tiền cần đặt cọc 50 phần trăm là ${dep}. Nếu thông tin đã đúng, bạn nhấn nút màu xanh hoặc nói Lấy mã QR; nếu cần sửa số điện thoại hay thêm dịch vụ thì cứ nói với mình nhé!`,
+        spoken: `Tổng đơn ${total}, cọc ${dep}. Nói Lấy mã QR để thanh toán nhé.`,
         display: `Bước 4 · Kiểm tra đơn: Tổng ${total} · Cọc 50%: ${dep}. Nói “Lấy mã QR” hoặc “Đổi số điện thoại”.`
       };
     }
@@ -5088,7 +7863,7 @@
       expectedSlot = null;
       const dep = document.querySelector(".pay-line--deposit strong")?.textContent?.trim() || "";
       return {
-        spoken: `Đây là Bước 5: Quét mã VietQR đặt cọc giữ phòng trong 10 phút với số tiền ${dep}. Bạn mở ứng dụng ngân hàng quét mã bên phải màn hình nhé. Nếu phát hiện sai số điện thoại, ngày ở hay muốn hủy đơn, bạn cứ nói Đổi số điện thoại hoặc Hủy đặt phòng mình sẽ xử lý ngay!`,
+        spoken: `Mã QR cọc ${dep} đã sẵn sàng, mời bạn quét mã nhé.`,
         display: `Bước 5: Quét mã VietQR đặt cọc ${dep} · Nói “Đổi số điện thoại” nếu cần sửa lại thông tin.`
       };
     }
@@ -5097,7 +7872,7 @@
       expectedSlot = null;
       const code = document.querySelector(".invoice-code-box strong")?.textContent?.trim() || "đơn đặt phòng";
       return {
-        spoken: `Đơn đặt phòng mã ${code} của bạn đã hoàn tất và gửi xác nhận qua Email! Bạn có thể bấm In hoặc Lưu phiếu PDF, hoặc nói Về trang chủ nhé.`,
+        spoken: `Đã đặt thành công đơn ${code}.`,
         display: `Hoàn tất đơn ${code} · Đã gửi xác nhận qua Email.`
       };
     }
@@ -5106,7 +7881,7 @@
       expectedSlot = null;
       const ctx = inspectCurrentRoomContext();
       return {
-        spoken: `Bạn đang ở Bước 2: Xem chi tiết ${ctx?.title || "phòng"}. Bạn có thể nói Giới thiệu chi tiết phòng để mình thuyết minh đầy đủ, nói Chọn đặt phòng này để sang bước điền thông tin, hoặc nói Tìm phòng giá thấp hơn nhé!`,
+        spoken: `Chi tiết ${ctx?.title || "phòng"}. Nói Đặt phòng này hoặc Giới thiệu chi tiết nhé.`,
         display: `Bước 2: Chi tiết phòng · Nói “Giới thiệu chi tiết phòng” hoặc “Chọn đặt phòng này”.`
       };
     }
@@ -5114,7 +7889,7 @@
     if (kind === "search") {
       expectedSlot = null;
       return {
-        spoken: "Bạn đang ở trang Danh sách tìm kiếm phòng. Bạn có thể nói điểm đến, ngày nhận trả (ví dụ từ ngày 11 đến 15), sắp xếp giá thấp đến cao, hoặc nói Đặt phòng số 1 nhé!",
+        spoken: "Trang tìm phòng. Mời bạn nói điểm đến hoặc Đặt phòng số 1.",
         display: "Trang tìm phòng · Nói điểm đến, ngày ở, tầm giá hoặc “Đặt phòng số 1”."
       };
     }
@@ -5122,51 +7897,49 @@
     if (kind === "customer-booking-edit") {
       expectedSlot = null;
       return {
-        spoken: "Bạn đang ở trang Chỉnh sửa đơn đặt phòng. Bạn có thể nói ngày nhận trả mới (ví dụ thêm 1 đêm hoặc từ ngày 20 đến 23), đổi số người, rồi nói Lưu cập nhật nhé!",
+        spoken: "Mời bạn nói ngày ở mới hoặc Lưu cập nhật.",
         display: "Đổi lịch & sửa đơn · Nói ngày ở mới hoặc “Lưu cập nhật”."
       };
     }
     if (kind === "customer-services") {
       expectedSlot = null;
       return {
-        spoken: "Bạn đang ở trang Đặt thêm dịch vụ cho phòng. Bạn có thể nói Có dịch vụ gì, hoặc nói Chọn 2 suất ăn sáng rồi nói Xác nhận đặt dịch vụ nhé!",
+        spoken: "Mời bạn nói tên dịch vụ muốn đặt thêm.",
         display: "Đặt thêm dịch vụ · Nói “Có dịch vụ gì?” hoặc tên dịch vụ kèm số suất."
       };
     }
     if (kind === "customer-bookings" || kind === "customer-booking-detail") {
       expectedSlot = null;
       return {
-        spoken: "Bạn đang ở mục Quản lý đơn đặt phòng của tôi. Bạn có thể nói Đọc danh sách đơn, Mở chi tiết đơn số 1, Đổi ngày đơn số 1, hoặc Đặt thêm dịch vụ nhé!",
+        spoken: "Quản lý đơn đặt phòng. Nói Đọc danh sách đơn hoặc Mở đơn số 1.",
         display: "Đơn đặt phòng của tôi · Nói “Đọc danh sách đơn” hoặc “Đổi ngày đơn số 1”."
       };
     }
     if (kind === "promotions") {
       expectedSlot = null;
       return {
-        spoken: "Bạn đang ở trang Chương trình khuyến mãi. Bạn có thể nói Đọc các ưu đãi đang mở, Lọc giảm theo phần trăm, hoặc Áp dụng ưu đãi số 1 nhé!",
+        spoken: "Trang khuyến mãi. Nói Đọc ưu đãi hoặc Áp dụng ưu đãi số 1.",
         display: "Trang Khuyến mãi · Nói “Đọc các ưu đãi đang mở” hoặc “Áp dụng ưu đãi số 1”."
       };
     }
     if (kind === "tour-detail" || kind === "tours-list") {
       expectedSlot = null;
       return {
-        spoken: kind === "tour-detail"
-          ? "Bạn đang xem chi tiết gói Tour trải nghiệm. Bạn có thể nói Giới thiệu tour này, đọc Họ tên và Số điện thoại để đăng ký, hoặc nói Điền thông tin mẫu nhé!"
-          : "Bạn đang ở trang Danh sách Tour trải nghiệm. Bạn có thể nói Đọc danh sách tour hoặc Mở tour số 1 nhé!",
+        spoken: kind === "tour-detail" ? "Chi tiết tour. Nói Giới thiệu tour hoặc Điền thông tin mẫu." : "Danh sách tour. Nói Đọc danh sách tour hoặc Mở tour số 1.",
         display: "Tour & Trải nghiệm · Nói “Giới thiệu tour này” hoặc điền thông tin đăng ký bằng giọng nói."
       };
     }
     if (kind === "feedback-form") {
       expectedSlot = null;
       return {
-        spoken: "Bạn đang ở trang Gửi đánh giá và Câu hỏi hỗ trợ. Bạn có thể nói số sao kèm nhận xét (ví dụ 5 sao phòng sạch đẹp nhân viên nhiệt tình) rồi nói Gửi đánh giá ngay nhé!",
+        spoken: "Mời bạn nói số sao kèm nhận xét.",
         display: "Đánh giá & Tư vấn CSKH · Nói số sao + nhận xét rồi nói “Gửi đánh giá ngay”."
       };
     }
 
     expectedSlot = null;
     return {
-      spoken: "Chào bạn, mình là Trợ lý đặt phòng. Bạn muốn tìm phòng ở đâu và đi mấy người?",
+      spoken: "Chào bạn, bạn muốn tìm phòng ở đâu và mấy người?",
       display: "Xin chào! Nói điểm đến, ngày đi, số người hoặc mức giá mong muốn."
     };
   }
@@ -5178,18 +7951,26 @@
     }
     isActive = true;
     navigating = false;
+    if (!isResumeFromNavigation) {
+      primeSpeechRecognitionOnUserGesture();
+    }
+    micBlockedUntilGesture = false;
+    transientMicErrorRetries = 0;
     idleNoSpeechCount = 0;
     idleCheckInDoneForTurn = false;
     lastManualActivityAt = Date.now();
     sessionStorage.setItem(ACTIVE_KEY, "1");
     hud.hidden = false;
+    ensureListenWatchdog();
     renderHints();
+    if (!isResumeFromNavigation) {
+      lastFinalUserSpeech = "";
+      try { sessionStorage.removeItem(LAST_USER_SPEECH_KEY); } catch {}
+    }
+    setUserVoiceTranscript("", "waiting");
     const greeting = buildStepGreeting();
     speak(greeting.spoken, {
-      displayText: greeting.display,
-      subText: isResumeFromNavigation
-        ? "Trợ lý đặt phòng đang tiếp tục đồng hành bước đặt phòng của bạn · Có thể nói hoặc tự gõ bàn phím."
-        : "Sau khi đọc xong mình sẽ tự mở micro chờ bạn trả lời · Nhấn phím Space nếu muốn nói ngay."
+      displayText: greeting.display
     });
   }
 
@@ -5200,13 +7981,16 @@
     }
     isActive = false;
     navigating = false;
+    micBlockedUntilGesture = false;
+    transientMicErrorRetries = 0;
+    clearListenWatchdog();
     pendingConfirmation = null;
     expectedSlot = null;
     partialDigitsBuffer = "";
     sessionStorage.removeItem(ACTIVE_KEY);
     cancelAllSpeech();
     stopRecognition();
-    stopAudioMeter();
+    stopAudioMeter(true);
     hud.hidden = true;
     setState("idle");
     if (!silent && window.bentoToast) {
@@ -5225,7 +8009,7 @@
           if (isMinimized) setMinimized(false);
           renderHints();
           speak(
-            "Chúc mừng bạn! Hệ thống đã nhận đủ tiền đặt cọc qua SePay và hoàn tất đặt phòng thành công, đồng thời gửi phiếu xác nhận tới Email của bạn. Bạn có thể nói Xem hóa đơn để mở phiếu xác nhận ngay nhé!",
+            "Đặt phòng thành công! Nói Xem hóa đơn để mở phiếu nhé.",
             {
               displayText: "✓ Hoàn tất đặt phòng thành công! Nói “Xem hóa đơn” để mở phiếu xác nhận."
             }
@@ -5245,7 +8029,7 @@
         if (isActive) {
           if (isMinimized) setMinimized(false);
           speak(
-            "Thời gian giữ chỗ 10 phút của mã QR này vừa kết thúc. Bạn chỉ cần nói Lấy lại mã QR, mình sẽ mở lại đơn với đầy đủ thông tin để cấp mã mới cho bạn ngay nhé!",
+            "Mã QR đã hết hạn. Nói Lấy lại mã QR để tạo mã mới nhé.",
             { displayText: "Phiên giữ chỗ đã hết hạn · Nói “Lấy lại mã QR” để tạo lại mã giữ phòng mới." }
           );
         }
@@ -5258,36 +8042,68 @@
   fabBtn.addEventListener("click", () => {
     window.bentoAssistantHub?.close?.();
     if (isActive) deactivateAssistant(false);
-    else activateAssistant(false);
+    else {
+      unlockNeuralAudioOnGesture();
+      activateAssistant(false);
+    }
   });
 
   hudOrb?.addEventListener("click", () => {
-    if (!isActive) {
-      activateAssistant(false);
+    handlePrimaryVoiceFocusAction("orb");
+  });
+
+  pauseBtn?.addEventListener("click", () => {
+    handlePrimaryVoiceFocusAction("pauseBtn");
+  });
+
+  sendNowBtn?.addEventListener("click", () => {
+    handlePrimaryVoiceFocusAction("sendBtn");
+  });
+
+  historyBtn?.addEventListener("click", () => {
+    if (!historyPanel) return;
+    if (isMinimized) setMinimized(false);
+    historyPanel.hidden = !historyPanel.hidden;
+    if (!historyPanel.hidden) renderVoiceHistoryUi();
+  });
+
+  newSessionBtn?.addEventListener("click", () => {
+    resetVoiceSession();
+    if (historyPanel) historyPanel.hidden = true;
+    showTranscript("Đã tạo phiên hội thoại giọng nói mới.", "Mời bạn nói yêu cầu đặt phòng mới…");
+  });
+
+  historyListEl?.addEventListener("click", async (event) => {
+    const delBtn = event.target.closest("[data-voice-delete-sid]");
+    if (delBtn) {
+      event.stopPropagation();
+      const sid = delBtn.getAttribute("data-voice-delete-sid") || "";
+      if (!sid) return;
+      voiceAccountSessions = voiceAccountSessions.filter((s) => s.sessionId !== sid);
+      if (activeVoiceSessionId === sid) {
+        activeVoiceSessionId = voiceAccountSessions[0]?.sessionId || generateVoiceSessionId();
+      }
+      saveLocalVoiceSessions();
+      renderVoiceHistoryUi();
+      renderHints();
+      if (IS_VOICE_LOGGED_IN) {
+        try {
+          const headers = await fetchVoiceCsrfHeaders();
+          await fetch(`/api/ai/history/${encodeURIComponent(sid)}`, { method: "DELETE", headers, credentials: "same-origin" });
+        } catch {}
+      }
       return;
     }
-    if (state === "speaking") {
-      interruptSpeakingAndListen();
-    } else if (state === "listening") {
-      const spokenSoFar = getFullAccumulatedSpeech();
-      if (spokenSoFar.length >= 2) {
-        lastSpeechEventAt = 0;
-        activeRequiredSilenceMs = 0;
-        finalizeAccumulatedUtterance();
-        return;
-      }
-      cancelAllSpeech();
-      stopRecognition();
-      stopAudioMeter();
-      setState("paused", "ĐÃ DỪNG MICRO · CHẠM QUẢ CẦU ĐỂ NÓI TIẾP");
-      showTranscript(
-        "Đã tắt micro tạm thời.",
-        "Chạm lại quả cầu Trợ lý đặt phòng hoặc nhấn phím Space bất cứ khi nào bạn muốn nói tiếp."
-      );
-    } else {
-      idleNoSpeechCount = 0;
-      idleCheckInDoneForTurn = false;
-      startListening();
+    const selBtn = event.target.closest("[data-voice-select-sid]");
+    if (selBtn) {
+      const sid = selBtn.getAttribute("data-voice-select-sid") || "";
+      if (!sid) return;
+      activeVoiceSessionId = sid;
+      voiceAmbientSuppressed = false;
+      saveLocalVoiceSessions();
+      if (historyPanel) historyPanel.hidden = true;
+      renderVoiceHistoryUi();
+      renderHints();
     }
   });
 
@@ -5309,6 +8125,7 @@
     const cmd = quickInputEl?.value?.trim() || "";
     if (!cmd) return;
     if (quickInputEl) quickInputEl.value = "";
+    primeSpeechRecognitionOnUserGesture();
     cancelAllSpeech();
     stopRecognition();
     stopAudioMeter();
@@ -5349,6 +8166,7 @@
     if (link) {
       sessionStorage.setItem(ACTIVE_KEY, "1");
       sessionStorage.removeItem("abc_ai_widget_open_v1");
+      sessionStorage.removeItem("abc_ai_widget_open_guest_v1");
     }
   });
 
@@ -5357,6 +8175,7 @@
     if (!chip) return;
     const cmd = chip.getAttribute("data-voice-hint") || "";
     if (!cmd) return;
+    primeSpeechRecognitionOnUserGesture();
     cancelAllSpeech();
     stopRecognition();
     stopAudioMeter();
@@ -5374,33 +8193,28 @@
     if (event.key === "Escape" && isActive) {
       if (state === "speaking" || state === "listening") {
         event.preventDefault();
-        cancelAllSpeech();
-        stopRecognition();
-        stopAudioMeter();
-        setState("paused", "ĐÃ DỪNG MICRO · BẤM QUẢ CẦU ĐỂ NÓI TIẾP");
-        showTranscript("Đã dừng đọc và tắt micro.", "Bấm quả cầu Trợ lý hoặc nhấn phím Space khi muốn nói tiếp.");
+        pauseVoiceListening();
         return;
       }
+      event.preventDefault();
+      deactivateAssistant(false);
+      return;
     }
     const tag = (event.target?.tagName || "").toLowerCase();
     const isTypingField = tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable;
     if (!isTypingField && event.code === "Space") {
-      if (state === "speaking") {
+      if (state === "speaking" || state === "paused") {
         event.preventDefault();
-        interruptSpeakingAndListen();
-      } else if (state === "paused") {
-        event.preventDefault();
-        idleNoSpeechCount = 0;
-        idleCheckInDoneForTurn = false;
-        startListening();
+        handlePrimaryVoiceFocusAction();
       }
     }
   });
 
   window.addEventListener("pagehide", () => {
+    clearListenWatchdog();
     cancelAllSpeech();
     stopRecognition();
-    stopAudioMeter();
+    stopAudioMeter(true);
   });
 
   window.bentoVoiceAssistant = {
@@ -5409,24 +8223,37 @@
     isSpeaking: () => state === "speaking",
     getVoiceRate: () => voiceRate,
     getLastSpoken: () => ({ ...lastSpokenPayload }),
+    getVoiceHistory: () => readVoiceHistory(),
+    getSavedVoiceSessions: () => (IS_VOICE_LOGGED_IN ? [...voiceAccountSessions] : []),
+    getLatestPayload: () => getLatestVoicePayload(),
+    getLatestRecommendedPayload: () => getLatestVoiceRecommendedPayload(),
+    resetVoiceHistory: () => resetVoiceSession(),
     humanizeTts: (text) => humanizeForVietnameseTts(text),
     replayLast: () => replayLastSpeech(),
     isEchoOfAssistant: (rawText) => isLikelySpeakerEcho(normalizeVi(String(rawText || "")), state === "speaking" || Boolean(window.speechSynthesis?.speaking)),
     stopSpeakingForDrawerMic: () => {
-      cancelAllSpeech();
-      stopRecognition();
-      stopAudioMeter();
       if (isActive) {
-        setState("paused", "ĐANG DÙNG MICRO KHUNG CHAT");
-        showTranscript("Đang nhường micro cho khung chat…", "Bấm lại quả cầu Trợ lý đặt phòng khi muốn dùng điều khiển giọng nói.");
+        pauseVoiceListening("TRỢ LÝ ĐẶT PHÒNG · ĐANG NHƯỜNG MICRO CHO KHUNG CHAT");
+      } else {
+        cancelAllSpeech();
+        stopRecognition();
+        stopAudioMeter();
       }
     },
+    pauseListening: () => pauseVoiceListening(),
+    resumeListening: () => resumeFocusedListening(),
+    interruptAndListen: () => interruptSpeakingAndListen(),
     bargeInWithSpeech: (text) => {
+      const rawClean = String(text || "").trim();
+      const normClean = normalizeVi(rawClean);
+      if (isVoiceStopCloseCommand(rawClean, normClean)) {
+        deactivateAssistant(false);
+        return true;
+      }
       if (state === "speaking") {
         triggerHandsFreeBargeIn(text);
       }
-      const normClean = normalizeVi(String(text || "").trim());
-      if (/^(dung|dung doc|dung noi|im|thoi dung|ngung doc)$/.test(normClean)) {
+      if (/^(dung doc|ngung doc|khoan)$/.test(normClean)) {
         return true;
       }
       return handleVoiceCommand(text);

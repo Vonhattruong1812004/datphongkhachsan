@@ -957,7 +957,7 @@
         </div>
       </details>
 
-      <div class="online-actions"><button class="online-button online-button--primary" type="submit">🔍 Xem phòng trống</button><a class="online-button" href="/booking/multi<%= staff ? `?staff_mode=${staff}` : "" %>">Xóa lọc</a></div>
+      <div class="online-actions"><button class="online-button online-button--primary" type="submit"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg> <span>Xem phòng trống</span></button><a class="online-button" href="/booking/multi<%= staff ? `?staff_mode=${staff}` : "" %>">Xóa lọc</a></div>
     </form>
     <% if (errorMessage) { %><div class="online-alert"><%= errorMessage %></div><% } %>
   </section>
@@ -987,12 +987,16 @@
             <div class="online-field"><label>Số CCCD / CMND *</label><input name="cccd" placeholder="9–12 chữ số" required value="<%= formValues.cccd %>" /></div>
             <div class="online-field"><label>Số điện thoại *</label><input name="sdt" placeholder="VD: 0912345678" required value="<%= formValues.sdt %>" /></div>
             <div class="online-field"><label>Email nhận xác nhận *</label><input name="email" type="email" placeholder="VD: ten@gmail.com" required value="<%= formValues.email %>" /></div>
-            <div class="online-field" style="grid-column:1/-1">
-              <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:0;font-size:13px;line-height:1.45">
-                <input type="checkbox" name="use_existing_customer" value="1" <%= ["1","true","on"].includes(String(formValues.use_existing_customer || "").toLowerCase()) ? "checked" : "" %> style="width:auto;min-height:auto;margin-top:3px" />
-                <span>Tôi đã từng đặt phòng ở đây (tự lấy lại thông tin cũ nếu trùng SĐT/CCCD).</span>
-              </label>
-            </div>
+            <% if (typeof user !== "undefined" && user) { %>
+              <input type="hidden" name="use_existing_customer" value="1" />
+            <% } else { %>
+              <div class="online-field" style="grid-column:1/-1">
+                <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:0;font-size:13px;line-height:1.45">
+                  <input type="checkbox" name="use_existing_customer" value="1" <%= ["1","true","on"].includes(String(formValues.use_existing_customer || "").toLowerCase()) ? "checked" : "" %> style="width:auto;min-height:auto;margin-top:3px" />
+                  <span>Tôi từng đặt phòng nhưng muốn đặt nhanh không đăng nhập (dùng đúng thông tin vừa nhập cho đơn này; không tự hiển thị hồ sơ cũ để bảo mật).</span>
+                </label>
+              </div>
+            <% } %>
             <div class="online-field"><label>Tổng số người ở</label><input name="so_nguoi" id="guestCount" type="number" min="1" required value="<%= formValues.so_nguoi || filters.so_khach || 1 %>" /></div>
             <div class="online-field"><label>Ngày đến</label><input name="ngay_nhan" id="checkinDate" type="date" required value="<%= formValues.ngay_nhan || filters.ngay_nhan %>" /></div>
             <div class="online-field"><label>Ngày về</label><input name="ngay_tra" id="checkoutDate" type="date" required value="<%= formValues.ngay_tra || filters.ngay_tra %>" /></div>
@@ -1054,7 +1058,7 @@
                     <h3><%= fmtRoomType(room.loaiPhong) %> · Phòng <%= room.soPhong %></h3>
                     <p><%= room.loaiGiuong ? fmtBed(room.loaiGiuong) : "Giường tiêu chuẩn" %> · <%= room.viewPhong ? fmtView(room.viewPhong) : "Thoáng mát" %> · ở tối đa <%= room.soKhachToiDa %> người</p>
                     <% if (room.userDistanceLabel) { %>
-                      <div class="room-distance"><span>⌖</span> Cách bạn khoảng <%= room.userDistanceLabel %></div>
+                      <div class="room-distance"><span aria-hidden="true"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></span> Cách bạn khoảng <%= room.userDistanceLabel %></div>
                     <% } %>
                     <% if (room.nearbyPlaceName) { %>
                       <div class="room-nearby">

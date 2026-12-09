@@ -114,12 +114,16 @@
             <input id="email" name="email" type="email" required value="<%= formValues.email %>" placeholder="VD: ten@gmail.com" autocomplete="email" />
             <div class="book-error-msg" id="err_email"></div>
           </div>
-          <div class="book-field" style="grid-column:1/-1">
-            <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:0;font-size:13px;line-height:1.45">
-              <input type="checkbox" name="use_existing_customer" value="1" <%= ["1","true","on"].includes(String(formValues.use_existing_customer || "").toLowerCase()) ? "checked" : "" %> style="width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:2px 0 0" />
-              <span>Tôi đã từng đặt phòng ở đây (tự lấy lại thông tin cũ nếu trùng SĐT và CCCD).</span>
-            </label>
-          </div>
+          <% if (typeof user !== "undefined" && user) { %>
+            <input type="hidden" name="use_existing_customer" value="1" />
+          <% } else { %>
+            <div class="book-field" style="grid-column:1/-1">
+              <label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;letter-spacing:0;font-size:13px;line-height:1.45">
+                <input type="checkbox" name="use_existing_customer" value="1" <%= ["1","true","on"].includes(String(formValues.use_existing_customer || "").toLowerCase()) ? "checked" : "" %> style="width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:2px 0 0" />
+                <span>Tôi từng đặt phòng nhưng muốn đặt nhanh không đăng nhập (dùng đúng thông tin vừa nhập cho đơn này; không tự hiển thị hồ sơ cũ để bảo mật).</span>
+              </label>
+            </div>
+          <% } %>
           <div class="book-field">
             <label for="so_nguoi">Số người ở *</label>
             <input id="so_nguoi" name="so_nguoi" type="number" min="1" max="<%= room.soKhachToiDa %>" value="<%= formValues.so_nguoi %>" />

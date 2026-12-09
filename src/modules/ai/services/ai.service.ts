@@ -28,6 +28,7 @@ import { getRegionalSeasonGuide, matchHotelPolicyFaq } from "./hotel-policy-faq"
 import { isServiceRemovalUtterance, matchServiceRequests, mergeServiceRequests } from "./service-request";
 import { pickLatestSegmentMatch, splitSelfCorrectionSegments } from "./spoken-self-correction";
 import { buildRoomFieldAnswer, detectRequestedRoomFields, type RoomFieldData } from "./room-field-qa";
+import { expandVietnameseChatShorthand } from "./chat-shorthand";
 
 const aiConciergeSchema = z.object({
   message: z.string().trim().min(1).max(2000),
@@ -488,7 +489,10 @@ export class AIService {
   ];
 
   async buildConciergeResponse(rawInput: unknown, user?: SessionUser | null) {
-    const input = aiConciergeSchema.parse(rawInput);
+    const rawParsed = aiConciergeSchema.parse(rawInput);
+    const originalMessage = rawParsed.message;
+    const expandedMessage = expandVietnameseChatShorthand(originalMessage);
+    const input = { ...rawParsed, message: expandedMessage };
     const routing = { prediction: predictIntent(input.message), used: false };
     const [response, semantic, serviceRequests] = await Promise.all([
       this.buildConciergeAnswer(input, user, routing), semanticShadow.predict(input.message),
@@ -499,6 +503,7 @@ export class AIService {
       : null;
     return {
       ...response,
+      message: originalMessage,
       ...(groupBooking ? { group_booking: groupBooking } : {}),
       service_requests: serviceRequests.items,
       service_requests_added: serviceRequests.added,
@@ -593,6 +598,26 @@ export class AIService {
       };
     }
     const extractedFilters = await this.extractFiltersFromMessage(input.message);
+    if (
+      !extractedFilters.ngay_nhan &&
+      (Boolean(
+        input.filters?.hotel_city ||
+          input.filters?.dia_diem ||
+          input.filters?.ngay_nhan ||
+          input.filters?.so_khach ||
+          extractedFilters.hotel_city ||
+          extractedFilters.dia_diem ||
+          extractedFilters.so_khach
+      ) ||
+        input.dialogue_context?.topic === "booking" ||
+        Boolean(input.dialogue_context?.last_room_id))
+    ) {
+      const ctxRange = parseVietnameseDateRange(input.message, dayjs(), { allowContextualBareRange: true });
+      if (ctxRange) {
+        extractedFilters.ngay_nhan = ctxRange.checkin;
+        extractedFilters.ngay_tra = ctxRange.checkout || dayjs(ctxRange.checkin).add(1, "day").format("YYYY-MM-DD");
+      }
+    }
     let question = alternative === "destination" ? "change_destination" as const : travelQuestion(input.message);
     if (!question && (learned === "packing" || learned === "itinerary")) {
       question = learned;
@@ -936,6 +961,30 @@ export class AIService {
     const removingServicesOnly = isServiceRemovalUtterance(input.message);
     const requestedRoomCode = this.extractRequestedRoomCode(input.message);
     const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
+    const normTrimmed = normMsgClean.trim();
+    const hasBookConfirmVerb = /\b(dat|book|chot|lay|chon|giu\s*cho|giu|thue)\b/.test(normTrimmed);
+    const hasCurrentRoomTarget =
+      /\b(?:(?:cai|can|chiec)\s+)?(?:phong|can|villa|biet\s+thu|resort|homestay|penthouse|cho)\s+(?:nay|do|day|vua\s+roi|vua\s+goi\s+y|goi\s+y|de\s+xuat|dang\s+xem|tren)\b/.test(normTrimmed) ||
+      /\b(?:cai|can)\s+(?:nay|do|day)\b/.test(normTrimmed);
+    const hasImmediateBookCue =
+      /\b(dat\s+ngay|dat\s+luon|chot\s+luon|chot\s+ngay|chot\s+don|chot\s+phong|ngay\s+lap\s+tuc|tien\s+hanh\s+dat|mo\s+(?:form|bieu\s+mau)\s+dat)\b/.test(normTrimmed) ||
+      (hasBookConfirmVerb && /\b(ngay|ngay\s+lap\s+tuc|luon|lien)\b/.test(normTrimmed));
+    const isDirectBookConfirmation =
+      (hasPriorBookingSlots || Boolean(input.dialogue_context?.last_room_id)) &&
+      !extractedFilters.hotel_city &&
+      !extractedFilters.dia_diem &&
+      !extractedFilters.ngay_nhan &&
+      !extractedFilters.so_khach &&
+      !alternative &&
+      !input.message.trim().endsWith("?") &&
+      !/\bđừng\b/iu.test(input.message) &&
+      !/\b(khong|ko|chua|dung\s+(?:dat|book|chot)|huy|bo|phong\s+khac|doi\s+phong|re\s+hon|mem\s+hon|thap\s+hon|cao\s+cap|so\s+sanh|dia\s+chi|o\s+dau|bao\s+nhieu|dich\s+vu|an\s+sang|buffet|tour|khuyen\s+mai)\b/.test(normTrimmed) &&
+      ((hasBookConfirmVerb && (hasCurrentRoomTarget || hasImmediateBookCue)) ||
+        /\b(?:(?:chuyen\s+sang|sang|vao)\s+(?:buoc\s+)?dien\s+thong\s+tin|xac\s+nhan\s+giu\s+cho)\b/.test(normTrimmed) ||
+        /^(?:(?:u|uh|ok|oke|oki|vang|da|dong\s+y|dung\s+roi|ung\s+y\s+roi|vay|thoi)\s+)*(?:(?:cho\s+(?:toi|minh|anh|chi|em)|(?:toi|minh|anh|chi|em)\s+(?:muon|can|dong\s+y|se|chot))\s+)?(?:dat|book|chot|lay|chon|giu\s+cho)(?:\s+(?:phong|can|villa|resort|homestay))?(?:\s+(?:nay|do|day))?(?:\s+(?:cho|giup|ho)\s+(?:toi|minh|anh|chi|em))?(?:\s+(?:di|luon|ngay|lien|nhe|nha|a|voi))*$/.test(normTrimmed));
+    if (isDirectBookConfirmation) {
+      intent = "booking";
+    }
     const isServiceQuestionText =
       input.message.trim().endsWith("?") ||
       / (co nhung dich vu|co dich vu gi|co dich vu nao|dich vu bo sung nao|nhung dich vu nao|danh sach dich vu) /.test(normalizedMessage);
@@ -987,10 +1036,11 @@ export class AIService {
       else {
         const hasActiveRoomContext = Boolean(hasPriorBookingSlots || input.dialogue_context?.last_room_id);
         const wordCount = input.message.trim().split(/\s+/).length;
+        const missingDatesHint = !rawPrev.ngay_nhan ? "nhập ngày lưu trú (VD: “ngày 17-18” hoặc “20/12 - 22/12”)" : "đổi ngày lưu trú (VD: “17-18”)";
         const clarifyBody = hasActiveRoomContext
-          ? "Mình nghe chưa trọn câu vừa rồi. Với phòng đang gợi ý, bạn muốn đổi phòng khác, hỏi giá/địa chỉ, chỉnh ngày ở – số người, hay đặt ngay?"
+          ? `Mình chưa rõ ý vừa rồi của bạn. Với phòng đang gợi ý, bạn muốn ${missingDatesHint}, chỉnh số khách, đổi phòng khác, hỏi giá/địa chỉ, hay đặt ngay?`
           : wordCount <= 3
-            ? "Bạn muốn tìm phòng ở tỉnh/thành nào và đi mấy người? (Ví dụ: \"Tìm phòng Đà Nẵng 2 đêm cho 2 người\" hoặc \"Tìm phòng Vũng Tàu\")."
+            ? "Bạn muốn tìm phòng ở tỉnh/thành nào và đi mấy người? (Ví dụ: \"Tìm phòng Đà Nẵng 2 đêm cho 2 người\" hoặc \"Vũng Tàu 2 người 17-18\")."
             : "Bạn cho mình biết điểm đến muốn nghỉ (VD: Đà Nẵng, Phú Quốc, Vũng Tàu, Đà Lạt) và số người đi để mình lọc phòng trống phù hợp ngay nhé!";
         return {
           message: input.message, intent: "conversation", conversation_kind: "clarification", requires_location: false,
@@ -998,7 +1048,7 @@ export class AIService {
             title: "",
             body: clarifyBody,
             bullets: hasActiveRoomContext
-              ? ["Nói “Đổi phòng khác” hoặc “Rẻ hơn”", "Nói “Cho tôi địa chỉ” hoặc “Đặt ngay”"]
+              ? ["Gõ hoặc nói “Ngày 17-18”, “3 người”, “Đổi phòng khác”, “Rẻ hơn”", "Hỏi “Địa chỉ ở đâu?”, “Giá bao nhiêu?” hoặc chọn “Đặt ngay”"]
               : ["Điểm đến bạn muốn đến?", "Chuyến đi bao nhiêu người?", "Ngân sách mỗi đêm?"]
           },
           extracted_filters: input.filters ?? {},
@@ -1009,7 +1059,7 @@ export class AIService {
           },
           recommendations: null, context_cards: [], quick_actions: [],
           follow_up_prompts: hasActiveRoomContext
-            ? ["Đổi phòng khác", "Rẻ hơn", "Cho tôi địa chỉ"]
+            ? ["Đổi phòng khác", "Rẻ hơn", "Địa chỉ ở đâu?"]
             : ["Tìm phòng Đà Nẵng", "Gợi ý biển đẹp tháng 12", "Phòng 2 người dưới 1 triệu"]
         };
       }
@@ -1077,7 +1127,7 @@ export class AIService {
       excludedRoomIds: excludedIds,
       lastRoomId: input.dialogue_context?.last_room_id ?? null,
       preferredRoomCode: requestedRoomCode,
-      preserveLastRoom: intent !== "booking" && !requestedRoomCode && alternative !== "room",
+      preserveLastRoom: (intent !== "booking" || isDirectBookConfirmation) && !requestedRoomCode && alternative !== "room",
       allowRelaxation: false
     });
     if (alternative === "room" && !recommendations.top_pick) {
@@ -1123,7 +1173,27 @@ export class AIService {
             { label: "Tìm phòng phù hợp", href: this.buildBookingSearchHref(mergedFilters), primary: true }
           ]
         }
-      : await this.buildSmartAnswer(input.message, intent, mergedFilters, recommendations, sentiment, recommendations.profile_memory);
+      : isDirectBookConfirmation && recommendations.top_pick
+        ? {
+            answer: {
+              title: `Sẵn sàng đặt ${recommendations.top_pick.loaiPhong || "Phòng"} ${recommendations.top_pick.soPhong} · ${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}`,
+              body: "Mình đã giữ sẵn phòng đề xuất cùng ngày lưu trú, số khách và ưu đãi hiện tại. Bạn bấm nút “Đặt ngay” bên dưới để chuyển sang điền thông tin nhận phòng nhé!",
+              bullets: []
+            },
+            contextCards: [],
+            quickActions: [
+              {
+                label: "Mở biểu mẫu đặt phòng ngay",
+                href: `/booking/rooms/${recommendations.top_pick.id}`,
+                primary: true
+              },
+              {
+                label: "Xem chi tiết phòng",
+                href: `/booking/rooms/${recommendations.top_pick.id}/detail`
+              }
+            ]
+          }
+        : await this.buildSmartAnswer(input.message, intent, mergedFilters, recommendations, sentiment, recommendations.profile_memory);
 
     await this.logApiRequest("/api/ai/concierge", "POST", user?.maTaiKhoan ?? null, 200);
 
@@ -1147,15 +1217,26 @@ export class AIService {
       const addrLabel = tp.diaChiDisplay || tp.diaChi || tp.tinhThanhDisplay || tp.tinhThanh || "";
       const reasons = (tp.recommendation?.reasons || []).slice(0, 2).join(" ");
       if (/\b(vi sao|tai sao|ly do|so sanh|uu diem)\b/.test(normMsgClean)) {
-        return `💡 Lý do đề xuất Phòng ${tp.soPhong} (${tp.loaiPhong}) tại ${hLabel}${tp.recommendation?.score ? ` — điểm phù hợp ${tp.recommendation.score}/99` : ""}: ${reasons || `Đáp ứng tốt sức chứa tối đa ${tp.soKhachToiDa} khách, giá ${Number(tp.gia || 0).toLocaleString("vi-VN")} đ/đêm và còn trống sẵn sàng đặt ngay.`}`;
+        return `Lý do đề xuất Phòng ${tp.soPhong} (${tp.loaiPhong}) tại ${hLabel}${tp.recommendation?.score ? ` — điểm phù hợp ${tp.recommendation.score}/99` : ""}: ${reasons || `Đáp ứng tốt sức chứa tối đa ${tp.soKhachToiDa} khách, giá ${Number(tp.gia || 0).toLocaleString("vi-VN")} đ/đêm và còn trống sẵn sàng đặt ngay.`}`;
       }
-      return `ℹ️ Chi tiết Phòng ${tp.soPhong} (${tp.loaiPhong}) · ${hLabel}${addrLabel ? ` — Địa chỉ: ${addrLabel}` : ""}${tp.dienTich ? `, diện tích ${tp.dienTich} m²` : ""}${tp.loaiGiuong ? `, ${tp.loaiGiuong}` : ""}${tp.viewPhong ? `, view ${tp.viewPhong}` : ""}, tối đa ${tp.soKhachToiDa} khách, giá ${Number(tp.gia || 0).toLocaleString("vi-VN")} đ/đêm.`;
+      return `Chi tiết Phòng ${tp.soPhong} (${tp.loaiPhong}) · ${hLabel}${addrLabel ? ` — Địa chỉ: ${addrLabel}` : ""}${tp.dienTich ? `, diện tích ${tp.dienTich} m²` : ""}${tp.loaiGiuong ? `, ${tp.loaiGiuong}` : ""}${tp.viewPhong ? `, view ${tp.viewPhong}` : ""}, tối đa ${tp.soKhachToiDa} khách, giá ${Number(tp.gia || 0).toLocaleString("vi-VN")} đ/đêm.`;
     })();
+
+    const datesUpdatedInFollowUp =
+      (hasPriorBookingSlots || Boolean(input.dialogue_context?.last_room_id)) &&
+      Boolean(mergedFilters.ngay_nhan && mergedFilters.ngay_tra) &&
+      (mergedFilters.ngay_nhan !== String(rawPrev.ngay_nhan || "") || mergedFilters.ngay_tra !== String(rawPrev.ngay_tra || ""));
+    const updatedStayNights =
+      datesUpdatedInFollowUp && mergedFilters.ngay_nhan && mergedFilters.ngay_tra
+        ? Math.max(1, dayjs(mergedFilters.ngay_tra).diff(dayjs(mergedFilters.ngay_nhan), "day"))
+        : 0;
 
     return {
       message: input.message,
       requires_location: false,
-      reply_intro: pickedSpecificRoom && recommendations.top_pick
+      reply_intro: isDirectBookConfirmation && recommendations.top_pick
+        ? "✓ Đã khóa sẵn lựa chọn phòng và tiêu chí chuyến đi của bạn."
+        : pickedSpecificRoom && recommendations.top_pick
         ? `✓ Đã chuyển sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}) theo lựa chọn của bạn.`
         : alternative === "room" && recommendations.top_pick
           ? `✓ Đã đổi sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}).`
@@ -1165,11 +1246,13 @@ export class AIService {
             ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
             : providedContact
               ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
-              : hasPriorBookingSlots && Number(extractedFilters.so_khach) > 0 && Number(extractedFilters.so_khach) !== Number(rawPrev.so_khach || 0)
-                ? `✓ Đã cập nhật số lượng khách: ${mergedFilters.so_khach} người.`
-                : hasGreetingPrefix(input.message)
-                  ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
-                  : "",
+              : datesUpdatedInFollowUp
+                ? `✓ Đã cập nhật lịch lưu trú: ${dayjs(mergedFilters.ngay_nhan).format("DD/MM/YYYY")} → ${dayjs(mergedFilters.ngay_tra).format("DD/MM/YYYY")} (${updatedStayNights} đêm)${Number(extractedFilters.so_khach) > 0 && Number(extractedFilters.so_khach) !== Number(rawPrev.so_khach || 0) ? ` · ${mergedFilters.so_khach} khách` : ""}.`
+                : hasPriorBookingSlots && Number(extractedFilters.so_khach) > 0 && Number(extractedFilters.so_khach) !== Number(rawPrev.so_khach || 0)
+                  ? `✓ Đã cập nhật số lượng khách: ${mergedFilters.so_khach} người.`
+                  : hasGreetingPrefix(input.message)
+                    ? (["Chào bạn! Mình xem giúp bạn nhé.", "Xin chào! Để mình tìm cho bạn.", "Hey! Mình đây, tìm phòng ngay nhé!"][Math.floor(Math.random() * 3)])
+                    : "",
       intent,
       sentiment,
       answer: assistant.answer,
@@ -1557,10 +1640,11 @@ export class AIService {
   }
 
   private extractSingleSegmentFilters(
-    message: string,
+    rawSegment: string,
     cities: string[],
     knownHotels: Array<{ name: string; city: string | null }> = []
   ): Partial<SearchBookingInput> {
+    const message = expandVietnameseChatShorthand(rawSegment);
     const text = message
       .toLowerCase()
       .replace(/\bngyaf\b|\bngayf\b|\bngaỳ\b/gi, "ngày")
@@ -1884,6 +1968,16 @@ export class AIService {
     } else if (spokenThousandMatch) {
       const base = parseExtendedSpokenCount(spokenThousandMatch[1]);
       if (base > 0) parsedBudget = base * 1_000;
+    } else if (!filters.gia_tu && !filters.gia_den) {
+      // Shorthand unitless single price explicitly labeled by "giá / tầm giá / mức giá / ngân sách" (e.g. "giá tầm 20", "giá khoảng 30", "giá dưới 25")
+      const bareSingleLabeledPrice = text.match(
+        /(?:giá|gia|tầm\s*giá|tam\s*gia|mức\s*giá|muc\s*gia|ngân\s*sách|ngan\s*sach)\s*(?:phòng\s*)?(?:tầm|tam|khoảng|khoang|cỡ|co|dưới|duoi|trên|tren|quanh)?\s*(\d{1,3})(?!\s*(?:\/|[.,]\d|tháng|thang|ngày|ngay|đêm|dem|người|nguoi|khách|khach|phòng|phong|sao|%|m2|mét|met|tuổi|tuoi|giờ|gio|phút|phut))(?![a-zà-ỹ0-9])/iu
+      );
+      if (bareSingleLabeledPrice) {
+        const n = Number(bareSingleLabeledPrice[1]);
+        if (n >= 1 && n <= 9) parsedBudget = n * 1_000_000;
+        else if (n >= 10 && n <= 999) parsedBudget = n * 1_000;
+      }
     }
     if (parsedBudget > 0) {
       filters.gia_goi_y = parsedBudget;
@@ -1939,9 +2033,14 @@ export class AIService {
 
     if (!filters.ngay_nhan && /\b(hom nay|toi nay|dem nay|chieu nay|trua nay|today|tonight)\b/.test(normalizedText)) {
       setRange(today, requestedNights || 1);
-    } else if (!filters.ngay_nhan && /\b(ngay mai|toi mai|dem mai|sang mai|trua mai|chieu mai|bua mai|tomorrow)\b/.test(normalizedText)) {
+    } else if (
+      !filters.ngay_nhan &&
+      (/\b(ngay mai|toi mai|dem mai|sang mai|trua mai|chieu mai|bua mai|tomorrow)\b/.test(normalizedText) ||
+        /\b(?:di|o|nhan(?:\s+phong)?|dat(?:\s+phong)?|tu)\s+mai\b/.test(normalizedText) ||
+        /^mai(?:\s+\d+\s*(?:dem|ngay|nguoi|khach))?$/.test(normalizedText.trim()))
+    ) {
       setRange(today.add(1, "day"), requestedNights || 1);
-    } else if (!filters.ngay_nhan && /\b(ngay kia|moi kia|ngay mot|bua kia)\b/.test(normalizedText)) {
+    } else if (!filters.ngay_nhan && /\b(ngay kia|moi kia|ngay mot|bua kia|di mot|o mot)\b/.test(normalizedText)) {
       setRange(today.add(2, "day"), requestedNights || 1);
     } else if (!filters.ngay_nhan && /(cuoi tuan sau|weekend sau|next weekend)/.test(normalizedText)) {
       const daysUntilSaturday = (6 - today.day() + 7) % 7;
@@ -1957,16 +2056,21 @@ export class AIService {
       if (daysUntilWed <= 2) daysUntilWed += 7;
       setRange(today.add(daysUntilWed, "day"), requestedNights || 2);
     } else if (!filters.ngay_nhan && thuMatch) {
-      // "thứ 7 tuần này", "thứ 6 tuần sau", "chủ nhật tuần này"
+      // "thứ 7 tuần này", "thứ 6 tuần sau", "thứ 7 - chủ nhật", "t6 đến cn"
       const dowKey = thuMatch[1] || thuMatch[2] || "";
       const targetDow = dayOfWeekMap[dowKey] ?? -1;
       if (targetDow >= 0) {
+        const afterFirstDow = normalizedText.slice((thuMatch.index ?? 0) + thuMatch[0].length);
+        const secondDowM = afterFirstDow.match(/^\s*(?:-|den|toi|qua|va)?\s*(?:thu\s+(2|3|4|5|6|7|hai|ba|tu|nam|sau|bay)|(chu nhat|cn))\b/);
+        const endDowKey = secondDowM ? (secondDowM[1] || secondDowM[2] || "") : "";
+        const endDow = endDowKey ? (dayOfWeekMap[endDowKey] ?? -1) : -1;
+        const spanFromDowPair = endDow >= 0 && endDow !== targetDow ? ((endDow - targetDow + 7) % 7) : 0;
         const isNextWeek = /tuan sau|tuần sau/.test(normalizedText);
         let diff = (targetDow - today.day() + 7) % 7;
         if (diff === 0) diff = 7; // same weekday → next occurrence
         if (isNextWeek && targetDow !== 0) diff += 7;
         else if (isNextWeek && targetDow === 0 && today.day() !== 0) diff += 7;
-        setRange(today.add(diff, "day"), requestedNights || (targetDow === 0 ? 1 : 2));
+        setRange(today.add(diff, "day"), requestedNights || spanFromDowPair || (targetDow === 0 ? 1 : 2));
       }
     } else if (!filters.ngay_nhan && (holidayMatch || namedHolidayMatch)) {
       const holidayDates: Record<string, [number, number, number]> = {
@@ -2320,7 +2424,7 @@ export class AIService {
     if (!hasTripCriteria && /(check[- ]?out|tra phong|gio tra phong)/.test(text)) return "checkout";
     if (!hasTripCriteria && !this.hasProvidedGuestContactInfo(message) && /(ekyc|cccd|cmnd|xac thuc|dinh danh|selfie)/.test(text)) return "ekyc";
     if (/(thanh toan|payment|sepay|vietqr|qr|coc|tra tien|chuyen khoan)/.test(text)) return "payment";
-    if (/(hoan tien|refund|huy phong|huy dat|doi lich|doi ngay)/.test(text)) return "refund";
+    if (/(hoan tien|refund|huy phong|huy dat)/.test(text) || (!hasTripCriteria && /(doi lich|doi ngay)/.test(text))) return "refund";
     if (!hasTripCriteria && /(dich vu|spa|dua don|an sang|nha hang|massage|thue xe|san bay)/.test(text)) return "service";
     if (hasTripCriteria && /(dich vu|spa|dua don|an sang|massage|thue xe|san bay|nhan phong|tra phong)/.test(text)) return "booking";
     if (/(tai khoan|dang nhap|dang ky|mat khau|ho so|lich su|dat phong cua toi)/.test(text)) return "account";
@@ -2330,6 +2434,7 @@ export class AIService {
     if (/(gan toi|vi tri|ban do|map|khoang cach|duong di|gan dia diem|gan trung tam)/.test(text)) return "location";
     if (/(di|tim|can|muon).*(\d+)\s*(nguoi|khach|pax)/.test(text)) return "booking";
     if (/\b(phong|hotel|khach san|resort|homestay|penthouse|villa|luu tru|cho nghi|cho o|nghi duong|dat phong|gia|view|giuong)\b/.test(text)) return "booking";
+    if (hasTripCriteria && (Number(filters?.so_khach || 0) > 0 || Boolean(filters?.ngay_nhan) || /\b(?:\d+|mot|hai|ba|bon|nam|sau)\s*(?:nguoi|khach|pax|dem)\b/.test(text))) return "booking";
     if (this.findDestinationInsight(message)) return "location";
 
     return "general";
@@ -4130,7 +4235,7 @@ export class AIService {
     const reviewScore = Number((room as unknown as Record<string, unknown>)["diemDanhGia"] ?? 0);
     if (reviewScore >= 4.5) {
       addRule("Đánh giá xuất sắc", 8);
-      badges.push("⭐ Đánh giá cao");
+      badges.push("Đánh giá xuất sắc");
       reasons.push(`Khách đánh giá ${reviewScore}/5 — xếp loại xuất sắc.`);
     } else if (reviewScore >= 4.0) {
       addRule("Đánh giá tốt", 4);

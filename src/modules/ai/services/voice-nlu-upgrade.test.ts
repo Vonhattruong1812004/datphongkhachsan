@@ -469,4 +469,35 @@ test("Multi-turn slot filling: Turn-1 guest edit without destination, fresh dura
   assert.equal(bareGuest.intent, "booking");
   assert.equal(bareGuest.extracted_filters.hotel_city, "Da Nang");
   assert.equal(bareGuest.extracted_filters.so_khach, 3);
+
+  // 6. Fast Vietnamese chat typos & shorthand follow-up ("ngà 17-18", "vt 2ng 17-18", "t7-cn", "chốt phòng này")
+  const dateTypoFollowUp = await ai.buildConciergeResponse({
+    message: "ngà 17-18",
+    filters: { hotel_city: "Ba Ria - Vung Tau", so_khach: 2 },
+    dialogue_context: { topic: "booking", last_room_id: 724, excluded_room_ids: [] }
+  });
+  assert.equal(dateTypoFollowUp.intent, "booking");
+  assert.ok(dateTypoFollowUp.extracted_filters.ngay_nhan?.endsWith("-17"));
+  assert.ok(dateTypoFollowUp.extracted_filters.ngay_tra?.endsWith("-18"));
+  assert.match(dateTypoFollowUp.reply_intro || "", /Đã cập nhật lịch lưu trú/);
+
+  const shorthandOneShot = await ai.buildConciergeResponse({
+    message: "vt 2ng t7-cn"
+  });
+  assert.equal(shorthandOneShot.intent, "booking");
+  assert.equal(shorthandOneShot.extracted_filters.hotel_city, "Ba Ria - Vung Tau");
+  assert.equal(shorthandOneShot.extracted_filters.so_khach, 2);
+  assert.equal(
+    dayjs(shorthandOneShot.extracted_filters.ngay_tra).diff(dayjs(shorthandOneShot.extracted_filters.ngay_nhan), "day"),
+    1
+  );
+
+  const directBookChat = await ai.buildConciergeResponse({
+    message: "chốt phòng này",
+    filters: dateTypoFollowUp.extracted_filters,
+    dialogue_context: dateTypoFollowUp.dialogue_context
+  });
+  assert.equal(directBookChat.intent, "booking");
+  assert.match(directBookChat.reply_intro || "", /Đã khóa sẵn lựa chọn phòng/);
+  assert.match(directBookChat.answer.title, /^Sẵn sàng đặt/);
 });

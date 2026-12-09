@@ -1503,7 +1503,7 @@ export class FeedbackService {
         ? `Giảm ${Number(row.discount || 0).toLocaleString("vi-VN")}%`
         : `Giảm ${formatMoney(Number(row.discount || 0))}`;
       const endLabel = row.endAt ? formatDate(row.endAt, "DD/MM/YYYY") : "";
-      const snippet = `🎁 Ưu đãi dành cho anh/chị: Chương trình "${row.name}" (${benefitLabel}${endLabel ? `, áp dụng đến ${endLabel}` : ""}). Đặt phòng ngay trên Bento Booking hoặc phản hồi Email này để được giữ ưu đãi!`;
+      const snippet = `Ưu đãi dành cho anh/chị: Chương trình "${row.name}" (${benefitLabel}${endLabel ? `, áp dụng đến ${endLabel}` : ""}). Đặt phòng ngay trên Bento Booking hoặc phản hồi Email này để được giữ ưu đãi!`;
       return {
         id: row.id,
         name: row.name,
