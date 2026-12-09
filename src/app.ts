@@ -167,7 +167,13 @@ export function createApp() {
   app.use("/api/system", systemApiRouter);
   app.use("/api/webhook", webhookRouter);
 
-  app.use((_req, res) => {
+  app.use((req, res) => {
+    if (req.path.startsWith("/api/") || req.originalUrl.startsWith("/api/")) {
+      return res.status(404).json({
+        ok: false,
+        message: "Đường dẫn API không tồn tại."
+      });
+    }
     res.status(404).render("dashboard/error", {
       title: "Khong tim thay trang",
       message: "Duong dan ban vua mo khong ton tai.",

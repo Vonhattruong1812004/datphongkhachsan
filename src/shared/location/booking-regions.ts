@@ -23,8 +23,20 @@ export function matchBookingRegion(message: string, inventoryCities: string[] = 
   const text = rawNorm.replace(/ pho di bo nguyen hue /g, " tp hcm ").replace(/ nguyen hue /g, " ");
   const aliases: Record<string, string[]> = {
     "Ho Chi Minh": ["tp hcm", "tphcm", "hcm", "sai gon"],
-    "Ba Ria - Vung Tau": ["vung tau", "ba ria"],
-    Hue: ["thua thien hue"]
+    "Ba Ria - Vung Tau": ["vung tau", "vung tao", "dung tau", "ba ria", "ho tram", "con dao", "long hai"],
+    Hue: ["thua thien hue"],
+    "Kien Giang": ["phu quoc", "ha tien", "bai sao"],
+    "Khanh Hoa": ["nha trang", "cam ranh"],
+    "Quang Nam": ["hoi an"],
+    "Lam Dong": ["da lat", "dalat"],
+    "Lao Cai": ["sa pa", "sapa"],
+    "Quang Ninh": ["ha long", "halong", "bai chay"],
+    "Binh Thuan": ["mui ne", "phan thiet"],
+    "Binh Dinh": ["quy nhon", "qui nhon"],
+    "Hai Phong": ["cat ba", "do son"],
+    "Ninh Binh": ["trang an", "tam coc"],
+    "Son La": ["moc chau"],
+    "Vinh Phuc": ["tam dao"]
   };
   const candidates = [...new Set([...bookingRegions, ...inventoryCities])]
     .flatMap(city => [city, ...(aliases[city] || [])].map(alias => ({ city, alias: normalizeRegion(alias) })))

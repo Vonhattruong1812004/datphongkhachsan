@@ -88,18 +88,28 @@ export function expandVietnameseChatShorthand(rawMessage: string): string {
     s = s.replace(/(?<!\d\s*)(?<=\s)(?:ko|k)(?=\s*\?+\s*$|\s*$)/giu, "không");
   }
 
-  // 3. Fused & typo Vietnamese destination names
+  // 3. Fused, typo & spoken-accent Vietnamese destination names
   s = s
-    .replace(new RegExp(`${U_START}(?:vtau|vungtau|vũng\\s+tau|vung\\s+tàu)${U_END}`, "giu"), "Vũng Tàu")
-    .replace(new RegExp(`${U_START}(?:danang|đànẵng|đà\\s+năng|đà\\s+nãng)${U_END}`, "giu"), "Đà Nẵng")
-    .replace(new RegExp(`${U_START}(?:dalat|đàlạt|đà\\s+lat|da\\s+lạt)${U_END}`, "giu"), "Đà Lạt")
-    .replace(new RegExp(`${U_START}(?:phuquoc|pquoc|phú\\s+quoc|phu\\s+quốc)${U_END}`, "giu"), "Phú Quốc")
-    .replace(new RegExp(`${U_START}(?:nhatrang|nha\\s+trag)${U_END}`, "giu"), "Nha Trang")
-    .replace(new RegExp(`${U_START}hoian${U_END}`, "giu"), "Hội An")
+    .replace(
+      new RegExp(
+        `${U_START}(?:vtau|vungtau|vũng\\s+tau|vung\\s+tàu|vũng\\s+tào|vũng\\s+tầu|vũng\\s+tạo|vủng\\s+tàu|vủng\\s+tào|dũng\\s+tàu|dũng\\s+tào)${U_END}`,
+        "giu"
+      ),
+      "Vũng Tàu"
+    )
+    .replace(
+      /^\s*(?:tào|tầu)(?=\s+(?:\d|một|mot|hai|ba|bốn|bon|năm|nam|sáu|sau|người|nguoi|khách|khach|phòng|phong|từ|tu|ngày|ngay|mùng|mung|cuối|cuoi|đêm|dem|giá|gia|dưới|duoi|tầm|tam)\b)/iu,
+      "Vũng Tàu"
+    )
+    .replace(new RegExp(`${U_START}(?:danang|đànẵng|đà\\s+năng|đà\\s+nãng|đà\\s+nẳng)${U_END}`, "giu"), "Đà Nẵng")
+    .replace(new RegExp(`${U_START}(?:dalat|đàlạt|đà\\s+lat|da\\s+lạt|đà\\s+lạc)${U_END}`, "giu"), "Đà Lạt")
+    .replace(new RegExp(`${U_START}(?:phuquoc|pquoc|phú\\s+quoc|phu\\s+quốc|phú\\s+quóc|phú\\s+quất)${U_END}`, "giu"), "Phú Quốc")
+    .replace(new RegExp(`${U_START}(?:nhatrang|nha\\s+trag|nha\\s+chan)${U_END}`, "giu"), "Nha Trang")
+    .replace(new RegExp(`${U_START}(?:hoian|họi\\s+an)${U_END}`, "giu"), "Hội An")
     .replace(new RegExp(`${U_START}halong${U_END}`, "giu"), "Hạ Long")
-    .replace(new RegExp(`${U_START}quynhon${U_END}`, "giu"), "Quy Nhơn")
+    .replace(new RegExp(`${U_START}(?:quynhon|qui\\s+nhơn)${U_END}`, "giu"), "Quy Nhơn")
     .replace(new RegExp(`${U_START}phanthiet${U_END}`, "giu"), "Phan Thiết")
-    .replace(new RegExp(`${U_START}muine${U_END}`, "giu"), "Mũi Né")
+    .replace(new RegExp(`${U_START}(?:muine|mủi\\s+né)${U_END}`, "giu"), "Mũi Né")
     .replace(new RegExp(`${U_START}cantho${U_END}`, "giu"), "Cần Thơ")
     .replace(new RegExp(`${U_START}condao${U_END}`, "giu"), "Côn Đảo")
     .replace(new RegExp(`${U_START}hotram${U_END}`, "giu"), "Hồ Tràm")

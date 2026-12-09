@@ -70,7 +70,7 @@
 <link rel="stylesheet" href="/booking-experience.css?v=20261207-space1" />
 <link rel="stylesheet" href="/booking-flow.css?v=20261207-space1" />
 <link rel="stylesheet" href="/admin-workspace.css?v=20261208-header1" />
-<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant55" />
+<link rel="stylesheet" href="/bento-voice.css?v=20261208-assistant58" />
 <% if (showPublicSiteFooter) { %>
 <aside class="floating-assist" id="bookingAssistant" aria-label="Trợ lý đặt phòng và liên hệ nhanh">
   <div class="floating-assist__fab-stack">
@@ -913,19 +913,37 @@
       return null;
     }
 
-    // Latest services the guest asked for in chat (an empty array means they cleared them).
+    function readActiveDomServiceRequests() {
+      const out = [];
+      document.querySelectorAll("[data-service-row]").forEach((row) => {
+        const sid = Number(row.getAttribute("data-service-id") || 0);
+        const qtyEl = row.querySelector("[data-service-qty], .js-service-qty");
+        const qty = Number(qtyEl?.value || 0);
+        if (sid > 0 && qty > 0) {
+          out.push({ service_id: sid, quantity: Math.min(20, qty) });
+        }
+      });
+      return out;
+    }
+
+    // Latest services the guest asked for in chat (merged with any pre-selected form rows if chat hasn't mutated services yet).
     function getLatestServiceRequests() {
       const items = readHistory();
+      const hasAnyChatServiceMutation = items.some((it) => Boolean(it?.payload?.service_requests_changed));
       for (let index = items.length - 1; index >= 0; index -= 1) {
         const list = items[index]?.payload?.service_requests;
         if (Array.isArray(list)) {
-          return list
+          const fromChat = list
             .map((item) => ({ service_id: Number(item.service_id), quantity: Number(item.quantity) || 1 }))
             .filter((item) => item.service_id > 0)
             .slice(0, 20);
+          if (hasAnyChatServiceMutation) return fromChat;
+          const merged = new Map(readActiveDomServiceRequests().map((s) => [s.service_id, s.quantity]));
+          fromChat.forEach((s) => merged.set(s.service_id, s.quantity));
+          return [...merged.entries()].map(([service_id, quantity]) => ({ service_id, quantity })).slice(0, 20);
         }
       }
-      return [];
+      return readActiveDomServiceRequests();
     }
 
     function getDialogueContext() {
@@ -1369,6 +1387,7 @@
                 hwProc = proc;
                 hwGain = gain;
                 hwFloor = 0.012;
+                let hwPeakRms = 0;
                 phase = "listening";
                 openWidget();
                 voiceButton.classList.add("is-listening");
@@ -1399,7 +1418,7 @@
                     for (let j = s0; j < s1; j += 1) sum += ch[j];
                     c16[i] = sum / (s1 - s0);
                   }
-                  const th = Math.max(0.011, hwFloor * 1.58);
+                  const th = Math.max(0.013, hwFloor * 1.58);
                   if (!hwSpeaking) {
                     hwPreRollArr.push(c16);
                     hwPreRollSamples += c16.length;
@@ -1407,12 +1426,13 @@
                       hwPreRollSamples -= hwPreRollArr.shift().length;
                     }
                     if (rms < th) {
-                      hwFloor = Math.max(0.0035, Math.min(0.075, hwFloor * 0.92 + rms * 0.08));
+                      hwFloor = Math.max(0.0085, Math.min(0.075, hwFloor * 0.92 + rms * 0.08));
                       return;
                     }
                     hwSpeaking = true;
                     hwSpeechStartAt = Date.now();
                     hwLastVoiceAt = Date.now();
+                    hwPeakRms = rms;
                     hwSpeechArr = [...hwPreRollArr];
                     hwSpeechSamples = hwPreRollSamples;
                     hwPreRollArr = [];
@@ -1423,7 +1443,9 @@
                   }
                   hwSpeechArr.push(c16);
                   hwSpeechSamples += c16.length;
-                  if (rms >= Math.max(0.009, hwFloor * 1.65) || pk >= 0.045) {
+                  if (rms > hwPeakRms) hwPeakRms = rms;
+                  const dynCont = Math.max(0.011, hwFloor * 1.35, Math.min(0.042, hwPeakRms * 0.34));
+                  if (rms >= dynCont || pk >= Math.max(0.045, hwPeakRms * 0.46)) {
                     hwLastVoiceAt = Date.now();
                   }
                 };
@@ -1709,7 +1731,7 @@
         ? payload.recommendations.booking_decision.serviceSuggestions
         : [];
       const selectedIds = new Set((Array.isArray(payload?.service_requests) ? payload.service_requests : []).map((s) => Number(s.service_id)));
-      const available = suggestions.filter((s) => Number(s.id) > 0 && !selectedIds.has(Number(s.id))).slice(0, 3);
+      const available = suggestions.filter((s) => Number(s.id) > 0 && !selectedIds.has(Number(s.id))).slice(0, 5);
       if (!available.length) return "";
       return `<div class="floating-assist__service-suggest" style="margin-top:10px;"><small style="display:block;margin-bottom:6px;font-weight:600;color:#235276;"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg> Dịch vụ gợi ý thêm (bấm để chèn vào đơn):</small><div class="floating-assist__starter-grid" style="margin-top:4px;">${available.map((s) => `<button type="button" class="floating-assist__starter" style="min-height:32px;padding:5px 10px;font-size:12px;" data-ai-starter="${escapeHtml(`Thêm dịch vụ ${s.name}`)}">+ ${escapeHtml(s.name)}${s.priceFormatted ? ` (${escapeHtml(s.priceFormatted)})` : ""}</button>`).join("")}</div></div>`;
     }
@@ -1718,8 +1740,16 @@
       if (!list.length) {
         return payload?.service_requests_changed ? `<p><small>✓ Đã bỏ các dịch vụ đi kèm khỏi yêu cầu đặt phòng.</small></p>` : "";
       }
-      const names = list.map((item) => `${item.name}${Number(item.quantity) > 1 ? ` ×${Number(item.quantity)}` : ""}`).join(", ");
-      return `<p class="floating-assist__service-note"><small><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h20M4 18a8 8 0 0 1 16 0M12 6v4M10 6h4"/></svg> Dịch vụ đi kèm: <strong>${escapeHtml(names)}</strong>${cta ? " — form đặt phòng sẽ tự chọn sẵn." : " — sẽ tự chọn khi bạn bấm Đặt ngay."}</small></p>`;
+      const totalSvc = list.reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0);
+      const chipsHtml = list
+        .map((item) => {
+          const qty = Math.max(1, Number(item.quantity) || 1);
+          const linePrice = Number(item.price || 0) * qty;
+          const label = `${item.name}${qty > 1 ? ` ×${qty}` : ""}${linePrice > 0 ? ` (${linePrice.toLocaleString("vi-VN")} đ)` : ""}`;
+          return `<span style="display:inline-flex;align-items:center;gap:6px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;">✓ ${escapeHtml(label)}<button type="button" data-ai-starter="${escapeHtml(`Bỏ dịch vụ ${item.name}`)}" title="Bỏ dịch vụ này" style="border:0;background:transparent;color:#047857;font-weight:700;cursor:pointer;padding:0 2px;line-height:1;">✕</button></span>`;
+        })
+        .join(" ");
+      return `<div class="floating-assist__service-note" style="margin:8px 0;padding:8px 10px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;"><div style="font-size:12px;font-weight:700;color:#065f46;margin-bottom:5px;">Dịch vụ đã chèn vào đơn${totalSvc > 0 ? ` (+${totalSvc.toLocaleString("vi-VN")} đ)` : ""}:</div><div style="display:flex;flex-wrap:wrap;gap:6px;">${chipsHtml}</div><small style="display:block;margin-top:5px;color:#166534;">${cta ? "Form đặt phòng sẽ tự động điền sẵn khi bạn bấm Đặt ngay." : "Sẽ tự chọn sẵn khi bạn bấm Đặt ngay."}</small></div>`;
     }
 
     function tripLink(href, filters, promoId) {
@@ -1833,7 +1863,16 @@
           <p>${escapeHtml(top.loaiPhong)} · tối đa ${Number(top.soKhachToiDa || 0)} khách${top.dienTich ? ` · ${Number(top.dienTich)} m²` : ""}${topCityLabel ? ` · ${escapeHtml(topCityLabel)}` : ""}</p>
           ${nearby && top.userDistanceLabel ? `<p>Cách bạn khoảng <strong>${escapeHtml(top.userDistanceLabel)}</strong> (đường thẳng).</p>` : ""}
           <p><strong>${Number(top.gia || 0).toLocaleString("vi-VN")} đ / đêm</strong></p>
-          ${hasDates && decision?.moneySummary?.finalTotal ? `<p>Dự kiến ${escapeHtml(decision.moneySummary.finalTotal)} cho kỳ ở đã chọn.</p>` : ""}
+          ${(() => {
+            if (!hasDates || !decision?.moneySummary?.finalTotal) return "";
+            const svcList = Array.isArray(payload.service_requests) ? payload.service_requests : [];
+            const svcSum = svcList.reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0);
+            const roomNum = Number(String(decision.moneySummary.finalTotal).replace(/[^\d]/g, "")) || 0;
+            if (svcSum > 0 && roomNum > 0) {
+              return `<p>Dự kiến <strong>${(roomNum + svcSum).toLocaleString("vi-VN")} đ</strong> cho kỳ ở đã chọn <small>(tiền phòng ${escapeHtml(decision.moneySummary.finalTotal)} + dịch vụ ${svcSum.toLocaleString("vi-VN")} đ)</small>.</p>`;
+            }
+            return `<p>Dự kiến ${escapeHtml(decision.moneySummary.finalTotal)} cho kỳ ở đã chọn.</p>`;
+          })()}
           ${question ? `<p>${escapeHtml(question)}</p>` : ""}
           <div class="floating-assist__actions"><a class="floating-assist__action floating-assist__action--primary" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, true))}">Đặt ngay</a><a class="floating-assist__action" href="${escapeHtml(roomLink(top.id, tripFilters, topPromoId, false))}">Xem chi tiết</a></div>
           ${hasDates || Number(filters.so_khach) || topPromoId ? `<p><small>✓ Form đặt phòng sẽ điền sẵn ${[hasDates ? `ngày ở ${escapeHtml(formatTripDate(filters.ngay_nhan))} → ${escapeHtml(formatTripDate(filters.ngay_tra))}` : "", Number(filters.so_khach) ? `${Number(filters.so_khach)} khách` : "", topPromoId ? "ưu đãi tốt nhất" : ""].filter(Boolean).join(", ")}.</small></p>` : ""}
@@ -1965,7 +2004,7 @@
               <div class="floating-assist__message floating-assist__message--assistant">
                 <div class="floating-assist__thinking">
                   <div class="floating-assist__thinking-head">
-                    <span>Mình đang xem nhé…</span>
+                    <span>${escapeHtml(item.loadingText || "Mình đang xem nhé…")}</span>
                     <span class="floating-assist__thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span>
                   </div>
                 </div>
@@ -2070,33 +2109,122 @@
           }
         }
         const location = currentLocation && Date.now() - currentLocation.capturedAt <= 300000 ? currentLocation : undefined;
-        requestTimeout = window.setTimeout(() => requestController.abort(), 25000);
+        requestTimeout = window.setTimeout(() => requestController.abort(), 45000);
         const reqBody = JSON.stringify({ message: trimmed, filters: getLatestConversationFilters(), location, dialogue_context: getDialogueContext(), services: getLatestServiceRequests() });
-        const initialCsrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
-        const initialHeaders = { "Content-Type": "application/json" };
-        if (initialCsrf) initialHeaders["x-csrf-token"] = initialCsrf;
-        let response = await fetch("/api/ai/concierge", {
-          method: "POST",
-          headers: initialHeaders,
-          credentials: "same-origin",
-          signal: requestController.signal,
-          body: reqBody
-        });
+        let currentCsrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
 
-        if (response.status === 403) {
-          const tokenRes = await fetch("/api/csrf-token", { method: "GET", credentials: "same-origin", signal: requestController.signal }).catch(() => null);
-          const tokenJson = tokenRes && tokenRes.ok ? await tokenRes.json().catch(() => null) : null;
-          if (tokenJson?.csrfToken) {
-            const meta = document.querySelector('meta[name="csrf-token"]');
-            if (meta) meta.setAttribute("content", String(tokenJson.csrfToken));
-            response = await fetch("/api/ai/concierge", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-csrf-token": String(tokenJson.csrfToken) },
-              credentials: "same-origin",
-              signal: requestController.signal,
-              body: reqBody
-            });
+        const setLoadingNotice = (noticeText) => {
+          if (myReqSeq !== activeRequestSeq) return;
+          const curItems = readHistory();
+          const lastItem = curItems[curItems.length - 1];
+          if (lastItem && lastItem.role === "assistant" && lastItem.loading && lastItem.loadingText !== noticeText) {
+            lastItem.loadingText = noticeText;
+            writeHistory(curItems);
+            renderHistory();
           }
+        };
+
+        const sleepAbortable = (ms) =>
+          new Promise((resolve, reject) => {
+            if (requestController.signal.aborted) {
+              return reject(requestController.signal.reason || new DOMException("Aborted", "AbortError"));
+            }
+            const timer = window.setTimeout(() => {
+              requestController.signal.removeEventListener("abort", onAbort);
+              resolve();
+            }, ms);
+            function onAbort() {
+              window.clearTimeout(timer);
+              reject(requestController.signal.reason || new DOMException("Aborted", "AbortError"));
+            }
+            requestController.signal.addEventListener("abort", onAbort, { once: true });
+          });
+
+        const fetchFreshCsrfToken = async () => {
+          const tokenRes = await fetch("/api/csrf-token", {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+              "ngrok-skip-browser-warning": "1",
+              "Cache-Control": "no-cache"
+            },
+            credentials: "same-origin",
+            signal: requestController.signal
+          }).catch(() => null);
+          if (!tokenRes || !tokenRes.ok || !String(tokenRes.headers.get("content-type") || "").includes("application/json")) {
+            return "";
+          }
+          const tokenJson = await tokenRes.json().catch(() => null);
+          const fresh = tokenJson?.csrfToken ? String(tokenJson.csrfToken) : "";
+          if (fresh) {
+            currentCsrf = fresh;
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute("content", fresh);
+          }
+          return fresh;
+        };
+
+        const postConciergeOnce = () => {
+          const reqHeaders = {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "ngrok-skip-browser-warning": "1"
+          };
+          if (currentCsrf) reqHeaders["x-csrf-token"] = currentCsrf;
+          return fetch("/api/ai/concierge", {
+            method: "POST",
+            headers: reqHeaders,
+            credentials: "same-origin",
+            signal: requestController.signal,
+            body: reqBody
+          });
+        };
+
+        const retryDelaysMs = [1800, 3200, 4800];
+        let response = null;
+        let csrfRefreshedOn403 = false;
+
+        for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+          let transientFailure = false;
+          try {
+            response = await postConciergeOnce();
+          } catch (fetchErr) {
+            if (requestController.signal.aborted || fetchErr?.name === "AbortError" || navigator.onLine === false) {
+              throw fetchErr;
+            }
+            transientFailure = true;
+          }
+
+          if (!transientFailure && response && (response.status === 401 || response.status === 403) && !csrfRefreshedOn403) {
+            csrfRefreshedOn403 = true;
+            const freshToken = await fetchFreshCsrfToken();
+            if (freshToken) {
+              response = await postConciergeOnce();
+            }
+          }
+
+          const isJsonResp = Boolean(response && String(response.headers.get("content-type") || "").includes("application/json"));
+          const isGatewayWakeup = Boolean(
+            transientFailure ||
+            !response ||
+            response.status === 502 ||
+            response.status === 503 ||
+            response.status === 504 ||
+            response.status === 429 ||
+            !isJsonResp
+          );
+
+          if (!isGatewayWakeup || attempt === retryDelaysMs.length) {
+            break;
+          }
+
+          setLoadingNotice("Máy chủ đang khởi động lại, mình đang tự kết nối…");
+          await sleepAbortable(retryDelaysMs[attempt]);
+          await fetchFreshCsrfToken();
+        }
+
+        if (!response) {
+          throw new TypeError("Failed to fetch");
         }
 
         if (response.status === 401 || response.status === 403) {
@@ -2170,20 +2298,65 @@
           }
           if (Array.isArray(json.data?.service_requests)) {
             const svcRows = Array.from(document.querySelectorAll("[data-service-row]"));
-            if (svcRows.length > 0 && (json.data.service_requests_changed || (json.data.service_requests.length === 0 && /\b(bỏ|xóa|hủy|không\s+(?:lấy|dùng|cần|thêm))\b/i.test(trimmed) && /\b(dịch\s*vụ|dv|ăn\s*sáng|buffet|sân\s*bay|spa|massage|xe\s*đạp|xe\s*máy|bbq|giặt)\b/i.test(trimmed)))) {
+            if (
+              svcRows.length > 0 &&
+              (json.data.service_requests_changed ||
+                (json.data.service_requests.length === 0 &&
+                  /\b(bỏ|xóa|hủy|không\s+(?:lấy|dùng|cần|thêm))\b/i.test(trimmed) &&
+                  /\b(dịch\s*vụ|dv|ăn\s*sáng|buffet|sân\s*bay|spa|massage|mát\s*xa|xe\s*đạp|xe\s*máy|bbq|giặt|giặc)\b/i.test(trimmed)))
+            ) {
               const qtyById = new Map(json.data.service_requests.map((s) => [Number(s.service_id), Number(s.quantity) || 0]));
+              let firstAddedRow = null;
               svcRows.forEach((row) => {
                 const sid = Number(row.dataset.serviceId || 0);
                 const qtyInput = row.querySelector("[data-service-qty], .js-service-qty");
                 if (qtyInput && sid > 0) {
                   const nextQty = qtyById.get(sid) || 0;
+                  if (nextQty > 0) {
+                    const detailsBox = row.closest("details");
+                    if (detailsBox) detailsBox.open = true;
+                    const roomSel = row.querySelector(".js-service-room");
+                    if (roomSel && !roomSel.value && roomSel.options.length > 1) {
+                      roomSel.value = roomSel.options[1].value;
+                      roomSel.dispatchEvent(new Event("change", { bubbles: true }));
+                    }
+                    if (!firstAddedRow) firstAddedRow = row;
+                  }
                   if (Number(qtyInput.value || 0) !== nextQty) {
                     qtyInput.value = String(nextQty);
                     qtyInput.dispatchEvent(new Event("input", { bubbles: true }));
                     qtyInput.dispatchEvent(new Event("change", { bubbles: true }));
+                    flashField(row);
                   }
                 }
               });
+              if (firstAddedRow) {
+                try { firstAddedRow.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+              }
+            }
+            // Also support /customer/services (#svcOrderForm -> #svcService + #svcQty) when guest requests a service via chat
+            const custSvcSel = document.getElementById("svcService");
+            if (custSvcSel && Array.isArray(json.data.service_requests_added) && json.data.service_requests_added.length > 0) {
+              const latestAdded = json.data.service_requests_added[json.data.service_requests_added.length - 1];
+              const matchOpt = Array.from(custSvcSel.options).find(
+                (o) => Number(o.value) === Number(latestAdded.service_id) || normFold(o.dataset?.name || o.textContent) === normFold(latestAdded.name)
+              );
+              if (matchOpt) {
+                const custBookSel = document.getElementById("svcBooking");
+                if (custBookSel && !custBookSel.value && custBookSel.options.length > 1) {
+                  custBookSel.value = custBookSel.options[1].value;
+                  custBookSel.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+                custSvcSel.value = matchOpt.value;
+                custSvcSel.dispatchEvent(new Event("change", { bubbles: true }));
+                flashField(custSvcSel);
+                const custQtyEl = document.getElementById("svcQty");
+                if (custQtyEl && Number(latestAdded.quantity) > 0) {
+                  custQtyEl.value = String(Math.max(1, Math.min(20, Number(latestAdded.quantity))));
+                  custQtyEl.dispatchEvent(new Event("input", { bubbles: true }));
+                  custQtyEl.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+              }
             }
           }
         } catch {}
@@ -3073,6 +3246,6 @@
   });
 })();
 </script>
-<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant55" defer></script><% } %>
+<% if (showPublicSiteFooter) { %><script src="/bento-voice.js?v=20261208-assistant58" defer></script><% } %>
 </body>
 </html>

@@ -494,9 +494,10 @@ export class AIService {
     const expandedMessage = expandVietnameseChatShorthand(originalMessage);
     const input = { ...rawParsed, message: expandedMessage };
     const routing = { prediction: predictIntent(input.message), used: false };
-    const [response, semantic, serviceRequests] = await Promise.all([
-      this.buildConciergeAnswer(input, user, routing), semanticShadow.predict(input.message),
-      this.resolveServiceRequests(input.message, input.services ?? [])
+    const serviceRequests = await this.resolveServiceRequests(input.message, input.services ?? []);
+    const [response, semantic] = await Promise.all([
+      this.buildConciergeAnswer(input, user, routing, serviceRequests),
+      semanticShadow.predict(input.message)
     ]);
     const groupBooking = response.intent === "booking"
       ? this.extractGroupBookingHint(input.message, response.extracted_filters)
@@ -530,8 +531,10 @@ export class AIService {
   }
 
   private async buildConciergeAnswer(
-    input: z.infer<typeof aiConciergeSchema>, user: SessionUser | null | undefined,
-    routing: { prediction: IntentPrediction | null; used: boolean }
+    input: z.infer<typeof aiConciergeSchema>,
+    user: SessionUser | null | undefined,
+    routing: { prediction: IntentPrediction | null; used: boolean },
+    serviceRequests: Awaited<ReturnType<AIService["resolveServiceRequests"]>> = { items: [], added: [], changed: false }
   ) {
     const learned = intentModelMode() === "on" && routing.prediction?.accepted ? routing.prediction.label : null;
     const conversation = conversationalReply(input.message, input.filters);
@@ -955,10 +958,12 @@ export class AIService {
       (rawPrev.user_lat && rawPrev.user_lng)
     );
     const bookingContext =
-      (input.dialogue_context?.topic === "booking" || hasPriorBookingSlots) &&
-      Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan);
+      ((input.dialogue_context?.topic === "booking" || hasPriorBookingSlots) &&
+        Boolean(mergedFilters.hotel_city || mergedFilters.dia_diem || mergedFilters.ngay_nhan)) ||
+      Boolean(input.dialogue_context?.last_room_id);
     const providedContact = this.hasProvidedGuestContactInfo(input.message);
     const removingServicesOnly = isServiceRemovalUtterance(input.message);
+    const addingOrUpdatingServices = serviceRequests.added.length > 0 || serviceRequests.changed;
     const requestedRoomCode = this.extractRequestedRoomCode(input.message);
     const normalizedMessage = ` ${this.normalizeForAi(input.message).replace(/[^a-z0-9]+/g, " ")} `;
     const normTrimmed = normMsgClean.trim();
@@ -993,15 +998,24 @@ export class AIService {
       mergedFilters.loai_luu_tru = String(rawPrev.loai_luu_tru || "");
       mergedFilters.loai_phong = String(rawPrev.loai_phong || "");
     }
+    const explicitUnmatchedServiceOrder =
+      !addingOrUpdatingServices &&
+      !removingServicesOnly &&
+      !isServiceQuestionText &&
+      /\b(?:them|dat|chon|lay|kem|order|goi)\s+(?:(?:\d{1,2}|mot|hai|ba|bon|nam)\s+(?:suat|xuat|phan|lan|chiec|goi)\s+)?(?:dich\s*vu|dv)\b/.test(
+        normMsgClean
+      );
     if (
-      intent === "service" &&
+      (intent === "service" || addingOrUpdatingServices || explicitUnmatchedServiceOrder) &&
       bookingContext &&
       !isServiceQuestionText &&
-      / (them|can|dat|lay|muon|kem|(?<!di )bo(?! sung)|huy|xoa|tat|khong can|khong lay|khong dung|khong them|khoi) /.test(normalizedMessage)
+      (addingOrUpdatingServices ||
+        explicitUnmatchedServiceOrder ||
+        / (them|can|dat|lay|muon|kem|(?<!di )bo(?! sung)|huy|xoa|tat|khong can|khong lay|khong dung|khong them|khoi) /.test(normalizedMessage))
     ) {
       intent = "booking";
     }
-    if (removingServicesOnly && intent === "general") {
+    if ((removingServicesOnly || addingOrUpdatingServices || explicitUnmatchedServiceOrder) && intent === "general") {
       intent = bookingContext ? "booking" : "service";
     }
     if (providedContact && (bookingContext || Object.values(extractedFilters).some(Boolean))) {
@@ -1120,14 +1134,22 @@ export class AIService {
     }
     const faq = this.matchFaqAnswer(input.message, intent);
     const sentiment = this.detectSentiment(input.message);
+    const isPureServiceMutation =
+      (addingOrUpdatingServices || removingServicesOnly || explicitUnmatchedServiceOrder) &&
+      !Object.values(extractedFilters).some(Boolean) &&
+      !requestedRoomCode &&
+      !alternative;
     const recommendations = await this.recommendRooms(mergedFilters, user ?? null, {
       sourceLabel: "Trợ lý đặt phòng",
       message: input.message,
-      hasContext: Boolean(input.filters),
+      hasContext: Boolean(input.filters) || Boolean(input.dialogue_context?.last_room_id),
       excludedRoomIds: excludedIds,
       lastRoomId: input.dialogue_context?.last_room_id ?? null,
       preferredRoomCode: requestedRoomCode,
-      preserveLastRoom: (intent !== "booking" || isDirectBookConfirmation) && !requestedRoomCode && alternative !== "room",
+      preserveLastRoom:
+        (intent !== "booking" || isDirectBookConfirmation || isPureServiceMutation) &&
+        !requestedRoomCode &&
+        alternative !== "room",
       allowRelaxation: false
     });
     if (alternative === "room" && !recommendations.top_pick) {
@@ -1231,19 +1253,40 @@ export class AIService {
         ? Math.max(1, dayjs(mergedFilters.ngay_tra).diff(dayjs(mergedFilters.ngay_nhan), "day"))
         : 0;
 
+    const addedServicesIntro =
+      serviceRequests.added.length > 0
+        ? `✓ Đã chèn dịch vụ vào đơn đặt phòng: ${serviceRequests.added
+            .map(
+              (s) =>
+                `${s.name}${Number(s.quantity) > 1 ? ` ×${Number(s.quantity)}` : ""}${
+                  Number(s.price) > 0 ? ` (${Number(s.price * Math.max(1, Number(s.quantity) || 1)).toLocaleString("vi-VN")} đ)` : ""
+                }`
+            )
+            .join(", ")}.`
+        : "";
+    const unmatchedServiceIntro = explicitUnmatchedServiceOrder
+      ? "Chưa tìm thấy đúng tên dịch vụ vừa nhập trong danh mục — bạn có thể bấm chọn nhanh một dịch vụ có sẵn bên dưới (Giặt ủi, Buffet ăn sáng, Spa 60’, Đưa đón sân bay...) để chèn thẳng vào đơn nhé."
+      : "";
+
     return {
       message: input.message,
       requires_location: false,
       reply_intro: isDirectBookConfirmation && recommendations.top_pick
         ? "✓ Đã khóa sẵn lựa chọn phòng và tiêu chí chuyến đi của bạn."
+        : addedServicesIntro
+        ? addedServicesIntro
+        : unmatchedServiceIntro
+        ? unmatchedServiceIntro
         : pickedSpecificRoom && recommendations.top_pick
         ? `✓ Đã chuyển sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}) theo lựa chọn của bạn.`
         : alternative === "room" && recommendations.top_pick
           ? `✓ Đã đổi sang phòng ${recommendations.top_pick.soPhong} (${recommendations.top_pick.khachSanDisplay || recommendations.top_pick.khachSan}).`
           : overviewOrReasonIntro
             ? overviewOrReasonIntro
-          : removingServicesOnly && intent === "booking"
+          : (removingServicesOnly || (serviceRequests.changed && serviceRequests.items.length === 0)) && intent === "booking"
             ? "✓ Đã bỏ dịch vụ bổ sung ra khỏi yêu cầu đặt phòng của bạn."
+            : serviceRequests.changed && intent === "booking"
+              ? "✓ Đã cập nhật danh sách dịch vụ đi kèm cho đơn đặt phòng của bạn."
             : providedContact
               ? "✓ Đã lưu sẵn thông tin người nhận phòng — form đặt phòng sẽ tự động điền cho bạn."
               : datesUpdatedInFollowUp
@@ -4137,11 +4180,11 @@ export class AIService {
         else if (wantsFood && /thuc an|nuoc uong/.test(normalized)) relevance += 20;
         if (wantsBeachOrRelax && /tra chieu|xe dap|spa|massage|bua sang|hai san/.test(normalized)) relevance += 20;
         if (wantsFamilyOrGroup && /dua don|buffet|hai san|giuong phu|an uong/.test(normalized)) relevance += 18;
-        if (/buffet an sang|an uong|dua don san bay|spa|tra chieu|xe may/.test(normalized)) relevance += 6;
+        if (/buffet an sang|an uong|dua don san bay|spa|giat ui|tra chieu|xe may/.test(normalized)) relevance += 6;
         return { ...item, normalized, relevance };
       })
       .sort((a, b) => b.relevance - a.relevance || Number(a.price) - Number(b.price))
-      .slice(0, 4);
+      .slice(0, 8);
 
     return scored.map((item) => {
       const normalized = item.normalized;

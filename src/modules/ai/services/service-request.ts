@@ -49,25 +49,36 @@ export function normalizeServiceText(value: string): string {
  * Lets "ăn sáng" match "Bữa sáng nổi trên hồ bơi" and "xe đón sân bay" match "Đưa đón sân bay".
  */
 const CONCEPTS: Array<{ phrases: string[]; anchors: string[] }> = [
-  { phrases: ["dua don", "don san bay", "ra san bay", "xe san bay", "xe don", "xe don tan noi", "airport", "dua ra san bay", "xe dua don"], anchors: ["dua don"] },
-  { phrases: ["spa", "xong hoi", "tri lieu spa"], anchors: ["spa"] },
-  { phrases: ["massage", "mat xa", "mat sa", "xoa bop", "co vai gay"], anchors: ["massage"] },
-  { phrases: ["giat ui", "giat la", "giat do", "ui do", "giat say", "laundry"], anchors: ["giat"] },
-  { phrases: ["don phong", "ve sinh phong", "lau phong", "don dep phong"], anchors: ["don phong"] },
-  { phrases: ["khan tam", "them khan", "khan moi", "doi khan"], anchors: ["khan"] },
-  { phrases: ["nuoc uong", "nuoc suoi", "nuoc dong chai", "nuoc loc", "chai nuoc"], anchors: ["nuoc uong"] },
-  { phrases: ["hanh ly", "gui do", "giu do", "ky gui", "luggage"], anchors: ["hanh ly"] },
-  { phrases: ["thuc an nhanh", "do an nhanh", "an vat", "mi ly", "fast food"], anchors: ["thuc an nhanh"] },
-  { phrases: ["an toi", "bua toi", "hai san", "bbq", "bbq hai san", "tiec nuong", "do nuong"], anchors: ["hai san", "bbq", "an uong", "thuc an nhanh"] },
-  { phrases: ["an uong", "do an", "bua an", "phuc vu an uong", "phuc vu tai phong", "am thuc", "nha hang", "mon an"], anchors: ["an uong", "thuc an nhanh", "bua sang", "tra chieu"] },
-  { phrases: ["thay chan", "chan moi", "doi chan", "them chan"], anchors: ["chan"] },
-  { phrases: ["tra chieu", "afternoon tea", "set tra"], anchors: ["tra chieu"] },
-  { phrases: ["trang tri phong", "trang tri", "trang tri sinh nhat", "trang tri ky niem", "hoa tuoi"], anchors: ["trang tri"] },
-  { phrases: ["thue xe may", "xe may", "xe tay ga", "motorbike"], anchors: ["xe may"] },
-  { phrases: ["thue xe dap", "xe dap", "dap xe"], anchors: ["xe dap"] },
-  { phrases: ["giuong phu", "them giuong", "extra bed", "ke them nem"], anchors: ["giuong phu"] },
-  { phrases: ["nhan phong som", "check in som", "checkin som", "tra phong muon", "tra phong tre", "check out muon", "checkout muon"], anchors: ["nhan phong som", "tra phong muon"] },
-  { phrases: ["bua sang", "an sang", "buffet sang", "buffet", "bup phe", "bup be", "breakfast", "floating breakfast"], anchors: ["buffet an sang", "bua sang", "an sang"] }
+  { phrases: ["dua don", "don san bay", "ra san bay", "xe san bay", "xe don", "xe don tan noi", "airport", "shuttle", "dua ra san bay", "xe dua don"], anchors: ["dua don"] },
+  { phrases: ["spa", "xong hoi", "tri lieu spa", "goi spa"], anchors: ["spa"] },
+  { phrases: ["massage", "masage", "mat xa", "mat sa", "maxa", "massa", "xoa bop", "co vai gay"], anchors: ["massage"] },
+  {
+    phrases: [
+      "giat ui", "giac ui", "giat la", "giac la", "giat do", "giac do",
+      "ui do", "ui quan ao", "giat quan ao", "giac quan ao",
+      "giat say", "giac say", "dich vu giat", "dich vu giac",
+      "them giat", "them giac", "dat giat", "dat giac", "can giat", "can giac",
+      "laundry"
+    ],
+    anchors: ["giat"]
+  },
+  { phrases: ["don phong", "don phong nhanh", "ve sinh phong", "lau phong", "don dep phong", "don dep", "housekeeping"], anchors: ["don phong"] },
+  { phrases: ["khan tam", "bo sung khan", "them khan", "khan moi", "doi khan", "khan lau"], anchors: ["khan"] },
+  { phrases: ["nuoc uong", "nuoc suoi", "nuoc dong chai", "nuoc loc", "chai nuoc", "nuoc khoang"], anchors: ["nuoc uong"] },
+  { phrases: ["hanh ly", "bao quan hanh ly", "gui hanh ly", "giu hanh ly", "gui do", "giu do", "ky gui", "luggage"], anchors: ["hanh ly"] },
+  { phrases: ["thuc an nhanh", "do an nhanh", "an nhanh", "an vat", "mi ly", "fast food", "snack"], anchors: ["thuc an nhanh"] },
+  { phrases: ["an toi", "bua toi", "hai san", "bbq", "bbq hai san", "set hai san", "tiec nuong", "do nuong"], anchors: ["hai san", "bbq", "an uong", "thuc an nhanh"] },
+  { phrases: ["phuc vu an uong", "phuc vu tai phong", "an tai phong", "mang do an len phong", "room service"], anchors: ["tai phong", "an uong"] },
+  { phrases: ["an uong", "do an", "bua an", "am thuc", "nha hang", "mon an"], anchors: ["an uong", "thuc an nhanh", "bua sang", "tra chieu"] },
+  { phrases: ["thay chan", "thay chan ga", "chan ga", "chan moi", "doi chan", "them chan", "thay drap", "thay ga"], anchors: ["chan"] },
+  { phrases: ["tra chieu", "combo tra chieu", "afternoon tea", "set tra", "tra banh"], anchors: ["tra chieu"] },
+  { phrases: ["trang tri phong", "trang tri", "honeymoon", "trang mat", "trang tri sinh nhat", "trang tri ky niem", "hoa tuoi", "setup phong"], anchors: ["trang tri"] },
+  { phrases: ["thue xe may", "xe may", "xe tay ga", "xe so", "motorbike"], anchors: ["xe may"] },
+  { phrases: ["thue xe dap", "xe dap", "dap xe", "xe dap dao bien"], anchors: ["xe dap"] },
+  { phrases: ["giuong phu", "them giuong", "extra bed", "ke them giuong", "ke them nem"], anchors: ["giuong phu"] },
+  { phrases: ["nhan phong som", "check in som", "checkin som", "tra phong muon", "tra phong tre", "check out muon", "checkout muon", "early check in", "late check out"], anchors: ["nhan phong som", "tra phong muon"] },
+  { phrases: ["bua sang noi", "an sang noi", "an sang ho boi", "bua sang ho boi", "floating breakfast"], anchors: ["bua sang noi"] },
+  { phrases: ["bua sang", "an sang", "buffet sang", "buffet", "bup phe", "bup be", "breakfast"], anchors: ["buffet an sang", "bua sang", "an sang"] }
 ];
 
 const BO_REMOVE = String.raw`(?<!di )bo(?! sung\b| bien\b| song\b| ho\b| loc\b| phan\b| doi\b)`;
@@ -107,6 +118,42 @@ function tokenOverlap(text: string, name: string): number {
     if (text.includes(` ${tokens[index]} ${tokens[index + 1]} `)) score += 1;
   }
   return score;
+}
+
+const FUZZY_STOP_TOKENS = new Set([
+  "them", "dich", "vu", "dv", "cho", "toi", "minh", "anh", "chi", "em",
+  "can", "dat", "muon", "lay", "book", "kem", "goi", "xin", "bo", "sung",
+  "xoa", "huy", "khong", "phong", "khach", "san", "ngay", "dem", "nguoi",
+  "suat", "xuat", "phan", "lan", "chiec", "cai", "chai", "luot", "buoi",
+  "nhanh", "moi", "trong", "tren", "view", "bien", "nha", "hang", "tai",
+  "combo", "set", "phu", "som", "tre", "ngan", "nghin", "trieu", "thang",
+  "nam", "tuan", "gia", "tam", "khoang", "tu", "den", "vung", "tau", "quoc",
+  "trang", "nang", "lat", "hoi", "tho"
+]);
+
+function isOneCharEditClose(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+    } else {
+      edits += 1;
+      if (edits > 1) return false;
+      if (a.length > b.length) i += 1;
+      else if (b.length > a.length) j += 1;
+      else {
+        i += 1;
+        j += 1;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits += 1;
+  return edits <= 1;
 }
 
 function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[]): ServiceRequestMatch {
@@ -160,6 +207,53 @@ function matchSingleServiceSegment(segment: string, catalog: ServiceCatalogItem[
     const candidates = named.filter((entry) => concept.anchors.some((anchor) => entry.name.includes(` ${anchor} `) || entry.name.includes(` ${anchor}`)));
     const alreadyMatched = candidates.some((entry) => found.has(entry.item.id));
     if (!alreadyMatched) record(candidates, text.indexOf(` ${phrase} `) + 1, phrase.length);
+  }
+
+  // 3) 1-character typo tolerance ONLY around explicit "dịch vụ" / "dv" clauses ("thêm dịch vụ giặc ủi", "đặt dịch vụ đưa đón sân bây")
+  if (/ (?:dich vu|dv) /.test(text)) {
+    const matchedCatTokens = new Set<string>();
+    for (const id of found.keys()) {
+      const mEntry = named.find((e) => e.item.id === id);
+      if (mEntry) mEntry.name.trim().split(/\s+/).forEach((t) => matchedCatTokens.add(t));
+    }
+    const clauseTokens = new Set<string>();
+    const dvClauseRe = /\b(?:dich vu|dv)\s+((?:[a-z0-9]+\s*){1,6})/g;
+    let dvMatch: RegExpExecArray | null;
+    while ((dvMatch = dvClauseRe.exec(text)) !== null) {
+      dvMatch[1]
+        .trim()
+        .split(/\s+/)
+        .forEach((t) => {
+          if (t) clauseTokens.add(t);
+        });
+    }
+    const msgTokens = [...clauseTokens].filter(
+      (t) => t.length >= 4 && !FUZZY_STOP_TOKENS.has(t) && ![...matchedCatTokens].some((mc) => isOneCharEditClose(t, mc))
+    );
+
+    for (const entry of named) {
+      if (found.has(entry.item.id)) continue;
+      const catTokens = entry.name.trim().split(/\s+/).filter(Boolean);
+      const distinctiveCat = catTokens.filter((t) => t.length >= 4 && !FUZZY_STOP_TOKENS.has(t));
+      if (!distinctiveCat.length) continue;
+      let score = 0;
+      let firstMatchedToken = "";
+      for (const ct of distinctiveCat) {
+        const hit = msgTokens.find((mt) => isOneCharEditClose(mt, ct));
+        if (hit) {
+          score += 2;
+          if (!firstMatchedToken) firstMatchedToken = hit;
+        }
+      }
+      // Require >=2 matched distinctive >=4-char tokens OR 1 long (>=6 chars) token OR sole distinctive token
+      const singleLongExact = distinctiveCat.some((ct) => ct.length >= 6 && msgTokens.some((mt) => isOneCharEditClose(mt, ct)));
+      if ((score >= 4 || singleLongExact || (distinctiveCat.length === 1 && score >= 2)) && firstMatchedToken) {
+        const tokenPos = text.indexOf(` ${firstMatchedToken} `) + 1;
+        if (tokenPos > 0) {
+          record([entry], tokenPos, firstMatchedToken.length);
+        }
+      }
+    }
   }
 
   for (const [serviceId, value] of found) {

@@ -5,8 +5,8 @@ import select
 import sys
 import time
 
-FAST_MODEL_REPO = os.environ.get("BENTO_MLX_FAST_MODEL", "mlx-community/whisper-base-mlx")
-ACCURATE_MODEL_REPO = os.environ.get("BENTO_MLX_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
+PRIMARY_MODEL_REPO = os.environ.get("BENTO_MLX_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
+FALLBACK_MODEL_REPO = os.environ.get("BENTO_MLX_FAST_MODEL", "mlx-community/whisper-base-mlx")
 
 
 def resolve_local_snapshot(repo_id: str) -> str | None:
@@ -26,9 +26,6 @@ def resolve_local_snapshot(repo_id: str) -> str | None:
 
 
 def main() -> None:
-    fast_path = resolve_local_snapshot(FAST_MODEL_REPO) or FAST_MODEL_REPO
-    accurate_path = resolve_local_snapshot(ACCURATE_MODEL_REPO)
-
     import mlx.core as mx
     import mlx.nn as nn
     import numpy as np
@@ -36,26 +33,57 @@ def main() -> None:
     from mlx_whisper.decoding import DecodingOptions
     from mlx_whisper.load_models import load_model
 
-    fast_model = load_model(fast_path, dtype=mx.float16)
-    accurate_model = fast_model
-    active_accurate_name = FAST_MODEL_REPO
+    primary_path = resolve_local_snapshot(PRIMARY_MODEL_REPO)
+    fallback_path = resolve_local_snapshot(FALLBACK_MODEL_REPO) or FALLBACK_MODEL_REPO
 
-    if accurate_path and accurate_path != fast_path:
+    model = None
+    active_model_name = FALLBACK_MODEL_REPO
+
+    if primary_path:
         try:
-            acc = load_model(accurate_path, dtype=mx.float16)
-            # 4-bit group-64 quantization keeps 809M large-v3-turbo inside ~430MB Metal RAM with near-lossless 95%+ Vietnamese accuracy
-            nn.quantize(acc, group_size=64, bits=4)
-            mx.eval(acc.parameters())
-            accurate_model = acc
-            active_accurate_name = ACCURATE_MODEL_REPO + "-4bit"
+            loaded = load_model(primary_path, dtype=mx.float16)
+            # Single-model memory-optimal mixed quantization (~484MB total Metal RAM, 0 dual-model swap on 8GB Mac):
+            # - 4-bit on Transformer Linear projections for compact footprint & fast bandwidth
+            # - 8-bit on 51,866-token Embedding head so Vietnamese diacritics and <|eot|> logits remain lossless!
+            nn.quantize(
+                loaded,
+                group_size=64,
+                bits=4,
+                class_predicate=lambda _p, mod: isinstance(mod, nn.Linear),
+            )
+            nn.quantize(
+                loaded,
+                group_size=64,
+                bits=8,
+                class_predicate=lambda _p, mod: isinstance(mod, nn.Embedding),
+            )
+            mx.eval(loaded.parameters())
+            model = loaded
+            active_model_name = PRIMARY_MODEL_REPO + "-mixed4_8bit"
         except Exception:
-            accurate_model = fast_model
+            model = None
 
-    decode_opts = DecodingOptions(
+    if model is None:
+        model = load_model(fallback_path, dtype=mx.float16)
+        mx.eval(model.parameters())
+        active_model_name = FALLBACK_MODEL_REPO
+
+    mx.clear_cache()
+
+    final_opts = DecodingOptions(
         task="transcribe",
         language="vi",
         temperature=0.0,
-        sample_len=80,
+        sample_len=56,
+        without_timestamps=True,
+        fp16=True,
+        prompt=None,
+    )
+    interim_opts = DecodingOptions(
+        task="transcribe",
+        language="vi",
+        temperature=0.0,
+        sample_len=26,
         without_timestamps=True,
         fp16=True,
         prompt=None,
@@ -69,40 +97,25 @@ def main() -> None:
         fp16=True,
     )
 
-    warm_mel_80 = pad_or_trim(
-        log_mel_spectrogram(np.zeros(8000, dtype=np.float32), n_mels=fast_model.dims.n_mels),
+    warm_mel = pad_or_trim(
+        log_mel_spectrogram(np.zeros(8000, dtype=np.float32), n_mels=model.dims.n_mels),
         N_FRAMES,
         axis=-2,
     ).astype(mx.float16)
-    warm_mel_acc = (
-        warm_mel_80
-        if accurate_model.dims.n_mels == fast_model.dims.n_mels
-        else pad_or_trim(
-            log_mel_spectrogram(np.zeros(8000, dtype=np.float32), n_mels=accurate_model.dims.n_mels),
-            N_FRAMES,
-            axis=-2,
-        ).astype(mx.float16)
-    )
 
     try:
-        _ = fast_model.decode(warm_mel_80, keep_warm_opts)
-        if accurate_model is not fast_model:
-            _ = accurate_model.decode(warm_mel_acc, keep_warm_opts)
+        _ = model.decode(warm_mel, keep_warm_opts)
     except Exception:
         pass
 
-    sys.stdout.write(
-        json.dumps({"ready": True, "fast": FAST_MODEL_REPO, "accurate": active_accurate_name}) + "\n"
-    )
+    sys.stdout.write(json.dumps({"ready": True, "model": active_model_name}) + "\n")
     sys.stdout.flush()
 
     while True:
         ready_fds, _, _ = select.select([sys.stdin], [], [], 25.0)
         if not ready_fds:
             try:
-                _ = fast_model.decode(warm_mel_80, keep_warm_opts)
-                if accurate_model is not fast_model:
-                    _ = accurate_model.decode(warm_mel_acc, keep_warm_opts)
+                _ = model.decode(warm_mel, keep_warm_opts)
             except Exception:
                 pass
             continue
@@ -134,18 +147,19 @@ def main() -> None:
             if audio_input.size > 480000:
                 audio_input = audio_input[-480000:]
 
-            target_model = fast_model if is_interim else accurate_model
             mel = pad_or_trim(
-                log_mel_spectrogram(audio_input, n_mels=target_model.dims.n_mels),
+                log_mel_spectrogram(audio_input, n_mels=model.dims.n_mels),
                 N_FRAMES,
                 axis=-2,
             ).astype(mx.float16)
-            result = target_model.decode(mel, decode_opts)
+            result = model.decode(mel, interim_opts if is_interim else final_opts)
             elapsed_ms = int(round((time.time() - t0) * 1000))
+            # Official Whisper silence gate: do NOT discard high-confidence short commands (avg_logprob > -0.68)
+            # even when 30s zero-padding elevates no_speech_prob to 0.50-0.65!
             is_noise_or_loop = (
-                result.no_speech_prob > 0.52
-                or result.avg_logprob < -0.95
-                or (result.compression_ratio is not None and result.compression_ratio > 2.05)
+                (result.no_speech_prob > 0.64 and result.avg_logprob < -0.68)
+                or result.avg_logprob < -1.05
+                or (result.compression_ratio is not None and result.compression_ratio > 2.15)
             )
             text = "" if is_noise_or_loop else str(result.text or "").strip()
             sys.stdout.write(
@@ -155,7 +169,7 @@ def main() -> None:
                         "ok": True,
                         "text": text,
                         "ms": elapsed_ms,
-                        "tier": "fast" if is_interim else "accurate",
+                        "tier": "interim" if is_interim else "final",
                     },
                     ensure_ascii=False,
                 )

@@ -176,14 +176,23 @@ function sanitizeWhisperVietnameseOutput(rawText: string): string {
   }
   text = text
     .replace(/\btơi\s+(?=muốn|cần|đặt|đi|ở|tìm|chọn|lấy\b)/giu, "Tôi ")
-    .replace(/\bthầy\s+đổi\b/giu, "Thay đổi")
-    .replace(/\bcan\s+cước\b/giu, "căn cước")
-    .replace(/\bcăn\s+cướp\b/giu, "căn cước")
+    .replace(/\b(?:thầy\s+đổi|hai\s+nổi(?=\s+(?:căn\s*cước|cccd|số\s*điện\s*thoại|họ\s*tên|tên|email|ngày)))\b/giu, "Thay đổi")
+    .replace(/\bcan\s+cước\b|\bcăn\s+(?:cướp|cứu)\b/giu, "căn cước")
     .replace(/\bbìu\s+mẫu\b/giu, "biểu mẫu")
-    .replace(/\bmã\s+quy\s+rờ\b/giu, "mã QR")
-    .replace(/\bvũng\s+tầu\b/giu, "Vũng Tàu")
-    .replace(/\bđà\s+nẳng\b/giu, "Đà Nẵng")
-    .replace(/\bphú\s+quóc\b/giu, "Phú Quốc");
+    .replace(/\bmã\s+(?:quy\s+rờ|cư\s+rờ)\b/giu, "mã QR")
+    .replace(/\btiếp\s+(?:tập|tụp|tộc)\b/giu, "tiếp tục")
+    .replace(/\b(?:sát|xát)\s+(?:nhật|nhận)\b/giu, "xác nhận")
+    .replace(/\bđặt\s+(?:ngai|ngây)\b/giu, "đặt ngay")
+    .replace(/\b(?:vũng\s+(?:tầu|tào|tạo)|vủng\s+(?:tàu|tào)|dũng\s+(?:tàu|tào))\b/giu, "Vũng Tàu")
+    .replace(
+      /^\s*(?:tào|tầu)(?=\s+(?:\d|một|hai|ba|bốn|năm|sáu|người|khách|phòng|từ|ngày|mùng|cuối|đêm|giá|dưới|tầm)\b)/iu,
+      "Vũng Tàu"
+    )
+    .replace(/\bđà\s+(?:nẳng|nãng)\b/giu, "Đà Nẵng")
+    .replace(/\bđà\s+lạc\b/giu, "Đà Lạt")
+    .replace(/\bphú\s+(?:quóc|quất)\b/giu, "Phú Quốc")
+    .replace(/\bnha\s+chan\b/giu, "Nha Trang")
+    .replace(/\bhọi\s+an\b/giu, "Hội An");
   const deduped = text.replace(/\b(\S+)(?:\s+\1){4,}\b/giu, "$1");
   return deduped.trim();
 }
@@ -203,6 +212,7 @@ export class NeuralVietnameseSttService {
 
   private onnxAsrPromise: Promise<any> | null = null;
   private inferQueue: Promise<unknown> = Promise.resolve();
+  private activeInferences = 0;
 
   private resolveMlxPythonAndScript(): { pythonBin: string; workerScript: string } | null {
     if (process.platform !== "darwin") return null;
@@ -231,6 +241,7 @@ export class NeuralVietnameseSttService {
         stdio: ["pipe", "pipe", "pipe"],
         env: { ...process.env, PYTHONUNBUFFERED: "1" }
       });
+      proc.unref();
       this.workerProc = proc;
 
       const rl = readline.createInterface({ input: proc.stdout });
@@ -335,6 +346,13 @@ export class NeuralVietnameseSttService {
   }
 
   prewarm(): void {
+    if (
+      process.env.NODE_ENV === "test" ||
+      process.execArgv.some((a) => a.startsWith("--test")) ||
+      process.argv.some((a) => a.startsWith("--test"))
+    ) {
+      return;
+    }
     // Only prewarm at boot when local Apple Metal GPU worker (.venv-ai + ml/stt_worker.py) is present,
     // or when explicitly requested via AI_STT_PREWARM=on. Never preload ONNX weights at boot on Render Free (512MB RAM)!
     if (this.resolveMlxPythonAndScript()) {
@@ -365,30 +383,40 @@ export class NeuralVietnameseSttService {
       return { text: "", durationMs: Date.now() - startedAt, engine: "vad-silent" };
     }
 
-    const runJob = async () => {
-      const mlxText = await this.transcribeViaMlxWorker(conditioned, isInterim);
-      if (mlxText !== null) {
-        return {
-          text: sanitizeWhisperVietnameseOutput(mlxText),
-          durationMs: Date.now() - startedAt,
-          engine: isInterim ? "mlx-whisper-base-fast" : "mlx-whisper-large-v3-turbo-4bit"
-        };
-      }
+    // Never allow live ?interim=1 previews to queue up behind an active GPU job or delay final turn recognition!
+    if (isInterim && this.activeInferences > 0) {
+      return { text: "", durationMs: Date.now() - startedAt, engine: "interim-skipped-busy" };
+    }
 
-      const asr = await this.getOnnxPipeline();
-      const result = await asr(conditioned, {
-        language: "vietnamese",
-        task: "transcribe",
-        chunk_length_s: 28,
-        stride_length_s: 4,
-        return_timestamps: false
-      });
-      const rawOut = typeof result === "string" ? result : String(result?.text ?? "");
-      return {
-        text: sanitizeWhisperVietnameseOutput(rawOut),
-        durationMs: Date.now() - startedAt,
-        engine: ONNX_WHISPER_MODEL_ID
-      };
+    const runJob = async () => {
+      this.activeInferences += 1;
+      try {
+        const mlxText = await this.transcribeViaMlxWorker(conditioned, isInterim);
+        if (mlxText !== null) {
+          return {
+            text: sanitizeWhisperVietnameseOutput(mlxText),
+            durationMs: Date.now() - startedAt,
+            engine: isInterim ? "mlx-whisper-turbo-interim" : "mlx-whisper-turbo-mixed4_8bit"
+          };
+        }
+
+        const asr = await this.getOnnxPipeline();
+        const result = await asr(conditioned, {
+          language: "vietnamese",
+          task: "transcribe",
+          chunk_length_s: 28,
+          stride_length_s: 4,
+          return_timestamps: false
+        });
+        const rawOut = typeof result === "string" ? result : String(result?.text ?? "");
+        return {
+          text: sanitizeWhisperVietnameseOutput(rawOut),
+          durationMs: Date.now() - startedAt,
+          engine: ONNX_WHISPER_MODEL_ID
+        };
+      } finally {
+        this.activeInferences = Math.max(0, this.activeInferences - 1);
+      }
     };
 
     const next = this.inferQueue.then(runJob, runJob);

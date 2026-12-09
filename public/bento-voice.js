@@ -39,9 +39,23 @@
       .replace(/\bđờ\s*lắc\b|\bđi\s*lắc\b/gi, "deluxe")
       .replace(/\bsuýt\b(?=\s*(?:biển|hồ|phòng|cao cấp|\d))|\b(?:ship|síp)\b(?=\s*\d)|\bhạng\s*súp\b/gi, "suite")
       .replace(/\bviệt\s*quy\s*rờ\b|\bviet\s*quy\s*ro\b/gi, "VietQR")
-      .replace(/\bquy\s*rờ\b/gi, "QR")
+      .replace(/\bquy\s*rờ\b|\bcư\s*rờ\b/gi, "QR")
       .replace(/\bxê\s*xê\s*xê\s*đê\b/gi, "CCCD")
       .replace(/\bét\s*đê\s*tê\b/gi, "SĐT")
+      .replace(/\btiếp\s+(?:tập|tụp|tộc)\b/giu, "tiếp tục")
+      .replace(/\b(?:sát|xát)\s+(?:nhật|nhận)\b/giu, "xác nhận")
+      .replace(/\bđặt\s+(?:ngai|ngây)\b/giu, "đặt ngay")
+      .replace(/\bcăn\s+(?:cướp|cứu)\b|\bcan\s+cước\b/giu, "căn cước")
+      .replace(/\b(?:vũng\s+(?:tầu|tào|tạo)|vủng\s+(?:tàu|tào)|dũng\s+(?:tàu|tào))\b/giu, "Vũng Tàu")
+      .replace(
+        /^\s*(?:tào|tầu)(?=\s+(?:\d|một|hai|ba|bốn|năm|sáu|người|khách|phòng|từ|ngày|mùng|cuối|đêm|giá|dưới|tầm)\b)/iu,
+        "Vũng Tàu"
+      )
+      .replace(/\bđà\s+(?:nẳng|nãng)\b/giu, "Đà Nẵng")
+      .replace(/\bđà\s+lạc\b/giu, "Đà Lạt")
+      .replace(/\bphú\s+(?:quóc|quất)\b/giu, "Phú Quốc")
+      .replace(/\bnha\s+chan\b/giu, "Nha Trang")
+      .replace(/\bhọi\s+an\b/giu, "Hội An")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -264,7 +278,8 @@
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/đ/gi, "d")
-      .replace(/[^a-z0-9@._+-]/g, "");
+      .replace(/[^a-z0-9@._+-]/g, "")
+      .replace(/^[.]+|[.]+$/g, "");
     if (!cleaned.includes("@") && cleaned.endsWith("gmail.com") && cleaned.length > 9) {
       cleaned = `${cleaned.slice(0, -9)}@gmail.com`;
     }
@@ -1614,12 +1629,35 @@
         }
         const liveSearchForm = document.getElementById("homeTravelSearchForm") || document.getElementById("bookingSearchForm");
         if (liveSearchForm) {
-          if (ef.dia_diem) setInputValue(liveSearchForm.querySelector('[name="dia_diem"]'), String(ef.dia_diem));
-          if (ef.hotel_city) setInputValue(liveSearchForm.querySelector('[name="hotel_city"]'), String(ef.hotel_city));
-          if (ef.ngay_nhan) setInputValue(liveSearchForm.querySelector('[name="ngay_nhan"]'), String(ef.ngay_nhan).slice(0, 10));
-          if (ef.ngay_tra) setInputValue(liveSearchForm.querySelector('[name="ngay_tra"]'), String(ef.ngay_tra).slice(0, 10));
+          const syncVoiceSelectOrInput = (el, val) => {
+            if (!el || val === undefined || val === null || val === "") return false;
+            const sVal = String(val).trim();
+            if (!sVal) return false;
+            if (el.tagName === "SELECT") {
+              const tNorm = normalizeVi(sVal);
+              const opt = Array.from(el.options).find((o) => o.value && (normalizeVi(o.value) === tNorm || normalizeVi(o.textContent).includes(tNorm)));
+              if (!opt || el.value === opt.value) return false;
+              return setInputValue(el, opt.value);
+            }
+            if (el.value === sVal) return false;
+            return setInputValue(el, sVal);
+          };
+          if (ef.dia_diem) syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="dia_diem"]'), String(ef.dia_diem));
+          if (ef.hotel_city) syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="hotel_city"]'), String(ef.hotel_city));
+          if (ef.ngay_nhan) syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="ngay_nhan"]'), String(ef.ngay_nhan).slice(0, 10));
+          if (ef.ngay_tra) syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="ngay_tra"]'), String(ef.ngay_tra).slice(0, 10));
           if (Number(ef.gia_goi_y || ef.gia_den || 0) > 0) {
-            setInputValue(liveSearchForm.querySelector('[name="gia_goi_y"]'), String(Number(ef.gia_goi_y || ef.gia_den)));
+            syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="gia_goi_y"]'), String(Number(ef.gia_goi_y || ef.gia_den)));
+          }
+          const advChanged = [
+            syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="loai_luu_tru"]'), ef.loai_luu_tru),
+            syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="loai_phong"]'), ef.loai_phong),
+            syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="view_phong"]'), ef.view_phong),
+            syncVoiceSelectOrInput(liveSearchForm.querySelector('[name="loai_giuong"]'), ef.loai_giuong)
+          ].some(Boolean);
+          if (advChanged) {
+            const detailsEl = liveSearchForm.querySelector("details.travel-extra-filters, details.guest-extra-filters");
+            if (detailsEl) detailsEl.open = true;
           }
         }
       } catch {}
@@ -1681,11 +1719,14 @@
   let hwConsecutiveVoiceBlocks = 0;
   let hwSpeechStartedAt = 0;
   let hwLastVoiceEnergyAt = 0;
+  let hwSpeechPeakRms = 0;
   let hwSttInFlight = false;
   let hwInterimInFlight = false;
   let hwLastInterimAt = 0;
   let hwLastInterimSamples = 0;
   let hwLivePreviewText = "";
+  let hwStablePreviewNorm = "";
+  let hwStablePreviewHits = 0;
   let hwAudioFramesLogged = false;
   let hwUiTickTimer = 0;
   let hwIdleStartedAt = 0;
@@ -1695,7 +1736,7 @@
   try {
     lastFinalUserSpeech = sessionStorage.getItem(LAST_USER_SPEECH_KEY) || "";
   } catch {}
-  const HW_SILENCE_FINALIZE_MS = 1100;
+  const HW_SILENCE_FINALIZE_MS = 920;
   const HW_PRE_ROLL_MAX_SAMPLES = 12000;
   const HW_MAX_SPEECH_SAMPLES = 448000;
   let meterFrame = 0;
@@ -2118,9 +2159,12 @@
     hwConsecutiveVoiceBlocks = 0;
     hwSpeechStartedAt = 0;
     hwLastVoiceEnergyAt = 0;
+    hwSpeechPeakRms = 0;
     hwLastInterimAt = 0;
     hwLastInterimSamples = 0;
     hwLivePreviewText = "";
+    hwStablePreviewNorm = "";
+    hwStablePreviewHits = 0;
     if (hwUiTickTimer) {
       window.clearInterval(hwUiTickTimer);
       hwUiTickTimer = 0;
@@ -3209,8 +3253,8 @@
   }
 
   async function runHardwareInterimPreview() {
-    if (hwInterimInFlight || hwSttInFlight || !hwVadActive || hwSpeechSamples < 10400) return;
-    if (hwSpeechSamples - hwLastInterimSamples < 5600) return;
+    if (hwInterimInFlight || hwSttInFlight || !hwVadActive || hwSpeechSamples < 21600) return;
+    if (hwSpeechSamples - hwLastInterimSamples < 7200) return;
     const snapChunks = hwSpeechChunks.slice();
     const snapLen = Math.min(HW_MAX_SPEECH_SAMPLES, hwSpeechSamples);
     const snapStartedAt = hwSpeechStartedAt;
@@ -3231,6 +3275,17 @@
       if (cleanPreview.length >= 2 && hwVadActive && !hwSttInFlight && hwSpeechStartedAt === snapStartedAt) {
         hwLivePreviewText = cleanPreview;
         setUserVoiceTranscript(cleanPreview, "live");
+        const normPrev = normalizeVi(cleanPreview);
+        if (normPrev && normPrev === hwStablePreviewNorm) {
+          hwStablePreviewHits += 1;
+        } else {
+          hwStablePreviewNorm = normPrev;
+          hwStablePreviewHits = 1;
+        }
+        // Interim Stability Finalizer: if 2 consecutive live previews produce the identical transcript while live RMS has dropped back to room background, finalize immediately!
+        if (hwStablePreviewHits >= 2 && hwLiveRms < Math.max(0.026, hwSpeechPeakRms * 0.52)) {
+          void submitHardwareSpeechTurn(false);
+        }
       }
     } catch {
     } finally {
@@ -3327,8 +3382,8 @@
         void submitHardwareSpeechTurn(false);
         return;
       }
-      // Stream 720ms live interim GPU previews only on local Metal GPU host (prevents overloading Render Free 0.1-vCPU!)
-      if (IS_LOCAL_METAL_HOST && !hwInterimInFlight && now - hwLastInterimAt >= 720 && hwSpeechSamples >= 8800) {
+      // Stream live interim GPU previews only for multi-clause utterances (>=1.35s) on local Metal GPU host
+      if (IS_LOCAL_METAL_HOST && !hwInterimInFlight && now - hwLastInterimAt >= 1150 && hwSpeechSamples >= 21600) {
         void runHardwareInterimPreview();
       }
       if (hwLivePreviewText) {
@@ -3427,8 +3482,8 @@
               hwLiveRms = 0;
               return;
             }
-            // Ignore the first 520ms after loudspeaker TTS stops so zero speaker reverb enters VAD
-            if (lastSpeakEndedAt > 0 && Date.now() - lastSpeakEndedAt < 520) {
+            // Ignore the first 260ms after loudspeaker TTS stops naturally so zero speaker reverb enters VAD (0ms when user clicked Tạm dừng · Để nói because lastSpeakEndedAt=0!)
+            if (lastSpeakEndedAt > 0 && Date.now() - lastSpeakEndedAt < 260) {
               return;
             }
             const inputChan = audioEvt.inputBuffer.getChannelData(0);
@@ -3442,16 +3497,16 @@
             }
             const rms = Math.sqrt(sumSq / Math.max(1, inputChan.length));
             hwLiveRms = rms;
-            liveSoundDetected = rms >= Math.max(0.011, hwAmbientFloor * 1.58);
+            liveSoundDetected = rms >= Math.max(0.013, hwAmbientFloor * 1.58);
 
             const chunk16k = downsampleBlockTo16k(inputChan, ctx.sampleRate);
-            const startThresh = Math.max(0.011, hwAmbientFloor * 1.58);
-            const contThresh = Math.max(0.0085, hwAmbientFloor * 1.32);
+            const startThresh = Math.max(0.013, hwAmbientFloor * 1.58);
+            const contThresh = Math.max(0.011, hwAmbientFloor * 1.32);
 
             if (!hwVadActive) {
               if (rms < startThresh) {
                 hwConsecutiveVoiceBlocks = 0;
-                hwAmbientFloor = Math.max(0.0035, Math.min(0.075, hwAmbientFloor * 0.92 + rms * 0.08));
+                hwAmbientFloor = Math.max(0.0085, Math.min(0.075, hwAmbientFloor * 0.92 + rms * 0.08));
                 hwPreRollChunks.push(chunk16k);
                 hwPreRollSamples += chunk16k.length;
                 while (hwPreRollSamples > HW_PRE_ROLL_MAX_SAMPLES && hwPreRollChunks.length > 1) {
@@ -3467,11 +3522,12 @@
               if (
                 hwConsecutiveVoiceBlocks >= 2 ||
                 rms >= startThresh * 1.25 ||
-                peak >= Math.max(0.042, hwAmbientFloor * 2.65)
+                peak >= Math.max(0.048, hwAmbientFloor * 2.65)
               ) {
                 hwVadActive = true;
                 hwSpeechStartedAt = Date.now();
                 hwLastVoiceEnergyAt = Date.now();
+                hwSpeechPeakRms = rms;
                 hwSpeechChunks = [...hwPreRollChunks];
                 hwSpeechSamples = hwPreRollSamples;
                 hwPreRollChunks = [];
@@ -3483,10 +3539,14 @@
               return;
             }
 
-            // Active speech recording: append 100% of audio until user stops speaking for 1.1s!
+            // Active speech recording: track relative peak RMS so dropping back to room hum (<34% of vocal peak) immediately starts the 920ms silence timer!
             hwSpeechChunks.push(chunk16k);
             hwSpeechSamples += chunk16k.length;
-            if (rms >= contThresh || peak >= Math.max(0.032, hwAmbientFloor * 1.8)) {
+            if (rms > hwSpeechPeakRms) {
+              hwSpeechPeakRms = rms;
+            }
+            const dynamicContThresh = Math.max(contThresh, Math.min(0.042, hwSpeechPeakRms * 0.34));
+            if (rms >= dynamicContThresh || peak >= Math.max(0.045, hwSpeechPeakRms * 0.46)) {
               hwLastVoiceEnergyAt = Date.now();
             }
           };
@@ -3653,7 +3713,7 @@
     setState("listening", "● ĐANG NGHE BẠN");
     setUserVoiceTranscript("Đang nghe giọng của bạn — mời bạn nói…", "waiting");
     window.clearTimeout(restartTimer);
-    if (hadPlayingAudio && !isTestSpeechMockActive()) {
+    if (hadPlayingAudio && !isTestSpeechMockActive() && !useHardwareNeuralStt()) {
       restartTimer = window.setTimeout(() => {
         restartTimer = 0;
         if (isActive && state === "listening" && !navigating) {
@@ -3682,8 +3742,8 @@
     setState("listening", "● ĐANG NGHE BẠN");
     setUserVoiceTranscript("Đang nghe giọng của bạn — mời bạn nói…", "waiting");
     window.clearTimeout(restartTimer);
-    if (hadPlayingAudio && !isTestSpeechMockActive()) {
-      // Let macOS CoreAudio finish closing speaker output (280ms) so SpeechRecognition never receives a muted input stream!
+    if (hadPlayingAudio && !isTestSpeechMockActive() && !useHardwareNeuralStt()) {
+      // Let macOS CoreAudio finish closing speaker output (280ms) for browser SpeechRecognition; hardware getUserMedia opens in 0ms with zero first-word clipping!
       restartTimer = window.setTimeout(() => {
         restartTimer = 0;
         if (isActive && state === "listening" && !navigating) {
@@ -3849,8 +3909,8 @@
       }
     } catch {}
     lastSpeakEndedAt = Date.now();
-    // Allow 420ms CoreAudio & room-reverb drain on real hardware before opening a fresh clean SpeechRecognition (25ms in mock tests)
-    const delayMs = isTestSpeechMockActive() ? 25 : 420;
+    // Fast 240ms post-TTS turn-taking on hardware Neural STT (420ms on browser SpeechRecognition, 25ms in mock tests)
+    const delayMs = isTestSpeechMockActive() ? 25 : useHardwareNeuralStt() ? 240 : 420;
     restartTimer = window.setTimeout(() => {
       restartTimer = 0;
       if (token !== speakSeq || !isActive || navigating || state === "paused") return;
@@ -4508,18 +4568,26 @@
     }
 
     const conceptSynonyms = [
+      { test: /\b(bua sang noi|an sang noi|an sang ho boi|floating breakfast)\b/, match: /bua sang noi/ },
       { test: /\b(an sang|bua sang|buffet)\b/, match: /buffet|an sang|bua sang/ },
       { test: /\b(hai san|bbq|tiec nuong|nuong)\b/, match: /hai san|bbq|nuong/ },
-      { test: /\b(tai phong|phuc vu an uong|do an)\b/, match: /tai phong|an uong|thuc an/ },
+      { test: /\b(tai phong|phuc vu an uong|do an|room service)\b/, match: /tai phong|an uong|thuc an/ },
+      { test: /\b(thuc an nhanh|do an nhanh|an vat|mi ly|fast food)\b/, match: /thuc an nhanh/ },
       { test: /\b(xe dap)\b/, match: /xe dap/ },
       { test: /\b(xe may|tay ga)\b/, match: /xe may/ },
       { test: /\b(giuong phu|extra bed|them giuong)\b/, match: /giuong phu|extra/ },
       { test: /\b(nhan phong som|tra phong muon|check in som|check out muon)\b/, match: /nhan phong som|tra phong muon/ },
       { test: /\b(dua don|san bay|airport|xe don)\b/, match: /dua don|san bay/ },
-      { test: /\b(giat|ui do|giat ui)\b/, match: /giat/ },
-      { test: /\b(spa|massage|mat xa|xong hoi)\b/, match: /spa|massage/ },
-      { test: /\b(tra chieu)\b/, match: /tra chieu/ },
-      { test: /\b(trang tri|hoa tuoi|sinh nhat)\b/, match: /trang tri/ }
+      { test: /\b(giat|giac|ui do|ui quan ao|giat ui|giac ui|giat la|giac la|laundry)\b/, match: /giat/ },
+      { test: /\b(don phong|ve sinh phong|don dep|housekeeping)\b/, match: /don phong/ },
+      { test: /\b(khan tam|bo sung khan|them khan)\b/, match: /khan/ },
+      { test: /\b(nuoc uong|nuoc suoi|nuoc dong chai|chai nuoc)\b/, match: /nuoc uong/ },
+      { test: /\b(hanh ly|gui do|giu do|ky gui)\b/, match: /hanh ly/ },
+      { test: /\b(thay chan|chan ga|thay drap)\b/, match: /chan/ },
+      { test: /\b(massage|mat xa|mat sa|maxa|massa|xoa bop)\b/, match: /massage/ },
+      { test: /\b(spa|xong hoi)\b/, match: /spa/ },
+      { test: /\b(tra chieu|afternoon tea)\b/, match: /tra chieu/ },
+      { test: /\b(trang tri|honeymoon|trang mat|hoa tuoi|sinh nhat)\b/, match: /trang tri/ }
     ];
 
     const extractQtyAroundPhrase = (phraseIdx, phraseLen, removeThis) => {
@@ -4617,13 +4685,18 @@
     } else if (fieldKey === "email") {
       const em = parseSpokenEmail(rawText);
       if (em) window.bentoGuestContact?.save?.({ email: em });
+    } else if (fieldKey === "ten_khach") {
+      const inlineNameM = rawText.match(/(?:thành|sang|là)\s+([A-Za-zÀ-ỹ]+(?:\s+[A-Za-zÀ-ỹ]+){1,4})\s*[.!?]*$/iu);
+      if (inlineNameM?.[1] && !/\b(lại|mới|khác)\b/iu.test(inlineNameM[1])) {
+        window.bentoGuestContact?.save?.({ ten_khach: toTitleCaseVi(inlineNameM[1]) });
+      }
     }
 
     const editLinkEl =
       document.querySelector('[data-step-back="3"]') ||
-      document.querySelector('.pay-actions a[href^="/booking/rooms/"]') ||
+      document.querySelector('.pay-actions a[href^="/booking/rooms/"]:not([href*="/detail"])') ||
       document.querySelector('.pay-actions a[href^="/booking/multi"]') ||
-      document.querySelector('.review-actions a[href^="/booking/rooms/"]');
+      document.querySelector('.review-actions a[href^="/booking/rooms/"]:not([href*="/detail"])');
 
     const baseHref = editLinkEl?.getAttribute("href") || "/booking/multi";
     const url = new URL(baseHref, window.location.origin);
@@ -4665,6 +4738,10 @@
 
   // ── Unified Multi-Slot & Compound Voice Execution (#bookingForm + #multiBookingForm + #customerBookingEditForm) ─
   function tryHandleBookingFormVoice(rawText, normText) {
+    normText = String(normText || "")
+      .replace(/^[“"'(,\s]+|[.,!?;:…\s”"')]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
     const form = document.getElementById("bookingForm") || document.getElementById("multiBookingForm") || document.getElementById("customerBookingEditForm");
     if (!form) return false;
     const isEditBookingForm = form.id === "customerBookingEditForm";
@@ -4784,10 +4861,10 @@
     const wantsChainedSubmit =
       !isPolicyOrQuestion &&
       !isNegatedFormSubmit &&
-      (/\b(tiep\s*tuc|xem\s*tong\s*tien|tinh\s*tong\s*tien|kiem\s*tra\s*don|hoan\s*tat|hoan\s*thanh|xong\s*roi|lay\s*ma\s*qr|tao\s*ma\s*qr|dat\s*coc|qua\s*buoc\s*tiep|sang\s*buoc\s*(?:tiep|ke)|chuyen\s*buoc|xac\s*nhan(?:\s*thong\s*tin|\s*dat|\s*don)?|luu\s*cap\s*nhat|luu\s*don|dat\s*ngay|dat\s*luon|ngay\s*lap\s*tuc|dat\s*phong(?:\s*nay|\s*do|\s*ngay|\s*luon)?|dat\s*(?:giup|ho|cho)\s*(?:toi|minh|anh|chi|em)|cho\s*(?:toi|minh|anh|chi|em)\s*dat|(?:toi|minh|anh|chi|em)\s*muon\s*dat|chot(?:\s*don|\s*phong|\s*luon|\s*ngay|\s*di|\s*nhe)?|dong\s*y(?:\s*dat)?)\b/.test(
+      (/\b(tiep\s*(?:tuc|tap|theo)|xem\s*tong\s*tien|tinh\s*tong\s*tien|kiem\s*tra\s*don|hoan\s*tat|hoan\s*thanh|xong\s*roi|lay\s*ma\s*qr|tao\s*ma\s*qr|dat\s*coc|qua\s*buoc\s*tiep|sang\s*buoc\s*(?:tiep|ke)|chuyen\s*buoc|xac\s*nhan(?:\s*thong\s*tin|\s*dat|\s*don)?|luu\s*cap\s*nhat|luu\s*don|dat\s*ngay|dat\s*luon|ngay\s*lap\s*tuc|dat\s*phong(?:\s*nay|\s*do|\s*ngay|\s*luon)?|dat\s*(?:giup|ho|cho)\s*(?:toi|minh|anh|chi|em)|cho\s*(?:toi|minh|anh|chi|em)\s*dat|(?:toi|minh|anh|chi|em)\s*muon\s*dat|chot(?:\s*don|\s*phong|\s*luon|\s*ngay|\s*di|\s*nhe)?|dong\s*y(?:\s*dat)?)\b/.test(
         normText
       ) ||
-        /^(?:(?:u|uh|ok|oke|oki|vang|da|dung\s+roi)\s+)*(?:dat|book|chot|xac\s*nhan|dong\s*y|ok|oke|oki|duoc|xong)(?:\s+(?:di|luon|ngay|nhe|nha|a|roi))*$/.test(normText));
+        /^(?:(?:u|uh|ok|oke|oki|vang|da|dung\s+roi)\s+)*(?:tiep|dat|book|chot|xac\s*nhan|dong\s*y|ok|oke|oki|duoc|xong)(?:\s+(?:di|luon|ngay|nhe|nha|a|roi))*$/.test(normText));
 
     if (/\b(dien thong tin mau|dien mau|dien nhanh|tu dien thong tin|dung thong tin mau|dien giup toi|dien ho toi)\b/.test(normText)) {
       const suffix6 = String(Math.floor(100000 + (Date.now() % 899999)));
@@ -4831,12 +4908,23 @@
     let capacityWarning = "";
     let lastTouchedSlot = "";
 
-    // B. Field Clearing & Bare Edit-Field Slot Focus ("xóa họ tên", "thay đổi căn cước", "đổi tên lại", "sửa số điện thoại", "thay đổi email", "thay đổi ngày ở")
+    // B. Field Clearing & Bare Edit-Field Slot Focus ("Đổi số điện thoại.", "thay đổi căn cước.", "đổi tên lại.", "đổi thông tin.")
     const bareEditSlotM = normText.match(
-      /^(?:(?:da|vang|oi|alo|ban\s+oi|em\s+oi)\s+)*(?:(?:cho\s+(?:toi|minh|anh|chi|em)|(?:toi|minh|anh|chi|em)\s+(?:muon|can|dinh)|giup\s+(?:toi|minh))\s+)?(?:thay\s+doi|chinh\s+sua|doi|thay|sua|chinh|cap\s+nhat|nhap|dien|doc)(?:\s+lai)?\s+(?:o\s+|muc\s+|phan\s+|thong\s+tin\s+)?(ho\s*(?:va\s*)?ten|ten(?:\s+nguoi\s+nhan(?:\s+phong)?|\s+khach)?|(?:so\s+)?dien\s+thoai|(?:so\s+)?sdt|so\s+lien\s+he|(?:so\s+)?can\s+cuoc(?:\s+cong\s+dan)?|(?:so\s+)?cccd|(?:so\s+)?cmnd|(?:so\s+)?chung\s+minh(?:\s+nhan\s+dan|\s+thu)?|(?:dia\s+chi\s+)?(?:email|e\s*mail|mail|thu\s+dien\s+tu|hop\s+thu)|ngay\s+(?:o|nhan(?:\s+phong)?|tra(?:\s+phong)?|den|ve|di)|lich(?:\s+o|\s+nhan\s+phong)?|thoi\s+gian(?:\s+o|\s+luu\s+tru)?|so\s+(?:luong\s+)?(?:nguoi(?:\s+o)?|khach)|dich\s+vu(?:\s+bo\s+sung|\s+di\s+kem)?)(?:\s+(?:lai|khac|moi|cua\s+(?:toi|minh)|tren\s+don|nhe|nha|di|a|voi|giup\s+(?:toi|minh)|cho\s+(?:toi|minh)))*$/
+      /^(?:(?:da|vang|oi|alo|ban\s+oi|em\s+oi)\s+)*(?:(?:cho\s+(?:toi|minh|anh|chi|em)|(?:toi|minh|anh|chi|em)\s+(?:muon|can|dinh)|giup\s+(?:toi|minh))\s+)?(?:thay\s+doi|chinh\s+sua|doi|thay|sua|chinh|cap\s+nhat|nhap|dien|doc)(?:\s+lai)?\s+(?:(?:cho|giup|ho)\s+(?:toi|minh|anh|chi|em)\s+)?(?:cai\s+|o\s+|muc\s+|phan\s+)?(?:thong\s+tin\s+)?(ho\s*(?:va\s*)?ten|ten(?:\s+nguoi\s+nhan(?:\s+phong)?|\s+nguoi\s+o|\s+khach(?:\s+hang)?)?|(?:so\s+)?dien\s+thoai(?:\s+lien\s+he)?|(?:so\s+)?sdt|(?:so\s+)?di\s+dong|so\s+lien\s+he|so\s+lien\s+lac|(?:so\s+)?can\s+cuoc(?:\s+cong\s+dan)?|(?:so\s+)?cccd|(?:so\s+)?cmnd|(?:so\s+)?chung\s+minh(?:\s+nhan\s+dan|\s+thu)?|giay\s+to|(?:dia\s+chi\s+)?(?:email|e\s*mail|mail|thu\s+dien\s+tu|hop\s+thu|gmail)|ngay\s+(?:o|luu\s+tru|nhan(?:\s+phong)?|tra(?:\s+phong)?|den|ve|di)|lich(?:\s+o|\s+trinh|\s+nhan\s+phong)?|thoi\s+gian(?:\s+o|\s+luu\s+tru)?|so\s+(?:luong\s+)?(?:nguoi(?:\s+o)?|khach(?:\s+o)?)|dich\s+vu(?:\s+bo\s+sung|\s+di\s+kem|\s+them)?|thong\s+tin(?:\s+(?:dat\s+phong|nhan\s+phong|khach(?:\s+hang)?|nguoi\s+nhan|nguoi\s+o|ca\s+nhan|don))?|bieu\s+mau|don(?:\s+dat\s+phong)?)(?:\s+(?:lai|khac|moi|cua\s+(?:toi|minh)|tren\s+don|nhe|nha|di|a|voi|giup\s+(?:toi|minh)|cho\s+(?:toi|minh)))*$/
     );
     if (bareEditSlotM) {
       const targetTok = bareEditSlotM[1];
+      if (/^(?:thong\s+tin|bieu\s+mau|don)/.test(targetTok)) {
+        expectedSlot = null;
+        if (fName) {
+          flashElement(fName);
+          fName.focus?.();
+        }
+        speak("Bạn muốn đổi mục nào: họ tên, số điện thoại, căn cước hay email?", {
+          displayText: "Chế độ đổi thông tin · Hãy nói mục cần đổi (“Đổi số điện thoại”, “Đổi họ tên”, “Đổi căn cước”, “Đổi email”, “Đổi ngày ở”) hoặc đọc thẳng thông tin mới."
+        });
+        return true;
+      }
       if (/ten/.test(targetTok) && fName) {
         expectedSlot = "ten_khach";
         flashElement(fName);
@@ -4846,7 +4934,7 @@
         });
         return true;
       }
-      if (/dien\s+thoai|sdt|lien\s+he/.test(targetTok) && fPhone) {
+      if (/dien\s+thoai|sdt|di\s+dong|lien\s+he|lien\s+lac/.test(targetTok) && fPhone) {
         expectedSlot = "sdt";
         partialDigitsBuffer = "";
         flashElement(fPhone);
@@ -4856,7 +4944,7 @@
         });
         return true;
       }
-      if (/can\s+cuoc|cccd|cmnd|chung\s+minh/.test(targetTok) && fCccd) {
+      if (/can\s+cuoc|cccd|cmnd|chung\s+minh|giay\s+to/.test(targetTok) && fCccd) {
         expectedSlot = "cccd";
         partialDigitsBuffer = "";
         flashElement(fCccd);
@@ -4935,7 +5023,10 @@
     const correctionSegments = splitClientSelfCorrectionSegments(rawText);
     for (let segIdx = 0; segIdx < correctionSegments.length; segIdx += 1) {
       const segRaw = correctionSegments[segIdx];
-      const segNorm = normalizeVi(segRaw);
+      const segNorm = normalizeVi(segRaw)
+        .replace(/^[“"'(,\s]+|[.,!?;:…\s”"')]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
       const segExpanded = replaceSpokenNumbersInText(segNorm);
       const isRepairFollowup = segIdx > 0;
       const prevSegSlot = lastTouchedSlot;
@@ -5015,7 +5106,7 @@
       }
 
       // E. Email
-      const emailMatch = segRaw.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:mới\s*|lại\s*)?(?:thành|sang|là|:)?\s*(.+?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bhọ\s*tên\b|\bthêm\b|\bở\s*từ\b|\btừ\s*ngày\b|\btiếp\s*tục\b|\bxong\b|$))/i);
+      const emailMatch = segRaw.match(/(?:email|e-mail|thư\s*điện\s*tử|mail)\s*(?:của\s*(?:tôi|mình)\s*)?(?:mới\s*|lại\s*)?(?:thành|sang|là|:)?\s*(.+?)(?=\s*(?:,|;|\bsố\s*điện\s*thoại\b|\bsđt\b|\bsdt\b|\bcăn\s*cước\b|\bcccd\b|\bhọ\s*tên\b|\bthêm\b|\bở\s*từ\b|\btừ\s*ngày\b|\btiếp\s*tục\b|\bxong\b|$))/i);
       const bareEmailCueRe = /@|a\s*còng|a\s*cong|a\s*móc|a\s*moc|a\s*vòng|a\s*vong|(?:gmail|gờ\s*meo|go\s*meo|gi\s*meo|gờ\s*mail|go\s*mail|chim\s*eo)\s*(?:chấm|cham|đót|dot|\.)\s*com/i;
       const bareEmailCandidate = !emailMatch && bareEmailCueRe.test(segRaw)
         ? parseSpokenEmail(segRaw.split(/[,;]/).find((part) => bareEmailCueRe.test(part) || /gmail|gờ\s*meo|go\s*meo|@|a\s*còng/i.test(part)) || segRaw)
@@ -5030,7 +5121,7 @@
       }
 
       // F. CCCD & Phone (allow Chrome STT breathing commas between digit groups while stopping at field/clause boundaries)
-      const cccdMatch = segRaw.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:mới\s*|lại\s*)?(?:số\s*|thành\s*|sang\s*|là\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s,.-]{8,95}?)(?=\s*(?:[,;](?!\s*(?:\d|không|một|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|tám|chín|chính|mười|mươi|linh|lẻ|số|kép|đôi|cặp)(?=$|[\s,;.]))|\bsố\s*điện\s*thoại\b|\bđiện\s*thoại\b|\bsđt\b|\bsdt\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/iu);
+      const cccdMatch = segRaw.match(/(?:căn\s*cước(?:\s*công\s*dân)?|cccd|cmnd|chứng\s*minh(?:\s*nhân\s*dân)?)\s*(?:của\s*(?:tôi|mình)\s*)?(?:mới\s*|lại\s*)?(?:số\s*|thành\s*|sang\s*|là\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s,.-]{8,95}?)(?=\s*(?:[,;](?!\s*(?:\d|không|một|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|tám|chín|chính|mười|mươi|linh|lẻ|số|kép|đôi|cặp)(?=$|[\s,;.]))|\bsố\s*điện\s*thoại\b|\bđiện\s*thoại\b|\bsđt\b|\bsdt\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/iu);
       if (cccdMatch && cccdMatch[1] && fCccd) {
         const digits = parseSpokenDigits(cccdMatch[1]);
         if (digits.length === 9 || digits.length === 12) {
@@ -5043,7 +5134,7 @@
         }
       }
 
-      const phoneMatch = segRaw.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|liên\s*hệ)\s*(?:mới\s*|lại\s*)?(?:thành\s*|sang\s*|là\s*|số\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s+,.-]{8,85}?)(?=\s*(?:[,;](?!\s*(?:\d|không|một|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|tám|chín|chính|mười|mươi|linh|lẻ|số|kép|đôi|cặp)(?=$|[\s,;.]))|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/iu);
+      const phoneMatch = segRaw.match(/(?:số\s*điện\s*thoại|điện\s*thoại|sđt|sdt|di\s*động|liên\s*hệ)\s*(?:của\s*(?:tôi|mình)\s*)?(?:mới\s*|lại\s*)?(?:thành\s*|sang\s*|là\s*|số\s*|:)?\s*([0-9a-zA-ZÀ-ỹ\s+,.-]{8,85}?)(?=\s*(?:[,;](?!\s*(?:\d|không|một|hai|ba|bốn|tư|năm|lăm|nhăm|sáu|bảy|tám|chín|chính|mười|mươi|linh|lẻ|số|kép|đôi|cặp)(?=$|[\s,;.]))|\bcăn\s*cước\b|\bcccd\b|\bcmnd\b|\bemail\b|\bmail\b|\bhọ\s*tên\b|\bsố\s*người\b|\bthêm\b|\btừ\s*ngày\b|\btiếp\s*tục\b|$))/iu);
       if (phoneMatch && phoneMatch[1] && fPhone) {
         const digits = parseSpokenDigits(phoneMatch[1]);
         if (/^0\d{8,10}$/.test(digits)) {
@@ -6349,7 +6440,10 @@
     lastManualActivityAt = Date.now();
     idleNoSpeechCount = 0;
 
-    const norm = normalizeVi(raw);
+    const norm = normalizeVi(raw)
+      .replace(/^[“"'(,\s]+|[.,!?;:…\s”"')]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
     sendVoiceDiag("cmd_exec", raw.slice(0, 80));
     setUserVoiceTranscript(raw, "final");
     setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG XỬ LÝ");
@@ -6759,7 +6853,7 @@
           return;
         }
       }
-      if (/\b(sua thong tin|sua lai thong tin|chinh sua don|sua don|lay lai ma qr)\b/.test(norm)) {
+      if (/\b(doi thong tin|thay doi thong tin|sua thong tin|sua lai thong tin|chinh sua thong tin|chinh sua don|sua don|doi don|lay lai ma qr)\b/.test(norm)) {
         jumpBackToEditField("ten_khach", "thông tin đơn đặt phòng", raw, norm);
         return;
       }
@@ -6800,8 +6894,8 @@
     // 9. Review Page Commands
     if (pageKind === "review") {
       if (
-        (/\b(lay\s*ma\s*qr|tao\s*ma\s*qr|xuat\s*ma\s*qr|mo\s*ma\s*qr|quet\s*ma|ma\s*qr|xac\s*nhan|dong\s*y|thanh\s*toan|dat\s*coc|tiep\s*tuc|chot\s*don|chot\s*dat|chot\s*phong|chot\s*luon|chot\s*ngay|dat\s*ngay|dat\s*luon|dat\s*phong|dat\s*cho\s*(?:toi|minh)|ok|oke)\b/.test(norm) ||
-          /^(?:dat|chot|dong\s*y|xac\s*nhan)(?:\s+(?:di|luon|ngay|nhe|nha))*$/.test(norm)) &&
+        (/\b(lay\s*ma\s*qr|tao\s*ma\s*qr|xuat\s*ma\s*qr|mo\s*ma\s*qr|quet\s*ma|ma\s*qr|xac\s*nhan|dong\s*y|thanh\s*toan|dat\s*coc|tiep\s*(?:tuc|tap|theo)|qua\s*buoc\s*tiep|sang\s*buoc\s*tiep|chot\s*don|chot\s*dat|chot\s*phong|chot\s*luon|chot\s*ngay|dat\s*ngay|dat\s*luon|dat\s*phong|dat\s*cho\s*(?:toi|minh)|ok|oke)\b/.test(norm) ||
+          /^(?:tiep|dat|chot|dong\s*y|xac\s*nhan)(?:\s+(?:di|luon|ngay|nhe|nha))*$/.test(norm)) &&
         !/\b(khong|ko|chua|huy|sua|doi)\b/.test(norm)
       ) {
         const confirmBtn = document.querySelector('button[form="reviewBookingForm"][value="confirm"]') ||
