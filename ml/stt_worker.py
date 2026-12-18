@@ -69,6 +69,12 @@ def main() -> None:
         active_model_name = FALLBACK_MODEL_REPO
 
     mx.clear_cache()
+    # On 8GB Macs the MLX buffer cache can balloon the worker footprint (1.3GB+ observed) and push the
+    # whole machine into swap, which makes every decode take 10s+. Cap it so the weights stay resident.
+    try:
+        mx.set_cache_limit(int(os.environ.get("BENTO_MLX_CACHE_MB", "160")) * 1024 * 1024)
+    except Exception:
+        pass
 
     final_opts = DecodingOptions(
         task="transcribe",
@@ -103,26 +109,42 @@ def main() -> None:
         axis=-2,
     ).astype(mx.float16)
 
+    warm_t0 = time.time()
     try:
         _ = model.decode(warm_mel, keep_warm_opts)
     except Exception:
         pass
+    warm_ms = int(round((time.time() - warm_t0) * 1000))
 
-    sys.stdout.write(json.dumps({"ready": True, "model": active_model_name}) + "\n")
+    sys.stdout.write(json.dumps({"ready": True, "model": active_model_name, "warm_ms": warm_ms}) + "\n")
     sys.stdout.flush()
 
+    idle_wait_s = 25.0
     while True:
-        ready_fds, _, _ = select.select([sys.stdin], [], [], 25.0)
+        ready_fds, _, _ = select.select([sys.stdin], [], [], idle_wait_s)
         if not ready_fds:
+            # Keep-warm ping doubles as a latency probe so the web app can tell whether the Metal GPU is
+            # currently healthy (free GPU/RAM) or starved (swap storm, other GPU jobs) BEFORE the user speaks.
+            ping_t0 = time.time()
             try:
                 _ = model.decode(warm_mel, keep_warm_opts)
             except Exception:
                 pass
+            ping_ms = int(round((time.time() - ping_t0) * 1000))
+            # When the machine is swapping, every ping pages ~1GB of weights back in and makes the whole Mac slower
+            # (and the user's mic/app even less responsive). Back off while starved, snap back once it is fast again.
+            idle_wait_s = min(idle_wait_s * 2.0, 120.0) if ping_ms > 4000 else 25.0
+            try:
+                sys.stdout.write(json.dumps({"heartbeat": True, "ms": ping_ms}) + "\n")
+                sys.stdout.flush()
+            except Exception:
+                break
             continue
 
         raw_line = sys.stdin.readline()
         if not raw_line:
             break
+        idle_wait_s = 25.0
         line = raw_line.strip()
         if not line:
             continue

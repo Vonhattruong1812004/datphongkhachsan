@@ -1150,7 +1150,15 @@ export class AIService {
         (intent !== "booking" || isDirectBookConfirmation || isPureServiceMutation) &&
         !requestedRoomCode &&
         alternative !== "room",
-      allowRelaxation: false
+      // A fresh spoken/typed search that finds nothing must still end with a concrete (clearly labelled) nearest room instead of
+      // an empty promise. Follow-ups, room codes and service edits keep strict behaviour.
+      allowRelaxation:
+        intent === "booking" &&
+        !alternative &&
+        !requestedRoomCode &&
+        !isDirectBookConfirmation &&
+        !isPureServiceMutation &&
+        !input.dialogue_context?.last_room_id
     });
     if (alternative === "room" && !recommendations.top_pick) {
       return {
@@ -1473,6 +1481,7 @@ export class AIService {
       total_candidates: scoredRooms.length,
       source: options?.sourceLabel ?? "Gợi ý đặt phòng",
       fallback_level: fallbackLevel,
+      relaxed_note: fallbackLevel === "relaxed" && topPick ? this.describeRelaxedGap(filters, topPick) : null,
       empty_state: scoredRooms.length
         ? null
         : {
@@ -3185,14 +3194,20 @@ export class AIService {
       }))
     ];
 
+    const relaxedPick = Boolean(top && !nearby && recommendations.fallback_level === "relaxed");
+    const relaxedNote = relaxedPick ? String((recommendations as { relaxed_note?: string | null }).relaxed_note || "") : "";
     return {
       answer: {
-        title: top
+        title: relaxedPick
+          ? `Chưa có phòng đúng hết yêu cầu${destinationLabel ? ` ở ${destinationLabel}` : ""} — đây là phòng gần nhất`
+          : top
           ? nearby ? "Khách sạn gần bạn" : `Gợi ý cho bạn${personalNote}`
           : destinationLabel
             ? `Mình chưa thấy phòng khớp chính xác ở ${destinationLabel}.`
             : "Mình có thể tư vấn phòng theo nhu cầu của bạn.",
-        body: sentimentPrefix + missingHint + (top
+        body: sentimentPrefix + missingHint + (relaxedPick
+          ? `${top!.loaiPhong} · tối đa ${top!.soKhachToiDa} khách · ${top!.tinhThanh}. Điểm chưa khớp: ${relaxedNote}.`
+          : top
           ? nearby
             ? `Cách bạn khoảng ${top.userDistanceLabel || `${Number(top.userDistanceKm).toFixed(1)} km`} theo đường thẳng. Chưa tính tuyến đường thực tế.`
             : `${top.loaiPhong} · tối đa ${top.soKhachToiDa} khách · ${top.tinhThanh}.`
@@ -3641,6 +3656,31 @@ export class AIService {
       avgSpend: Number(row?.avgSpend || 0),
       memorySummary: `Đã học từ ${total} booking trước đây để ưu tiên loại phòng, thành phố và view gần với gu của khách.`
     };
+  }
+
+  /** Plain-Vietnamese list of the requirements the nearest-room suggestion does NOT meet (never claims more than it checked). */
+  private describeRelaxedGap(filters: SearchBookingInput, room: ScoredRoom): string {
+    const gaps: string[] = [];
+    const price = Number(room.gia || 0);
+    const lo = Number(filters.gia_tu || 0);
+    const hi = Number(filters.gia_den || filters.gia_goi_y || 0);
+    const fmt = (n: number) => `${Math.round(n).toLocaleString("vi-VN")} đ`;
+    if (hi > 0 && price > hi * 1.02) {
+      gaps.push(`giá ${fmt(price)} một đêm, cao hơn mức ${lo > 0 ? `${fmt(lo)} đến ${fmt(hi)}` : fmt(hi)} bạn muốn`);
+    } else if (lo > 0 && price < lo * 0.98) {
+      gaps.push(`giá ${fmt(price)} một đêm, thấp hơn mức ${fmt(lo)} bạn muốn`);
+    }
+    const wantedType = String(filters.loai_luu_tru || "").toUpperCase();
+    if (wantedType && room.loaiLuuTruMa && String(room.loaiLuuTruMa).toUpperCase() !== wantedType) {
+      gaps.push(`loại lưu trú là ${room.loaiLuuTruTen || room.loaiLuuTruMa}, không phải loại bạn chọn`);
+    }
+    if (Number(filters.so_khach) > 0 && Number(room.soKhachToiDa || 0) < Number(filters.so_khach)) {
+      gaps.push(`chỉ chứa tối đa ${room.soKhachToiDa} khách`);
+    }
+    if (filters.loai_phong && room.loaiPhong && this.normalizeForAi(String(room.loaiPhong)) !== this.normalizeForAi(String(filters.loai_phong))) {
+      gaps.push(`loại phòng là ${room.loaiPhong}`);
+    }
+    return gaps.length ? gaps.join("; ") : "một số tiêu chí lọc ban đầu đã được nới rộng";
   }
 
   private buildRelaxedFilterCandidates(filters: SearchBookingInput): Array<Partial<SearchBookingInput>> {

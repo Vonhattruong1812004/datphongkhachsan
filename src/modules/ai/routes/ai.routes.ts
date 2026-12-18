@@ -11,6 +11,7 @@ import {
   renderAnalyticsPage,
   renderConciergePage,
   saveAiHistoryApi,
+  sttHealthApi,
   synthesizeVietnameseTtsApi,
   transcribeVietnameseSttApi,
   voiceClientDiagApi
@@ -29,6 +30,7 @@ aiApiRouter.post(
   express.raw({ type: ["audio/*", "application/octet-stream"], limit: "12mb" }),
   asyncHandler(transcribeVietnameseSttApi)
 );
+aiApiRouter.get("/stt/health", asyncHandler(sttHealthApi));
 aiApiRouter.get("/voice-diag", asyncHandler(voiceClientDiagApi));
 aiApiRouter.get("/history", asyncHandler(listAiHistoryApi));
 aiApiRouter.post("/history", asyncHandler(saveAiHistoryApi));

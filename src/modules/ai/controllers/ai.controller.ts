@@ -125,6 +125,18 @@ export async function transcribeVietnameseSttApi(req: Request, res: Response) {
   try {
     const isInterim = req.query.interim === "1";
     const result = await neuralVietnameseSttService.transcribeAudioBuffer(bodyBuf, { interim: isInterim });
+    if (result.retryable) {
+      // Local Whisper is still loading / busy / timed out: answer fast so the voice HUD can react
+      // (retry, switch engine, tell the user) instead of leaving the mic deaf while the request hangs.
+      return res.status(503).json({
+        ok: false,
+        text: "",
+        engine: result.engine,
+        retryable: true,
+        durationMs: result.durationMs,
+        message: "Bộ nhận giọng cục bộ đang bận hoặc đang khởi động."
+      });
+    }
     return res.json({
       ok: true,
       text: result.text,
@@ -140,8 +152,32 @@ export async function transcribeVietnameseSttApi(req: Request, res: Response) {
   }
 }
 
-export async function voiceClientDiagApi(_req: Request, res: Response) {
+export async function sttHealthApi(_req: Request, res: Response) {
   res.setHeader("Cache-Control", "no-store");
+  return res.json({ ok: true, ...neuralVietnameseSttService.getHealth() });
+}
+
+const VOICE_DIAG_RING_MAX = 300;
+const voiceDiagRing: Array<{ at: string; e: string; s: string; d: string }> = [];
+
+export async function voiceClientDiagApi(req: Request, res: Response) {
+  res.setHeader("Cache-Control", "no-store");
+  // Dev-only observability: keep the last client voice events in memory so "the mic didn't hear me"
+  // reports can be traced (hw_stt_submit / hw_stt_result / hw_stt_timeout / ...). Never persisted.
+  if (process.env.NODE_ENV === "production") return res.status(204).end();
+  if (req.query.dump === "1") {
+    return res.json({ ok: true, events: voiceDiagRing.slice(-VOICE_DIAG_RING_MAX) });
+  }
+  const e = String(req.query.e ?? "").slice(0, 60);
+  if (e) {
+    voiceDiagRing.push({
+      at: new Date().toISOString(),
+      e,
+      s: String(req.query.s ?? "").slice(0, 20),
+      d: String(req.query.d ?? "").slice(0, 120)
+    });
+    if (voiceDiagRing.length > VOICE_DIAG_RING_MAX) voiceDiagRing.splice(0, voiceDiagRing.length - VOICE_DIAG_RING_MAX);
+  }
   return res.status(204).end();
 }
 

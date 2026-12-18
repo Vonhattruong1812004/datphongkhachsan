@@ -41,7 +41,8 @@ test("new named region beats fresh GPS and old city, even with no regional inven
     assert.equal(filters.dia_diem, "");
     assert.equal(filters.ngay_nhan, stale.ngay_nhan);
     assert.equal(filters.gia_den, stale.gia_den);
-    assert.equal(options?.allowRelaxation, false);
+    // A fresh search may offer a clearly-labelled nearest room; relaxation never leaves the requested region (hotel_city above).
+    assert.equal(options?.allowRelaxation, true);
     return { top_pick: null, alternatives: [] } as unknown as Awaited<ReturnType<AIService["recommendRooms"]>>;
   });
   const result = await service.buildConciergeResponse({ message: "long an 1 người", filters: stale, location: gps() });

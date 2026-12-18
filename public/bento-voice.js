@@ -594,6 +594,32 @@
       return null;
     }
 
+    // Single-date edit: "đổi ngày nhận phòng sang 26 tháng 12" keeps the stay length; "ngày trả phòng 28/12" keeps check-in.
+    {
+      const singleDM = expanded.match(/(?<![\d\/])(?:ngay\s+|mung\s+)?(\d{1,2})\s*(?:thang|\/)\s*(\d{1,2})(?:\s*(?:nam|\/|-)\s*(\d{4}))?(?![\d\/])/)
+        || expanded.match(/\b(?:ngay nhan(?:\s+phong)?|nhan phong|ngay den|den ngay|ngay tra(?:\s+phong)?|tra phong|ngay ve|ve ngay|check ?in|check ?out)\s*(?:sang|thanh|la|vao|:)?\s*(?:ngay\s+)?(\d{1,2})\b(?!\s*(?:nguoi|khach|dem|tr\b|trieu|k\b|nghin|dong|vnd))/);
+      const wantsOut = /\b(ngay tra|tra phong|ngay ve|ve ngay|check ?out)\b/.test(expanded);
+      const wantsInStrict = /\b(ngay nhan|nhan phong|ngay den|den ngay|check ?in)\b/.test(expanded);
+      const wantsIn = wantsInStrict || (!wantsOut && /\b(ngay o|lich o|doi ngay)\b/.test(expanded));
+      if (singleDM && (wantsOut || wantsIn)) {
+        const hasMonth = singleDM.length > 2 && singleDM[2] !== undefined && /thang|\//.test(singleDM[0]);
+        const day = Number(singleDM[1]);
+        const target = resolveMonthDay(day, hasMonth ? Number(singleDM[2]) : 0, hasMonth ? Number(singleDM[3] || 0) : 0);
+        const curInEl = document.querySelector('#bookingForm [name="ngay_nhan"], #multiBookingForm [name="ngay_nhan"]');
+        const curOutEl = document.querySelector('#bookingForm [name="ngay_tra"], #multiBookingForm [name="ngay_tra"]');
+        const curIn = curInEl?.value || referenceCheckinIso || "";
+        const curOut = curOutEl?.value || "";
+        if (target && /^\d{4}-\d{2}-\d{2}$/.test(curIn)) {
+          if (wantsOut && !wantsInStrict) {
+            if (target > new Date(`${curIn}T00:00:00`)) return { checkin: curIn, checkout: toIsoDate(target) };
+            return null;
+          }
+          const nights = /^\d{4}-\d{2}-\d{2}$/.test(curOut) ? diffNights(curIn, curOut) : 1;
+          return { checkin: toIsoDate(target), checkout: toIsoDate(addDays(target, nights)) };
+        }
+      }
+    }
+
     const durThenStart = expanded.match(/\b(\d{1,2})\s*(?:ngay|dem)\s*(?:bat\s*dau\s*)?(?:tu\s*|ke\s*tu\s*)(?:(?:ngay|mung)\s*)?(\d{1,2})(?:\s*(?:thang|\/)\s*(\d{1,2}))?(?:\s*(?:nam|\/)\s*(\d{4}))?\b/);
     if (durThenStart) {
       const span = Math.max(1, Math.min(30, Number(durThenStart[1])));
@@ -1289,8 +1315,26 @@
     void syncVoiceSessionToServer(updated);
   }
 
+  function logUserVoiceTurn(text, seq) {
+    // Record EVERY recognized utterance the moment it is understood — including local commands such as
+    // "đổi số điện thoại" / "tiếp tục" that never reach the concierge API (they used to vanish from the history).
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    const items = readVoiceHistory();
+    items.push({ role: "user", text: clean });
+    loggedUserTurnSeq = seq;
+    writeVoiceHistory(items);
+  }
+
   function renderVoiceHistoryUi() {
     const items = readVoiceHistory();
+    if (historyBtn) {
+      const spokenTurns = items.filter((m) => m && m.role === "user").length;
+      historyBtn.dataset.count = spokenTurns > 0 ? String(Math.min(spokenTurns, 99)) : "";
+      historyBtn.title = spokenTurns > 0
+        ? `Lịch sử hội thoại Trợ lý giọng nói — đã ghi ${spokenTurns} lượt bạn nói (Nói: Mở lịch sử)`
+        : "Lịch sử hội thoại Trợ lý giọng nói (Nói: Mở lịch sử)";
+    }
     if (liveLogEl) {
       if (!items.length) {
         liveLogEl.hidden = true;
@@ -1545,7 +1589,7 @@
     return getLatestVoicePayload()?.group_booking?.href || "/booking/multi";
   }
 
-  async function askVoiceConcierge(message) {
+  async function askVoiceConcierge(message, opts = {}) {
     pendingLocalUserTurn = "";
     const trimmed = String(message || "").trim();
     if (!trimmed) return null;
@@ -1556,7 +1600,11 @@
     const prevServices = getLatestVoiceServiceRequests();
 
     const itemsBefore = readVoiceHistory();
-    itemsBefore.push({ role: "user", text: trimmed });
+    // The user's real utterance is already recorded at the start of the turn (logUserVoiceTurn); internal helper prompts
+    // ("Gợi ý phòng nổi bật…") were never said by the user and must not pollute their history.
+    if (!opts.internal && loggedUserTurnSeq !== commandTurnSeq) {
+      itemsBefore.push({ role: "user", text: trimmed });
+    }
     writeVoiceHistory(itemsBefore);
 
     let locationIssue = "";
@@ -1587,6 +1635,12 @@
     }
 
     conciergeRequestInFlight = true;
+    // A hung concierge request used to leave the assistant in "thinking" (mic closed) forever: bound it.
+    const conciergeCtl = new AbortController();
+    const conciergeTimer = window.setTimeout(() => {
+      sendVoiceDiag("concierge_timeout");
+      conciergeCtl.abort();
+    }, 25000);
     try {
       const location = currentVoiceGps && Date.now() - currentVoiceGps.capturedAt <= 300000 ? currentVoiceGps : undefined;
       const reqBody = JSON.stringify({
@@ -1601,7 +1655,8 @@
         method: "POST",
         headers,
         credentials: "same-origin",
-        body: reqBody
+        body: reqBody,
+        signal: conciergeCtl.signal
       });
       if (res.status === 403) {
         document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
@@ -1610,7 +1665,8 @@
           method: "POST",
           headers,
           credentials: "same-origin",
-          body: reqBody
+          body: reqBody,
+          signal: conciergeCtl.signal
         });
       }
       if (!res.ok) return null;
@@ -1674,6 +1730,7 @@
     } catch {
       return null;
     } finally {
+      window.clearTimeout(conciergeTimer);
       conciergeRequestInFlight = false;
     }
   }
@@ -1731,6 +1788,26 @@
   let hwUiTickTimer = 0;
   let hwIdleStartedAt = 0;
   let hwNeuralFallbackForced = false;
+  // ── Local Whisper health & adaptive engine selection (a slow/unavailable engine must NEVER leave the mic deaf) ──
+  const HW_STT_FINAL_TIMEOUT_MS = 12000;
+  const HW_STT_INTERIM_TIMEOUT_MS = 5000;
+  const HW_STT_SLOW_MS = 6500;
+  const HW_STT_FALLBACK_COOLDOWN_MS = 90000;
+  const HW_STT_HEALTH_POLL_MS = 15000;
+  const HW_MIC_OPEN_TIMEOUT_MS = 15000;
+  let hwSttAbort = null;
+  let hwSttTurnId = 0;
+  let hwSttFailStreak = 0;
+  let hwSttSlowStreak = 0;
+  let hwSttEwmaMs = 0;
+  let hwProbeMs = 0;
+  let localSttUnhealthyUntil = 0;
+  let browserAsrBadUntil = 0;
+  let hwLastAudioFrameAt = 0;
+  let hwMicWatchdogTimer = 0;
+  let hwHealthPollTimer = 0;
+  let hwHealthPollInFlight = false;
+  let loggedUserTurnSeq = -1;
   let lastFinalUserSpeech = "";
   const LAST_USER_SPEECH_KEY = "bento_voice_last_user_v1";
   try {
@@ -2176,6 +2253,7 @@
     resetHardwareVadBuffer();
     hwMicOpenPromise = null;
     hwLiveRms = 0;
+    hwLastAudioFrameAt = 0;
     try {
       if (micProcessorNode) {
         micProcessorNode.onaudioprocess = null;
@@ -3175,8 +3253,119 @@
         (window.AudioContext || window.webkitAudioContext)
     );
     if (!hasHw) return false;
-    if (IS_LOCAL_METAL_HOST) return true;
+    if (IS_LOCAL_METAL_HOST) {
+      // Adaptive: while local Whisper is cold / slow / unavailable (swap storm, busy GPU, worker restarting) use the
+      // browser's streaming recognizer instead of leaving the user talking to a deaf mic. Health polling flips it back.
+      const nowTs = Date.now();
+      if (SpeechRecognition && nowTs < localSttUnhealthyUntil && nowTs >= browserAsrBadUntil) return false;
+      return true;
+    }
     return Boolean(!SpeechRecognition || hwNeuralFallbackForced);
+  }
+
+  function enterBrowserAsrFallback(reason) {
+    const nowTs = Date.now();
+    if (!SpeechRecognition || !IS_LOCAL_METAL_HOST || nowTs < browserAsrBadUntil) return false;
+    if (nowTs >= localSttUnhealthyUntil) {
+      sendVoiceDiag("hw_fallback_browser_asr", String(reason || ""));
+    }
+    localSttUnhealthyUntil = Math.max(localSttUnhealthyUntil, nowTs + HW_STT_FALLBACK_COOLDOWN_MS);
+    startLocalSttHealthPoll();
+    return true;
+  }
+
+  async function pollLocalSttHealth() {
+    if (hwHealthPollInFlight || !isActive || !IS_LOCAL_METAL_HOST) return;
+    hwHealthPollInFlight = true;
+    try {
+      const ctl = new AbortController();
+      const timer = window.setTimeout(() => ctl.abort(), 4000);
+      let health = null;
+      try {
+        const res = await fetch("/api/ai/stt/health", { method: "GET", credentials: "same-origin", cache: "no-store", signal: ctl.signal });
+        health = res.ok ? await res.json().catch(() => null) : null;
+      } catch {
+        health = null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+      if (!health || !isActive) return;
+      const nowTs = Date.now();
+      const probeFresh = typeof health.probeAgeMs === "number" && health.probeAgeMs < 180000;
+      hwProbeMs = probeFresh ? Number(health.probeMs) || 0 : 0;
+      // Only a worker that is NOT READY (still loading / crashed) switches engines. A worker that is merely slow (swap storm)
+      // still answers correctly, whereas the browser recognizer was observed returning only "no-speech" on this machine,
+      // so we keep Whisper, wait for it longer, and tell the user why it is slow.
+      if (!health.ready) {
+        enterBrowserAsrFallback("warming");
+        if (nowTs < localSttUnhealthyUntil) localSttUnhealthyUntil = Math.max(localSttUnhealthyUntil, nowTs + 30000);
+      } else if (localSttUnhealthyUntil > nowTs) {
+        localSttUnhealthyUntil = 0;
+        hwSttFailStreak = 0;
+        hwSttSlowStreak = 0;
+        sendVoiceDiag("hw_whisper_recovered", `${health.probeMs}ms`);
+      }
+    } finally {
+      hwHealthPollInFlight = false;
+    }
+  }
+
+  function startLocalSttHealthPoll() {
+    if (hwHealthPollTimer || !IS_LOCAL_METAL_HOST) return;
+    hwHealthPollTimer = window.setInterval(() => {
+      if (!isActive) {
+        window.clearInterval(hwHealthPollTimer);
+        hwHealthPollTimer = 0;
+        return;
+      }
+      void pollLocalSttHealth();
+    }, HW_STT_HEALTH_POLL_MS);
+  }
+
+  async function isMicPermissionGranted() {
+    // Only when the user already granted the mic can a slow getUserMedia be treated as "stalled" (otherwise it may simply be
+    // waiting on the permission prompt, which must never time out).
+    try {
+      if (!navigator.permissions || typeof navigator.permissions.query !== "function") return false;
+      const status = await navigator.permissions.query({ name: "microphone" });
+      return status.state === "granted";
+    } catch {
+      return false;
+    }
+  }
+
+  function cancelHardwareSttInFlight() {
+    if (!hwSttInFlight && !hwSttAbort) return;
+    hwSttTurnId += 1; // invalidates the pending turn so its late result is dropped
+    try {
+      hwSttAbort?.abort();
+    } catch {}
+    hwSttAbort = null;
+    hwSttInFlight = false;
+  }
+
+  function ensureHwMicWatchdog() {
+    if (hwMicWatchdogTimer) return;
+    hwMicWatchdogTimer = window.setInterval(() => {
+      if (!isActive || navigating || state === "paused" || state === "idle" || !useHardwareNeuralStt()) {
+        window.clearInterval(hwMicWatchdogTimer);
+        hwMicWatchdogTimer = 0;
+        return;
+      }
+      if (document.hidden || (!mediaStream && !hwMicOpenPromise)) return;
+      const track = mediaStream?.getAudioTracks?.()[0];
+      const ctxState = audioContext?.state || "closed";
+      if (ctxState === "suspended") {
+        audioContext.resume().catch(() => {});
+      }
+      const trackDead = !track || track.readyState !== "live";
+      const stalled = ctxState === "running" && hwLastAudioFrameAt > 0 && Date.now() - hwLastAudioFrameAt > 3500;
+      if ((trackDead || ctxState === "closed" || stalled) && state === "listening" && !hwSttInFlight && !hwMicOpenPromise) {
+        sendVoiceDiag("hw_mic_watchdog_reopen", trackDead ? "track-ended" : stalled ? "frames-stalled" : "ctx-closed");
+        releaseHardwareMicNodes();
+        void startHardwareListening({});
+      }
+    }, 2000);
   }
 
   function downsampleBlockTo16k(input, srcRate) {
@@ -3224,37 +3413,68 @@
     return buf;
   }
 
-  async function postWavToNeuralStt(wavBuffer, isInterim = false) {
-    let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
-    if (!csrf) {
-      const h = await fetchVoiceCsrfHeaders();
-      csrf = h["x-csrf-token"] || "";
+  function getAdaptiveFinalSttTimeoutMs() {
+    // A starved-but-working Whisper needs far more than 12s; wait ~2.5x what it has recently needed (cap 45s).
+    const est = Math.max(hwProbeMs * 2.2, hwSttEwmaMs * 2.5);
+    return Math.round(Math.min(45000, Math.max(HW_STT_FINAL_TIMEOUT_MS, est)));
+  }
+
+  async function postWavToNeuralStt(wavBuffer, isInterim = false, opts = {}) {
+    // Always resolves (never rejects, never hangs): { ok, text, engine, status, retryable, timedOut, aborted }.
+    const out = { ok: false, text: "", engine: "", status: 0, retryable: false, timedOut: false, aborted: false };
+    const ctl = opts.controller || new AbortController();
+    const timeoutMs = isInterim ? HW_STT_INTERIM_TIMEOUT_MS : getAdaptiveFinalSttTimeoutMs();
+    const timer = window.setTimeout(() => {
+      out.timedOut = true;
+      try {
+        ctl.abort();
+      } catch {}
+    }, timeoutMs);
+    try {
+      let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+      if (!csrf) {
+        const h = await fetchVoiceCsrfHeaders();
+        csrf = h["x-csrf-token"] || "";
+      }
+      const endpoint = isInterim ? "/api/ai/stt?interim=1" : "/api/ai/stt";
+      const doPost = (tok) =>
+        fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "audio/wav",
+            ...(tok ? { "x-csrf-token": tok } : {})
+          },
+          credentials: "same-origin",
+          body: wavBuffer,
+          signal: ctl.signal
+        });
+      let res = await doPost(csrf);
+      if (res.status === 403) {
+        document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
+        const h = await fetchVoiceCsrfHeaders();
+        res = await doPost(h["x-csrf-token"] || "");
+      }
+      out.status = res.status;
+      const json = await res.json().catch(() => null);
+      out.engine = String(json?.engine || "");
+      out.retryable = Boolean(json?.retryable) || res.status === 503;
+      if (res.ok && json) {
+        out.ok = true;
+        out.text = String(json.text || "").trim();
+      }
+    } catch {
+      if (ctl.signal.aborted && !out.timedOut) out.aborted = true;
+    } finally {
+      window.clearTimeout(timer);
     }
-    const endpoint = isInterim ? "/api/ai/stt?interim=1" : "/api/ai/stt";
-    const doPost = (tok) =>
-      fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "audio/wav",
-          ...(tok ? { "x-csrf-token": tok } : {})
-        },
-        credentials: "same-origin",
-        body: wavBuffer
-      });
-    let res = await doPost(csrf);
-    if (res.status === 403) {
-      document.querySelector('meta[name="csrf-token"]')?.setAttribute("content", "");
-      const h = await fetchVoiceCsrfHeaders();
-      res = await doPost(h["x-csrf-token"] || "");
-    }
-    if (!res.ok) return "";
-    const json = await res.json().catch(() => null);
-    return String(json?.text || "").trim();
+    return out;
   }
 
   async function runHardwareInterimPreview() {
     if (hwInterimInFlight || hwSttInFlight || !hwVadActive || hwSpeechSamples < 21600) return;
     if (hwSpeechSamples - hwLastInterimSamples < 7200) return;
+    // A slow GPU must spend its time on the final turn, never on live previews.
+    if (hwSttEwmaMs > 2500 || hwSttFailStreak > 0 || Date.now() < localSttUnhealthyUntil) return;
     const snapChunks = hwSpeechChunks.slice();
     const snapLen = Math.min(HW_MAX_SPEECH_SAMPLES, hwSpeechSamples);
     const snapStartedAt = hwSpeechStartedAt;
@@ -3270,8 +3490,8 @@
         merged.set(take === c.length ? c : c.subarray(0, take), cursor);
         cursor += take;
       }
-      const preview = await postWavToNeuralStt(encodeFloat32ToWav16k(merged), true);
-      const cleanPreview = String(preview || "").replace(/\s+/g, " ").trim();
+      const previewOut = await postWavToNeuralStt(encodeFloat32ToWav16k(merged), true);
+      const cleanPreview = String(previewOut.text || "").replace(/\s+/g, " ").trim();
       if (cleanPreview.length >= 2 && hwVadActive && !hwSttInFlight && hwSpeechStartedAt === snapStartedAt) {
         hwLivePreviewText = cleanPreview;
         setUserVoiceTranscript(cleanPreview, "live");
@@ -3290,6 +3510,36 @@
     } catch {
     } finally {
       hwInterimInFlight = false;
+    }
+  }
+
+  function resumeListeningAfterMissedTurn(out) {
+    if (!isActive || navigating || state === "paused" || state === "speaking") return;
+    // Server-side VAD says the clip was only room noise -> stay quiet. Anything else: NEVER fail silently,
+    // tell the user we did not get it so they are not left talking to a mic that seems dead.
+    const noiseOnly = Boolean(out && out.ok && out.engine === "vad-silent");
+    setState("listening", "● ĐANG NGHE BẠN");
+    if (noiseOnly) {
+      setUserVoiceTranscript("", "waiting");
+    } else {
+      const usingBrowserAsr = !useHardwareNeuralStt();
+      const msg = out && out.ok
+        ? "Mình chưa nghe rõ — bạn nói lại giúp mình nhé."
+        : usingBrowserAsr
+          ? "Bộ nhận giọng cục bộ đang chậm — mình chuyển sang chế độ nghe của trình duyệt, bạn nói lại nhé."
+          : "Bộ nhận giọng đang bận — bạn nói lại giúp mình nhé.";
+      setUserVoiceTranscript(msg, "live");
+      window.setTimeout(() => {
+        if (state === "listening" && !hwVadActive && userTextEl && userTextEl.textContent === msg) {
+          setUserVoiceTranscript("", "waiting");
+        }
+      }, 3800);
+    }
+    attachAudioMeter();
+    if (!useHardwareNeuralStt()) {
+      startListening();
+    } else {
+      startHardwareUiTicker();
     }
   }
 
@@ -3316,46 +3566,100 @@
     }
 
     hwSttInFlight = true;
+    const myTurnId = (hwSttTurnId += 1);
+    const abortCtl = new AbortController();
+    hwSttAbort = abortCtl;
+    const turnStartedAt = Date.now();
     sendVoiceDiag("hw_stt_submit", `${(totalLen / 16000).toFixed(2)}s`);
     setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG XỬ LÝ…");
     setUserVoiceTranscript(previewCarry || "Đang nhận diện câu nói…", "live");
 
+    let out = { ok: false, text: "", engine: "", status: 0, retryable: false, timedOut: false, aborted: false };
+    const slowHintTimer = window.setInterval(() => {
+      if (myTurnId !== hwSttTurnId || !hwSttInFlight) {
+        window.clearInterval(slowHintTimer);
+        return;
+      }
+      const waited = Math.round((Date.now() - turnStartedAt) / 1000);
+      if (waited >= 4) {
+        setUserVoiceTranscript(`${previewCarry || "Đang nhận diện câu nói"} · máy đang chậm, chờ ${waited}s (bấm để nói lại nếu muốn)…`, "live");
+      }
+    }, 1000);
     try {
       const wavBuf = encodeFloat32ToWav16k(merged);
-      const recognized = await postWavToNeuralStt(wavBuf);
-      hwSttInFlight = false;
-      if (!isActive || navigating || state === "paused") return;
-
-      const clean = String(recognized || "").replace(/\s+/g, " ").trim();
-      const normClean = normalizeVi(clean);
-      sendVoiceDiag("hw_stt_result", clean.slice(0, 80));
-
-      if (clean.length < 2 || isLikelySpeakerEcho(normClean, false)) {
-        hwIdleStartedAt = Date.now();
-        setState("listening", "● ĐANG NGHE BẠN");
-        setUserVoiceTranscript("", "waiting");
-        attachAudioMeter();
-        return;
+      out = await postWavToNeuralStt(wavBuf, false, { controller: abortCtl });
+      // Fast 503 ("warming"/"busy") loses nothing: retry once with the very same audio instead of dropping the sentence.
+      if (!out.ok && out.retryable && !out.timedOut && myTurnId === hwSttTurnId && isActive && !navigating) {
+        setUserVoiceTranscript(previewCarry || "Bộ nhận giọng đang khởi động — mình thử lại ngay…", "live");
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+        if (myTurnId === hwSttTurnId && isActive && !navigating) {
+          const retryCtl = new AbortController();
+          hwSttAbort = retryCtl;
+          out = await postWavToNeuralStt(wavBuf, false, { controller: retryCtl });
+        }
       }
-
-      idleNoSpeechCount = 0;
-      idleCheckInDoneForTurn = false;
-      setUserVoiceTranscript(clean, "final");
-      if (isVoiceStopCloseCommand(clean, normClean)) {
-        deactivateAssistant(false);
-        return;
+    } catch (err) {
+      sendVoiceDiag("hw_stt_error", err?.message || "err");
+    } finally {
+      window.clearInterval(slowHintTimer);
+      if (myTurnId === hwSttTurnId) {
+        hwSttInFlight = false;
+        hwSttAbort = null;
       }
+    }
+
+    // The user pressed the mic / Space or closed the assistant while we were waiting: drop this stale result.
+    if (myTurnId !== hwSttTurnId || out.aborted) return;
+    if (!isActive || navigating || state === "paused") return;
+
+    const elapsedMs = Date.now() - turnStartedAt;
+    let clean = String(out.text || "").replace(/\s+/g, " ").trim();
+    if (out.ok) {
+      hwSttFailStreak = 0;
+      hwSttEwmaMs = hwSttEwmaMs > 0 ? Math.round(hwSttEwmaMs * 0.6 + elapsedMs * 0.4) : elapsedMs;
+      hwSttSlowStreak = elapsedMs > HW_STT_SLOW_MS ? hwSttSlowStreak + 1 : 0;
+    } else {
+      hwSttFailStreak += 1;
+      sendVoiceDiag(out.timedOut ? "hw_stt_timeout" : "hw_stt_fail", `${out.status}/${out.engine || "-"}/${elapsedMs}ms`);
+      // The live preview already heard most of the sentence: use it rather than losing the whole turn.
+      if (!clean && previewCarry && previewCarry.length >= 6) {
+        clean = previewCarry;
+        sendVoiceDiag("hw_stt_preview_rescue", clean.slice(0, 60));
+      }
+    }
+    if (hwSttFailStreak >= 2 || (!out.ok && out.timedOut)) {
+      enterBrowserAsrFallback(out.ok ? "slow" : out.timedOut ? "timeout" : "unavailable");
+    }
+
+    const normClean = normalizeVi(clean);
+    sendVoiceDiag("hw_stt_result", `${elapsedMs}ms ${clean.slice(0, 70)}`);
+
+    if (clean.length < 2 || isLikelySpeakerEcho(normClean, false)) {
+      hwIdleStartedAt = Date.now();
+      resumeListeningAfterMissedTurn(out);
+      return;
+    }
+
+    idleNoSpeechCount = 0;
+    idleCheckInDoneForTurn = false;
+    setUserVoiceTranscript(clean, "final");
+    if (isVoiceStopCloseCommand(clean, normClean)) {
+      deactivateAssistant(false);
+      return;
+    }
+    try {
       await handleVoiceCommand(clean);
     } catch (err) {
-      hwSttInFlight = false;
-      sendVoiceDiag("hw_stt_error", err?.message || "err");
+      sendVoiceDiag("cmd_error", err?.message || "err");
       if (isActive && !navigating && state !== "paused" && state !== "speaking") {
         setState("listening", "● ĐANG NGHE BẠN");
         setUserVoiceTranscript("", "waiting");
         attachAudioMeter();
+        startListening();
       }
     }
   }
+
 
   function startHardwareUiTicker() {
     if (hwUiTickTimer) return;
@@ -3420,14 +3724,63 @@
         setState("listening", "TRỢ LÝ ĐẶT PHÒNG · ĐANG KẾT NỐI MICRO PHẦN CỨNG…");
         hwMicOpenPromise = (async () => {
           releaseHardwareMicNodes();
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-              channelCount: 1
+          // If mic permission is already granted, getUserMedia normally resolves in <1s. When it hangs (device busy,
+          // CoreAudio stalled by a swap storm, Bluetooth profile switch) the old code waited forever and the HUD stayed on
+          // "ĐANG KẾT NỐI MICRO" with a dead mic. Bound the wait, then fall back instead of hanging.
+          const permGranted = await isMicPermissionGranted();
+          // macOS "voice processing" (echo cancel / noise suppression) can take 10s+ to start on a loaded Mac, while the raw
+          // device opens in 1-3s (the browser recognizer got audio that fast). If the processed capture is slow, race a raw
+          // capture and use whichever arrives first; if neither does within the limit, give up instead of hanging forever.
+          const stream = await new Promise((resolve, reject) => {
+            let finished = false;
+            let rawStarted = false;
+            let failures = 0;
+            let firstErr = null;
+            let rawTimer = 0;
+            let giveUpTimer = 0;
+            const finish = () => {
+              finished = true;
+              window.clearTimeout(rawTimer);
+              window.clearTimeout(giveUpTimer);
+            };
+            const accept = (st) => {
+              if (finished) {
+                // A late stream after we already chose another one / gave up: never leak it (mic indicator would stay on).
+                try { st.getTracks().forEach((t) => t.stop()); } catch {}
+                return;
+              }
+              finish();
+              resolve(st);
+            };
+            const fail = (err) => {
+              if (finished) return;
+              firstErr = firstErr || err;
+              failures += 1;
+              if (!rawStarted || failures >= 2) {
+                finish();
+                reject(firstErr);
+              }
+            };
+            navigator.mediaDevices
+              .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+              .then(accept, fail);
+            if (permGranted) {
+              rawTimer = window.setTimeout(() => {
+                if (finished) return;
+                rawStarted = true;
+                sendVoiceDiag("hw_mic_raw_race");
+                navigator.mediaDevices
+                  .getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 } })
+                  .then(accept, fail);
+              }, 3500);
+              giveUpTimer = window.setTimeout(() => {
+                if (finished) return;
+                finish();
+                reject(Object.assign(new Error("mic-open-timeout"), { name: "MicOpenTimeout" }));
+              }, Number(window.__bentoMicOpenTimeoutMs) || HW_MIC_OPEN_TIMEOUT_MS);
             }
           });
+
           if (!isActive || state === "paused") {
             stream.getTracks().forEach((t) => t.stop());
             return false;
@@ -3472,8 +3825,10 @@
           micProcessorNode = processor;
           micSilentGainNode = silentGain;
           hwAmbientFloor = 0.012;
+          hwLastAudioFrameAt = Date.now();
 
           processor.onaudioprocess = (audioEvt) => {
+            hwLastAudioFrameAt = Date.now();
             if (!hwAudioFramesLogged) {
               hwAudioFramesLogged = true;
               sendVoiceDiag("hw_pcm_flowing", `rate=${ctx.sampleRate}`);
@@ -3506,7 +3861,12 @@
             if (!hwVadActive) {
               if (rms < startThresh) {
                 hwConsecutiveVoiceBlocks = 0;
-                hwAmbientFloor = Math.max(0.0085, Math.min(0.075, hwAmbientFloor * 0.92 + rms * 0.08));
+                // Track ONLY clear background. The old rule (0.92/0.08 up to 0.075) let soft speech and fan/typing noise
+                // ratchet the floor upward until normal speech stayed below the trigger -> the mic went "deaf".
+                // Now: adapt only on near-floor frames, small upper cap, so quiet speakers are always heard.
+                if (rms <= hwAmbientFloor * 1.3 + 0.002) {
+                  hwAmbientFloor = Math.max(0.0085, Math.min(0.028, hwAmbientFloor * 0.97 + rms * 0.03));
+                }
                 hwPreRollChunks.push(chunk16k);
                 hwPreRollSamples += chunk16k.length;
                 while (hwPreRollSamples > HW_PRE_ROLL_MAX_SAMPLES && hwPreRollChunks.length > 1) {
@@ -3561,6 +3921,24 @@
         const ok = await hwMicOpenPromise;
         if (!ok || !isActive || navigating || state === "paused" || state === "speaking") return;
       } catch (err) {
+        if (err?.name === "MicOpenTimeout") {
+          sendVoiceDiag("hw_mic_open_timeout");
+          releaseHardwareMicNodes();
+          if (isActive && !navigating && state !== "paused" && state !== "speaking") {
+            if (enterBrowserAsrFallback("mic-open-timeout")) {
+              setUserVoiceTranscript("Micro phần cứng đang phản hồi chậm — chuyển sang chế độ nghe của trình duyệt…", "live");
+              startListening();
+            } else {
+              setState("listening", "TRỢ LÝ ĐẶT PHÒNG · ĐANG THỬ MỞ LẠI MICRO…");
+              window.clearTimeout(restartTimer);
+              restartTimer = window.setTimeout(() => {
+                restartTimer = 0;
+                if (isActive && !navigating && state !== "paused" && state !== "speaking") void startHardwareListening({});
+              }, 2500);
+            }
+          }
+          return;
+        }
         const code = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError" ? "not-allowed" : "audio-capture";
         handleFatalMicError(code);
         return;
@@ -3580,6 +3958,7 @@
     setUserVoiceTranscript("", "waiting");
     attachAudioMeter();
     startHardwareUiTicker();
+    ensureHwMicWatchdog();
   }
 
   function attachAudioMeter() {
@@ -3686,6 +4065,7 @@
   function pauseVoiceListening(customStatusLabel = "") {
     if (!isActive || navigating) return;
     sendVoiceDiag("pause_listening");
+    cancelHardwareSttInFlight();
     userFocusedMicManually = false;
     clearListenWatchdog();
     cancelAllSpeech();
@@ -3699,6 +4079,7 @@
   function resumeFocusedListening() {
     if (!isActive || navigating) return;
     sendVoiceDiag("resume_focused_listening");
+    cancelHardwareSttInFlight();
     pageHasUserGesture = true;
     micBlockedUntilGesture = false;
     transientMicErrorRetries = 0;
@@ -3728,6 +4109,7 @@
   function interruptSpeakingAndListen() {
     if (!isActive || navigating) return;
     sendVoiceDiag("interrupt_speaking_and_listen");
+    cancelHardwareSttInFlight();
     pageHasUserGesture = true;
     micBlockedUntilGesture = false;
     transientMicErrorRetries = 0;
@@ -4055,7 +4437,7 @@
         const userQ = pendingLocalUserTurn;
         pendingLocalUserTurn = "";
         const curItems = readVoiceHistory();
-        curItems.push({ role: "user", text: userQ });
+        if (loggedUserTurnSeq !== commandTurnSeq) curItems.push({ role: "user", text: userQ });
         curItems.push({ role: "assistant", text: rawClean, spokenSummary: displayClean || rawClean });
         writeVoiceHistory(curItems);
       }
@@ -4434,7 +4816,7 @@
     let payload = getLatestVoicePayload();
     let suggestions = payload?.recommendations?.booking_decision?.serviceSuggestions || [];
     if (!suggestions.length) {
-      payload = await askVoiceConcierge("Khách sạn có những dịch vụ bổ sung nào?");
+      payload = await askVoiceConcierge("Khách sạn có những dịch vụ bổ sung nào?", { internal: true });
       suggestions = payload?.recommendations?.booking_decision?.serviceSuggestions || [];
     }
     expectedSlot = "service";
@@ -5230,7 +5612,7 @@
 
       // G. Guest Name (labeled, repair-followup leading name, OR strictly validated Vietnamese surname full name)
       const reservedPhrases = /\b(tim phong|dat phong|dat ngay|tiep tuc|quay lai|dich vu|gia thap|thap hon|cao hon|chi tiet|gioi thieu|huy dat|huy don|khong muon|dong y|xac nhan|trang chu|khuyen mai|thay doi|chinh sua|doi sang|doi phong|doi ten|sua ten|nhap lai|sua thong tin|dien thong tin|dien mau|lay ma|tong tien|da nang|vung tau|phu quoc|da lat|nha trang|hoi an|ha long|ha noi|sai gon|khach san|resort|luu cap nhat|nhan phong|tra phong|may gio|chinh sach|hoan coc|so nguoi|so khach|luong khach|nguoi o|chinh lai|sua lai)\b/;
-      const nonNameTokensRe = /\b(khong|ko|chua|sao|gi|nao|may|dau|bao|nhieu|vay|nhi|alo|hello|xin|chao|cam|oi|nhe|nha|vang|ok|oke|oki|khoan|doi|nghe|ro|thay|biet|co|cua|voi|di|den|ve|tai|can|muon|tim|dat|chon|lay|xem|mo|dong|tat|bat|xoa|sua|chinh|nhap|huy|giu|doc|noi|nhac|hoi|giup|phong|giuong|bien|boi|trua|toi|dem|ngay|thang|tuan|gio|phut|tien|gia|coc|wifi|voucher|buoi|san|moi|khac)\b/;
+      const nonNameTokensRe = /\b(them|bot|tang|giam|nguoi|khach|dem|ngay|thang|tuan|dich|vu|suat|khong|ko|chua|sao|gi|nao|may|dau|bao|nhieu|vay|nhi|alo|hello|xin|chao|cam|oi|nhe|nha|vang|ok|oke|oki|khoan|doi|nghe|ro|thay|biet|co|cua|voi|di|den|ve|tai|can|muon|tim|dat|chon|lay|xem|mo|dong|tat|bat|xoa|sua|chinh|nhap|huy|giu|doc|noi|nhac|hoi|giup|phong|giuong|bien|boi|trua|toi|dem|ngay|thang|tuan|gio|phut|tien|gia|coc|wifi|voucher|buoi|san|moi|khac)\b/;
       const viSurnameStartRe = /^(nguyen|tran|le|pham|hoang|huynh|phan|vu|vo|dang|bui|do|ho|ngo|duong|ly|dinh|doan|truong|luong|trinh|mai|dao|cao|ta|to|thai|chau|ha|kieu|lam|phung|quach|tu|vuong|tang|luu|nghiem|mac|diep|dam|la|ton|trieu|chu|au|bach|khong|banh|cat|chung|cu|danh|giang|giap|han|hua|khuat|kim|lac|lai|lieu|lo|luc|ma|manh|ninh|nong|ong|phi|pho|phu|quan|quang|sam|su|thach|than|thieu|thoi|tieu|tong|trang|uong|van|vi|vien)\b/;
 
       const nameMatch = segRaw.match(
@@ -5293,6 +5675,10 @@
       if (!requestedGuests && isRepairFollowup && prevSegSlot === "so_nguoi") {
         const repGM = segExpanded.match(/\b(\d{1,2}|mot|hai|ba|bon|nam|lam|sau|bay|tam|chin|muoi)\s*(?:nguoi|khach)?\b/);
         if (repGM) requestedGuests = Math.max(1, parseSpokenWordOrInt(repGM[1]));
+      }
+      if (!requestedGuests && expectedSlot === "so_nguoi") {
+        const bareG = segExpanded.match(/^\s*(?:la\s+|con\s+|chi\s+|khoang\s+)?(\d{1,2}|mot|hai|ba|bon|nam|lam|sau|bay|tam|chin|muoi)\s*(?:nguoi|khach|vi|pax)?\s*(?:thoi|nhe|nha|a)?\s*$/);
+        if (bareG) requestedGuests = Math.max(1, parseSpokenWordOrInt(bareG[1]));
       }
       if (!requestedGuests) {
         if (/\b(di\s+1\s+minh|o\s+1\s+minh|cong\s+tac\s+1\s+minh)\b/.test(segExpanded)) {
@@ -5529,6 +5915,16 @@
       const missingSignals = Array.isArray(decision?.requiredNextInputs) ? decision.requiredNextInputs : [];
       const altCount = Array.isArray(payload.recommendations?.alternatives) ? payload.recommendations.alternatives.length : 0;
 
+      // Nothing matched every requirement: say so plainly, then still offer the nearest real room (never an empty promise).
+      const relaxedNote =
+        payload.recommendations?.fallback_level === "relaxed" ? String(payload.recommendations?.relaxed_note || "").trim() : "";
+      if (relaxedNote) {
+        return {
+          spoken: `Chưa có phòng đúng hết yêu cầu. Gần nhất là ${roomName} tại ${hotel}${spokenAreaTail}, ${spokenPrice} một đêm, nhưng ${relaxedNote}. Bạn đặt phòng này hay đổi yêu cầu?`,
+          display: `Chưa có phòng khớp hoàn toàn — gần nhất: ${roomName} · ${hotel} · ${fullPrice}. Chưa khớp: ${relaxedNote}. Nói “Đặt ngay” hoặc đổi ngân sách / số khách.`
+        };
+      }
+
       return {
         spoken: `Gợi ý ${roomName} tại ${hotel}${spokenAreaTail}, ${spokenPrice} một đêm. Bạn đặt ngay hay đổi phòng khác?`,
         display: `Đề xuất: ${roomName} · ${hotel} · ${fullPrice}${score ? ` (${score})` : ""}${altCount ? ` · +${altCount} lựa chọn khác` : ""}${services.length ? ` · +${services.length} dịch vụ` : ""}${missingSignals.length ? ` · Có thể bổ sung: ${missingSignals.join(", ")}` : ""}.`
@@ -5753,7 +6149,7 @@
   async function handleIntroduceRoomDetail() {
     let ctx = inspectCurrentRoomContext();
     if (!ctx) {
-      await askVoiceConcierge("Gợi ý phòng nổi bật cho tôi");
+      await askVoiceConcierge("Gợi ý phòng nổi bật cho tôi", { internal: true });
       ctx = inspectCurrentRoomContext();
     }
     if (!ctx) {
@@ -6446,6 +6842,7 @@
       .trim();
     sendVoiceDiag("cmd_exec", raw.slice(0, 80));
     setUserVoiceTranscript(raw, "final");
+    if (!isVoiceStopCloseCommand(raw, norm)) logUserVoiceTurn(raw, myTurn);
     setState("thinking", "TRỢ LÝ ĐẶT PHÒNG · ĐANG XỬ LÝ");
 
     // 0a. In-Page Bento Confirmation Modal Interceptor (#bentoModalOk / #bentoModalCancel)
@@ -7235,7 +7632,7 @@
         return;
       }
 
-      const featuredPayload = await askVoiceConcierge("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
+      const featuredPayload = await askVoiceConcierge("Tìm phòng nghỉ biển Đà Nẵng cho 2 người", { internal: true });
       renderHints();
       const summary = buildIntelligentAiSpeech(featuredPayload, raw, "toi muon dat phong", null);
       speak(summary.spoken, { displayText: summary.display });
@@ -7336,7 +7733,7 @@
       if (myTurn !== commandTurnSeq || !isActive || navigating) return;
 
       if (isBroadBookingIntent && !payload?.recommendations?.top_pick) {
-        const featuredPayload = await askVoiceConcierge("Tìm phòng nghỉ biển Đà Nẵng cho 2 người");
+        const featuredPayload = await askVoiceConcierge("Tìm phòng nghỉ biển Đà Nẵng cho 2 người", { internal: true });
         if (myTurn !== commandTurnSeq || !isActive || navigating) return;
         if (featuredPayload?.recommendations?.top_pick) {
           payload = featuredPayload;
@@ -7737,6 +8134,9 @@
             typeof navigator.mediaDevices.getUserMedia === "function"
           ) {
             sendVoiceDiag("rec_nospeech_auto_hw_whisper", userFocusedMicManually ? "manual" : "idle2");
+            // The browser recognizer is returning nothing for this user: prefer local Whisper for the next 5 minutes.
+            browserAsrBadUntil = Date.now() + 300000;
+            localSttUnhealthyUntil = 0;
             hwNeuralFallbackForced = true;
             recognition = null;
             void startHardwareListening({ fromUserGesture: userFocusedMicManually });
@@ -7756,6 +8156,9 @@
         typeof navigator.mediaDevices.getUserMedia === "function"
       ) {
         sendVoiceDiag("rec_fallback_to_hw_whisper", event.error);
+        // Browser recognizer is unreachable: stop avoiding local Whisper for a while, even if it was flagged slow.
+        browserAsrBadUntil = Date.now() + 60000;
+        localSttUnhealthyUntil = 0;
         hwNeuralFallbackForced = true;
         recognition = null;
         void startHardwareListening({ fromUserGesture: userFocusedMicManually });
@@ -8057,6 +8460,11 @@
     hud.hidden = false;
     ensureListenWatchdog();
     renderHints();
+    if (IS_LOCAL_METAL_HOST) {
+      // Know BEFORE the first utterance whether local Whisper is warm; if not, start on the browser recognizer.
+      void pollLocalSttHealth();
+      startLocalSttHealthPoll();
+    }
     if (!isResumeFromNavigation) {
       lastFinalUserSpeech = "";
       try { sessionStorage.removeItem(LAST_USER_SPEECH_KEY); } catch {}
@@ -8082,6 +8490,11 @@
     expectedSlot = null;
     partialDigitsBuffer = "";
     sessionStorage.removeItem(ACTIVE_KEY);
+    cancelHardwareSttInFlight();
+    window.clearInterval(hwHealthPollTimer);
+    hwHealthPollTimer = 0;
+    window.clearInterval(hwMicWatchdogTimer);
+    hwMicWatchdogTimer = 0;
     cancelAllSpeech();
     stopRecognition();
     stopAudioMeter(true);

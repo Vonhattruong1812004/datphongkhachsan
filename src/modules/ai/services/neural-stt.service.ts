@@ -203,10 +203,49 @@ interface PendingWorkerJob {
   timer: NodeJS.Timeout;
 }
 
+export type SttWorkerState = "idle" | "loading" | "ready" | "down" | "unavailable";
+
+export interface SttHealthSnapshot {
+  engine: "mlx" | "onnx";
+  state: SttWorkerState;
+  ready: boolean;
+  model: string;
+  /** Latency of the worker's last idle keep-warm decode (ms, 0 = none yet). Cheap proxy for GPU/RAM health. */
+  probeMs: number;
+  probeAgeMs: number | null;
+  /** Smoothed latency of real recognition jobs (ms). */
+  ewmaLatencyMs: number;
+  lastLatencyMs: number;
+  consecutiveFailures: number;
+  jobsOk: number;
+  jobsFailed: number;
+  restartAttempts: number;
+}
+
+// How long a final (end-of-turn) request may wait for a still-loading Metal worker before we answer
+// "warming" instead of hanging the caller for minutes.
+const STT_READY_WAIT_MS = Number(process.env.BENTO_STT_READY_WAIT_MS || 5000);
+const STT_FINAL_JOB_TIMEOUT_MS = Number(process.env.BENTO_STT_FINAL_TIMEOUT_MS || 40000);
+const STT_INTERIM_JOB_TIMEOUT_MS = Number(process.env.BENTO_STT_INTERIM_TIMEOUT_MS || 7000);
+const STT_MAX_PENDING_FINALS = 2;
+const STT_MAX_WORKER_RESTARTS = 5;
+
 export class NeuralVietnameseSttService {
   private workerProc: ChildProcessWithoutNullStreams | null = null;
   private workerReadyPromise: Promise<boolean> | null = null;
   private workerDisabled = false;
+  private workerState: SttWorkerState = "idle";
+  private workerModel = "";
+  private restartAttempts = 0;
+  private nextRestartAllowedAt = 0;
+  private lastProbeMs = 0;
+  private lastProbeAt = 0;
+  private lastLatencyMs = 0;
+  private ewmaLatencyMs = 0;
+  private consecutiveFailures = 0;
+  private jobsOk = 0;
+  private jobsFailed = 0;
+  private pendingFinalJobs = 0;
   private reqCounter = 0;
   private readonly pendingJobs = new Map<string, PendingWorkerJob>();
 
@@ -225,16 +264,30 @@ export class NeuralVietnameseSttService {
     return null;
   }
 
+  /**
+   * True when the local Apple-Metal Whisper worker is the engine this host is meant to use.
+   * In that case the in-process ONNX CPU Whisper is NOT used as a silent fallback: on an 8GB Mac it
+   * balloons the Node process to ~1.8GB, thrashes swap and made a single request take 1-5 minutes,
+   * which left the voice assistant deaf. Callers get a fast retryable answer instead.
+   */
+  private isMlxIntended(): boolean {
+    if (process.env.BENTO_STT_ONNX_FALLBACK === "on") return false;
+    return !this.workerDisabled && this.resolveMlxPythonAndScript() !== null;
+  }
+
   private ensureMlxWorker(): Promise<boolean> {
     if (this.workerDisabled) return Promise.resolve(false);
     if (this.workerReadyPromise) return this.workerReadyPromise;
+    if (Date.now() < this.nextRestartAllowedAt) return Promise.resolve(false);
 
     const paths = this.resolveMlxPythonAndScript();
     if (!paths) {
       this.workerDisabled = true;
+      this.workerState = "unavailable";
       return Promise.resolve(false);
     }
 
+    this.workerState = "loading";
     this.workerReadyPromise = new Promise<boolean>((resolveReady) => {
       let settledReady = false;
       const proc = spawn(paths.pythonBin, ["-u", paths.workerScript], {
@@ -252,7 +305,20 @@ export class NeuralVietnameseSttService {
           const msg = JSON.parse(trimmed);
           if (msg.ready && !settledReady) {
             settledReady = true;
+            this.workerState = "ready";
+            this.workerModel = String(msg.model || "");
+            this.restartAttempts = 0;
+            const warmMs = Number(msg.warm_ms || 0);
+            if (warmMs > 0) {
+              this.lastProbeMs = warmMs;
+              this.lastProbeAt = Date.now();
+            }
             resolveReady(true);
+            return;
+          }
+          if (msg.heartbeat) {
+            this.lastProbeMs = Number(msg.ms || 0);
+            this.lastProbeAt = Date.now();
             return;
           }
           const jobId = String(msg.id || "");
@@ -273,10 +339,18 @@ export class NeuralVietnameseSttService {
         if (this.workerProc === proc) {
           this.workerProc = null;
           this.workerReadyPromise = null;
+          this.workerState = "down";
         }
         if (!settledReady) {
           settledReady = true;
-          this.workerDisabled = true;
+          // Never disable the Metal worker for good on a single slow/failed cold start (that used to silently
+          // push every later request onto the 1-5 minute CPU fallback). Back off and retry a few times.
+          this.restartAttempts += 1;
+          this.nextRestartAllowedAt = Date.now() + Math.min(60000, 4000 * 2 ** (this.restartAttempts - 1));
+          if (this.restartAttempts >= STT_MAX_WORKER_RESTARTS) {
+            this.workerDisabled = true;
+            this.workerState = "unavailable";
+          }
           resolveReady(false);
         }
         for (const [id, job] of this.pendingJobs.entries()) {
@@ -293,9 +367,64 @@ export class NeuralVietnameseSttService {
     return this.workerReadyPromise;
   }
 
-  private async transcribeViaMlxWorker(conditioned: Float32Array, interim = false): Promise<string | null> {
-    const ready = await this.ensureMlxWorker();
-    if (!ready || !this.workerProc) return null;
+  private async awaitWorkerReady(maxWaitMs: number): Promise<boolean> {
+    const readyPromise = this.ensureMlxWorker();
+    if (this.workerState === "ready" && this.workerProc) return true;
+    if (maxWaitMs <= 0) return false;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        readyPromise,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), maxWaitMs);
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private recordJobOutcome(ok: boolean, ms: number): void {
+    if (ok) {
+      this.jobsOk += 1;
+      this.consecutiveFailures = 0;
+      this.lastLatencyMs = ms;
+      this.ewmaLatencyMs = this.ewmaLatencyMs > 0 ? Math.round(this.ewmaLatencyMs * 0.6 + ms * 0.4) : ms;
+    } else {
+      this.jobsFailed += 1;
+      this.consecutiveFailures += 1;
+    }
+  }
+
+  getHealth(): SttHealthSnapshot {
+    const mlxPaths = this.resolveMlxPythonAndScript();
+    const usesMlx = Boolean(mlxPaths) && !this.workerDisabled;
+    const state: SttWorkerState = usesMlx ? this.workerState : "unavailable";
+    return {
+      engine: usesMlx ? "mlx" : "onnx",
+      state,
+      ready: usesMlx ? this.workerState === "ready" && Boolean(this.workerProc) : true,
+      model: usesMlx ? this.workerModel : ONNX_WHISPER_MODEL_ID,
+      probeMs: this.lastProbeMs,
+      probeAgeMs: this.lastProbeAt > 0 ? Date.now() - this.lastProbeAt : null,
+      ewmaLatencyMs: this.ewmaLatencyMs,
+      lastLatencyMs: this.lastLatencyMs,
+      consecutiveFailures: this.consecutiveFailures,
+      jobsOk: this.jobsOk,
+      jobsFailed: this.jobsFailed,
+      restartAttempts: this.restartAttempts
+    };
+  }
+
+  private async transcribeViaMlxWorker(
+    conditioned: Float32Array,
+    interim = false,
+    readyWaitMs = 0
+  ): Promise<{ ok: true; text: string } | { ok: false; reason: "unavailable" | "warming" | "timeout" | "error" }> {
+    const ready = await this.awaitWorkerReady(readyWaitMs);
+    if (!ready || !this.workerProc) {
+      return { ok: false, reason: this.workerDisabled || this.workerState === "unavailable" ? "unavailable" : "warming" };
+    }
 
     const tmpRaw = path.join(
       os.tmpdir(),
@@ -305,18 +434,21 @@ export class NeuralVietnameseSttService {
     fs.writeFileSync(tmpRaw, bufView);
 
     const id = `stt_${++this.reqCounter}`;
+    const startedAt = Date.now();
     try {
       const rawText = await new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => {
           this.pendingJobs.delete(id);
           reject(new Error("MLX STT timeout"));
-        }, 18000);
+        }, interim ? STT_INTERIM_JOB_TIMEOUT_MS : STT_FINAL_JOB_TIMEOUT_MS);
         this.pendingJobs.set(id, { resolve, reject, timer });
         this.workerProc!.stdin.write(`${JSON.stringify({ id, f32_path: tmpRaw, interim })}\n`);
       });
-      return rawText;
-    } catch {
-      return null;
+      if (!interim) this.recordJobOutcome(true, Date.now() - startedAt);
+      return { ok: true, text: rawText };
+    } catch (err) {
+      if (!interim) this.recordJobOutcome(false, Date.now() - startedAt);
+      return { ok: false, reason: /timeout/i.test(String((err as Error)?.message || "")) ? "timeout" : "error" };
     } finally {
       try {
         fs.unlinkSync(tmpRaw);
@@ -365,7 +497,7 @@ export class NeuralVietnameseSttService {
   async transcribeAudioBuffer(
     audioBuf: Buffer,
     opts: { interim?: boolean } = {}
-  ): Promise<{ text: string; durationMs: number; engine: string }> {
+  ): Promise<{ text: string; durationMs: number; engine: string; retryable?: boolean }> {
     const startedAt = Date.now();
     const isInterim = Boolean(opts.interim);
     if (!audioBuf || audioBuf.length < 512) {
@@ -387,17 +519,27 @@ export class NeuralVietnameseSttService {
     if (isInterim && this.activeInferences > 0) {
       return { text: "", durationMs: Date.now() - startedAt, engine: "interim-skipped-busy" };
     }
+    // Never pile up more than a couple of end-of-turn jobs behind a slow GPU: answer fast so the client can react.
+    if (!isInterim && this.isMlxIntended() && this.pendingFinalJobs >= STT_MAX_PENDING_FINALS) {
+      return { text: "", durationMs: Date.now() - startedAt, engine: "mlx-busy", retryable: true };
+    }
 
     const runJob = async () => {
       this.activeInferences += 1;
       try {
-        const mlxText = await this.transcribeViaMlxWorker(conditioned, isInterim);
-        if (mlxText !== null) {
+        const mlx = await this.transcribeViaMlxWorker(conditioned, isInterim, isInterim ? 0 : STT_READY_WAIT_MS);
+        if (mlx.ok) {
           return {
-            text: sanitizeWhisperVietnameseOutput(mlxText),
+            text: sanitizeWhisperVietnameseOutput(mlx.text),
             durationMs: Date.now() - startedAt,
             engine: isInterim ? "mlx-whisper-turbo-interim" : "mlx-whisper-turbo-mixed4_8bit"
           };
+        }
+        if (this.isMlxIntended()) {
+          return { text: "", durationMs: Date.now() - startedAt, engine: `mlx-${mlx.reason}`, retryable: true };
+        }
+        if (isInterim) {
+          return { text: "", durationMs: Date.now() - startedAt, engine: "interim-skipped-no-worker" };
         }
 
         const asr = await this.getOnnxPipeline();
@@ -419,9 +561,14 @@ export class NeuralVietnameseSttService {
       }
     };
 
+    if (!isInterim) this.pendingFinalJobs += 1;
     const next = this.inferQueue.then(runJob, runJob);
     this.inferQueue = next.then(() => undefined, () => undefined);
-    return next;
+    try {
+      return await next;
+    } finally {
+      if (!isInterim) this.pendingFinalJobs = Math.max(0, this.pendingFinalJobs - 1);
+    }
   }
 }
 
