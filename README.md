@@ -1,5 +1,10 @@
 # Bento Booking - Hệ thống đặt phòng lưu trú toàn quốc
 
+> Bản production chạy local đã được cấu hình riêng trong [RELEASE.md](RELEASE.md),
+> dùng Docker, PostgreSQL riêng và tài khoản demo cho 7 vai trò.
+> Chạy `npm run release:env`, `npm run release:up`, rồi `npm run release:seed`.
+> Truy cập http://localhost:3010. Các lệnh `release:*` dùng `docker-compose.release.yml`.
+
 Hệ thống được xây dựng trên nền tảng **Node.js, TypeScript, Express, EJS, React/Vite và PostgreSQL**, thiết kế theo kiến trúc module hóa và hướng đến triển khai production.
 
 Hệ thống không chỉ xử lý đặt phòng. Đây là một nền tảng vận hành resort theo nhiều actor: khách hàng, lễ tân, quản lý, kế toán, chăm sóc khách hàng, nhân viên dịch vụ và admin. Mỗi actor có dashboard riêng, UC riêng và dữ liệu được nối với nhau thành workflow đặt phòng, cọc, eKYC, check-in, check-out, hủy phòng, hoàn tiền, dịch vụ bổ sung, phản hồi và báo cáo tài chính.

@@ -349,6 +349,8 @@ test("Assistant identifies strictly as Trợ lý đặt phòng and parses unitle
 
   const ai = new AIService();
   (ai as unknown as Internals).getKnownCities = async () => ["Ba Ria - Vung Tau", "Da Nang"];
+  (ai as unknown as { loadRelaxedRoomCards: (...args: unknown[]) => Promise<unknown[]> }).loadRelaxedRoomCards = async () => [];
+  (ai as unknown as { logApiRequest: (...args: unknown[]) => Promise<void> }).logApiRequest = async () => {};
   ai.recommendRooms = async (filters) => ({
     filters: filters as SearchBookingInput,
     top_pick: null,

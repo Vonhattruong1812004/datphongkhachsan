@@ -1,0 +1,48 @@
+name: bento-release
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${PGDATABASE:?Set PGDATABASE in .env}
+      POSTGRES_USER: ${PGUSER:?Set PGUSER in .env}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "127.0.0.1:${RELEASE_DB_PORT:-5434}:5432"
+    volumes:
+      - release_pgdata:/var/lib/postgresql/data
+      - ./src/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./src/db/seeds/001_seed_roles.sql:/docker-entrypoint-initdb.d/02_seed_roles.sql:ro
+      - ./tools/release-init-db.sql:/docker-entrypoint-initdb.d/03_migrations.sql:ro
+      - ./src/db/migrations:/release-migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      target: runtime
+    image: bento-booking-release:8b0781b
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "127.0.0.1:${PORT:-3010}:${PORT:-3010}"
+    volumes:
+      - release_uploads:/app/uploads
+      - release_storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  release_pgdata:
+  release_uploads:
+  release_storage:

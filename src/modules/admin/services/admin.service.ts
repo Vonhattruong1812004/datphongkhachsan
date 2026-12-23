@@ -929,7 +929,8 @@ export class AdminService {
 
     const conciergeCount = requestStats.rows.find((item) => item.endpoint === "/api/ai/concierge")?.total ?? 0;
     const recommendationCount = requestStats.rows.find((item) => item.endpoint === "/api/booking/recommendations")?.total ?? 0;
-    const providerReady = this.pathExists(path.resolve(process.cwd(), "src/modules/ai/services/ai.service.ts"));
+    const providerReady = this.pathExists(path.resolve(process.cwd(), "src/modules/ai/services/ai.service.ts"))
+      || this.pathExists(path.resolve(process.cwd(), "dist/modules/ai/services/ai.service.js"));
     const analyticsReady = this.pathExists(path.resolve(process.cwd(), "src/views/ai/analytics.ejs"));
 
     return {
@@ -1063,7 +1064,8 @@ export class AdminService {
       service_worker: this.pathExists(path.resolve(process.cwd(), "public/sw.js")),
       offline_page: this.pathExists(path.resolve(process.cwd(), "public/offline.html")),
       mobile_hub_view: this.pathExists(path.resolve(process.cwd(), "src/views/customer/mobile-hub.ejs")),
-      mobile_api_snapshot: this.pathExists(path.resolve(process.cwd(), "src/modules/customer/services/customer.service.ts")),
+      mobile_api_snapshot: this.pathExists(path.resolve(process.cwd(), "src/modules/customer/services/customer.service.ts"))
+        || this.pathExists(path.resolve(process.cwd(), "dist/modules/customer/services/customer.service.js")),
       ai_concierge_view: this.pathExists(path.resolve(process.cwd(), "src/views/ai/concierge.ejs"))
     };
 

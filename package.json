@@ -44,7 +44,13 @@
     "smoke:ekyc": "tsx src/scripts/smoke-ekyc.ts",
     "smoke:frontdesk": "tsx src/scripts/smoke-frontdesk.ts",
     "smoke:service": "tsx src/scripts/smoke-service.ts",
-    "smoke:qa": "tsx src/scripts/smoke-quality-assurance.ts"
+    "smoke:qa": "tsx src/scripts/smoke-quality-assurance.ts",
+    "release:env": "node tools/release-env.cjs",
+    "release:up": "docker compose -f docker-compose.release.yml up -d --build",
+    "release:down": "docker compose -f docker-compose.release.yml down",
+    "release:status": "docker compose -f docker-compose.release.yml ps",
+    "release:logs": "docker compose -f docker-compose.release.yml logs -f --tail=100 app",
+    "release:seed": "docker compose -f docker-compose.release.yml run --rm --no-deps app node tools/release-bootstrap.cjs && docker compose -f docker-compose.release.yml run --rm --no-deps app node dist/scripts/seed-ai-inventory.js"
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",
